@@ -7,9 +7,9 @@ const links = [
   { href: "/", label: "Tableau de bord" },
   { href: "/companies", label: "Entreprises" },
   { href: "/pipeline", label: "Pipeline" },
+  { href: "/produits", label: "Produits" },
   { href: "/calendar", label: "Calendrier" },
-  { href: "/goals", label: "Objectifs" },
-  { href: "/templates", label: "Modèles" },
+  { href: "/gestion", label: "Gestion" },
 ];
 
 export async function NavBar() {

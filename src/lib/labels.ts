@@ -3,6 +3,8 @@ import type {
   InteractionType,
   CalendarEntryType,
   CalendarEntryStatus,
+  Volet,
+  ProductTaskStatus,
 } from "@/generated/prisma";
 
 export const pipelineStatusLabels: Record<PipelineStatus, string> = {
@@ -80,3 +82,33 @@ export const calendarEntryStatusLabels: Record<CalendarEntryStatus, string> = {
   DONE: "Fait",
   CANCELLED: "Annulé",
 };
+
+export const voletLabels: Record<Volet, string> = {
+  SALES: "Sales",
+  TECH: "Tech",
+  ADMIN: "Admin",
+};
+
+export const voletOrder: Volet[] = ["SALES", "TECH", "ADMIN"];
+
+/** Pastille pâle (fond clair) par volet — Sales bleu, Tech violet, Admin jaune. */
+export const voletColors: Record<Volet, { bg: string; text: string; border: string; dot: string }> = {
+  SALES: { bg: "bg-blue-100", text: "text-blue-900", border: "border-blue-300", dot: "bg-blue-500" },
+  TECH: { bg: "bg-purple-100", text: "text-purple-900", border: "border-purple-300", dot: "bg-purple-500" },
+  ADMIN: { bg: "bg-yellow-100", text: "text-yellow-900", border: "border-yellow-300", dot: "bg-yellow-500" },
+};
+
+/** Pastille vive par volet, pour les libellés bien visibles. */
+export const voletSolid: Record<Volet, { bg: string; text: string }> = {
+  SALES: { bg: "bg-blue-600", text: "text-white" },
+  TECH: { bg: "bg-purple-600", text: "text-white" },
+  ADMIN: { bg: "bg-yellow-500", text: "text-slate-900" },
+};
+
+export const productTaskStatusLabels: Record<ProductTaskStatus, string> = {
+  BACKLOG: "À faire",
+  IN_PROGRESS: "En cours",
+  DONE: "Fait",
+};
+
+export const productTaskStatusOrder: ProductTaskStatus[] = ["BACKLOG", "IN_PROGRESS", "DONE"];

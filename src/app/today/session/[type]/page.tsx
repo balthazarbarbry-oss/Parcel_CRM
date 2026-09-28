@@ -6,7 +6,8 @@ import { currentUser } from "@/lib/currentUser";
 import { getGoogleAccount } from "@/lib/google";
 import { sessions } from "@/lib/sessions";
 import { SessionRunner } from "@/components/SessionRunner";
-import type { TemplateChannel } from "@/generated/prisma";
+import { voletOrder } from "@/lib/labels";
+import type { TemplateChannel, Volet } from "@/generated/prisma";
 
 export const dynamic = "force-dynamic";
 
@@ -21,14 +22,15 @@ export default async function SessionPage({
   searchParams,
 }: {
   params: Promise<{ type: string }>;
-  searchParams: Promise<{ date?: string; who?: string }>;
+  searchParams: Promise<{ date?: string; who?: string; volet?: string }>;
 }) {
   const { type } = await params;
   const def = sessions.find((s) => s.key === type);
   const channel = channelByKey[type];
   if (!def || !channel) notFound();
 
-  const { date: dateParam, who: whoParam } = await searchParams;
+  const { date: dateParam, who: whoParam, volet: voletParam } = await searchParams;
+  const volet = (voletOrder.includes(voletParam as Volet) ? voletParam : "all") as Volet | "all";
   const parsedDay = dateParam ? new Date(`${dateParam}T00:00`) : new Date();
   const viewDay = Number.isNaN(parsedDay.getTime()) ? new Date() : parsedDay;
   const dayKey = format(viewDay, "yyyy-MM-dd");
@@ -44,14 +46,15 @@ export default async function SessionPage({
     prisma.emailTemplate.findMany({ where: { channel }, orderBy: { createdAt: "desc" } }),
   ]);
 
-  const entries =
+  const entries = (
     who === "all"
       ? allEntries
-      : allEntries.filter((e) => e.ownerId === (who === "me" ? user?.uid : who) || !e.ownerId);
+      : allEntries.filter((e) => e.ownerId === (who === "me" ? user?.uid : who) || !e.ownerId)
+  ).filter((e) => volet === "all" || e.volet === volet);
 
   const mailAccount = type === "mail" && user ? await getGoogleAccount(user.uid, "MAIL") : null;
 
-  const backHref = `/today?date=${dayKey}${who !== "me" ? `&who=${who}` : ""}`;
+  const backHref = `/today?date=${dayKey}${who !== "me" ? `&who=${who}` : ""}${volet !== "all" ? `&volet=${volet}` : ""}`;
 
   return (
     <div className="flex flex-col gap-6">

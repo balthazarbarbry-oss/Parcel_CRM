@@ -4,7 +4,7 @@ import { calendarEntryTypeLabels, hasTime } from "@/lib/labels";
 import { googleCalendarUrl } from "@/lib/gcal";
 import { sessions } from "@/lib/sessions";
 import type { ExternalEvent } from "@/lib/google";
-import type { CalendarEntryStatus, CalendarEntryType } from "@/generated/prisma";
+import type { CalendarEntryStatus, CalendarEntryType, Volet } from "@/generated/prisma";
 
 export type BoardEntry = {
   id: string;
@@ -19,6 +19,7 @@ export type BoardEntry = {
   gcalUrl: string;
   synced: boolean;
   ownerName: string | null;
+  volet: Volet;
 };
 
 export type BoardSession = {
@@ -27,7 +28,7 @@ export type BoardSession = {
   header: string;
   minutesPerTask: number;
   ids: string[];
-  tasks: { id: string; company: string; companyId: string; contact: string | null; status: CalendarEntryStatus; ownerName: string | null }[];
+  tasks: { id: string; company: string; companyId: string; contact: string | null; status: CalendarEntryStatus; ownerName: string | null; volet: Volet }[];
 };
 
 export type BoardExternal = { id: string; title: string; time: string | null; ownerName: string };
@@ -54,6 +55,7 @@ type EntryInput = {
   company: { name: string };
   contact: { name: string; email: string | null; phone: string | null } | null;
   owner: { displayName: string } | null;
+  volet: Volet;
 };
 
 export function buildDays(days: Date[], monthRef: Date | null, entries: EntryInput[], external: ExternalEvent[]): BoardDay[] {
@@ -80,6 +82,7 @@ export function buildDays(days: Date[], monthRef: Date | null, entries: EntryInp
           gcalUrl: googleCalendarUrl(e),
           synced: Boolean(e.googleEventId),
           ownerName: e.owner?.displayName ?? null,
+          volet: e.volet,
         })),
       sessions: sessions
         .map((def) => {
@@ -97,6 +100,7 @@ export function buildDays(days: Date[], monthRef: Date | null, entries: EntryInp
               contact: e.contact?.name ?? null,
               status: e.status,
               ownerName: e.owner?.displayName ?? null,
+              volet: e.volet,
             })),
           };
         })

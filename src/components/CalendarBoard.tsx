@@ -5,6 +5,7 @@ import { useState, useTransition } from "react";
 import { deleteCalendarEntry, moveEntries, updateCalendarEntryStatus } from "@/app/actions";
 import { calendarEntryStatusLabels } from "@/lib/labels";
 import { formatDuration } from "@/lib/sessions";
+import { VoletDot } from "@/components/VoletBadge";
 import type { BoardDay } from "@/lib/calendarData";
 
 function OwnerTag({ name }: { name: string }) {
@@ -102,6 +103,7 @@ export function CalendarBoard({ days, mode }: { days: BoardDay[]; mode: "week" |
                     {s.tasks.map((t) => (
                       <li key={t.id} className="flex flex-col gap-0.5">
                         <span className={t.status === "DONE" ? "line-through text-slate-400" : ""}>
+                          <VoletDot volet={t.volet} className="mr-1.5 align-middle" />
                           <Link href={`/companies/${t.companyId}`} className="hover:underline">{t.company}</Link>
                           {t.contact && <span className="text-slate-500"> — {t.contact}</span>}
                           {t.ownerName && <OwnerTag name={t.ownerName} />}
@@ -122,12 +124,16 @@ export function CalendarBoard({ days, mode }: { days: BoardDay[]; mode: "week" |
             {day.entries.map((e) =>
               month ? (
                 <div key={e.id} {...dragProps([e.id])} className="rounded border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[11px] text-blue-950 cursor-grab truncate" title={`${e.time} ${e.typeLabel} – ${e.company}`}>
+                  <VoletDot volet={e.volet} className="mr-1 align-middle" />
                   {e.time} {e.company}
                 </div>
               ) : (
                 <div key={e.id} {...dragProps([e.id])} className="rounded-md border border-blue-200 bg-white p-2 text-xs flex flex-col gap-1 cursor-grab">
                   <div className="flex items-center justify-between gap-1">
-                    <span className="font-medium">{e.time} · {e.typeLabel}</span>
+                    <span className="font-medium flex items-center gap-1.5">
+                      <VoletDot volet={e.volet} />
+                      {e.time} · {e.typeLabel}
+                    </span>
                     <span className={e.status === "DONE" ? "text-emerald-600" : "text-slate-500"}>{calendarEntryStatusLabels[e.status]}</span>
                   </div>
                   <Link href={`/companies/${e.companyId}`} className="hover:underline">{e.company}</Link>

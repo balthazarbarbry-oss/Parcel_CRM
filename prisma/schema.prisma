@@ -52,6 +52,18 @@ enum CalendarEntryStatus {
   CANCELLED
 }
 
+enum Volet {
+  SALES
+  TECH
+  ADMIN
+}
+
+enum ProductTaskStatus {
+  BACKLOG
+  IN_PROGRESS
+  DONE
+}
+
 model Company {
   id               String         @id @default(cuid())
   name             String
@@ -138,6 +150,7 @@ model CalendarEntry {
   googleEventId String?
   completedAt DateTime?
   followUpNumber Int            @default(0)
+  volet     Volet               @default(SALES)
   parentId  String?
   companyId String
   contactId String?
@@ -166,6 +179,7 @@ model EmailTemplate {
   id        String   @id @default(cuid())
   name      String
   channel   TemplateChannel @default(EMAIL)
+  volet     Volet    @default(SALES)
   subject   String
   body      String
   createdAt DateTime @default(now())
@@ -187,7 +201,22 @@ model Goal {
   period    GoalPeriod
   metric    String
   target    Int
+  volet     Volet      @default(SALES)
   createdAt DateTime   @default(now())
+}
+
+model ProductTask {
+  id          String            @id @default(cuid())
+  title       String
+  description String?
+  status      ProductTaskStatus @default(BACKLOG)
+  ownerId     String?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  owner User? @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+
+  @@index([status])
 }
 
 model SavedView {
@@ -227,9 +256,11 @@ model User {
   name         String   @unique
   displayName  String
   passwordHash String
+  volet        Volet?
   createdAt    DateTime @default(now())
 
   googleAccounts    GoogleAccount[]
   calendarEntries   CalendarEntry[]
   assignedCompanies Company[]       @relation("AssignedCompanies")
+  productTasks      ProductTask[]
 }

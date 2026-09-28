@@ -5,13 +5,14 @@ import { prisma } from "@/lib/prisma";
 import { deleteCalendarEntry, generateDailyQueue, markNoResponse, updateCalendarEntryStatus } from "@/app/actions";
 import { googleCalendarUrl } from "@/lib/gcal";
 import { SessionCalendarLink } from "@/components/SessionCalendarLink";
-import { calendarEntryTypeLabels, hasTime } from "@/lib/labels";
+import { calendarEntryTypeLabels, hasTime, voletLabels, voletOrder } from "@/lib/labels";
 import { formatDuration, sessions, type SessionDef } from "@/lib/sessions";
 import { canFollowUp } from "@/lib/followUps";
 import { currentUser } from "@/lib/currentUser";
 import { DoneButton, NoResponseButton } from "@/components/StatusButtons";
 import { FollowUpBadge } from "@/components/FollowUpBadge";
-import type { CalendarEntryType } from "@/generated/prisma";
+import { VoletDot } from "@/components/VoletBadge";
+import type { CalendarEntryType, Volet } from "@/generated/prisma";
 
 export const dynamic = "force-dynamic";
 
@@ -28,9 +29,9 @@ const otherTypes: CalendarEntryType[] = ["VISIT", "OTHER"];
 export default async function TodayPage({
   searchParams,
 }: {
-  searchParams: Promise<{ who?: string; date?: string; generated?: string; mailAdded?: string; callAdded?: string }>;
+  searchParams: Promise<{ who?: string; volet?: string; date?: string; generated?: string; mailAdded?: string; callAdded?: string }>;
 }) {
-  const { who: whoParam, date: dateParam, generated, mailAdded, callAdded } = await searchParams;
+  const { who: whoParam, volet: voletParam, date: dateParam, generated, mailAdded, callAdded } = await searchParams;
   const now = new Date();
   const parsedDay = dateParam ? new Date(`${dateParam}T00:00`) : now;
   const viewDay = Number.isNaN(parsedDay.getTime()) ? now : parsedDay;
@@ -69,10 +70,12 @@ export default async function TodayPage({
   ]);
 
   const who = whoParam ?? "me";
+  const volet = (voletOrder.includes(voletParam as Volet) ? voletParam : "all") as Volet | "all";
   const entries =
-    who === "all"
+    (who === "all"
       ? allEntries
-      : allEntries.filter((e) => e.ownerId === (who === "me" ? user?.uid : who) || !e.ownerId);
+      : allEntries.filter((e) => e.ownerId === (who === "me" ? user?.uid : who) || !e.ownerId)
+    ).filter((e) => volet === "all" || e.volet === volet);
   const showOwner = who === "all";
 
   const today = entries.filter((e) => e.date >= startOfDay(viewDay));
@@ -97,14 +100,14 @@ export default async function TodayPage({
         </div>
         <div className="flex items-center gap-2 text-sm flex-wrap">
           <div className="inline-flex rounded-md border border-black/15 overflow-hidden">
-            <Link href={dayHref(subDays(viewDay, 1), who)} className="px-3 py-1.5 hover:bg-slate-50" aria-label="Jour précédent">←</Link>
+            <Link href={dayHref(subDays(viewDay, 1), who, volet)} className="px-3 py-1.5 hover:bg-slate-50" aria-label="Jour précédent">←</Link>
             <Link
-              href={dayHref(now, who)}
+              href={dayHref(now, who, volet)}
               className={`px-3 py-1.5 capitalize ${isToday ? "bg-blue-950 text-white" : "hover:bg-slate-50"}`}
             >
               {isToday ? "Aujourd'hui" : format(viewDay, "d MMM", { locale: fr })}
             </Link>
-            <Link href={dayHref(addDays(viewDay, 1), who)} className="px-3 py-1.5 hover:bg-slate-50" aria-label="Jour suivant">→</Link>
+            <Link href={dayHref(addDays(viewDay, 1), who, volet)} className="px-3 py-1.5 hover:bg-slate-50" aria-label="Jour suivant">→</Link>
           </div>
           <div className="inline-flex rounded-md border border-black/15 overflow-hidden">
             {[
@@ -113,10 +116,27 @@ export default async function TodayPage({
             ].map((t) => (
               <Link
                 key={t.key}
-                href={dayHref(viewDay, t.key)}
+                href={dayHref(viewDay, t.key, volet)}
                 className={`px-3 py-1.5 ${who === t.key ? "bg-blue-950 text-white" : "hover:bg-slate-50"}`}
               >
                 {t.label}
+              </Link>
+            ))}
+          </div>
+          <div className="inline-flex rounded-md border border-black/15 overflow-hidden">
+            <Link
+              href={dayHref(viewDay, who, "all")}
+              className={`px-3 py-1.5 ${volet === "all" ? "bg-blue-950 text-white" : "hover:bg-slate-50"}`}
+            >
+              Tous les volets
+            </Link>
+            {voletOrder.map((v) => (
+              <Link
+                key={v}
+                href={dayHref(viewDay, who, v)}
+                className={`px-3 py-1.5 ${volet === v ? "bg-blue-950 text-white" : "hover:bg-slate-50"}`}
+              >
+                {voletLabels[v]}
               </Link>
             ))}
           </div>
@@ -186,7 +206,7 @@ export default async function TodayPage({
       <div className="flex flex-col gap-4">
         <h2 className="text-xl font-semibold tracking-tight">Prospection</h2>
         {prospection.map(({ def, entries }) => (
-          <Session key={def.key} def={def} entries={entries} showOwner={showOwner} dayKey={dayKey} who={who} />
+          <Session key={def.key} def={def} entries={entries} showOwner={showOwner} dayKey={dayKey} who={who} volet={volet} />
         ))}
       </div>
 
@@ -236,17 +256,19 @@ function Session({
   showOwner,
   dayKey,
   who,
+  volet,
 }: {
   def: SessionDef;
   entries: Entry[];
   showOwner: boolean;
   dayKey: string;
   who: string;
+  volet: Volet | "all";
 }) {
   const details = entries
     .map((e) => `• ${e.company.name}${e.contact ? ` (${e.contact.name})` : ""}${e.notes ? ` – ${e.notes}` : ""}`)
     .join("\n");
-  const sessionHref = `/today/session/${def.key}?date=${dayKey}${who !== "me" ? `&who=${who}` : ""}`;
+  const sessionHref = `/today/session/${def.key}?date=${dayKey}${who !== "me" ? `&who=${who}` : ""}${volet !== "all" ? `&volet=${volet}` : ""}`;
   const buttonTextColor: Record<string, string> =
     { mail: "text-red-700", call: "text-violet-700", linkedin: "text-orange-700" };
 
@@ -288,9 +310,10 @@ function Session({
   );
 }
 
-function dayHref(day: Date, who: string) {
+function dayHref(day: Date, who: string, volet: Volet | "all") {
   const params = new URLSearchParams({ date: format(day, "yyyy-MM-dd") });
   if (who !== "me") params.set("who", who);
+  if (volet !== "all") params.set("volet", volet);
   return `/today?${params.toString()}`;
 }
 
@@ -320,6 +343,7 @@ function TaskRow({
 
   return (
     <li className="px-5 py-3 flex items-center gap-4 text-sm flex-wrap">
+      <VoletDot volet={e.volet} />
       {dateLabel && <span className={`w-24 shrink-0 ${muted}`}>{dateLabel}</span>}
       {showType && (
         <span className="shrink-0 rounded-full bg-blue-50 text-blue-900 text-xs px-2 py-1 text-center">

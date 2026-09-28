@@ -25,7 +25,7 @@ import { buildDays } from "@/lib/calendarData";
 import { getGoogleAccount, googleConfig, isGoogleConfigured, listConnectedAccounts, syncGoogle } from "@/lib/google";
 import { currentUser } from "@/lib/currentUser";
 import { getIcsToken } from "@/lib/settings";
-import { calendarEntryTypeLabels, pipelineStatusLabels, pipelineStatusOrder } from "@/lib/labels";
+import { calendarEntryTypeLabels, pipelineStatusLabels, pipelineStatusOrder, voletLabels, voletOrder } from "@/lib/labels";
 
 export const dynamic = "force-dynamic";
 
@@ -150,6 +150,13 @@ export default async function CalendarPage({
             <select name="type" className={input} defaultValue="DEMO">
               {typeOptions.map(([value, l]) => (
                 <option key={value} value={value}>{l}</option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Volet">
+            <select name="volet" className={input} defaultValue="SALES">
+              {voletOrder.map((v) => (
+                <option key={v} value={v}>{voletLabels[v]}</option>
               ))}
             </select>
           </Field>

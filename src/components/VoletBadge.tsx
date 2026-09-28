@@ -1,0 +1,22 @@
+import { voletColors, voletLabels } from "@/lib/labels";
+import type { Volet } from "@/generated/prisma";
+
+export function VoletBadge({ volet, className = "" }: { volet: Volet; className?: string }) {
+  const c = voletColors[volet];
+  return (
+    <span className={`inline-flex items-center gap-1.5 rounded-full ${c.bg} ${c.text} text-xs font-semibold px-2.5 py-1 ${className}`}>
+      <span className={`h-1.5 w-1.5 rounded-full ${c.dot}`} />
+      {voletLabels[volet]}
+    </span>
+  );
+}
+
+export function VoletDot({ volet, className = "" }: { volet: Volet; className?: string }) {
+  return (
+    <span
+      title={voletLabels[volet]}
+      aria-label={voletLabels[volet]}
+      className={`inline-block h-2.5 w-2.5 rounded-full shrink-0 ${voletColors[volet].dot} ${className}`}
+    />
+  );
+}

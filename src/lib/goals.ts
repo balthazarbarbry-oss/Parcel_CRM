@@ -1,7 +1,7 @@
 import { endOfMonth, endOfWeek, startOfMonth, startOfWeek } from "date-fns";
 import { prisma } from "@/lib/prisma";
 import { pipelineStatusLabels, pipelineStatusOrder } from "@/lib/labels";
-import type { GoalPeriod, PipelineStatus } from "@/generated/prisma";
+import type { GoalPeriod, PipelineStatus, Volet } from "@/generated/prisma";
 
 export const baseMetrics: Record<string, string> = {
   CALLS_DONE: "Appels réalisés",
@@ -57,9 +57,12 @@ export async function metricValue(metric: string, start: Date, end: Date): Promi
   }
 }
 
-export async function goalsWithProgress(period: GoalPeriod, anchor: Date) {
+export async function goalsWithProgress(period: GoalPeriod, anchor: Date, volet?: Volet) {
   const { start, end } = periodRange(period, anchor);
-  const goals = await prisma.goal.findMany({ where: { period }, orderBy: { createdAt: "asc" } });
+  const goals = await prisma.goal.findMany({
+    where: { period, ...(volet ? { volet } : {}) },
+    orderBy: { createdAt: "asc" },
+  });
   const withValue = await Promise.all(
     goals.map(async (g) => ({ ...g, value: await metricValue(g.metric, start, end) }))
   );

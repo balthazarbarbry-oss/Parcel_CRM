@@ -16,7 +16,17 @@ import type {
   PipelineStatus,
   CalendarEntryType,
   CalendarEntryStatus,
+  Volet,
+  ProductTaskStatus,
 } from "@/generated/prisma";
+
+const VOLETS: Volet[] = ["SALES", "TECH", "ADMIN"];
+const PRODUCT_TASK_STATUSES: ProductTaskStatus[] = ["BACKLOG", "IN_PROGRESS", "DONE"];
+
+function parseVolet(value: FormDataEntryValue | null): Volet {
+  const raw = String(value ?? "SALES");
+  return (VOLETS as string[]).includes(raw) ? (raw as Volet) : "SALES";
+}
 
 const STATUSES: PipelineStatus[] = [
   "TO_CONTACT",
@@ -266,10 +276,11 @@ export async function createEmailTemplate(formData: FormData) {
     | "EMAIL"
     | "LINKEDIN"
     | "CALL";
+  const volet = parseVolet(formData.get("volet"));
   if (!name || !body) throw new Error("Nom et contenu sont obligatoires");
   if (channel === "EMAIL" && !subject) throw new Error("L'objet est obligatoire pour un email");
 
-  await prisma.emailTemplate.create({ data: { name, subject, body, channel } });
+  await prisma.emailTemplate.create({ data: { name, subject, body, channel, volet } });
   refreshAll();
 }
 
@@ -292,6 +303,7 @@ export async function createCalendarEntry(formData: FormData) {
   }
 
   const type = (formData.get("type") as CalendarEntryType) || "CALL";
+  const volet = parseVolet(formData.get("volet"));
   const user = await currentUser();
   const ownerId = emptyToNull(formData.get("ownerId")) ?? user?.uid ?? null;
   const created = await prisma.calendarEntry.create({
@@ -300,6 +312,7 @@ export async function createCalendarEntry(formData: FormData) {
       contactId: emptyToNull(formData.get("contactId")) ?? undefined,
       date: combineDateTime(dateStr, hasTime(type) ? String(formData.get("time") ?? "") : "09:00"),
       type,
+      volet,
       notes: emptyToNull(formData.get("notes")),
       ownerId,
     },
@@ -382,6 +395,7 @@ export async function markNoResponse(entryId: string) {
         companyId: entry.companyId,
         contactId: entry.contactId,
         type: entry.type,
+        volet: entry.volet,
         date,
         ownerId: entry.ownerId,
         followUpNumber: nextNumber,
@@ -547,15 +561,51 @@ export async function createGoal(formData: FormData) {
   const period = String(formData.get("period")) as GoalPeriod;
   const metric = String(formData.get("metric") ?? "");
   const target = Math.floor(Number(formData.get("target")));
+  const volet = parseVolet(formData.get("volet"));
   if (!["WEEK", "MONTH"].includes(period) || !metric || !(target > 0)) {
     throw new Error("Objectif invalide");
   }
-  await prisma.goal.create({ data: { period, metric, target } });
+  await prisma.goal.create({ data: { period, metric, target, volet } });
   refreshAll();
 }
 
 export async function deleteGoal(goalId: string) {
   await prisma.goal.delete({ where: { id: goalId } });
+  refreshAll();
+}
+
+// ---------- Gestion : répartition des utilisateurs ----------
+
+export async function updateUserVolet(userId: string, formData: FormData) {
+  const raw = String(formData.get("volet") ?? "");
+  const volet = (VOLETS as string[]).includes(raw) ? (raw as Volet) : null;
+  await prisma.user.update({ where: { id: userId }, data: { volet } });
+  refreshAll();
+}
+
+// ---------- Produits (avancées produit Parcel) ----------
+
+export async function createProductTask(formData: FormData) {
+  const title = String(formData.get("title") ?? "").trim();
+  if (!title) throw new Error("Le titre est obligatoire");
+  await prisma.productTask.create({
+    data: {
+      title,
+      description: emptyToNull(formData.get("description")),
+      ownerId: emptyToNull(formData.get("ownerId")),
+    },
+  });
+  refreshAll();
+}
+
+export async function updateProductTaskStatus(taskId: string, status: ProductTaskStatus) {
+  if (!PRODUCT_TASK_STATUSES.includes(status)) throw new Error("Statut invalide");
+  await prisma.productTask.update({ where: { id: taskId }, data: { status } });
+  refreshAll();
+}
+
+export async function deleteProductTask(taskId: string) {
+  await prisma.productTask.delete({ where: { id: taskId } });
   refreshAll();
 }
 

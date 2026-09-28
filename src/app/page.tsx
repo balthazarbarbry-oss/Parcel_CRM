@@ -4,12 +4,15 @@ import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
 import { goalsWithProgress } from "@/lib/goals";
 import { GoalBars } from "@/components/GoalBars";
+import { VoletBadge } from "@/components/VoletBadge";
 import { currentUser } from "@/lib/currentUser";
 import {
   pipelineStatusLabels,
   pipelineStatusOrder,
   calendarEntryTypeLabels,
   hasTime,
+  voletOrder,
+  voletColors,
 } from "@/lib/labels";
 import type { PipelineStatus } from "@/generated/prisma";
 
@@ -61,7 +64,7 @@ export default async function Home() {
     prisma.calendarEntry.findMany({
       where: { status: "PLANNED", date: { gte: startOfToday() } },
       orderBy: { date: "asc" },
-      take: 8,
+      take: 24,
       include: { company: true, contact: true },
     }),
     goalsWithProgress("WEEK", now),
@@ -137,21 +140,31 @@ export default async function Home() {
               {format(weekly.start, "d MMM", { locale: fr })} – {format(weekly.end, "d MMM", { locale: fr })}
             </p>
           </div>
-          <Link href="/goals" className="text-sm text-slate-600 hover:text-slate-900">
+          <Link href="/gestion#objectifs" className="text-sm text-slate-600 hover:text-slate-900">
             Gérer les objectifs →
           </Link>
         </div>
-        {weekly.goals.length === 0 ? (
-          <p className="text-sm text-slate-500">
-            Aucun objectif défini.{" "}
-            <Link href="/goals" className="underline">
-              Ajoute tes objectifs hebdomadaires
-            </Link>
-            .
-          </p>
-        ) : (
-          <GoalBars goals={weekly.goals} />
-        )}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {voletOrder.map((v) => {
+            const goals = weekly.goals.filter((g) => g.volet === v);
+            return (
+              <div key={v} className={`rounded-md border p-4 ${voletColors[v].border}`}>
+                <VoletBadge volet={v} className="mb-3" />
+                {goals.length === 0 ? (
+                  <p className="text-xs text-slate-500">
+                    Aucun objectif.{" "}
+                    <Link href="/gestion#objectifs" className="underline">
+                      Ajoute-en un
+                    </Link>
+                    .
+                  </p>
+                ) : (
+                  <GoalBars goals={goals} />
+                )}
+              </div>
+            );
+          })}
+        </div>
       </section>
 
       <section className="rounded-lg border border-black/10 bg-white">
@@ -161,29 +174,46 @@ export default async function Home() {
             Voir le calendrier →
           </Link>
         </div>
-        {upcomingEntries.length === 0 ? (
-          <p className="px-5 py-6 text-sm text-slate-500">
+        <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-black/10">
+          {voletOrder.map((v) => {
+            const entries = upcomingEntries.filter((e) => e.volet === v);
+            return (
+              <div key={v} className="p-4 flex flex-col gap-3">
+                <VoletBadge volet={v} />
+                {entries.length === 0 ? (
+                  <p className="text-xs text-slate-500">Rien de planifié.</p>
+                ) : (
+                  <ul className="flex flex-col gap-2.5">
+                    {entries.map((entry) => (
+                      <li key={entry.id} className="flex flex-col gap-0.5 text-sm">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-xs text-slate-500 shrink-0">
+                            {format(entry.date, hasTime(entry.type) ? "dd/MM HH:mm" : "dd/MM")}
+                          </span>
+                          <span className="shrink-0 rounded-full bg-blue-50 text-blue-900 text-xs px-2 py-0.5 text-center">
+                            {calendarEntryTypeLabels[entry.type]}
+                          </span>
+                        </div>
+                        <Link href={`/companies/${entry.companyId}`} className="font-medium hover:underline">
+                          {entry.company.name}
+                        </Link>
+                        {entry.contact && <span className="text-xs text-slate-500">— {entry.contact.name}</span>}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        {upcomingEntries.length === 0 && (
+          <p className="px-5 py-6 text-sm text-slate-500 border-t border-black/10">
             Aucune action planifiée. Ajoute des créneaux depuis le{" "}
             <Link href="/calendar" className="underline">
               calendrier
             </Link>
             .
           </p>
-        ) : (
-          <ul className="divide-y divide-black/10">
-            {upcomingEntries.map((entry) => (
-              <li key={entry.id} className="px-5 py-3 flex items-center gap-4 text-sm">
-                <span className="w-28 shrink-0 text-slate-500">{format(entry.date, hasTime(entry.type) ? "dd/MM HH:mm" : "dd/MM")}</span>
-                <span className="w-20 shrink-0 rounded-full bg-blue-50 text-blue-900 text-xs px-2 py-1 text-center">
-                  {calendarEntryTypeLabels[entry.type]}
-                </span>
-                <Link href={`/companies/${entry.companyId}`} className="font-medium hover:underline">
-                  {entry.company.name}
-                </Link>
-                {entry.contact && <span className="text-slate-500">— {entry.contact.name}</span>}
-              </li>
-            ))}
-          </ul>
         )}
       </section>
     </div>
