@@ -4,9 +4,9 @@ import Link from "next/link";
 import { useOptimistic, useState, useTransition } from "react";
 import { updateCompanyStatus } from "@/app/actions";
 import {
-  pipelineStatusColors,
   pipelineStatusLabels,
   pipelineStatusOrder,
+  pipelineStatusSolid,
 } from "@/lib/labels";
 import type { PipelineStatus } from "@/generated/prisma";
 
@@ -40,9 +40,10 @@ export function KanbanBoard({
   }
 
   return (
-    <div className="flex gap-3 overflow-x-auto pb-4">
+    <div className="flex gap-4 overflow-x-auto pb-4">
       {pipelineStatusOrder.map((status) => {
         const cards = items.filter((c) => c.status === status);
+        const solid = pipelineStatusSolid[status];
         return (
           <div
             key={status}
@@ -52,15 +53,15 @@ export function KanbanBoard({
             }}
             onDragLeave={() => setDragOver(null)}
             onDrop={(e) => drop(status, e.dataTransfer.getData("text/plain"))}
-            className={`w-56 shrink-0 rounded-lg border p-3 flex flex-col gap-2 min-h-[240px] transition-colors ${
+            className={`w-72 shrink-0 rounded-lg border p-3 flex flex-col gap-2 min-h-[240px] transition-colors ${
               dragOver === status ? "bg-blue-50 border-blue-400" : "bg-slate-50 border-black/10"
             }`}
           >
-            <div className="flex items-center justify-between">
-              <span className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${pipelineStatusColors[status]}`}>
+            <div className="flex flex-col items-center gap-1 pb-2">
+              <span className={`inline-flex items-center justify-center rounded-full px-4 py-2 text-sm font-bold text-center shadow-sm ${solid.bg} ${solid.text}`}>
                 {pipelineStatusLabels[status]}
               </span>
-              <span className="text-xs text-slate-500">{totals[status] ?? 0}</span>
+              <span className="text-xs text-slate-500 font-medium">{totals[status] ?? 0} entreprise(s)</span>
             </div>
             {cards.map((card) => (
               <div
