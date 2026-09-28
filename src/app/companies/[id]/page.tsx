@@ -24,7 +24,10 @@ import { StatusSelect } from "@/components/StatusSelect";
 import { AssigneeSelect } from "@/components/AssigneeSelect";
 import { EmailComposer } from "@/components/EmailComposer";
 import { ConfirmButton } from "@/components/ConfirmButton";
+import { QuickLaunch } from "@/components/QuickLaunch";
 import { googleCalendarUrl } from "@/lib/gcal";
+import { currentUser } from "@/lib/currentUser";
+import { getGoogleAccount } from "@/lib/google";
 import {
   calendarEntryTypeLabels,
   hasTime,
@@ -47,7 +50,7 @@ export default async function CompanyDetailPage({
 }) {
   const { id } = await params;
 
-  const [company, templates, users] = await Promise.all([
+  const [company, templates, linkedinTemplates, callTemplates, users, user] = await Promise.all([
     prisma.company.findUnique({
       where: { id },
       include: {
@@ -62,10 +65,15 @@ export default async function CompanyDetailPage({
       },
     }),
     prisma.emailTemplate.findMany({ where: { channel: "EMAIL" }, orderBy: { name: "asc" } }),
+    prisma.emailTemplate.findMany({ where: { channel: "LINKEDIN" }, orderBy: { name: "asc" } }),
+    prisma.emailTemplate.findMany({ where: { channel: "CALL" }, orderBy: { name: "asc" } }),
     prisma.user.findMany({ orderBy: { createdAt: "asc" } }),
+    currentUser(),
   ]);
 
   if (!company) notFound();
+
+  const mailAccount = user ? await getGoogleAccount(user.uid, "MAIL") : null;
 
   const planned = company.calendarEntries.filter((e) => e.status === "PLANNED");
   const done = company.calendarEntries.filter((e) => e.status === "DONE").slice(-5).reverse();
@@ -123,6 +131,29 @@ export default async function CompanyDetailPage({
               Supprimer
             </ConfirmButton>
           </div>
+        </div>
+
+        <div className="mt-3">
+          <QuickLaunch
+            company={{
+              name: company.name,
+              companySector: company.sector,
+              companyCity: company.city,
+              companyScore: company.score,
+              companyWebsite: company.website,
+              companySize: company.size,
+              companyRevenue: company.revenue,
+              companyNotes: company.notes,
+            }}
+            companyLinkedin={company.linkedin}
+            contact={knownContact ? { name: knownContact.name, email: knownContact.email, phone: knownContact.phone } : null}
+            templates={{
+              EMAIL: templates.map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body })),
+              LINKEDIN: linkedinTemplates.map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body })),
+              CALL: callTemplates.map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body })),
+            }}
+            gmailAccountEmail={mailAccount?.email ?? null}
+          />
         </div>
 
         <div className="mt-4 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm flex items-center gap-3 flex-wrap">
@@ -348,7 +379,7 @@ export default async function CompanyDetailPage({
                 </select>
               )}
               <input type="date" name="date" required defaultValue={today} className={input} />
-              <input type="time" name="time" defaultValue="09:00" title="Heure (call de démo, visite)" className={input} />
+              <input type="time" name="time" defaultValue={format(new Date(), "HH:mm")} title="Heure (call de démo, visite)" className={input} />
               <input name="notes" placeholder="Notes" className={`${input} flex-1 min-w-[140px]`} />
               <button className={primaryBtn}>Planifier</button>
             </form>

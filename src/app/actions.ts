@@ -292,7 +292,7 @@ export async function deleteEmailTemplate(templateId: string) {
 // ---------- Calendrier ----------
 
 function combineDateTime(dateStr: string, timeStr: string) {
-  return new Date(`${dateStr}T${timeStr || "09:00"}`);
+  return new Date(`${dateStr}T${timeStr || format(new Date(), "HH:mm")}`);
 }
 
 export async function createCalendarEntry(formData: FormData) {
@@ -310,7 +310,7 @@ export async function createCalendarEntry(formData: FormData) {
     data: {
       companyId,
       contactId: emptyToNull(formData.get("contactId")) ?? undefined,
-      date: combineDateTime(dateStr, hasTime(type) ? String(formData.get("time") ?? "") : "09:00"),
+      date: combineDateTime(dateStr, hasTime(type) ? String(formData.get("time") ?? "") : ""),
       type,
       volet,
       notes: emptyToNull(formData.get("notes")),

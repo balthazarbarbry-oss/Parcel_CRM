@@ -38,7 +38,17 @@ function pickDefault(templates: TemplateData[], pattern: RegExp) {
   return templates.find((t) => pattern.test(t.name))?.id ?? templates[0]?.id ?? "";
 }
 
-function CompanyInfo({ entry }: { entry: EntryData }) {
+export type CompanyInfoData = {
+  companyWebsite: string | null;
+  companySector: string | null;
+  companyCity: string | null;
+  companyScore: number | null;
+  companySize: string | null;
+  companyRevenue: number | null;
+  companyNotes: string | null;
+};
+
+export function CompanyInfo({ entry }: { entry: CompanyInfoData }) {
   const hasTopLine = entry.companySector || entry.companyCity || entry.companyScore != null;
   const hasSubLine = entry.companyWebsite || entry.companySize || entry.companyRevenue != null;
   if (!hasTopLine && !hasSubLine && !entry.companyNotes) return null;

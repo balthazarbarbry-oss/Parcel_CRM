@@ -144,7 +144,7 @@ export default async function CalendarPage({
             <input type="date" name="date" required defaultValue={format(new Date(), "yyyy-MM-dd")} className={input} />
           </Field>
           <Field label="Heure (call de démo)">
-            <input type="time" name="time" defaultValue="09:00" className={input} />
+            <input type="time" name="time" defaultValue={format(new Date(), "HH:mm")} className={input} />
           </Field>
           <Field label="Type">
             <select name="type" className={input} defaultValue="DEMO">
