@@ -14,6 +14,13 @@ type EntryData = {
   companyId: string;
   companyName: string;
   companyLinkedin: string | null;
+  companyWebsite: string | null;
+  companySector: string | null;
+  companyCity: string | null;
+  companyScore: number | null;
+  companySize: string | null;
+  companyRevenue: number | null;
+  companyNotes: string | null;
   contactName: string | null;
   contactEmail: string | null;
   contactPhone: string | null;
@@ -29,6 +36,43 @@ const iconBtn =
 
 function pickDefault(templates: TemplateData[], pattern: RegExp) {
   return templates.find((t) => pattern.test(t.name))?.id ?? templates[0]?.id ?? "";
+}
+
+function CompanyInfo({ entry }: { entry: EntryData }) {
+  const hasTopLine = entry.companySector || entry.companyCity || entry.companyScore != null;
+  const hasSubLine = entry.companyWebsite || entry.companySize || entry.companyRevenue != null;
+  if (!hasTopLine && !hasSubLine && !entry.companyNotes) return null;
+
+  return (
+    <div className="text-center py-3 px-3 border-y border-black/10 bg-slate-50 rounded-md flex flex-col items-center gap-1.5">
+      {hasTopLine && (
+        <div className="flex items-center justify-center gap-2 flex-wrap text-sm text-slate-800">
+          {entry.companySector && <span className="font-semibold">{entry.companySector}</span>}
+          {entry.companyCity && <span className="text-slate-600">· {entry.companyCity}</span>}
+          {entry.companyScore != null && (
+            <span className="rounded-full bg-blue-100 text-blue-900 text-xs px-2 py-0.5 font-bold">Score {entry.companyScore}</span>
+          )}
+        </div>
+      )}
+      {hasSubLine && (
+        <div className="flex items-center justify-center gap-3 flex-wrap text-xs text-slate-600">
+          {entry.companyWebsite && (
+            <a
+              href={entry.companyWebsite}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-blue-800 hover:underline"
+            >
+              {entry.companyWebsite.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "")}
+            </a>
+          )}
+          {entry.companySize && <span>{entry.companySize}</span>}
+          {entry.companyRevenue != null && <span>{entry.companyRevenue.toLocaleString("fr-FR")} € CA</span>}
+        </div>
+      )}
+      {entry.companyNotes && <p className="text-xs text-slate-600 italic max-w-md">{entry.companyNotes}</p>}
+    </div>
+  );
 }
 
 function Wave({
@@ -154,6 +198,8 @@ function Wave({
                   )}
                 </div>
               </div>
+
+              <CompanyInfo entry={entry} />
 
               {type === "mail" && (
                 <div className="flex flex-col gap-1">
