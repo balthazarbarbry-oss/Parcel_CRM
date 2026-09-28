@@ -5,6 +5,8 @@ import type {
   CalendarEntryStatus,
   Volet,
   ProductTaskStatus,
+  AdminTaskCategory,
+  AdminTaskStatus,
 } from "@/generated/prisma";
 
 export const pipelineStatusLabels: Record<PipelineStatus, string> = {
@@ -112,3 +114,23 @@ export const productTaskStatusLabels: Record<ProductTaskStatus, string> = {
 };
 
 export const productTaskStatusOrder: ProductTaskStatus[] = ["BACKLOG", "IN_PROGRESS", "DONE"];
+
+export const adminTaskCategoryLabels: Record<AdminTaskCategory, string> = {
+  CRM: "CRM",
+  DOCS: "Docs",
+};
+
+export const adminTaskCategoryHints: Record<AdminTaskCategory, string> = {
+  CRM: "Tâches d'amélioration et de gestion du CRM.",
+  DOCS: "Documents à produire ou à référencer (juridique, pricing, etc.) — ajoute un lien une fois le document disponible.",
+};
+
+export const adminTaskCategoryOrder: AdminTaskCategory[] = ["CRM", "DOCS"];
+
+export const adminTaskStatusLabels: Record<AdminTaskStatus, string> = {
+  BACKLOG: "À faire",
+  IN_PROGRESS: "En cours",
+  DONE: "Fait",
+};
+
+export const adminTaskStatusOrder: AdminTaskStatus[] = ["BACKLOG", "IN_PROGRESS", "DONE"];

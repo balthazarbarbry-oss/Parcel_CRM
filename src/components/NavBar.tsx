@@ -8,6 +8,7 @@ const links = [
   { href: "/companies", label: "Entreprises" },
   { href: "/pipeline", label: "Pipeline" },
   { href: "/produits", label: "Produits" },
+  { href: "/admin", label: "Admin" },
   { href: "/calendar", label: "Calendrier" },
   { href: "/gestion", label: "Gestion" },
 ];

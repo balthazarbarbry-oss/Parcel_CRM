@@ -18,10 +18,14 @@ import type {
   CalendarEntryStatus,
   Volet,
   ProductTaskStatus,
+  AdminTaskCategory,
+  AdminTaskStatus,
 } from "@/generated/prisma";
 
 const VOLETS: Volet[] = ["SALES", "TECH", "ADMIN"];
 const PRODUCT_TASK_STATUSES: ProductTaskStatus[] = ["BACKLOG", "IN_PROGRESS", "DONE"];
+const ADMIN_TASK_CATEGORIES: AdminTaskCategory[] = ["CRM", "DOCS"];
+const ADMIN_TASK_STATUSES: AdminTaskStatus[] = ["BACKLOG", "IN_PROGRESS", "DONE"];
 
 function parseVolet(value: FormDataEntryValue | null): Volet {
   const raw = String(value ?? "SALES");
@@ -606,6 +610,49 @@ export async function updateProductTaskStatus(taskId: string, status: ProductTas
 
 export async function deleteProductTask(taskId: string) {
   await prisma.productTask.delete({ where: { id: taskId } });
+  refreshAll();
+}
+
+// ---------- Admin (CRM / Docs / Compta & Finance) ----------
+
+export async function createAdminTask(formData: FormData) {
+  const title = String(formData.get("title") ?? "").trim();
+  if (!title) throw new Error("Le titre est obligatoire");
+  const categoryRaw = String(formData.get("category") ?? "CRM");
+  const category = (ADMIN_TASK_CATEGORIES as string[]).includes(categoryRaw)
+    ? (categoryRaw as AdminTaskCategory)
+    : "CRM";
+
+  await prisma.adminTask.create({
+    data: {
+      category,
+      title,
+      description: emptyToNull(formData.get("description")),
+      link: emptyToNull(formData.get("link")),
+      ownerId: emptyToNull(formData.get("ownerId")),
+    },
+  });
+  refreshAll();
+}
+
+export async function updateAdminTaskStatus(taskId: string, status: AdminTaskStatus) {
+  if (!ADMIN_TASK_STATUSES.includes(status)) throw new Error("Statut invalide");
+  await prisma.adminTask.update({ where: { id: taskId }, data: { status } });
+  refreshAll();
+}
+
+export async function deleteAdminTask(taskId: string) {
+  await prisma.adminTask.delete({ where: { id: taskId } });
+  refreshAll();
+}
+
+export async function updatePnlUrl(formData: FormData) {
+  const url = String(formData.get("pnlUrl") ?? "").trim();
+  await prisma.setting.upsert({
+    where: { key: "pnl_url" },
+    update: { value: url },
+    create: { key: "pnl_url", value: url },
+  });
   refreshAll();
 }
 

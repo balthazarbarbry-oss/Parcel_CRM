@@ -64,6 +64,17 @@ enum ProductTaskStatus {
   DONE
 }
 
+enum AdminTaskCategory {
+  CRM
+  DOCS
+}
+
+enum AdminTaskStatus {
+  BACKLOG
+  IN_PROGRESS
+  DONE
+}
+
 model Company {
   id               String         @id @default(cuid())
   name             String
@@ -219,6 +230,22 @@ model ProductTask {
   @@index([status])
 }
 
+model AdminTask {
+  id          String            @id @default(cuid())
+  category    AdminTaskCategory
+  title       String
+  description String?
+  link        String?
+  status      AdminTaskStatus   @default(BACKLOG)
+  ownerId     String?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  owner User? @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+
+  @@index([category, status])
+}
+
 model SavedView {
   id        String   @id @default(cuid())
   name      String
@@ -263,4 +290,5 @@ model User {
   calendarEntries   CalendarEntry[]
   assignedCompanies Company[]       @relation("AssignedCompanies")
   productTasks      ProductTask[]
+  adminTasks        AdminTask[]
 }

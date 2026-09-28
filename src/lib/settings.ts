@@ -8,3 +8,8 @@ export async function getIcsToken() {
   await prisma.setting.create({ data: { key: "ics_token", value } });
   return value;
 }
+
+export async function getPnlUrl() {
+  const existing = await prisma.setting.findUnique({ where: { key: "pnl_url" } });
+  return existing?.value ?? null;
+}
