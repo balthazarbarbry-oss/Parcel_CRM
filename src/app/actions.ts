@@ -66,6 +66,9 @@ export async function updateCompany(companyId: string, formData: FormData) {
   if (!name) throw new Error("Le nom de l'entreprise est obligatoire");
 
   const revenueRaw = String(formData.get("revenue") ?? "").replace(/[\s\u202f\u00a0]/g, "").replace(",", ".");
+  const avgPriceRaw = String(formData.get("avgPrice") ?? "").replace(/[\s\u202f\u00a0]/g, "").replace(",", ".");
+  const productCountRaw = String(formData.get("productCount") ?? "").trim();
+  const monthlyVisitsRaw = String(formData.get("monthlyVisits") ?? "").trim();
   const scoreRaw = String(formData.get("score") ?? "").trim();
   const postalCode = emptyToNull(formData.get("postalCode"));
   const department = postalCode
@@ -86,6 +89,9 @@ export async function updateCompany(companyId: string, formData: FormData) {
       naf: emptyToNull(formData.get("naf")),
       revenue: revenueRaw && Number.isFinite(Number(revenueRaw)) ? Number(revenueRaw) : null,
       revenueYear: emptyToNull(formData.get("revenueYear")),
+      productCount: productCountRaw && Number.isFinite(Number(productCountRaw)) ? Math.round(Number(productCountRaw)) : null,
+      avgPrice: avgPriceRaw && Number.isFinite(Number(avgPriceRaw)) ? Number(avgPriceRaw) : null,
+      monthlyVisits: monthlyVisitsRaw && Number.isFinite(Number(monthlyVisitsRaw)) ? Math.round(Number(monthlyVisitsRaw)) : null,
       address: emptyToNull(formData.get("address")),
       postalCode,
       department,

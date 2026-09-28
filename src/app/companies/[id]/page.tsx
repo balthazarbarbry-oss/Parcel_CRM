@@ -171,6 +171,29 @@ export default async function CompanyDetailPage({
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 flex flex-col gap-6">
+          <Section title="Statistiques">
+            <div className="grid grid-cols-2 border border-black/10 rounded-lg overflow-hidden">
+              <StatCell
+                label="Produits"
+                value={company.productCount != null ? company.productCount.toLocaleString("fr-FR") : "—"}
+                className="border-r border-b border-black/10"
+              />
+              <StatCell
+                label="Prix moyen"
+                value={company.avgPrice != null ? `${Math.round(company.avgPrice).toLocaleString("fr-FR")} €` : "—"}
+                className="border-b border-black/10"
+              />
+              <StatCell label="CA" value={revenue ?? "—"} className="border-r border-b border-black/10" />
+              <StatCell
+                label="Visites / mois"
+                value={company.monthlyVisits != null ? `~${company.monthlyVisits.toLocaleString("fr-FR")}` : "—"}
+                className="border-b border-black/10"
+              />
+              <StatCell label="Effectif" value={company.size ?? "—"} className="border-r border-black/10" />
+              <StatCell label="Ville" value={company.city ? company.city.toUpperCase() : "—"} />
+            </div>
+          </Section>
+
           <Section title="Informations">
             <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 text-sm">
               <Info label="Raison sociale" value={company.legalName} />
@@ -206,6 +229,9 @@ export default async function CompanyDetailPage({
                 <input name="score" type="number" min={0} max={100} defaultValue={company.score ?? ""} placeholder="Score" className={input} />
                 <input name="revenue" defaultValue={company.revenue ?? ""} placeholder="CA (€)" className={input} />
                 <input name="revenueYear" defaultValue={company.revenueYear ?? ""} placeholder="Année du CA" className={input} />
+                <input name="productCount" type="number" min={0} defaultValue={company.productCount ?? ""} placeholder="Nombre de produits" className={input} />
+                <input name="avgPrice" defaultValue={company.avgPrice ?? ""} placeholder="Prix moyen (€)" className={input} />
+                <input name="monthlyVisits" type="number" min={0} defaultValue={company.monthlyVisits ?? ""} placeholder="Visites / mois" className={input} />
                 <input name="address" defaultValue={company.address ?? ""} placeholder="Adresse" className={`${input} sm:col-span-2`} />
                 <input name="postalCode" defaultValue={company.postalCode ?? ""} placeholder="Code postal" className={input} />
                 <input name="city" defaultValue={company.city ?? ""} placeholder="Ville" className={input} />
@@ -429,6 +455,15 @@ function Info({ label, value }: { label: string; value: React.ReactNode }) {
     <div className="flex flex-col">
       <dt className="text-xs text-slate-500">{label}</dt>
       <dd className="text-slate-800">{value}</dd>
+    </div>
+  );
+}
+
+function StatCell({ label, value, className = "" }: { label: string; value: React.ReactNode; className?: string }) {
+  return (
+    <div className={`px-4 py-3 ${className}`}>
+      <div className="text-lg font-bold text-slate-900">{value}</div>
+      <div className="text-xs text-slate-500">{label}</div>
     </div>
   );
 }

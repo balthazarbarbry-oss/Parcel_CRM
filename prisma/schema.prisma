@@ -65,6 +65,9 @@ model Company {
   naf              String?
   revenue          Float?
   revenueYear      String?
+  productCount     Int?
+  avgPrice         Float?
+  monthlyVisits    Int?
   address          String?
   postalCode       String?
   department       String?
