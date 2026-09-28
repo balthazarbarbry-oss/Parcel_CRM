@@ -8,6 +8,7 @@ import { sendMail } from "@/lib/mail";
 import { parseCsv } from "@/lib/csv";
 import { hasTime } from "@/lib/labels";
 import { disconnectGoogleAccount, pushEntry, removeEvent } from "@/lib/google";
+import { deleteProductTaskFile, isStorageConfigured, uploadProductTaskFile } from "@/lib/supabaseStorage";
 import { buildWhere, pickFilters, type BulkTarget } from "@/lib/companyFilters";
 import { currentUser } from "@/lib/currentUser";
 import { FOLLOW_UP_DELAYS } from "@/lib/followUps";
@@ -610,6 +611,26 @@ export async function updateProductTaskStatus(taskId: string, status: ProductTas
 
 export async function deleteProductTask(taskId: string) {
   await prisma.productTask.delete({ where: { id: taskId } });
+  refreshAll();
+}
+
+export async function uploadProductTaskAttachment(taskId: string, formData: FormData) {
+  if (!isStorageConfigured()) throw new Error("Le stockage de fichiers n'est pas configuré (SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY manquants).");
+  const file = formData.get("file");
+  if (!(file instanceof File) || file.size === 0) throw new Error("Choisis un fichier");
+
+  const { url, path } = await uploadProductTaskFile(taskId, file);
+  await prisma.productTaskAttachment.create({
+    data: { productTaskId: taskId, url, path, name: file.name, contentType: file.type || null },
+  });
+  refreshAll();
+}
+
+export async function deleteProductTaskAttachment(attachmentId: string) {
+  const attachment = await prisma.productTaskAttachment.findUnique({ where: { id: attachmentId } });
+  if (!attachment) return;
+  await prisma.productTaskAttachment.delete({ where: { id: attachmentId } });
+  await deleteProductTaskFile(attachment.path);
   refreshAll();
 }
 

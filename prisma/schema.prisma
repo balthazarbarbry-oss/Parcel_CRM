@@ -225,9 +225,24 @@ model ProductTask {
   createdAt   DateTime          @default(now())
   updatedAt   DateTime          @updatedAt
 
-  owner User? @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  owner       User?                    @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  attachments ProductTaskAttachment[]
 
   @@index([status])
+}
+
+model ProductTaskAttachment {
+  id            String   @id @default(cuid())
+  productTaskId String
+  url           String
+  path          String
+  name          String
+  contentType   String?
+  createdAt     DateTime @default(now())
+
+  productTask ProductTask @relation(fields: [productTaskId], references: [id], onDelete: Cascade)
+
+  @@index([productTaskId])
 }
 
 model AdminTask {

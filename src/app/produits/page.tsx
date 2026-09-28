@@ -2,11 +2,13 @@ import Link from "next/link";
 import { addMonths, addWeeks, format, subMonths, subWeeks } from "date-fns";
 import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
-import { createProductTask, deleteProductTask, createGoal, deleteGoal } from "@/app/actions";
+import { createProductTask, deleteProductTask, createGoal, deleteGoal, deleteProductTaskAttachment } from "@/app/actions";
 import { productTaskStatusLabels, productTaskStatusOrder } from "@/lib/labels";
 import { ProductStatusSelect } from "@/components/ProductStatusSelect";
+import { AttachmentUploadForm } from "@/components/AttachmentUploadForm";
 import { goalsWithProgress, metricOptions } from "@/lib/goals";
 import { GoalBars } from "@/components/GoalBars";
+import { isStorageConfigured } from "@/lib/supabaseStorage";
 
 export const dynamic = "force-dynamic";
 
@@ -24,7 +26,10 @@ export default async function ProduitsPage({
   const anchor = Number.isNaN(parsedDate.getTime()) ? new Date() : parsedDate;
 
   const [tasks, users, { start, end, goals }] = await Promise.all([
-    prisma.productTask.findMany({ orderBy: { createdAt: "desc" }, include: { owner: { select: { displayName: true } } } }),
+    prisma.productTask.findMany({
+      orderBy: { createdAt: "desc" },
+      include: { owner: { select: { displayName: true } }, attachments: { orderBy: { createdAt: "asc" } } },
+    }),
     prisma.user.findMany({ orderBy: { createdAt: "asc" } }),
     goalsWithProgress(period, anchor, "TECH"),
   ]);
@@ -135,6 +140,37 @@ export default async function ProduitsPage({
                     </form>
                   </div>
                   {t.description && <p className="text-slate-600 whitespace-pre-wrap">{t.description}</p>}
+
+                  {t.attachments.length > 0 && (
+                    <div className="flex flex-wrap gap-2">
+                      {t.attachments.map((a) => (
+                        <div key={a.id} className="relative group">
+                          {a.contentType?.startsWith("image/") ? (
+                            <a href={a.url} target="_blank" rel="noopener noreferrer">
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img src={a.url} alt={a.name} className="h-14 w-14 object-cover rounded-md border border-black/10" />
+                            </a>
+                          ) : (
+                            <a
+                              href={a.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="flex h-14 w-14 items-center justify-center rounded-md border border-black/10 bg-slate-50 text-[10px] text-center px-1 text-slate-600 hover:bg-slate-100"
+                              title={a.name}
+                            >
+                              📄 {a.name.length > 10 ? `${a.name.slice(0, 9)}…` : a.name}
+                            </a>
+                          )}
+                          <form action={deleteProductTaskAttachment.bind(null, a.id)} className="absolute -top-1.5 -right-1.5">
+                            <button className="h-4 w-4 rounded-full bg-red-500 text-white text-[10px] leading-none flex items-center justify-center hover:bg-red-600" title="Supprimer">✕</button>
+                          </form>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {isStorageConfigured() && <AttachmentUploadForm taskId={t.id} />}
+
                   <div className="flex items-center justify-between gap-2">
                     {t.owner ? (
                       <span className="text-xs text-slate-500">{t.owner.displayName}</span>
