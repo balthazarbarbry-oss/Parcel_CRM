@@ -2,7 +2,7 @@
 
 import { useTransition } from "react";
 import { updateCompanyStatus } from "@/app/actions";
-import { pipelineStatusLabels, pipelineStatusOrder } from "@/lib/labels";
+import { pipelineStatusLabels, pipelineStatusOrder, pipelineStatusSolid } from "@/lib/labels";
 import type { PipelineStatus } from "@/generated/prisma";
 
 export function StatusSelect({
@@ -13,6 +13,7 @@ export function StatusSelect({
   status: PipelineStatus;
 }) {
   const [isPending, startTransition] = useTransition();
+  const colors = pipelineStatusSolid[status];
 
   return (
     <select
@@ -24,10 +25,10 @@ export function StatusSelect({
           updateCompanyStatus(companyId, next);
         });
       }}
-      className="border border-black/15 rounded-md px-3 py-1.5 text-sm bg-white disabled:opacity-60"
+      className={`rounded-full px-4 py-1.5 text-sm font-semibold border-none disabled:opacity-60 cursor-pointer ${colors.bg} ${colors.text}`}
     >
       {pipelineStatusOrder.map((s) => (
-        <option key={s} value={s}>
+        <option key={s} value={s} className="bg-white text-slate-900">
           {pipelineStatusLabels[s]}
         </option>
       ))}

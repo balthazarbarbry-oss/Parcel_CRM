@@ -29,6 +29,19 @@ export const pipelineStatusOrder: PipelineStatus[] = [
   "LOST",
 ];
 
+/** Couleurs vives (pastille bien visible), reprenant le code couleur du pipeline (rouge/violet/bleu/sky/jaune/vert…). */
+export const pipelineStatusSolid: Record<PipelineStatus, { bg: string; text: string }> = {
+  TO_CONTACT: { bg: "bg-red-500", text: "text-white" },
+  TO_CALL: { bg: "bg-violet-500", text: "text-white" },
+  DEMO_SCHEDULED: { bg: "bg-blue-600", text: "text-white" },
+  PROPOSAL_TO_SEND: { bg: "bg-sky-500", text: "text-white" },
+  NEGOTIATION_CALL: { bg: "bg-yellow-400", text: "text-slate-900" },
+  WON: { bg: "bg-emerald-500", text: "text-white" },
+  DEPLOYMENT: { bg: "bg-teal-500", text: "text-white" },
+  ON_HOLD: { bg: "bg-orange-500", text: "text-white" },
+  LOST: { bg: "bg-slate-500", text: "text-white" },
+};
+
 export const pipelineStatusColors: Record<PipelineStatus, string> = {
   TO_CONTACT: "bg-slate-100 text-slate-700 border-slate-300",
   TO_CALL: "bg-blue-50 text-blue-700 border-blue-300",
