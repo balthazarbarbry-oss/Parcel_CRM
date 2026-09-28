@@ -37,12 +37,12 @@ export async function NavBar() {
           <img src="/logo-white.png" alt="Logo" className="h-10 w-auto" />
           <span className="font-semibold tracking-tight text-2xl">CRM</span>
         </Link>
-        <nav className="flex gap-x-[clamp(12px,calc(12px_+_(100vw_-_1024px)_*_0.116),44px)] gap-y-2 text-[15px] flex-wrap items-center justify-center">
+        <nav className="flex gap-1.5 text-sm flex-wrap items-center justify-center">
           {links.map((link) => (
             <Link
               key={link.href}
               href={link.href}
-              className="text-blue-100 hover:text-white transition-colors whitespace-nowrap"
+              className="rounded-md bg-white text-blue-950 font-medium px-3 py-1.5 hover:bg-blue-50 transition-colors whitespace-nowrap"
             >
               {link.label}
             </Link>

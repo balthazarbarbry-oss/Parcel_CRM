@@ -21,6 +21,9 @@ type EntryData = {
   companySize: string | null;
   companyRevenue: number | null;
   companyNotes: string | null;
+  companyProductCount: number | null;
+  companyAvgPrice: number | null;
+  companyMonthlyVisits: number | null;
   contactName: string | null;
   contactEmail: string | null;
   contactPhone: string | null;
@@ -81,6 +84,15 @@ export function CompanyInfo({ entry }: { entry: CompanyInfoData }) {
         </div>
       )}
       {entry.companyNotes && <p className="text-xs text-slate-600 italic max-w-md">{entry.companyNotes}</p>}
+    </div>
+  );
+}
+
+function StatChip({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-md border border-violet-200 bg-white px-3 py-1.5 text-center">
+      <div className="text-sm font-bold text-slate-900">{value}</div>
+      <div className="text-[10px] text-slate-500">{label}</div>
     </div>
   );
 }
@@ -276,18 +288,46 @@ function Wave({
               )}
 
               {type === "call" && (
-                <div className="flex flex-col gap-1">
-                  <p className="text-slate-600">
-                    Numéro :{" "}
-                    {entry.contactPhone ? (
-                      <a className="text-blue-800 hover:underline" href={`tel:${entry.contactPhone.replace(/\s/g, "")}`}>
-                        {entry.contactPhone}
-                      </a>
-                    ) : (
-                      <span className="text-red-600">non renseigné</span>
-                    )}
-                  </p>
-                  {template && <p className="text-slate-700 whitespace-pre-wrap border-t border-black/10 pt-2 mt-1">{body}</p>}
+                <div className="flex flex-col gap-3">
+                  {entry.contactPhone ? (
+                    <a
+                      href={`tel:${entry.contactPhone.replace(/\s/g, "")}`}
+                      className="self-start inline-flex items-center gap-2 rounded-lg bg-violet-600 text-white text-lg font-bold px-4 py-2.5 hover:bg-violet-700 transition-colors"
+                    >
+                      ☎ {entry.contactPhone}
+                    </a>
+                  ) : (
+                    <span className="text-red-600 font-medium">Numéro non renseigné</span>
+                  )}
+
+                  {(entry.companyScore != null ||
+                    entry.companyRevenue != null ||
+                    entry.companySize ||
+                    entry.companyMonthlyVisits != null ||
+                    entry.companyProductCount != null ||
+                    entry.companyAvgPrice != null) && (
+                    <div className="flex flex-wrap gap-2">
+                      {entry.companyScore != null && <StatChip label="Score" value={String(entry.companyScore)} />}
+                      {entry.companyRevenue != null && <StatChip label="CA" value={`${entry.companyRevenue.toLocaleString("fr-FR")} €`} />}
+                      {entry.companySize && <StatChip label="Effectif" value={entry.companySize} />}
+                      {entry.companyMonthlyVisits != null && (
+                        <StatChip label="Visites/mois" value={`~${entry.companyMonthlyVisits.toLocaleString("fr-FR")}`} />
+                      )}
+                      {entry.companyProductCount != null && (
+                        <StatChip label="Produits" value={entry.companyProductCount.toLocaleString("fr-FR")} />
+                      )}
+                      {entry.companyAvgPrice != null && (
+                        <StatChip label="Prix moyen" value={`${Math.round(entry.companyAvgPrice).toLocaleString("fr-FR")} €`} />
+                      )}
+                    </div>
+                  )}
+
+                  {template && (
+                    <div className="rounded-lg border-2 border-violet-200 bg-violet-50 p-4">
+                      <p className="text-[11px] font-bold text-violet-700 uppercase tracking-wide mb-1.5">Pitch</p>
+                      <p className="text-slate-800 whitespace-pre-wrap leading-relaxed">{body}</p>
+                    </div>
+                  )}
                 </div>
               )}
 
