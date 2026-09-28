@@ -1,0 +1,232 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum PipelineStatus {
+  TO_CONTACT
+  TO_CALL
+  DEMO_SCHEDULED
+  PROPOSAL_TO_SEND
+  NEGOTIATION_CALL
+  WON
+  DEPLOYMENT
+  ON_HOLD
+  LOST
+}
+
+enum GoalPeriod {
+  WEEK
+  MONTH
+}
+
+enum InteractionType {
+  NOTE
+  CALL
+  EMAIL
+  MEETING
+}
+
+enum CalendarEntryType {
+  DEMO
+  CALL
+  EMAIL
+  LINKEDIN
+  VISIT
+  FOLLOW_UP
+  OTHER
+}
+
+enum CalendarEntryStatus {
+  PLANNED
+  DONE
+  CANCELLED
+}
+
+model Company {
+  id               String         @id @default(cuid())
+  name             String
+  website          String?
+  sector           String?
+  size             String?
+  city             String?
+  score            Int?
+  legalName        String?
+  siren            String?
+  naf              String?
+  revenue          Float?
+  revenueYear      String?
+  address          String?
+  postalCode       String?
+  department       String?
+  linkedin         String?
+  instagram        String?
+  facebook         String?
+  notes            String?
+  status           PipelineStatus @default(TO_CONTACT)
+  firstContactDate DateTime?
+  assignedToId     String?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  assignedTo      User?           @relation("AssignedCompanies", fields: [assignedToId], references: [id], onDelete: SetNull)
+  contacts        Contact[]
+  interactions    Interaction[]
+  calendarEntries CalendarEntry[]
+  statusChanges   StatusChange[]
+
+  @@index([status, score])
+  @@index([score])
+  @@index([department])
+  @@index([sector])
+  @@index([siren])
+  @@index([assignedToId])
+}
+
+model Contact {
+  id        String   @id @default(cuid())
+  name      String
+  email     String?
+  phone     String?
+  role      String?
+  isPrimary Boolean  @default(false)
+  companyId String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  company         Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  interactions    Interaction[]
+  calendarEntries CalendarEntry[]
+  @@index([companyId, isPrimary])
+  @@index([email])
+}
+
+model Interaction {
+  id        String          @id @default(cuid())
+  type      InteractionType
+  subject   String?
+  content   String
+  authorName String?
+  date      DateTime        @default(now())
+  companyId String
+  contactId String?
+  createdAt DateTime        @default(now())
+
+  company Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  contact Contact? @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  @@index([companyId])
+}
+
+model CalendarEntry {
+  id        String              @id @default(cuid())
+  date      DateTime
+  type      CalendarEntryType   @default(CALL)
+  status    CalendarEntryStatus @default(PLANNED)
+  notes     String?
+  googleEventId String?
+  completedAt DateTime?
+  followUpNumber Int            @default(0)
+  parentId  String?
+  companyId String
+  contactId String?
+  ownerId   String?
+  createdAt DateTime            @default(now())
+  updatedAt DateTime            @updatedAt
+
+  company   Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  contact   Contact?       @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  owner     User?          @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  parent    CalendarEntry? @relation("FollowUpChain", fields: [parentId], references: [id], onDelete: SetNull)
+  followUps CalendarEntry[] @relation("FollowUpChain")
+  @@index([companyId])
+  @@index([date, status])
+  @@index([ownerId])
+  @@index([parentId])
+}
+
+enum TemplateChannel {
+  EMAIL
+  LINKEDIN
+  CALL
+}
+
+model EmailTemplate {
+  id        String   @id @default(cuid())
+  name      String
+  channel   TemplateChannel @default(EMAIL)
+  subject   String
+  body      String
+  createdAt DateTime @default(now())
+}
+
+model StatusChange {
+  id        String         @id @default(cuid())
+  companyId String
+  status    PipelineStatus
+  createdAt DateTime       @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  @@index([companyId])
+  @@index([status, createdAt])
+}
+
+model Goal {
+  id        String     @id @default(cuid())
+  period    GoalPeriod
+  metric    String
+  target    Int
+  createdAt DateTime   @default(now())
+}
+
+model SavedView {
+  id        String   @id @default(cuid())
+  name      String
+  query     String
+  createdAt DateTime @default(now())
+}
+
+enum GoogleAccountPurpose {
+  CALENDAR
+  MAIL
+}
+
+model GoogleAccount {
+  id           String               @id @default(cuid())
+  userId       String
+  purpose      GoogleAccountPurpose @default(CALENDAR)
+  email        String?
+  refreshToken String
+  accessToken  String?
+  expiresAt    DateTime?
+  connectedAt  DateTime             @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, purpose])
+}
+
+model Setting {
+  key   String @id
+  value String
+}
+
+model User {
+  id           String   @id @default(cuid())
+  name         String   @unique
+  displayName  String
+  passwordHash String
+  createdAt    DateTime @default(now())
+
+  googleAccounts    GoogleAccount[]
+  calendarEntries   CalendarEntry[]
+  assignedCompanies Company[]       @relation("AssignedCompanies")
+}

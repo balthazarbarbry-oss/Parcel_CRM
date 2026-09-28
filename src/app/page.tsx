@@ -1,0 +1,197 @@
+import Link from "next/link";
+import { format } from "date-fns";
+import { fr } from "date-fns/locale";
+import { prisma } from "@/lib/prisma";
+import { goalsWithProgress } from "@/lib/goals";
+import { GoalBars } from "@/components/GoalBars";
+import { currentUser } from "@/lib/currentUser";
+import {
+  pipelineStatusLabels,
+  pipelineStatusOrder,
+  calendarEntryTypeLabels,
+  hasTime,
+} from "@/lib/labels";
+import type { PipelineStatus } from "@/generated/prisma";
+
+export const dynamic = "force-dynamic";
+
+const mainSteps = pipelineStatusOrder.slice(0, 7);
+
+const circleColors: Partial<Record<PipelineStatus, string>> = {
+  TO_CONTACT: "bg-red-100 border-red-300 text-red-700",
+  TO_CALL: "bg-violet-100 border-violet-300 text-violet-700",
+  DEMO_SCHEDULED: "bg-blue-200 border-blue-800 text-blue-900",
+  PROPOSAL_TO_SEND: "bg-sky-100 border-sky-300 text-sky-700",
+  NEGOTIATION_CALL: "bg-yellow-100 border-yellow-400 text-yellow-800",
+  WON: "bg-emerald-100 border-emerald-300 text-emerald-700",
+};
+
+const leftTiles: { status: PipelineStatus; label: string; className: string }[] = [
+  { status: "TO_CONTACT", label: "À contacter", className: "bg-red-500 text-white hover:bg-red-600" },
+  { status: "TO_CALL", label: "À appeler", className: "bg-violet-500 text-white hover:bg-violet-600" },
+  { status: "PROPOSAL_TO_SEND", label: "Proposition", className: "bg-sky-400 text-white hover:bg-sky-500" },
+];
+
+function Tile({
+  href,
+  count,
+  label,
+  className,
+}: {
+  href: string;
+  count: number;
+  label: string;
+  className: string;
+}) {
+  return (
+    <Link
+      href={href}
+      className={`h-24 w-full rounded-lg flex flex-col items-center justify-center gap-1 text-center px-1 transition-colors ${className}`}
+    >
+      <span className="text-2xl font-semibold leading-none">{count}</span>
+      <span className="text-xs font-medium leading-tight">{label}</span>
+    </Link>
+  );
+}
+
+export default async function Home() {
+  const now = new Date();
+  const [companies, upcomingEntries, weekly, user] = await Promise.all([
+    prisma.company.findMany({ select: { status: true, assignedToId: true } }),
+    prisma.calendarEntry.findMany({
+      where: { status: "PLANNED", date: { gte: startOfToday() } },
+      orderBy: { date: "asc" },
+      take: 8,
+      include: { company: true, contact: true },
+    }),
+    goalsWithProgress("WEEK", now),
+    currentUser(),
+  ]);
+
+  const count = (s: PipelineStatus) => companies.filter((c) => c.status === s).length;
+  const myToContact = companies.filter((c) => c.status === "TO_CONTACT" && c.assignedToId === user?.uid).length;
+  const displayCount = (s: PipelineStatus) => (s === "TO_CONTACT" ? myToContact : count(s));
+  const hrefFor = (s: PipelineStatus) =>
+    s === "TO_CONTACT" && user ? `/companies?status=${s}&assignedTo=${user.uid}` : `/companies?status=${s}`;
+
+  return (
+    <div className="flex flex-col gap-8">
+      <div className="flex items-center justify-between">
+        <h1 className="text-2xl font-semibold tracking-tight">Tableau de bord</h1>
+        <Link
+          href="/companies/new"
+          className="rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900 transition-colors"
+        >
+          + Nouvelle entreprise
+        </Link>
+      </div>
+
+      <section className="rounded-lg border border-black/10 bg-white p-5">
+        <h2 className="font-medium mb-4">Parcours de prospection</h2>
+        <div className="flex flex-col gap-6">
+          <div className="grid grid-cols-3 gap-3">
+            {leftTiles.map((t) => (
+              <Tile
+                key={t.status}
+                href={hrefFor(t.status)}
+                count={displayCount(t.status)}
+                className={t.className}
+                label={t.status === "TO_CONTACT" ? `${t.label} (moi)` : t.label}
+              />
+            ))}
+          </div>
+
+          <div className="flex-1 overflow-x-auto pb-2">
+            <ol className="flex items-start min-w-[760px]">
+              {mainSteps.map((status, i) => (
+                <li key={status} className="flex-1 flex flex-col items-center relative">
+                  {i > 0 && <span className="absolute top-7 right-1/2 w-full h-0.5 bg-blue-200 -z-0" />}
+                  <Link
+                    href={hrefFor(status)}
+                    className="relative z-10 flex flex-col items-center gap-2 group"
+                  >
+                    <span
+                      className={`h-14 w-14 rounded-full flex items-center justify-center text-lg font-semibold border-2 transition-colors ${
+                        circleColors[status] ?? "bg-white border-blue-200 text-slate-500"
+                      } ${displayCount(status) === 0 ? "opacity-60" : ""} group-hover:border-blue-700`}
+                    >
+                      {displayCount(status)}
+                    </span>
+                    <span className="text-sm text-center font-medium text-slate-700 max-w-[120px] leading-tight">
+                      {status === "TO_CONTACT" ? `${pipelineStatusLabels[status]} (moi)` : pipelineStatusLabels[status]}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ol>
+          </div>
+
+        </div>
+      </section>
+
+      <section className="rounded-lg border border-black/10 bg-white p-5">
+        <div className="flex items-center justify-between mb-4">
+          <div>
+            <h2 className="font-medium">Objectifs de la semaine</h2>
+            <p className="text-xs text-slate-500">
+              {format(weekly.start, "d MMM", { locale: fr })} – {format(weekly.end, "d MMM", { locale: fr })}
+            </p>
+          </div>
+          <Link href="/goals" className="text-sm text-slate-600 hover:text-slate-900">
+            Gérer les objectifs →
+          </Link>
+        </div>
+        {weekly.goals.length === 0 ? (
+          <p className="text-sm text-slate-500">
+            Aucun objectif défini.{" "}
+            <Link href="/goals" className="underline">
+              Ajoute tes objectifs hebdomadaires
+            </Link>
+            .
+          </p>
+        ) : (
+          <GoalBars goals={weekly.goals} />
+        )}
+      </section>
+
+      <section className="rounded-lg border border-black/10 bg-white">
+        <div className="px-5 py-4 border-b border-black/10 flex items-center justify-between">
+          <h2 className="font-medium">Prochaines actions de prospection</h2>
+          <Link href="/calendar" className="text-sm text-slate-600 hover:text-slate-900">
+            Voir le calendrier →
+          </Link>
+        </div>
+        {upcomingEntries.length === 0 ? (
+          <p className="px-5 py-6 text-sm text-slate-500">
+            Aucune action planifiée. Ajoute des créneaux depuis le{" "}
+            <Link href="/calendar" className="underline">
+              calendrier
+            </Link>
+            .
+          </p>
+        ) : (
+          <ul className="divide-y divide-black/10">
+            {upcomingEntries.map((entry) => (
+              <li key={entry.id} className="px-5 py-3 flex items-center gap-4 text-sm">
+                <span className="w-28 shrink-0 text-slate-500">{format(entry.date, hasTime(entry.type) ? "dd/MM HH:mm" : "dd/MM")}</span>
+                <span className="w-20 shrink-0 rounded-full bg-blue-50 text-blue-900 text-xs px-2 py-1 text-center">
+                  {calendarEntryTypeLabels[entry.type]}
+                </span>
+                <Link href={`/companies/${entry.companyId}`} className="font-medium hover:underline">
+                  {entry.company.name}
+                </Link>
+                {entry.contact && <span className="text-slate-500">— {entry.contact.name}</span>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function startOfToday() {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  return d;
+}

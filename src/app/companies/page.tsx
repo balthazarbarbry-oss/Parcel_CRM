@@ -1,0 +1,315 @@
+import Link from "next/link";
+import { prisma } from "@/lib/prisma";
+import { deleteView, importCompaniesCsv, saveView, splitToContact } from "@/app/actions";
+import { CompaniesTable, type Column } from "@/components/CompaniesTable";
+import { ConfirmButton } from "@/components/ConfirmButton";
+import { pipelineStatusLabels, pipelineStatusOrder } from "@/lib/labels";
+import {
+  FILTER_KEYS,
+  PAGE_SIZES,
+  SORTS,
+  buildWhere,
+  filtersToQuery,
+  pickFilters,
+  type SortKey,
+} from "@/lib/companyFilters";
+
+export const dynamic = "force-dynamic";
+
+const input = "border border-black/15 rounded-md px-3 py-2 text-sm bg-white";
+const DEFAULT_DIR: Record<SortKey, "asc" | "desc"> = {
+  name: "asc", sector: "asc", city: "asc", dept: "asc", score: "desc", revenue: "desc", status: "asc", updated: "desc",
+};
+
+export default async function CompaniesPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | undefined>>;
+}) {
+  const sp = await searchParams;
+  const filters = pickFilters(sp);
+  const sortKey: SortKey = sp.sort && sp.sort in SORTS ? (sp.sort as SortKey) : "score";
+  const dir: "asc" | "desc" = sp.dir === "asc" || sp.dir === "desc" ? sp.dir : DEFAULT_DIR[sortKey];
+  const size = PAGE_SIZES.includes(Number(sp.size)) ? Number(sp.size) : 50;
+  const where = buildWhere(filters);
+  const filterQuery = filtersToQuery(filters);
+
+  const [total, sectors, depts, views, users, toContactStats] = await Promise.all([
+    prisma.company.count({ where }),
+    prisma.company.groupBy({ by: ["sector"], _count: true, where: { sector: { not: null } }, orderBy: { sector: "asc" } }),
+    prisma.company.groupBy({ by: ["department"], where: { department: { not: null } }, orderBy: { department: "asc" } }),
+    prisma.savedView.findMany({ orderBy: { createdAt: "asc" } }),
+    prisma.user.findMany({ orderBy: { createdAt: "asc" } }),
+    prisma.company.groupBy({ by: ["assignedToId"], where: { status: "TO_CONTACT" }, _count: true }),
+  ]);
+
+  const pageCount = Math.max(1, Math.ceil(total / size));
+  const page = Math.min(pageCount, Math.max(1, Math.floor(Number(sp.page)) || 1));
+
+  const pageRows = await prisma.company.findMany({
+    where,
+    orderBy: [{ [SORTS[sortKey]]: dir }, { name: "asc" }],
+    skip: (page - 1) * size,
+    take: size,
+    include: {
+      contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }], take: 1 },
+      _count: { select: { contacts: true } },
+      assignedTo: { select: { displayName: true } },
+    },
+  });
+
+  const link = (extra: Record<string, string | undefined>) => {
+    const q = filtersToQuery(filters, {
+      sort: sortKey === "score" && dir === "desc" ? undefined : sortKey,
+      dir: dir === DEFAULT_DIR[sortKey] ? undefined : dir,
+      size: size === 50 ? undefined : String(size),
+      ...extra,
+    });
+    return `/companies${q ? `?${q}` : ""}`;
+  };
+
+  const sortLink = (key: SortKey) => {
+    const active = key === sortKey;
+    const nextDir = active ? (dir === "asc" ? "desc" : "asc") : DEFAULT_DIR[key];
+    const q = filtersToQuery(filters, {
+      sort: key,
+      dir: nextDir === DEFAULT_DIR[key] ? undefined : nextDir,
+      size: size === 50 ? undefined : String(size),
+    });
+    return `/companies?${q}`;
+  };
+
+  const columns: Column[] = (
+    [
+      ["name", "Entreprise"],
+      ["sector", "Secteur"],
+      ["city", "Ville"],
+      ["dept", "Dép."],
+      ["score", "Score"],
+      ["revenue", "CA"],
+      ["status", "Statut"],
+    ] as [SortKey, string][]
+  ).map(([key, label]) => ({
+    key,
+    label,
+    href: sortLink(key),
+    arrow: key === sortKey ? (dir === "asc" ? "▲" : "▼") : "",
+  }));
+
+  const hasFilters = Object.keys(filters).length > 0;
+  const viewQuery = filtersToQuery(filters, {
+    sort: sortKey === "score" && dir === "desc" ? undefined : sortKey,
+    dir: dir === DEFAULT_DIR[sortKey] ? undefined : dir,
+  });
+
+  const rows = pageRows.map((c) => ({
+    id: c.id,
+    name: c.name,
+    sector: c.sector,
+    city: c.city,
+    department: c.department,
+    score: c.score,
+    revenue: c.revenue,
+    status: c.status,
+    contactName: c.contacts[0]?.name ?? null,
+    contactRole: c.contacts[0]?.role ?? null,
+    contactCount: c._count.contacts,
+    assignedToName: c.assignedTo?.displayName ?? null,
+  }));
+
+  const toContactByUser = new Map(toContactStats.map((s) => [s.assignedToId, s._count]));
+  const toContactUnassigned = toContactByUser.get(null) ?? 0;
+  const toContactTotal = toContactStats.reduce((sum, s) => sum + s._count, 0);
+
+  return (
+    <div className="flex flex-col gap-5">
+      <div className="flex items-center justify-between flex-wrap gap-3">
+        <h1 className="text-2xl font-semibold tracking-tight">Entreprises</h1>
+        <div className="flex items-center gap-2 text-sm">
+          <Link href="/companies/duplicates" className="rounded-md border border-black/15 px-4 py-2 hover:bg-slate-50">
+            Doublons
+          </Link>
+          <a href="/api/export" className="rounded-md border border-black/15 px-4 py-2 hover:bg-slate-50">
+            Exporter CSV
+          </a>
+          <Link href="/companies/new" className="rounded-md bg-blue-950 text-white px-4 py-2 hover:bg-blue-900 transition-colors">
+            + Nouvelle entreprise
+          </Link>
+        </div>
+      </div>
+
+      {(views.length > 0 || hasFilters) && (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-slate-500">Vues :</span>
+          {views.map((v) => (
+            <span key={v.id} className="inline-flex items-center rounded-full border border-black/15 bg-white overflow-hidden">
+              <Link href={`/companies${v.query ? `?${v.query}` : ""}`} className="px-3 py-1 hover:bg-slate-50">
+                {v.name}
+              </Link>
+              <ConfirmButton
+                action={deleteView.bind(null, v.id)}
+                message={`Supprimer la vue « ${v.name} » ?`}
+                className="px-2 py-1 text-slate-400 hover:text-red-600 border-l border-black/10"
+              >
+                ×
+              </ConfirmButton>
+            </span>
+          ))}
+          {hasFilters && (
+            <form action={saveView} className="inline-flex items-center gap-2">
+              <input type="hidden" name="query" value={viewQuery} />
+              <input name="name" required placeholder="Nom de la vue" className={`${input} py-1`} />
+              <button className="rounded-md border border-black/15 px-3 py-1 hover:bg-slate-50">Enregistrer cette vue</button>
+            </form>
+          )}
+        </div>
+      )}
+
+      <form action="/companies" className="rounded-lg border border-black/10 bg-white p-4 flex flex-col gap-3">
+        {sortKey !== "score" && <input type="hidden" name="sort" value={sortKey} />}
+        {dir !== DEFAULT_DIR[sortKey] && <input type="hidden" name="dir" value={dir} />}
+        <div className="flex flex-wrap gap-2">
+          <input name="q" defaultValue={filters.q} placeholder="Rechercher (nom, SIREN, contact, email…)" className={`${input} flex-1 min-w-[240px]`} />
+          <select name="status" defaultValue={filters.status ?? ""} className={input}>
+            <option value="">Tous les statuts</option>
+            {pipelineStatusOrder.map((s) => (
+              <option key={s} value={s}>{pipelineStatusLabels[s]}</option>
+            ))}
+          </select>
+          <select name="sector" defaultValue={filters.sector ?? ""} className={`${input} max-w-[220px]`}>
+            <option value="">Tous les secteurs</option>
+            {sectors.map((s) => (
+              <option key={s.sector} value={s.sector ?? ""}>{s.sector} ({s._count})</option>
+            ))}
+          </select>
+        </div>
+        <div className="flex flex-wrap gap-2 items-center text-sm">
+          <input name="city" defaultValue={filters.city} placeholder="Ville" className={`${input} w-40`} />
+          <select name="dept" defaultValue={filters.dept ?? ""} className={input}>
+            <option value="">Département</option>
+            {depts.map((d) => (
+              <option key={d.department} value={d.department ?? ""}>{d.department}</option>
+            ))}
+          </select>
+          <span className="text-slate-500 ml-2">Score</span>
+          <input name="scoreMin" type="number" min={0} max={100} defaultValue={filters.scoreMin} placeholder="min" className={`${input} w-20`} />
+          <span className="text-slate-400">–</span>
+          <input name="scoreMax" type="number" min={0} max={100} defaultValue={filters.scoreMax} placeholder="max" className={`${input} w-20`} />
+          <Tri name="email" label="Email" value={filters.email} />
+          <Tri name="phone" label="Téléphone" value={filters.phone} />
+          <Tri name="dirigeant" label="Dirigeant" value={filters.dirigeant} />
+          {users.length > 0 && (
+            <select name="assignedTo" defaultValue={filters.assignedTo ?? ""} className={input}>
+              <option value="">Assigné : tous</option>
+              <option value="unassigned">Non assigné</option>
+              {users.map((u) => (
+                <option key={u.id} value={u.id}>{u.displayName}</option>
+              ))}
+            </select>
+          )}
+        </div>
+        <div className="flex items-center gap-2">
+          <button className="rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900">Filtrer</button>
+          {hasFilters && (
+            <Link href="/companies" className="text-sm text-slate-600 underline">Réinitialiser</Link>
+          )}
+          <span className="ml-auto text-sm text-slate-500">{total.toLocaleString("fr-FR")} résultat(s)</span>
+        </div>
+      </form>
+
+      <CompaniesTable rows={rows} columns={columns} total={total} filterQuery={filterQuery} users={users.map((u) => ({ id: u.id, displayName: u.displayName }))} />
+
+      <div className="flex items-center justify-between flex-wrap gap-3 text-sm">
+        <form action="/companies" className="flex items-center gap-2">
+          {FILTER_KEYS.map((k) => filters[k] && <input key={k} type="hidden" name={k} value={filters[k]} />)}
+          {sortKey !== "score" && <input type="hidden" name="sort" value={sortKey} />}
+          {dir !== DEFAULT_DIR[sortKey] && <input type="hidden" name="dir" value={dir} />}
+          <label className="text-slate-500">Par page</label>
+          <select name="size" defaultValue={String(size)} className={`${input} py-1`}>
+            {PAGE_SIZES.map((n) => (
+              <option key={n} value={n}>{n}</option>
+            ))}
+          </select>
+          <button className="rounded-md border border-black/15 px-3 py-1 hover:bg-slate-50">OK</button>
+        </form>
+
+        <div className="flex items-center gap-3">
+          {page > 1 && (
+            <Link href={link({ page: String(page - 1) })} className="rounded-md border border-black/15 px-3 py-1.5 hover:bg-slate-50">
+              ← Précédent
+            </Link>
+          )}
+          <span className="text-slate-600">Page {page} / {pageCount}</span>
+          {page < pageCount && (
+            <Link href={link({ page: String(page + 1) })} className="rounded-md border border-black/15 px-3 py-1.5 hover:bg-slate-50">
+              Suivant →
+            </Link>
+          )}
+        </div>
+
+        <form action="/companies" className="flex items-center gap-2">
+          {FILTER_KEYS.map((k) => filters[k] && <input key={k} type="hidden" name={k} value={filters[k]} />)}
+          {sortKey !== "score" && <input type="hidden" name="sort" value={sortKey} />}
+          {dir !== DEFAULT_DIR[sortKey] && <input type="hidden" name="dir" value={dir} />}
+          {size !== 50 && <input type="hidden" name="size" value={size} />}
+          <label className="text-slate-500">Aller à la page</label>
+          <input name="page" type="number" min={1} max={pageCount} defaultValue={page} className={`${input} w-20 py-1`} />
+          <button className="rounded-md border border-black/15 px-3 py-1 hover:bg-slate-50">Aller</button>
+        </form>
+      </div>
+
+      {users.length >= 2 && (
+        <details className="rounded-lg border border-black/10 bg-white p-5">
+          <summary className="font-medium cursor-pointer">Répartir les prospects « À contacter »</summary>
+          <p className="text-sm text-slate-500 mt-3">
+            Les autres statuts restent communs à tout le monde : cette répartition ne concerne que l&apos;étape «
+            {pipelineStatusLabels.TO_CONTACT} ». {toContactTotal.toLocaleString("fr-FR")} fiche(s) à ce statut, dont{" "}
+            <strong>{toContactUnassigned.toLocaleString("fr-FR")} non assignée(s)</strong>.
+          </p>
+          <ul className="text-sm text-slate-600 mt-2 flex flex-wrap gap-x-6 gap-y-1">
+            {users.map((u) => (
+              <li key={u.id}>
+                <strong className="text-slate-800">{u.displayName}</strong> : {(toContactByUser.get(u.id) ?? 0).toLocaleString("fr-FR")}
+              </li>
+            ))}
+          </ul>
+          <form action={splitToContact} className="flex items-center gap-3 mt-3 flex-wrap">
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" name="resetAll" />
+              Réinitialiser et tout redistribuer (y compris les fiches déjà assignées)
+            </label>
+            <button className="rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900">
+              Répartir maintenant à parts égales
+            </button>
+          </form>
+        </details>
+      )}
+
+      <details className="rounded-lg border border-black/10 bg-white p-5">
+        <summary className="font-medium cursor-pointer">Importer un fichier CSV</summary>
+        <p className="text-sm text-slate-500 mt-3">
+          Colonnes reconnues (première ligne = en-têtes) : <code>name</code> (obligatoire), <code>legal_name</code>,{" "}
+          <code>sector</code>, <code>website</code>, <code>size</code>, <code>city</code>, <code>score</code>,{" "}
+          <code>siren</code>, <code>naf</code>, <code>revenue</code>, <code>revenue_year</code>, <code>address</code>,{" "}
+          <code>postal_code</code>, <code>linkedin</code>, <code>instagram</code>, <code>facebook</code>, <code>status</code>,{" "}
+          <code>notes</code>, <code>contact_name</code>, <code>contact_email</code>, <code>contact_phone</code>,{" "}
+          <code>contact_role</code>. Le plus simple : exporte d&apos;abord un CSV pour obtenir le modèle.
+        </p>
+        <form action={importCompaniesCsv} className="flex gap-2 mt-3 items-center">
+          <input type="file" name="file" accept=".csv,text/csv" required className="text-sm" />
+          <button className="rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900">Importer</button>
+        </form>
+      </details>
+    </div>
+  );
+}
+
+function Tri({ name, label, value }: { name: string; label: string; value?: string }) {
+  return (
+    <select name={name} defaultValue={value ?? ""} className={input} aria-label={label}>
+      <option value="">{label} : tous</option>
+      <option value="yes">Avec {label.toLowerCase()}</option>
+      <option value="no">Sans {label.toLowerCase()}</option>
+    </select>
+  );
+}

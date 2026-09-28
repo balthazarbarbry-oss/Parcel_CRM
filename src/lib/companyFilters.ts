@@ -1,0 +1,97 @@
+import type { Prisma, PipelineStatus } from "@/generated/prisma";
+import { pipelineStatusOrder } from "@/lib/labels";
+
+export const FILTER_KEYS = [
+  "q",
+  "status",
+  "sector",
+  "city",
+  "dept",
+  "scoreMin",
+  "scoreMax",
+  "email",
+  "phone",
+  "dirigeant",
+  "assignedTo",
+] as const;
+
+export type FilterKey = (typeof FILTER_KEYS)[number];
+export type Filters = Partial<Record<FilterKey, string>>;
+
+export const SORTS = {
+  name: "name",
+  sector: "sector",
+  city: "city",
+  dept: "department",
+  score: "score",
+  revenue: "revenue",
+  status: "status",
+  updated: "updatedAt",
+} as const;
+export type SortKey = keyof typeof SORTS;
+
+export const PAGE_SIZES = [25, 50, 100, 200];
+
+export function pickFilters(source: Record<string, string | undefined> | URLSearchParams): Filters {
+  const get = (k: string) => (source instanceof URLSearchParams ? source.get(k) : source[k]) ?? undefined;
+  const out: Filters = {};
+  for (const k of FILTER_KEYS) {
+    const v = get(k)?.trim();
+    if (v) out[k] = v;
+  }
+  return out;
+}
+
+export function filtersToQuery(filters: Filters, extra: Record<string, string | undefined> = {}) {
+  const params = new URLSearchParams();
+  for (const k of FILTER_KEYS) if (filters[k]) params.set(k, filters[k]!);
+  for (const [k, v] of Object.entries(extra)) if (v) params.set(k, v);
+  return params.toString();
+}
+
+const hasValue = (v: string | undefined) => v === "yes" || v === "no";
+
+export function buildWhere(f: Filters): Prisma.CompanyWhereInput {
+  const and: Prisma.CompanyWhereInput[] = [];
+
+  if (f.q) {
+    and.push({
+      OR: [
+        { name: { contains: f.q } },
+        { legalName: { contains: f.q } },
+        { sector: { contains: f.q } },
+        { city: { contains: f.q } },
+        { siren: { contains: f.q } },
+        { contacts: { some: { name: { contains: f.q } } } },
+        { contacts: { some: { email: { contains: f.q } } } },
+      ],
+    });
+  }
+  if (f.status && pipelineStatusOrder.includes(f.status as PipelineStatus)) and.push({ status: f.status as PipelineStatus });
+  if (f.sector) and.push({ sector: f.sector });
+  if (f.city) and.push({ city: { contains: f.city } });
+  if (f.dept) and.push({ department: f.dept });
+  const min = Number(f.scoreMin);
+  const max = Number(f.scoreMax);
+  if (f.scoreMin && Number.isFinite(min)) and.push({ score: { gte: min } });
+  if (f.scoreMax && Number.isFinite(max)) and.push({ score: { lte: max } });
+
+  if (hasValue(f.email)) {
+    const c = { email: { not: null } };
+    and.push(f.email === "yes" ? { contacts: { some: c } } : { contacts: { none: c } });
+  }
+  if (hasValue(f.phone)) {
+    const c = { phone: { not: null } };
+    and.push(f.phone === "yes" ? { contacts: { some: c } } : { contacts: { none: c } });
+  }
+  if (hasValue(f.dirigeant)) {
+    const c = { name: { not: "Contact" } };
+    and.push(f.dirigeant === "yes" ? { contacts: { some: c } } : { contacts: { none: c } });
+  }
+  if (f.assignedTo === "unassigned") and.push({ assignedToId: null });
+  else if (f.assignedTo) and.push({ assignedToId: f.assignedTo });
+
+  return and.length ? { AND: and } : {};
+}
+
+export type BulkTarget = { ids: string[] } | { filter: string };

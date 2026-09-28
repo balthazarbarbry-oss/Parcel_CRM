@@ -1,0 +1,294 @@
+import { addMinutes } from "date-fns";
+import { prisma } from "@/lib/prisma";
+import { calendarEntryTypeLabels, hasTime } from "@/lib/labels";
+import type { GoogleAccountPurpose } from "@/generated/prisma";
+
+const AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
+const TOKEN_URL = process.env.GOOGLE_TOKEN_URL || "https://oauth2.googleapis.com/token";
+const API = process.env.GOOGLE_API_BASE || "https://www.googleapis.com/calendar/v3/calendars/primary/events";
+
+/**
+ * Chaque « purpose » est une connexion Google indépendante : un compte pour l'agenda, un autre (éventuellement différent)
+ * pour le mail. Le mail n'envoie rien via l'API (l'envoi reste manuel) : on ne demande que l'email du compte, pour
+ * pré-remplir le bon expéditeur dans les liens Gmail — pas de scope sensible nécessaire.
+ */
+export const SCOPES_BY_PURPOSE: Record<GoogleAccountPurpose, string[]> = {
+  CALENDAR: ["https://www.googleapis.com/auth/calendar.events", "https://www.googleapis.com/auth/userinfo.email"],
+  MAIL: ["https://www.googleapis.com/auth/userinfo.email"],
+};
+export const EVENT_MINUTES = 30;
+const REMINDER_MINUTES = 30;
+
+/**
+ * Config OAuth par usage. « MAIL » peut être un projet Google Cloud entièrement différent (compte Google différent) :
+ * s'il a ses propres GOOGLE_MAIL_CLIENT_ID/SECRET, on les utilise ; sinon on retombe sur le projet « CALENDAR ».
+ */
+export const googleConfig = (purpose: GoogleAccountPurpose = "CALENDAR") => {
+  if (purpose === "MAIL" && process.env.GOOGLE_MAIL_CLIENT_ID) {
+    return {
+      clientId: process.env.GOOGLE_MAIL_CLIENT_ID ?? "",
+      clientSecret: process.env.GOOGLE_MAIL_CLIENT_SECRET ?? "",
+      redirectUri:
+        process.env.GOOGLE_MAIL_REDIRECT_URI ||
+        process.env.GOOGLE_REDIRECT_URI ||
+        "http://localhost:3000/api/google/callback",
+    };
+  }
+  return {
+    clientId: process.env.GOOGLE_CLIENT_ID ?? "",
+    clientSecret: process.env.GOOGLE_CLIENT_SECRET ?? "",
+    redirectUri: process.env.GOOGLE_REDIRECT_URI || "http://localhost:3000/api/google/callback",
+  };
+};
+
+export const isGoogleConfigured = (purpose: GoogleAccountPurpose = "CALENDAR") => {
+  const c = googleConfig(purpose);
+  return Boolean(c.clientId && c.clientSecret);
+};
+
+export function buildAuthUrl(state: string, purpose: GoogleAccountPurpose) {
+  const c = googleConfig(purpose);
+  const params = new URLSearchParams({
+    client_id: c.clientId,
+    redirect_uri: c.redirectUri,
+    response_type: "code",
+    scope: SCOPES_BY_PURPOSE[purpose].join(" "),
+    access_type: "offline",
+    prompt: "consent",
+    state,
+  });
+  return `${AUTH_URL}?${params.toString()}`;
+}
+
+async function tokenRequest(config: { clientId: string; clientSecret: string }, body: Record<string, string>) {
+  const res = await fetch(TOKEN_URL, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ client_id: config.clientId, client_secret: config.clientSecret, ...body }),
+    signal: AbortSignal.timeout(10000),
+  });
+  const json = await res.json();
+  if (!res.ok) throw new Error(json.error_description || json.error || `Google ${res.status}`);
+  return json as { access_token: string; refresh_token?: string; expires_in: number };
+}
+
+/** Connecte un compte Google pour cet utilisateur, pour un usage donné (agenda ou mail). Un compte différent par usage,
+ * potentiellement sur un projet Google Cloud (et des identifiants OAuth) différent. */
+export async function connectWithCode(userId: string, code: string, purpose: GoogleAccountPurpose) {
+  const c = googleConfig(purpose);
+  const tokens = await tokenRequest(c, { code, grant_type: "authorization_code", redirect_uri: c.redirectUri });
+  if (!tokens.refresh_token) throw new Error("Google n'a pas renvoyé de refresh token (réessaie la connexion).");
+
+  let email: string | null = null;
+  try {
+    const me = await fetch("https://www.googleapis.com/oauth2/v2/userinfo", {
+      headers: { authorization: `Bearer ${tokens.access_token}` },
+      signal: AbortSignal.timeout(10000),
+    }).then((r) => r.json());
+    email = me.email ?? null;
+  } catch {}
+
+  await prisma.googleAccount.upsert({
+    where: { userId_purpose: { userId, purpose } },
+    create: {
+      userId,
+      purpose,
+      email,
+      refreshToken: tokens.refresh_token,
+      accessToken: tokens.access_token,
+      expiresAt: new Date(Date.now() + tokens.expires_in * 1000),
+    },
+    update: {
+      email,
+      refreshToken: tokens.refresh_token,
+      accessToken: tokens.access_token,
+      expiresAt: new Date(Date.now() + tokens.expires_in * 1000),
+    },
+  });
+}
+
+export const getGoogleAccount = (userId: string, purpose: GoogleAccountPurpose) =>
+  prisma.googleAccount.findUnique({ where: { userId_purpose: { userId, purpose } } });
+export const listConnectedAccounts = (purpose: GoogleAccountPurpose) =>
+  prisma.googleAccount.findMany({ where: { purpose }, include: { user: { select: { displayName: true } } } });
+
+export async function disconnectGoogleAccount(userId: string, purpose: GoogleAccountPurpose) {
+  await prisma.googleAccount.deleteMany({ where: { userId, purpose } });
+}
+
+async function accessTokenFor(userId: string, purpose: GoogleAccountPurpose): Promise<string | null> {
+  const account = await getGoogleAccount(userId, purpose);
+  if (!account) return null;
+  if (account.accessToken && account.expiresAt && account.expiresAt.getTime() > Date.now() + 60000) {
+    return account.accessToken;
+  }
+  const tokens = await tokenRequest(googleConfig(purpose), { refresh_token: account.refreshToken, grant_type: "refresh_token" });
+  await prisma.googleAccount.update({
+    where: { userId_purpose: { userId, purpose } },
+    data: { accessToken: tokens.access_token, expiresAt: new Date(Date.now() + tokens.expires_in * 1000) },
+  });
+  return tokens.access_token;
+}
+
+async function api(userId: string, path: string, init: RequestInit = {}) {
+  const token = await accessTokenFor(userId, "CALENDAR");
+  if (!token) throw new Error("Google Agenda non connecté pour cet utilisateur");
+  const res = await fetch(`${API}${path}`, {
+    ...init,
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json", ...(init.headers ?? {}) },
+    signal: AbortSignal.timeout(10000),
+  });
+  if (res.status === 204) return null;
+  const json = await res.json().catch(() => null);
+  if (!res.ok) throw Object.assign(new Error(json?.error?.message || `Google ${res.status}`), { status: res.status });
+  return json;
+}
+
+type EntryForGoogle = {
+  id: string;
+  date: Date;
+  type: keyof typeof calendarEntryTypeLabels;
+  notes: string | null;
+  googleEventId: string | null;
+  status: string;
+  ownerId: string | null;
+  company: { name: string };
+  contact: { name: string; email: string | null; phone: string | null } | null;
+};
+
+const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+function eventBody(e: EntryForGoogle) {
+  const description = [
+    e.notes,
+    e.contact && `Contact : ${e.contact.name}`,
+    e.contact?.email && `Email : ${e.contact.email}`,
+    e.contact?.phone && `Tél : ${e.contact.phone}`,
+    "— créé depuis le CRM",
+  ].filter(Boolean).join("\n");
+  return {
+    summary: `${calendarEntryTypeLabels[e.type]} – ${e.company.name}${e.contact ? ` (${e.contact.name})` : ""}`,
+    description,
+    start: { dateTime: e.date.toISOString(), timeZone: timeZone() },
+    end: { dateTime: addMinutes(e.date, EVENT_MINUTES).toISOString(), timeZone: timeZone() },
+    reminders: { useDefault: false, overrides: [{ method: "popup", minutes: REMINDER_MINUTES }] },
+    extendedProperties: { private: { crmEntryId: e.id } },
+  };
+}
+
+const loadEntry = (id: string) =>
+  prisma.calendarEntry.findUnique({ where: { id }, include: { company: true, contact: true } });
+
+/** Crée ou met à jour l'événement Google (dans le calendrier du propriétaire de la tâche). Ne lève jamais d'erreur. */
+export async function pushEntry(entryId: string) {
+  try {
+    const e = await loadEntry(entryId);
+    if (!e || !hasTime(e.type) || !e.ownerId) return;
+    if (!(await getGoogleAccount(e.ownerId, "CALENDAR"))) return;
+    if (e.status === "CANCELLED") return removeEvent(e.ownerId, e.googleEventId, e.id);
+
+    if (e.googleEventId) {
+      try {
+        await api(e.ownerId, `/${e.googleEventId}`, { method: "PATCH", body: JSON.stringify(eventBody(e)) });
+        return;
+      } catch (err) {
+        if ((err as { status?: number }).status !== 404 && (err as { status?: number }).status !== 410) throw err;
+      }
+    }
+    const created = await api(e.ownerId, "", { method: "POST", body: JSON.stringify(eventBody(e)) });
+    await prisma.calendarEntry.update({ where: { id: e.id }, data: { googleEventId: created.id } });
+  } catch (err) {
+    console.error("[google] push", (err as Error).message);
+  }
+}
+
+export async function removeEvent(userId: string | null, googleEventId: string | null, entryId?: string) {
+  if (!googleEventId || !userId) return;
+  try {
+    if (!(await getGoogleAccount(userId, "CALENDAR"))) return;
+    await api(userId, `/${googleEventId}`, { method: "DELETE" });
+  } catch (err) {
+    const status = (err as { status?: number }).status;
+    if (status !== 404 && status !== 410) console.error("[google] delete", (err as Error).message);
+  }
+  if (entryId) await prisma.calendarEntry.updateMany({ where: { id: entryId }, data: { googleEventId: null } });
+}
+
+export type ExternalEvent = { id: string; title: string; start: string; allDay: boolean; ownerName: string };
+
+/** Envoie les tâches en attente de chaque compte connecté, récupère les modifications faites dans Google. */
+export async function syncGoogle(rangeStart: Date, rangeEnd: Date): Promise<{
+  external: ExternalEvent[];
+  updated: number;
+  errors: { ownerName: string; message: string }[];
+}> {
+  const accounts = await listConnectedAccounts("CALENDAR");
+  if (!accounts.length) return { external: [], updated: 0, errors: [] };
+
+  const external: ExternalEvent[] = [];
+  let updated = 0;
+  const errors: { ownerName: string; message: string }[] = [];
+
+  for (const account of accounts) {
+    try {
+      const pending = await prisma.calendarEntry.findMany({
+        where: {
+          googleEventId: null,
+          status: "PLANNED",
+          ownerId: account.userId,
+          type: { in: ["DEMO", "VISIT", "OTHER"] },
+          date: { gte: new Date(Date.now() - 86400000) },
+        },
+        select: { id: true },
+        take: 40,
+      });
+      for (const p of pending) await pushEntry(p.id);
+
+      const params = new URLSearchParams({
+        timeMin: rangeStart.toISOString(),
+        timeMax: rangeEnd.toISOString(),
+        singleEvents: "true",
+        showDeleted: "true",
+        maxResults: "250",
+        orderBy: "startTime",
+      });
+      const list = await api(account.userId, `?${params.toString()}`);
+      const items: {
+        id: string; status: string; summary?: string;
+        start?: { dateTime?: string; date?: string };
+        extendedProperties?: { private?: { crmEntryId?: string } };
+      }[] = list?.items ?? [];
+
+      for (const ev of items) {
+        const entryId = ev.extendedProperties?.private?.crmEntryId;
+        if (entryId) {
+          const entry = await prisma.calendarEntry.findUnique({ where: { id: entryId } });
+          if (!entry) continue;
+          if (ev.status === "cancelled") {
+            if (entry.status !== "CANCELLED") {
+              await prisma.calendarEntry.update({ where: { id: entryId }, data: { status: "CANCELLED" } });
+              updated++;
+            }
+          } else if (ev.start?.dateTime) {
+            const newDate = new Date(ev.start.dateTime);
+            if (Math.abs(newDate.getTime() - entry.date.getTime()) > 60000) {
+              await prisma.calendarEntry.update({ where: { id: entryId }, data: { date: newDate } });
+              updated++;
+            }
+          }
+        } else if (ev.status !== "cancelled" && (ev.start?.dateTime || ev.start?.date)) {
+          external.push({
+            id: ev.id,
+            title: ev.summary || "(sans titre)",
+            start: (ev.start.dateTime ?? ev.start.date)!,
+            allDay: !ev.start.dateTime,
+            ownerName: account.user.displayName,
+          });
+        }
+      }
+    } catch (err) {
+      errors.push({ ownerName: account.user.displayName, message: (err as Error).message });
+    }
+  }
+  return { external, updated, errors };
+}

@@ -1,0 +1,302 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import Link from "next/link";
+import { updateCalendarEntryStatus, markNoResponse } from "@/app/actions";
+import { fillTemplate } from "@/lib/templateVars";
+import { canFollowUp } from "@/lib/followUps";
+import { gmailComposeUrl } from "@/lib/gmailCompose";
+import { FollowUpBadge } from "@/components/FollowUpBadge";
+import type { CalendarEntryType } from "@/generated/prisma";
+
+type EntryData = {
+  id: string;
+  companyId: string;
+  companyName: string;
+  companyLinkedin: string | null;
+  contactName: string | null;
+  contactEmail: string | null;
+  contactPhone: string | null;
+  followUpNumber: number;
+  type: CalendarEntryType;
+  notes: string | null;
+};
+
+type TemplateData = { id: string; name: string; subject: string; body: string };
+
+const iconBtn =
+  "h-7 w-7 rounded flex items-center justify-center text-sm font-bold text-white transition-colors shrink-0 disabled:opacity-40";
+
+function pickDefault(templates: TemplateData[], pattern: RegExp) {
+  return templates.find((t) => pattern.test(t.name))?.id ?? templates[0]?.id ?? "";
+}
+
+function Wave({
+  title,
+  waveEntries,
+  templates,
+  templateId,
+  onTemplateChange,
+  type,
+  gmailAccountEmail,
+  done,
+  pending,
+  onGreen,
+  onRed,
+}: {
+  title: string;
+  waveEntries: EntryData[];
+  templates: TemplateData[];
+  templateId: string;
+  onTemplateChange: (id: string) => void;
+  type: "mail" | "linkedin" | "call";
+  gmailAccountEmail: string | null;
+  done: Set<string>;
+  pending: boolean;
+  onGreen: (id: string) => void;
+  onRed: (id: string) => void;
+}) {
+  if (waveEntries.length === 0) return null;
+  const template = templates.find((t) => t.id === templateId);
+  const remaining = waveEntries.filter((e) => !done.has(e.id)).length;
+
+  return (
+    <section className="flex flex-col gap-3">
+      <div className="flex items-center justify-between flex-wrap gap-3">
+        <h2 className="text-lg font-semibold tracking-tight">
+          {title} <span className="text-slate-400 font-normal text-sm">· {remaining}/{waveEntries.length}</span>
+        </h2>
+        {templates.length > 0 && (
+          <label className="flex items-center gap-2 text-sm">
+            <span className="text-slate-600">Modèle</span>
+            <select
+              className="border border-black/15 rounded-md px-3 py-1.5 text-sm"
+              value={templateId}
+              onChange={(e) => onTemplateChange(e.target.value)}
+            >
+              <option value="">— Aucun —</option>
+              {templates.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+      </div>
+
+      <ul className="flex flex-col gap-3">
+        {waveEntries.map((entry) => {
+          const isDone = done.has(entry.id);
+          const vars = {
+            prenom: entry.contactName?.split(" ")[0] ?? "",
+            nom: entry.contactName ?? "",
+            entreprise: entry.companyName,
+          };
+          const subject = template ? fillTemplate(template.subject, vars) : "";
+          const body = template ? fillTemplate(template.body, vars) : "";
+          const showFollowUp = canFollowUp(entry.type, entry.followUpNumber);
+
+          return (
+            <li
+              key={entry.id}
+              className={`rounded-lg border p-4 text-sm flex flex-col gap-2 transition-opacity ${
+                isDone ? "border-black/5 bg-slate-50 opacity-50" : "border-black/10 bg-white"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <div>
+                  <Link href={`/companies/${entry.companyId}`} className="font-medium hover:underline">
+                    {entry.companyName}
+                  </Link>
+                  {entry.contactName && <span className="text-slate-500"> — {entry.contactName}</span>}
+                  {entry.followUpNumber > 0 && (
+                    <span className="ml-2 inline-block align-middle">
+                      <FollowUpBadge n={entry.followUpNumber} />
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  {showFollowUp ? (
+                    <>
+                      <button
+                        type="button"
+                        disabled={isDone || pending}
+                        onClick={() => onGreen(entry.id)}
+                        title="Répondu"
+                        aria-label="Répondu"
+                        className={`${iconBtn} bg-emerald-500 hover:bg-emerald-600`}
+                      >
+                        ✓
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isDone || pending}
+                        onClick={() => onRed(entry.id)}
+                        title="Sans réponse"
+                        aria-label="Sans réponse"
+                        className={`${iconBtn} bg-red-500 hover:bg-red-600`}
+                      >
+                        ✕
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={isDone || pending}
+                      onClick={() => onGreen(entry.id)}
+                      title="Fait"
+                      aria-label="Fait"
+                      className={`${iconBtn} bg-emerald-500 hover:bg-emerald-600`}
+                    >
+                      ✓
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {type === "mail" && (
+                <div className="flex flex-col gap-1">
+                  <p className="text-slate-600">
+                    À :{" "}
+                    {entry.contactEmail ? (
+                      <a className="text-blue-800 hover:underline" href={`mailto:${entry.contactEmail}`}>
+                        {entry.contactEmail}
+                      </a>
+                    ) : (
+                      <span className="text-red-600">aucun email connu</span>
+                    )}
+                  </p>
+                  {template && (
+                    <>
+                      <p className="text-slate-600">
+                        Objet : <span className="text-slate-800">{subject}</span>
+                      </p>
+                      <p className="text-slate-700 whitespace-pre-wrap border-t border-black/10 pt-2 mt-1">{body}</p>
+                      <div className="flex items-center gap-3 mt-1 flex-wrap">
+                        {entry.contactEmail && (
+                          <a
+                            href={`mailto:${entry.contactEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`}
+                            className="text-blue-800 hover:underline text-xs"
+                          >
+                            Ouvrir dans mon client mail →
+                          </a>
+                        )}
+                        {entry.contactEmail && (
+                          <a
+                            href={gmailComposeUrl({ to: entry.contactEmail, subject, body, authuser: gmailAccountEmail })}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-xs rounded-md bg-blue-950 text-white px-3 py-1.5 hover:bg-blue-900"
+                          >
+                            Ouvrir dans Gmail →
+                          </a>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+
+              {type === "linkedin" && (
+                <div className="flex flex-col gap-1">
+                  <p className="text-slate-600">
+                    Profil :{" "}
+                    {entry.companyLinkedin ? (
+                      <a
+                        className="text-blue-800 hover:underline"
+                        href={entry.companyLinkedin}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        {entry.companyLinkedin.replace(/^https?:\/\/(www\.)?/, "")}
+                      </a>
+                    ) : (
+                      <span className="text-red-600">non renseigné</span>
+                    )}
+                  </p>
+                  {template && <p className="text-slate-700 whitespace-pre-wrap border-t border-black/10 pt-2 mt-1">{body}</p>}
+                </div>
+              )}
+
+              {type === "call" && (
+                <div className="flex flex-col gap-1">
+                  <p className="text-slate-600">
+                    Numéro :{" "}
+                    {entry.contactPhone ? (
+                      <a className="text-blue-800 hover:underline" href={`tel:${entry.contactPhone.replace(/\s/g, "")}`}>
+                        {entry.contactPhone}
+                      </a>
+                    ) : (
+                      <span className="text-red-600">non renseigné</span>
+                    )}
+                  </p>
+                  {template && <p className="text-slate-700 whitespace-pre-wrap border-t border-black/10 pt-2 mt-1">{body}</p>}
+                </div>
+              )}
+
+              {entry.notes && <p className="text-xs text-slate-500">{entry.notes}</p>}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+export function SessionRunner({
+  type,
+  entries,
+  templates,
+  gmailAccountEmail = null,
+}: {
+  type: "mail" | "linkedin" | "call";
+  entries: EntryData[];
+  templates: TemplateData[];
+  gmailAccountEmail?: string | null;
+}) {
+  const [firstTemplateId, setFirstTemplateId] = useState(() => pickDefault(templates, /premier|contact/i));
+  const [followUpTemplateId, setFollowUpTemplateId] = useState(() => pickDefault(templates, /relance/i));
+  const [done, setDone] = useState<Set<string>>(new Set());
+  const [pending, startTransition] = useTransition();
+
+  if (entries.length === 0) {
+    return <p className="text-sm text-slate-500">Rien à faire dans cette session.</p>;
+  }
+
+  const firstWave = entries.filter((e) => e.followUpNumber === 0);
+  const followUpWave = entries
+    .filter((e) => e.followUpNumber > 0)
+    .sort((a, b) => a.followUpNumber - b.followUpNumber);
+
+  function markGreen(id: string) {
+    startTransition(async () => {
+      await updateCalendarEntryStatus(id, "DONE");
+      setDone((d) => new Set(d).add(id));
+    });
+  }
+
+  function markRed(id: string) {
+    startTransition(async () => {
+      await markNoResponse(id);
+      setDone((d) => new Set(d).add(id));
+    });
+  }
+
+  const waveProps = {
+    templates,
+    type,
+    gmailAccountEmail,
+    done,
+    pending,
+    onGreen: markGreen,
+    onRed: markRed,
+  };
+
+  return (
+    <div className="flex flex-col gap-8">
+      <Wave title="Premier contact" waveEntries={firstWave} templateId={firstTemplateId} onTemplateChange={setFirstTemplateId} {...waveProps} />
+      <Wave title="Relances" waveEntries={followUpWave} templateId={followUpTemplateId} onTemplateChange={setFollowUpTemplateId} {...waveProps} />
+    </div>
+  );
+}

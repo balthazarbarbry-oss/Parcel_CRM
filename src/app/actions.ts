@@ -1,0 +1,753 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { addDays, format } from "date-fns";
+import { prisma } from "@/lib/prisma";
+import { sendMail } from "@/lib/mail";
+import { parseCsv } from "@/lib/csv";
+import { hasTime } from "@/lib/labels";
+import { disconnectGoogleAccount, pushEntry, removeEvent } from "@/lib/google";
+import { buildWhere, pickFilters, type BulkTarget } from "@/lib/companyFilters";
+import { currentUser } from "@/lib/currentUser";
+import { FOLLOW_UP_DELAYS } from "@/lib/followUps";
+import type {
+  GoalPeriod,
+  PipelineStatus,
+  CalendarEntryType,
+  CalendarEntryStatus,
+} from "@/generated/prisma";
+
+const STATUSES: PipelineStatus[] = [
+  "TO_CONTACT",
+  "TO_CALL",
+  "DEMO_SCHEDULED",
+  "PROPOSAL_TO_SEND",
+  "NEGOTIATION_CALL",
+  "WON",
+  "DEPLOYMENT",
+  "ON_HOLD",
+  "LOST",
+];
+
+function emptyToNull(value: FormDataEntryValue | null): string | null {
+  const str = String(value ?? "").trim();
+  return str.length ? str : null;
+}
+
+function refreshAll() {
+  revalidatePath("/", "layout");
+}
+
+// ---------- Entreprises ----------
+
+export async function createCompany(formData: FormData) {
+  const name = String(formData.get("name") ?? "").trim();
+  if (!name) throw new Error("Le nom de l'entreprise est obligatoire");
+
+  const company = await prisma.company.create({
+    data: {
+      name,
+      website: emptyToNull(formData.get("website")),
+      sector: emptyToNull(formData.get("sector")),
+      size: emptyToNull(formData.get("size")),
+      notes: emptyToNull(formData.get("notes")),
+      status: (formData.get("status") as PipelineStatus) || "TO_CONTACT",
+    },
+  });
+
+  await prisma.statusChange.create({ data: { companyId: company.id, status: company.status } });
+  refreshAll();
+  redirect(`/companies/${company.id}`);
+}
+
+export async function updateCompany(companyId: string, formData: FormData) {
+  const name = String(formData.get("name") ?? "").trim();
+  if (!name) throw new Error("Le nom de l'entreprise est obligatoire");
+
+  const revenueRaw = String(formData.get("revenue") ?? "").replace(/[\s\u202f\u00a0]/g, "").replace(",", ".");
+  const scoreRaw = String(formData.get("score") ?? "").trim();
+  const postalCode = emptyToNull(formData.get("postalCode"));
+  const department = postalCode
+    ? /^9[78]/.test(postalCode) ? postalCode.slice(0, 3) : postalCode.slice(0, 2)
+    : emptyToNull(formData.get("department"));
+
+  await prisma.company.update({
+    where: { id: companyId },
+    data: {
+      name,
+      legalName: emptyToNull(formData.get("legalName")),
+      website: emptyToNull(formData.get("website")),
+      sector: emptyToNull(formData.get("sector")),
+      size: emptyToNull(formData.get("size")),
+      city: emptyToNull(formData.get("city")),
+      score: scoreRaw && Number.isFinite(Number(scoreRaw)) ? Math.round(Number(scoreRaw)) : null,
+      siren: emptyToNull(formData.get("siren")),
+      naf: emptyToNull(formData.get("naf")),
+      revenue: revenueRaw && Number.isFinite(Number(revenueRaw)) ? Number(revenueRaw) : null,
+      revenueYear: emptyToNull(formData.get("revenueYear")),
+      address: emptyToNull(formData.get("address")),
+      postalCode,
+      department,
+      linkedin: emptyToNull(formData.get("linkedin")),
+      instagram: emptyToNull(formData.get("instagram")),
+      facebook: emptyToNull(formData.get("facebook")),
+      notes: emptyToNull(formData.get("notes")),
+    },
+  });
+  refreshAll();
+}
+
+export async function deleteCompany(companyId: string) {
+  await prisma.company.delete({ where: { id: companyId } });
+  refreshAll();
+  redirect("/companies");
+}
+
+export async function updateCompanyStatus(companyId: string, status: PipelineStatus) {
+  if (!STATUSES.includes(status)) throw new Error("Statut invalide");
+  await setStatus(companyId, status);
+  refreshAll();
+}
+
+async function setStatus(companyId: string, status: PipelineStatus) {
+  const company = await prisma.company.findUnique({ where: { id: companyId } });
+  if (!company) throw new Error("Entreprise introuvable");
+  if (company.status === status) return;
+
+  await prisma.company.update({
+    where: { id: companyId },
+    data: {
+      status,
+      firstContactDate:
+        status !== "TO_CONTACT" && !company.firstContactDate
+          ? new Date()
+          : undefined,
+    },
+  });
+  await prisma.statusChange.create({ data: { companyId, status } });
+}
+
+// ---------- Contacts ----------
+
+export async function createContact(companyId: string, formData: FormData) {
+  const name = String(formData.get("name") ?? "").trim();
+  if (!name) throw new Error("Le nom du contact est obligatoire");
+
+  const existing = await prisma.contact.count({ where: { companyId } });
+  await prisma.contact.create({
+    data: {
+      name,
+      email: emptyToNull(formData.get("email")),
+      phone: emptyToNull(formData.get("phone")),
+      role: emptyToNull(formData.get("role")),
+      isPrimary: existing === 0,
+      companyId,
+    },
+  });
+  refreshAll();
+}
+
+export async function setPrimaryContact(contactId: string) {
+  const contact = await prisma.contact.findUnique({ where: { id: contactId } });
+  if (!contact) return;
+  await prisma.contact.updateMany({ where: { companyId: contact.companyId }, data: { isPrimary: false } });
+  await prisma.contact.update({ where: { id: contactId }, data: { isPrimary: true } });
+  refreshAll();
+}
+
+export async function updateContact(contactId: string, formData: FormData) {
+  const name = String(formData.get("name") ?? "").trim();
+  if (!name) throw new Error("Le nom du contact est obligatoire");
+
+  await prisma.contact.update({
+    where: { id: contactId },
+    data: {
+      name,
+      email: emptyToNull(formData.get("email")),
+      phone: emptyToNull(formData.get("phone")),
+      role: emptyToNull(formData.get("role")),
+    },
+  });
+  refreshAll();
+}
+
+export async function deleteContact(contactId: string) {
+  const contact = await prisma.contact.findUnique({ where: { id: contactId } });
+  await prisma.contact.delete({ where: { id: contactId } });
+  if (contact?.isPrimary) {
+    const next = await prisma.contact.findFirst({ where: { companyId: contact.companyId }, orderBy: { createdAt: "asc" } });
+    if (next) await prisma.contact.update({ where: { id: next.id }, data: { isPrimary: true } });
+  }
+  refreshAll();
+}
+
+// ---------- Notes & interactions ----------
+
+export async function createNote(companyId: string, formData: FormData) {
+  const content = String(formData.get("content") ?? "").trim();
+  if (!content) return;
+  const contactId = emptyToNull(formData.get("contactId"));
+  const user = await currentUser();
+
+  await prisma.interaction.create({
+    data: {
+      type: "NOTE",
+      content,
+      companyId,
+      contactId: contactId ?? undefined,
+      authorName: user?.displayName,
+    },
+  });
+  refreshAll();
+}
+
+export async function deleteInteraction(interactionId: string) {
+  await prisma.interaction.delete({ where: { id: interactionId } });
+  refreshAll();
+}
+
+// ---------- Emails ----------
+
+export async function sendEmailToContact(companyId: string, formData: FormData) {
+  const contactId = String(formData.get("contactId") ?? "");
+  const to = String(formData.get("to") ?? "").trim();
+  const subject = String(formData.get("subject") ?? "").trim();
+  const text = String(formData.get("text") ?? "").trim();
+  const followUpDays = Number(formData.get("followUpDays") ?? 0);
+
+  if (!to || !subject || !text) {
+    throw new Error("Destinataire, objet et message sont obligatoires");
+  }
+
+  await sendMail({ to, subject, text });
+  const user = await currentUser();
+
+  await prisma.interaction.create({
+    data: {
+      type: "EMAIL",
+      subject,
+      content: text,
+      companyId,
+      contactId: contactId || undefined,
+      authorName: user?.displayName,
+    },
+  });
+
+  if (followUpDays > 0) {
+    const date = addDays(new Date(), followUpDays);
+    date.setHours(9, 0, 0, 0);
+    await prisma.calendarEntry.create({
+      data: {
+        companyId,
+        contactId: contactId || undefined,
+        date,
+        type: "FOLLOW_UP",
+        notes: `Relance de l'email « ${subject} »`,
+      },
+    });
+  }
+
+  refreshAll();
+}
+
+export async function createEmailTemplate(formData: FormData) {
+  const name = String(formData.get("name") ?? "").trim();
+  const subject = String(formData.get("subject") ?? "").trim();
+  const body = String(formData.get("body") ?? "").trim();
+  const raw = String(formData.get("channel") ?? "EMAIL");
+  const channel = (["EMAIL", "LINKEDIN", "CALL"].includes(raw) ? raw : "EMAIL") as
+    | "EMAIL"
+    | "LINKEDIN"
+    | "CALL";
+  if (!name || !body) throw new Error("Nom et contenu sont obligatoires");
+  if (channel === "EMAIL" && !subject) throw new Error("L'objet est obligatoire pour un email");
+
+  await prisma.emailTemplate.create({ data: { name, subject, body, channel } });
+  refreshAll();
+}
+
+export async function deleteEmailTemplate(templateId: string) {
+  await prisma.emailTemplate.delete({ where: { id: templateId } });
+  refreshAll();
+}
+
+// ---------- Calendrier ----------
+
+function combineDateTime(dateStr: string, timeStr: string) {
+  return new Date(`${dateStr}T${timeStr || "09:00"}`);
+}
+
+export async function createCalendarEntry(formData: FormData) {
+  const companyId = String(formData.get("companyId") ?? "");
+  const dateStr = String(formData.get("date") ?? "");
+  if (!companyId || !dateStr) {
+    throw new Error("Entreprise et date sont obligatoires");
+  }
+
+  const type = (formData.get("type") as CalendarEntryType) || "CALL";
+  const user = await currentUser();
+  const ownerId = emptyToNull(formData.get("ownerId")) ?? user?.uid ?? null;
+  const created = await prisma.calendarEntry.create({
+    data: {
+      companyId,
+      contactId: emptyToNull(formData.get("contactId")) ?? undefined,
+      date: combineDateTime(dateStr, hasTime(type) ? String(formData.get("time") ?? "") : "09:00"),
+      type,
+      notes: emptyToNull(formData.get("notes")),
+      ownerId,
+    },
+  });
+  if (hasTime(type)) await pushEntry(created.id);
+  refreshAll();
+}
+
+export async function planWeek(formData: FormData) {
+  const weekStart = String(formData.get("weekStart") ?? "");
+  const status = String(formData.get("status") ?? "TO_CONTACT") as PipelineStatus;
+  const count = Math.min(500, Math.max(1, Math.floor(Number(formData.get("count") ?? 25))));
+  const perDay = Math.max(1, Number(formData.get("perDay") ?? 5));
+  const startTime = String(formData.get("startTime") ?? "09:00");
+  const slotMinutes = Math.max(5, Number(formData.get("slotMinutes") ?? 30));
+  const type = (formData.get("type") as CalendarEntryType) || "CALL";
+  if (!weekStart || !STATUSES.includes(status)) {
+    throw new Error("Semaine ou statut invalide");
+  }
+
+  const companies = await prisma.company.findMany({
+    where: { status, calendarEntries: { none: { type, status: "PLANNED" } } },
+    orderBy: [{ score: "desc" }, { name: "asc" }],
+    take: count,
+    select: { id: true },
+  });
+  if (!companies.length) return;
+
+  const [h, m] = startTime.split(":").map(Number);
+  const timed = hasTime(type);
+  const monday = new Date(`${weekStart}T00:00`);
+  const ownerId = (await currentUser())?.uid ?? null;
+  const data = companies.map(({ id: companyId }, index) => {
+    const day = Math.floor(index / perDay);
+    const slot = index % perDay;
+    const date = addDays(monday, day % 7);
+    if (timed) date.setHours(h, m + slot * slotMinutes, 0, 0);
+    else date.setHours(9, 0, slot % 60, 0);
+    return { companyId, date, type, ownerId };
+  });
+
+  await prisma.calendarEntry.createMany({ data });
+  refreshAll();
+}
+
+export async function updateCalendarEntryStatus(
+  entryId: string,
+  status: CalendarEntryStatus
+) {
+  const existing = await prisma.calendarEntry.findUnique({ where: { id: entryId } });
+  const entry = await prisma.calendarEntry.update({
+    where: { id: entryId },
+    data: {
+      status,
+      completedAt: status === "DONE" ? (existing?.completedAt ?? new Date()) : existing?.completedAt,
+    },
+  });
+  if (status === "CANCELLED") await removeEvent(entry.ownerId, entry.googleEventId, entry.id);
+  refreshAll();
+}
+
+/** Marque une tâche mail/LinkedIn/cold call comme faite sans réponse, et planifie automatiquement la relance suivante. */
+export async function markNoResponse(entryId: string) {
+  const entry = await prisma.calendarEntry.findUnique({ where: { id: entryId } });
+  if (!entry) throw new Error("Tâche introuvable");
+
+  await prisma.calendarEntry.update({
+    where: { id: entryId },
+    data: { status: "DONE", completedAt: entry.completedAt ?? new Date() },
+  });
+
+  const delays = FOLLOW_UP_DELAYS[entry.type];
+  if (delays && entry.followUpNumber < delays.length) {
+    const nextNumber = entry.followUpNumber + 1;
+    const delayDays = delays[nextNumber - 1] ?? delays[delays.length - 1];
+    const date = addDays(new Date(), delayDays);
+    date.setHours(9, 0, 0, 0);
+    await prisma.calendarEntry.create({
+      data: {
+        companyId: entry.companyId,
+        contactId: entry.contactId,
+        type: entry.type,
+        date,
+        ownerId: entry.ownerId,
+        followUpNumber: nextNumber,
+        parentId: entry.id,
+      },
+    });
+  }
+  refreshAll();
+}
+
+export async function deleteCalendarEntry(entryId: string) {
+  const entry = await prisma.calendarEntry.findUnique({ where: { id: entryId } });
+  await prisma.calendarEntry.delete({ where: { id: entryId } });
+  if (entry?.googleEventId) await removeEvent(entry.ownerId, entry.googleEventId);
+  refreshAll();
+}
+
+export async function moveEntries(ids: string[], dayKey: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dayKey) || !ids.length) throw new Error("Déplacement invalide");
+  const [y, m, d] = dayKey.split("-").map(Number);
+  const entries = await prisma.calendarEntry.findMany({ where: { id: { in: ids.slice(0, 1000) } } });
+  for (const e of entries) {
+    const next = new Date(e.date);
+    next.setFullYear(y, m - 1, d);
+    await prisma.calendarEntry.update({ where: { id: e.id }, data: { date: next } });
+    if (hasTime(e.type)) await pushEntry(e.id);
+  }
+  refreshAll();
+  return { moved: entries.length };
+}
+
+/** Génère automatiquement la file de prospection du jour, sans dépasser un quota quotidien. */
+export async function generateDailyQueue(formData: FormData) {
+  const user = await currentUser();
+  if (!user) throw new Error("Connecte-toi pour générer ta journée");
+
+  const mailCount = Math.max(0, Math.min(200, Math.floor(Number(formData.get("mailCount") ?? 20))));
+  const callCount = Math.max(0, Math.min(200, Math.floor(Number(formData.get("callCount") ?? 15))));
+  const dateStr = String(formData.get("date") ?? "");
+  const today = /^\d{4}-\d{2}-\d{2}$/.test(dateStr) ? new Date(`${dateStr}T09:00`) : new Date();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) today.setHours(9, 0, 0, 0);
+
+  let mailAdded = 0;
+  if (mailCount > 0) {
+    const candidates = await prisma.company.findMany({
+      where: {
+        status: "TO_CONTACT",
+        assignedToId: user.uid,
+        calendarEntries: { none: { type: { in: ["EMAIL", "LINKEDIN"] }, status: { not: "CANCELLED" } } },
+        interactions: { none: { type: "EMAIL" } },
+      },
+      orderBy: [{ score: "desc" }, { name: "asc" }],
+      take: mailCount,
+      include: { contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }], take: 1 } },
+    });
+    const data = candidates.flatMap((c) => {
+      const contactId = c.contacts[0]?.id;
+      return [
+        { companyId: c.id, contactId, type: "EMAIL" as const, date: today, ownerId: user.uid },
+        { companyId: c.id, contactId, type: "LINKEDIN" as const, date: today, ownerId: user.uid },
+      ];
+    });
+    if (data.length) await prisma.calendarEntry.createMany({ data });
+    mailAdded = candidates.length;
+  }
+
+  let callAdded = 0;
+  if (callCount > 0) {
+    const candidates = await prisma.company.findMany({
+      where: {
+        status: "TO_CALL",
+        calendarEntries: { none: { type: "CALL", status: { not: "CANCELLED" } } },
+      },
+      orderBy: [{ score: "desc" }, { name: "asc" }],
+      take: callCount,
+      include: { contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }], take: 1 } },
+    });
+    const data = candidates.map((c) => ({
+      companyId: c.id,
+      contactId: c.contacts[0]?.id,
+      type: "CALL" as const,
+      date: today,
+      ownerId: user.uid,
+    }));
+    if (data.length) await prisma.calendarEntry.createMany({ data });
+    callAdded = candidates.length;
+  }
+
+  refreshAll();
+  const dayParam = dateStr || format(new Date(), "yyyy-MM-dd");
+  redirect(`/today?date=${dayParam}&generated=1&mailAdded=${mailAdded}&callAdded=${callAdded}`);
+}
+
+export async function disconnectGoogle(purpose: "CALENDAR" | "MAIL") {
+  const user = await currentUser();
+  if (!user) return;
+  await disconnectGoogleAccount(user.uid, purpose);
+  refreshAll();
+}
+
+// ---------- Import CSV ----------
+
+export async function importCompaniesCsv(formData: FormData) {
+  const file = formData.get("file");
+  if (!(file instanceof File) || file.size === 0) {
+    throw new Error("Choisis un fichier CSV");
+  }
+
+  const rows = parseCsv(await file.text());
+  const validStatuses = new Set<string>(STATUSES);
+
+  for (const row of rows) {
+    const name = row.name?.trim();
+    if (!name) continue;
+
+    const company = await prisma.company.create({
+      data: {
+        name,
+        sector: row.sector?.trim() || null,
+        website: row.website?.trim() || null,
+        size: row.size?.trim() || null,
+        city: row.city?.trim() || null,
+        legalName: row.legal_name?.trim() || null,
+        siren: row.siren?.trim() || null,
+        naf: row.naf?.trim() || null,
+        revenue: row.revenue?.trim() && Number.isFinite(Number(row.revenue)) ? Number(row.revenue) : null,
+        revenueYear: row.revenue_year?.trim() || null,
+        address: row.address?.trim() || null,
+        postalCode: row.postal_code?.trim() || null,
+        department: row.postal_code?.trim() ? (/^9[78]/.test(row.postal_code.trim()) ? row.postal_code.trim().slice(0, 3) : row.postal_code.trim().slice(0, 2)) : null,
+        linkedin: row.linkedin?.trim() || null,
+        instagram: row.instagram?.trim() || null,
+        facebook: row.facebook?.trim() || null,
+        score: Number.isFinite(Number(row.score)) && row.score?.trim() ? Number(row.score) : null,
+        notes: row.notes?.trim() || null,
+        status: validStatuses.has(row.status) ? (row.status as PipelineStatus) : "TO_CONTACT",
+      },
+    });
+
+    await prisma.statusChange.create({ data: { companyId: company.id, status: company.status } });
+
+    if (row.contact_name?.trim()) {
+      await prisma.contact.create({
+        data: {
+          companyId: company.id,
+          name: row.contact_name.trim(),
+          email: row.contact_email?.trim() || null,
+          phone: row.contact_phone?.trim() || null,
+          role: row.contact_role?.trim() || null,
+          isPrimary: true,
+        },
+      });
+    }
+  }
+
+  refreshAll();
+  redirect("/companies");
+}
+
+// ---------- Objectifs ----------
+
+export async function createGoal(formData: FormData) {
+  const period = String(formData.get("period")) as GoalPeriod;
+  const metric = String(formData.get("metric") ?? "");
+  const target = Math.floor(Number(formData.get("target")));
+  if (!["WEEK", "MONTH"].includes(period) || !metric || !(target > 0)) {
+    throw new Error("Objectif invalide");
+  }
+  await prisma.goal.create({ data: { period, metric, target } });
+  refreshAll();
+}
+
+export async function deleteGoal(goalId: string) {
+  await prisma.goal.delete({ where: { id: goalId } });
+  refreshAll();
+}
+
+// ---------- Actions groupées ----------
+
+function chunk<T>(arr: T[], n = 500): T[][] {
+  return Array.from({ length: Math.ceil(arr.length / n) }, (_, i) => arr.slice(i * n, i * n + n));
+}
+
+async function resolveTarget(target: BulkTarget): Promise<string[]> {
+  if ("ids" in target) return target.ids.slice(0, 10000);
+  const rows = await prisma.company.findMany({
+    where: buildWhere(pickFilters(new URLSearchParams(target.filter))),
+    select: { id: true },
+    take: 10000,
+  });
+  return rows.map((r) => r.id);
+}
+
+export async function bulkUpdateStatus(target: BulkTarget, status: PipelineStatus) {
+  if (!STATUSES.includes(status)) throw new Error("Statut invalide");
+  const ids = await resolveTarget(target);
+  let changed = 0;
+  for (const part of chunk(ids)) {
+    const rows = await prisma.company.findMany({
+      where: { id: { in: part }, status: { not: status } },
+      select: { id: true },
+    });
+    const todo = rows.map((r) => r.id);
+    if (!todo.length) continue;
+    await prisma.company.updateMany({ where: { id: { in: todo } }, data: { status } });
+    if (status !== "TO_CONTACT") {
+      await prisma.company.updateMany({ where: { id: { in: todo }, firstContactDate: null }, data: { firstContactDate: new Date() } });
+    }
+    await prisma.statusChange.createMany({ data: todo.map((companyId) => ({ companyId, status })) });
+    changed += todo.length;
+  }
+  refreshAll();
+  return { changed };
+}
+
+export async function bulkPlanTasks(
+  target: BulkTarget,
+  options: { type: CalendarEntryType; date: string; perDay: number; skipWeekends: boolean }
+) {
+  const ids = await resolveTarget(target);
+  const perDay = Math.max(1, Math.floor(options.perDay) || 25);
+  const timed = hasTime(options.type);
+  const days: Date[] = [];
+  const cursor = new Date(`${options.date}T00:00`);
+  const dayFor = (index: number) => {
+    const dayIndex = Math.floor(index / perDay);
+    while (days.length <= dayIndex) {
+      if (days.length) cursor.setDate(cursor.getDate() + 1);
+      while (options.skipWeekends && [0, 6].includes(cursor.getDay())) cursor.setDate(cursor.getDate() + 1);
+      days.push(new Date(cursor));
+    }
+    return days[dayIndex];
+  };
+
+  const data = ids.map((companyId, index) => {
+    const date = new Date(dayFor(index));
+    const slot = index % perDay;
+    if (timed) date.setHours(9, slot * 30, 0, 0);
+    else date.setHours(9, Math.floor(slot / 60), slot % 60, 0);
+    return { companyId, date, type: options.type };
+  });
+  for (const part of chunk(data)) await prisma.calendarEntry.createMany({ data: part });
+  refreshAll();
+  return { created: data.length, days: days.length };
+}
+
+export async function bulkDelete(target: BulkTarget) {
+  const ids = await resolveTarget(target);
+  for (const part of chunk(ids)) await prisma.company.deleteMany({ where: { id: { in: part } } });
+  refreshAll();
+  return { deleted: ids.length };
+}
+
+export async function bulkAssignOwner(target: BulkTarget, userId: string | null) {
+  const ids = await resolveTarget(target);
+  for (const part of chunk(ids)) {
+    await prisma.company.updateMany({ where: { id: { in: part } }, data: { assignedToId: userId } });
+  }
+  refreshAll();
+  return { changed: ids.length };
+}
+
+export async function setCompanyAssignee(companyId: string, userId: string | null) {
+  await prisma.company.update({ where: { id: companyId }, data: { assignedToId: userId } });
+  refreshAll();
+}
+
+/** Répartit au hasard, le plus équitablement possible, les fiches "À contacter" entre tous les comptes. */
+export async function splitToContact(formData: FormData) {
+  const resetAll = formData.get("resetAll") === "on";
+  const status = String(formData.get("status") ?? "TO_CONTACT") as PipelineStatus;
+  if (!STATUSES.includes(status)) throw new Error("Statut invalide");
+
+  const users = await prisma.user.findMany({ orderBy: { createdAt: "asc" } });
+  if (users.length < 2) throw new Error("Il faut au moins deux comptes pour répartir");
+
+  const companies = await prisma.company.findMany({
+    where: { status, ...(resetAll ? {} : { assignedToId: null }) },
+    select: { id: true },
+  });
+
+  const ids = companies.map((c) => c.id);
+  for (let i = ids.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+  }
+
+  const groups = new Map<string, string[]>();
+  ids.forEach((id, i) => {
+    const uid = users[i % users.length].id;
+    groups.set(uid, [...(groups.get(uid) ?? []), id]);
+  });
+
+  for (const [uid, group] of groups) {
+    for (const part of chunk(group)) {
+      await prisma.company.updateMany({ where: { id: { in: part } }, data: { assignedToId: uid } });
+    }
+  }
+
+  refreshAll();
+}
+
+// ---------- Vues enregistrées ----------
+
+export async function saveView(formData: FormData) {
+  const name = String(formData.get("name") ?? "").trim();
+  const query = String(formData.get("query") ?? "").trim();
+  if (!name) throw new Error("Donne un nom à la vue");
+  await prisma.savedView.create({ data: { name, query } });
+  refreshAll();
+}
+
+export async function deleteView(viewId: string) {
+  await prisma.savedView.delete({ where: { id: viewId } });
+  refreshAll();
+}
+
+// ---------- Doublons ----------
+
+export async function mergeCompanies(formData: FormData) {
+  const keeperId = String(formData.get("keeper") ?? "");
+  const ids = formData.getAll("ids").map(String);
+  const otherIds = ids.filter((id) => id !== keeperId);
+  if (!keeperId || !otherIds.length) throw new Error("Choisis la fiche à conserver");
+
+  const keeper = await prisma.company.findUnique({ where: { id: keeperId }, include: { contacts: true } });
+  if (!keeper) throw new Error("Fiche introuvable");
+  const others = await prisma.company.findMany({ where: { id: { in: otherIds } }, include: { contacts: true } });
+
+  const seen = new Set(keeper.contacts.flatMap((c) => [c.email?.toLowerCase(), c.name.toLowerCase()].filter(Boolean) as string[]));
+  const patch: Record<string, unknown> = {};
+  const fields = [
+    "legalName", "website", "sector", "size", "city", "siren", "naf", "revenue", "revenueYear",
+    "address", "postalCode", "department", "linkedin", "instagram", "facebook",
+  ] as const;
+  const extraNotes: string[] = [];
+  let bestScore = keeper.score;
+
+  for (const other of others) {
+    for (const f of fields) {
+      if ((keeper[f] == null || keeper[f] === "") && other[f] != null && other[f] !== "" && patch[f] == null) patch[f] = other[f];
+    }
+    if (other.score != null && (bestScore == null || other.score > bestScore)) bestScore = other.score;
+    if (other.notes && other.notes !== keeper.notes) extraNotes.push(`— Fusionné depuis « ${other.name} » —\n${other.notes}`);
+
+    for (const c of other.contacts) {
+      const keys = [c.email?.toLowerCase(), c.name.toLowerCase()].filter(Boolean) as string[];
+      if (keys.some((k) => seen.has(k))) {
+        await prisma.contact.delete({ where: { id: c.id } });
+      } else {
+        keys.forEach((k) => seen.add(k));
+        await prisma.contact.update({ where: { id: c.id }, data: { companyId: keeperId, isPrimary: false } });
+      }
+    }
+    await prisma.interaction.updateMany({ where: { companyId: other.id }, data: { companyId: keeperId } });
+    await prisma.calendarEntry.updateMany({ where: { companyId: other.id }, data: { companyId: keeperId } });
+    await prisma.statusChange.updateMany({ where: { companyId: other.id }, data: { companyId: keeperId } });
+    await prisma.company.delete({ where: { id: other.id } });
+  }
+
+  await prisma.company.update({
+    where: { id: keeperId },
+    data: {
+      ...patch,
+      score: bestScore,
+      notes: [keeper.notes, ...extraNotes].filter(Boolean).join("\n\n") || null,
+    },
+  });
+
+  const contacts = await prisma.contact.findMany({ where: { companyId: keeperId }, orderBy: { createdAt: "asc" } });
+  if (contacts.length && !contacts.some((c) => c.isPrimary)) {
+    await prisma.contact.update({ where: { id: contacts[0].id }, data: { isPrimary: true } });
+  }
+  refreshAll();
+}
