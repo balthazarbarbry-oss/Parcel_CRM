@@ -25,12 +25,18 @@ const pg = new EmbeddedPostgres({
   onLog: () => {},
 });
 
-const fresh = !existsSync(path.join(dataDir, "PG_VERSION"));
-if (fresh) await pg.initialise();
-await pg.start();
-
-const client = pg.getPgClient();
-await client.connect();
+// Si une base de test tourne déjà (autre terminal), on la réutilise au lieu d'en lancer une seconde.
+let client = pg.getPgClient();
+let startedHere = false;
+try {
+  await client.connect();
+} catch {
+  if (!existsSync(path.join(dataDir, "PG_VERSION"))) await pg.initialise();
+  await pg.start();
+  startedHere = true;
+  client = pg.getPgClient();
+  await client.connect();
+}
 const exists = (await client.query("SELECT 1 FROM pg_database WHERE datname = $1", [TEST_DB])).rowCount > 0;
 if (reset && exists) await client.query(`DROP DATABASE ${TEST_DB} WITH (FORCE)`);
 if (reset || !exists) await client.query(`CREATE DATABASE ${TEST_DB}`);
@@ -44,8 +50,8 @@ if (reset || !exists) {
 
 console.log(`Base de test prête : ${TEST_URL}`);
 
-if (once) {
-  await pg.stop();
+if (once || !startedHere) {
+  if (startedHere) await pg.stop();
 } else {
   const stop = async () => {
     await pg.stop();

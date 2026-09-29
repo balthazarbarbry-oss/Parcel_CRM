@@ -87,6 +87,12 @@ export async function NavBar() {
         </nav>
         <div className="flex items-center gap-3 lg:justify-end">
           <Link
+            href="/prospecter"
+            className="rounded-md bg-violet-500 text-white font-semibold px-3.5 py-1.5 text-[15px] hover:bg-violet-400 transition-colors"
+          >
+            Prospecter
+          </Link>
+          <Link
             href="/today"
             className="rounded-md bg-white text-blue-950 font-semibold px-3.5 py-1.5 text-[15px] hover:bg-blue-50 transition-colors"
           >

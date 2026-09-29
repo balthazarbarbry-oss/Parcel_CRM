@@ -1,0 +1,106 @@
+import { endOfDay, startOfDay } from "date-fns";
+import { prisma } from "@/lib/prisma";
+import { currentUser } from "@/lib/currentUser";
+import { getGoogleAccount } from "@/lib/google";
+import { CHANNEL_ENTRY_TYPES, isChannel, type Channel } from "@/lib/outcomes";
+import { Cockpit, type CockpitItem } from "@/components/Cockpit";
+import type { Prisma, TemplateChannel } from "@/generated/prisma";
+
+export const dynamic = "force-dynamic";
+
+export default async function ProspecterPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ canal?: string; who?: string }>;
+}) {
+  const sp = await searchParams;
+  const channel: Channel = isChannel(sp.canal) ? sp.canal : "CALL";
+  const user = await currentUser();
+  const restricted = user?.role === "RESTRICTED";
+  const who = restricted ? "me" : sp.who === "all" ? "all" : "me";
+
+  const ownerFilter: Prisma.CalendarEntryWhereInput =
+    who === "all" ? {} : { OR: [{ ownerId: user?.uid ?? "" }, { ownerId: null }] };
+  const due = { status: "PLANNED" as const, date: { lte: endOfDay(new Date()) }, ...ownerFilter };
+
+  const [entries, counts, templates, mailAccount] = await Promise.all([
+    prisma.calendarEntry.findMany({
+      where: { ...due, type: { in: [...CHANNEL_ENTRY_TYPES[channel]] } },
+      orderBy: [{ date: "asc" }, { createdAt: "asc" }],
+      take: 300,
+      include: {
+        contact: true,
+        company: {
+          include: {
+            interactions: { orderBy: { date: "desc" }, take: 4 },
+            contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }], take: 1 },
+          },
+        },
+      },
+    }),
+    Promise.all(
+      (["CALL", "EMAIL", "LINKEDIN"] as const).map((c) =>
+        prisma.calendarEntry.count({ where: { ...due, type: { in: [...CHANNEL_ENTRY_TYPES[c]] } } })
+      )
+    ),
+    prisma.emailTemplate.findMany({ where: { channel: channel as TemplateChannel }, orderBy: { createdAt: "desc" } }),
+    channel === "EMAIL" && user ? getGoogleAccount(user.uid, "MAIL") : null,
+  ]);
+
+  const todayStart = startOfDay(new Date()).getTime();
+  const items: CockpitItem[] = entries
+    .map((e) => {
+      const contact = e.contact ?? e.company.contacts[0] ?? null;
+      return {
+        id: e.id,
+        type: e.type,
+        followUpNumber: e.followUpNumber,
+        overdue: e.date.getTime() < todayStart,
+        date: e.date.toISOString(),
+        notes: e.notes,
+        company: {
+          id: e.company.id,
+          name: e.company.name,
+          legalName: e.company.legalName,
+          website: e.company.website,
+          sector: e.company.sector,
+          city: e.company.city,
+          size: e.company.size,
+          score: e.company.score,
+          siren: e.company.siren,
+          revenue: e.company.revenue,
+          productCount: e.company.productCount,
+          avgPrice: e.company.avgPrice,
+          monthlyVisits: e.company.monthlyVisits,
+          linkedin: e.company.linkedin,
+          instagram: e.company.instagram,
+          status: e.company.status,
+          relevance: e.company.relevance,
+          cms: e.company.cms,
+          notes: e.company.notes,
+        },
+        contact: contact ? { name: contact.name, role: contact.role, email: contact.email, phone: contact.phone } : null,
+        history: e.company.interactions.map((i) => ({
+          id: i.id,
+          date: i.date.toISOString(),
+          type: i.type,
+          content: i.content,
+          authorName: i.authorName,
+        })),
+      };
+    })
+    .sort((a, b) => Number(b.overdue) - Number(a.overdue) || (b.company.score ?? 0) - (a.company.score ?? 0));
+
+  return (
+    <Cockpit
+      key={`${channel}-${who}`}
+      channel={channel}
+      who={who}
+      canSeeAll={!restricted}
+      counts={{ CALL: counts[0], EMAIL: counts[1], LINKEDIN: counts[2] }}
+      items={items}
+      templates={templates.map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body }))}
+      gmailAccountEmail={mailAccount?.email ?? null}
+    />
+  );
+}

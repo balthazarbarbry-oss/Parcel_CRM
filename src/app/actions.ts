@@ -3,7 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { addDays, format } from "date-fns";
+import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
+import { OUTCOMES, type Channel } from "@/lib/outcomes";
 import { sendMail } from "@/lib/mail";
 import { parseCsv } from "@/lib/csv";
 import { hasTime } from "@/lib/labels";
@@ -15,6 +17,7 @@ import { FOLLOW_UP_DELAYS } from "@/lib/followUps";
 import { hashPassword } from "@/lib/auth";
 import { domainOf, normalizeName } from "@/lib/dedupe";
 import type {
+  Prisma,
   GoalPeriod,
   PipelineStatus,
   CalendarEntryType,
@@ -697,6 +700,176 @@ export async function moveEntries(ids: string[], dayKey: string) {
   return { moved: entries.length };
 }
 
+// ---------- Cockpit Prospecter ----------
+
+const channelOfEntry = (type: CalendarEntryType): Channel =>
+  type === "EMAIL" || type === "FOLLOW_UP" ? "EMAIL" : type === "LINKEDIN" ? "LINKEDIN" : "CALL";
+
+const PROSPECTING_TYPES: CalendarEntryType[] = ["CALL", "EMAIL", "LINKEDIN", "FOLLOW_UP"];
+
+function dateFromForm(formData: FormData, fallbackDays: number, fallbackHour: number) {
+  const dateStr = String(formData.get("date") ?? "");
+  const timeStr = String(formData.get("time") ?? "");
+  if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return combineDateTime(dateStr, timeStr || `${String(fallbackHour).padStart(2, "0")}:00`);
+  const d = addDays(new Date(), fallbackDays);
+  d.setHours(fallbackHour, 0, 0, 0);
+  return d;
+}
+
+const dayLabel = (d: Date) => format(d, "EEE d MMM", { locale: fr });
+
+/**
+ * Enregistre le résultat d'une action de prospection depuis le cockpit et déclenche l'étape suivante :
+ * relance automatique, rappel, démo, ou passage en Perdu (avec annulation des tâches restantes).
+ * Renvoie un résumé lisible de ce qui a été fait.
+ */
+export async function recordProspectOutcome(entryId: string, outcome: string, formData: FormData): Promise<{ summary: string }> {
+  const entry = await prisma.calendarEntry.findUnique({ where: { id: entryId }, include: { company: { select: { status: true } } } });
+  if (!entry) throw new Error("Tâche introuvable");
+  if (entry.status !== "PLANNED") throw new Error("Cette tâche a déjà été traitée");
+  const channel = channelOfEntry(entry.type);
+  const def = OUTCOMES[channel].find((o) => o.key === outcome);
+  if (!def) throw new Error("Résultat invalide");
+
+  const me = await currentUser();
+  const note = String(formData.get("note") ?? "").trim();
+  const base = { companyId: entry.companyId, contactId: entry.contactId, ownerId: entry.ownerId ?? me?.uid ?? null, volet: entry.volet };
+  const summary: string[] = [];
+
+  await prisma.calendarEntry.update({ where: { id: entry.id }, data: { status: "DONE", completedAt: new Date() } });
+  await prisma.interaction.create({
+    data: {
+      companyId: entry.companyId,
+      contactId: entry.contactId,
+      type: channel === "CALL" ? "CALL" : channel === "EMAIL" ? "EMAIL" : "NOTE",
+      subject: channel === "LINKEDIN" ? "LinkedIn" : null,
+      content: note ? `${def.label} — ${note}` : def.label,
+      authorName: me?.displayName,
+    },
+  });
+
+  const promoteFromToContact = async () => {
+    if (entry.company.status === "TO_CONTACT") {
+      await setStatus(entry.companyId, "TO_CALL");
+      summary.push("statut « À appeler »");
+    }
+  };
+
+  switch (def.key) {
+    case "NO_ANSWER":
+    case "VOICEMAIL":
+    case "GATEKEEPER":
+    case "SENT": {
+      const delays = FOLLOW_UP_DELAYS[channel] ?? [];
+      if (entry.followUpNumber < delays.length) {
+        const next = entry.followUpNumber + 1;
+        const date = addDays(new Date(), delays[next - 1]);
+        date.setHours(9, 0, 0, 0);
+        await prisma.calendarEntry.create({ data: { ...base, type: entry.type, date, followUpNumber: next, parentId: entry.id } });
+        summary.push(`relance n°${next} le ${dayLabel(date)}`);
+      } else {
+        summary.push("dernière relance faite, aucune nouvelle relance");
+      }
+      await promoteFromToContact();
+      break;
+    }
+    case "CALLBACK": {
+      const date = dateFromForm(formData, 1, 10);
+      await prisma.calendarEntry.create({ data: { ...base, type: "CALL", date, notes: note || "Rappel demandé" } });
+      summary.push(`rappel le ${dayLabel(date)} à ${format(date, "HH:mm")}`);
+      await promoteFromToContact();
+      break;
+    }
+    case "INTERESTED": {
+      const date = dateFromForm(formData, 2, 10);
+      const demo = await prisma.calendarEntry.create({ data: { ...base, type: "DEMO", date } });
+      await pushEntry(demo.id);
+      await setStatus(entry.companyId, "DEMO_SCHEDULED");
+      const cancelled = await prisma.calendarEntry.updateMany({
+        where: { companyId: entry.companyId, status: "PLANNED", type: { in: PROSPECTING_TYPES } },
+        data: { status: "CANCELLED" },
+      });
+      summary.push(`démo le ${dayLabel(date)} à ${format(date, "HH:mm")}`, "statut « Call de démo planifié »");
+      if (cancelled.count) summary.push(`${cancelled.count} relance(s) devenue(s) inutile(s) annulée(s)`);
+      break;
+    }
+    case "NOT_INTERESTED": {
+      await setStatus(entry.companyId, "LOST");
+      const cancelled = await prisma.calendarEntry.updateMany({
+        where: { companyId: entry.companyId, status: "PLANNED", type: { in: PROSPECTING_TYPES } },
+        data: { status: "CANCELLED" },
+      });
+      summary.push("statut « Perdu »");
+      if (cancelled.count) summary.push(`${cancelled.count} tâche(s) de prospection annulée(s)`);
+      break;
+    }
+    default:
+      summary.push("noté sur la fiche");
+  }
+
+  refreshAll();
+  return { summary: `${def.label} : ${summary.join(", ")}` };
+}
+
+/** Reporte une tâche du cockpit au lendemain (même heure). */
+export async function postponeEntryToTomorrow(entryId: string) {
+  return moveEntries([entryId], format(addDays(new Date(), 1), "yyyy-MM-dd"));
+}
+
+const QUEUE_CRITERIA: Record<Channel, (userId: string) => { type: CalendarEntryType; where: Prisma.CompanyWhereInput }> = {
+  EMAIL: (userId) => ({
+    type: "EMAIL",
+    where: {
+      status: "TO_CONTACT",
+      assignedToId: userId,
+      calendarEntries: { none: { type: "EMAIL", status: { not: "CANCELLED" } } },
+      interactions: { none: { type: "EMAIL" } },
+    },
+  }),
+  LINKEDIN: (userId) => ({
+    type: "LINKEDIN",
+    where: {
+      status: "TO_CONTACT",
+      assignedToId: userId,
+      calendarEntries: { none: { type: "LINKEDIN", status: { not: "CANCELLED" } } },
+    },
+  }),
+  CALL: () => ({
+    type: "CALL",
+    where: { status: "TO_CALL", calendarEntries: { none: { type: "CALL", status: { not: "CANCELLED" } } } },
+  }),
+};
+
+async function enqueueCandidates(channel: Channel, userId: string, count: number, date: Date) {
+  if (count <= 0) return 0;
+  const { type, where } = QUEUE_CRITERIA[channel](userId);
+  const candidates = await prisma.company.findMany({
+    where,
+    orderBy: [{ score: "desc" }, { name: "asc" }],
+    take: count,
+    include: { contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }], take: 1 } },
+  });
+  if (candidates.length) {
+    await prisma.calendarEntry.createMany({
+      data: candidates.map((c) => ({ companyId: c.id, contactId: c.contacts[0]?.id, type, date, ownerId: userId })),
+    });
+  }
+  return candidates.length;
+}
+
+/** Remplit la file du cockpit avec les meilleurs prospects (score décroissant) pour le canal choisi. */
+export async function fillProspectQueue(channel: string, count: number) {
+  const user = await currentUser();
+  if (!user) throw new Error("Connecte-toi pour remplir ta file");
+  if (user.role === "RESTRICTED") throw new Error("Action non autorisée pour ce compte");
+  if (channel !== "CALL" && channel !== "EMAIL" && channel !== "LINKEDIN") throw new Error("Canal invalide");
+  const date = new Date();
+  date.setHours(9, 0, 0, 0);
+  const added = await enqueueCandidates(channel, user.uid, Math.max(1, Math.min(100, Math.floor(count))), date);
+  refreshAll();
+  return { added };
+}
+
 /** Génère automatiquement la file de prospection du jour, sans dépasser un quota quotidien. */
 export async function generateDailyQueue(formData: FormData) {
   const user = await currentUser();
@@ -710,74 +883,9 @@ export async function generateDailyQueue(formData: FormData) {
   const today = /^\d{4}-\d{2}-\d{2}$/.test(dateStr) ? new Date(`${dateStr}T09:00`) : new Date();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) today.setHours(9, 0, 0, 0);
 
-  let emailAdded = 0;
-  if (emailCount > 0) {
-    const candidates = await prisma.company.findMany({
-      where: {
-        status: "TO_CONTACT",
-        assignedToId: user.uid,
-        calendarEntries: { none: { type: "EMAIL", status: { not: "CANCELLED" } } },
-        interactions: { none: { type: "EMAIL" } },
-      },
-      orderBy: [{ score: "desc" }, { name: "asc" }],
-      take: emailCount,
-      include: { contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }], take: 1 } },
-    });
-    const data = candidates.map((c) => ({
-      companyId: c.id,
-      contactId: c.contacts[0]?.id,
-      type: "EMAIL" as const,
-      date: today,
-      ownerId: user.uid,
-    }));
-    if (data.length) await prisma.calendarEntry.createMany({ data });
-    emailAdded = candidates.length;
-  }
-
-  let linkedinAdded = 0;
-  if (linkedinCount > 0) {
-    const candidates = await prisma.company.findMany({
-      where: {
-        status: "TO_CONTACT",
-        assignedToId: user.uid,
-        calendarEntries: { none: { type: "LINKEDIN", status: { not: "CANCELLED" } } },
-      },
-      orderBy: [{ score: "desc" }, { name: "asc" }],
-      take: linkedinCount,
-      include: { contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }], take: 1 } },
-    });
-    const data = candidates.map((c) => ({
-      companyId: c.id,
-      contactId: c.contacts[0]?.id,
-      type: "LINKEDIN" as const,
-      date: today,
-      ownerId: user.uid,
-    }));
-    if (data.length) await prisma.calendarEntry.createMany({ data });
-    linkedinAdded = candidates.length;
-  }
-
-  let callAdded = 0;
-  if (callCount > 0) {
-    const candidates = await prisma.company.findMany({
-      where: {
-        status: "TO_CALL",
-        calendarEntries: { none: { type: "CALL", status: { not: "CANCELLED" } } },
-      },
-      orderBy: [{ score: "desc" }, { name: "asc" }],
-      take: callCount,
-      include: { contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }], take: 1 } },
-    });
-    const data = candidates.map((c) => ({
-      companyId: c.id,
-      contactId: c.contacts[0]?.id,
-      type: "CALL" as const,
-      date: today,
-      ownerId: user.uid,
-    }));
-    if (data.length) await prisma.calendarEntry.createMany({ data });
-    callAdded = candidates.length;
-  }
+  const emailAdded = await enqueueCandidates("EMAIL", user.uid, emailCount, today);
+  const linkedinAdded = await enqueueCandidates("LINKEDIN", user.uid, linkedinCount, today);
+  const callAdded = await enqueueCandidates("CALL", user.uid, callCount, today);
 
   refreshAll();
   const dayParam = dateStr || format(new Date(), "yyyy-MM-dd");

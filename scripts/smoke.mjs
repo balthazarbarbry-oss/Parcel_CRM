@@ -74,6 +74,9 @@ async function main() {
   await page("/gestion", admin, ["Gestion"]);
   await page("/companies/duplicates", admin);
   await page("/companies/new", admin);
+  await page("/prospecter", admin, ["Prospecter", "Résultat"]);
+  await page("/prospecter?canal=EMAIL", admin, ["Prospecter"]);
+  await page("/prospecter?canal=LINKEDIN&who=all", admin, ["Prospecter"]);
 
   console.log("Filtres Entreprises (chacun doit réduire le total)");
   const total = resultCount(all);
@@ -108,6 +111,7 @@ async function main() {
 
   console.log("Profil restreint");
   await page("/", restricted, ["Tableau de bord"]);
+  await page("/prospecter", restricted, ["Prospecter"]);
   const g = await get("/gestion", restricted);
   if (g.status === 307 || g.status === 303 || g.html.includes("NEXT_REDIRECT") || !g.html.includes("Management")) ok("/gestion inaccessible au profil restreint");
   else fail("/gestion accessible au profil restreint");
