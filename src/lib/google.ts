@@ -202,19 +202,26 @@ export async function pushEntry(entryId: string) {
   }
 }
 
-/** Crée un événement Google Calendar immédiat avec visio Google Meet, et invite le prospect par email si connu
- * (Google se charge d'envoyer l'invitation). Renvoie le lien Meet à ouvrir tout de suite. */
-export async function createMeetInvite(userId: string, opts: { summary: string; attendeeEmail?: string | null }) {
-  const start = addMinutes(new Date(), 2);
-  const end = addMinutes(start, EVENT_MINUTES);
+/** Crée un événement Google Calendar avec visio Google Meet et invite le prospect par email si connu
+ * (Google envoie l'invitation). Si crmEntryId est fourni, l'événement reste synchronisé avec la tâche du CRM. */
+export async function createMeetEvent(
+  userId: string,
+  opts: { summary: string; description?: string; start: Date; minutes?: number; attendeeEmail?: string | null; crmEntryId?: string }
+) {
+  const end = addMinutes(opts.start, opts.minutes ?? EVENT_MINUTES);
   const body: Record<string, unknown> = {
     summary: opts.summary,
-    start: { dateTime: start.toISOString(), timeZone: timeZone() },
+    description: opts.description,
+    start: { dateTime: opts.start.toISOString(), timeZone: timeZone() },
     end: { dateTime: end.toISOString(), timeZone: timeZone() },
     conferenceData: {
       createRequest: { requestId: crypto.randomUUID(), conferenceSolutionKey: { type: "hangoutsMeet" } },
     },
   };
+  if (opts.crmEntryId) {
+    body.extendedProperties = { private: { crmEntryId: opts.crmEntryId } };
+    body.reminders = { useDefault: false, overrides: [{ method: "popup", minutes: REMINDER_MINUTES }] };
+  }
   if (opts.attendeeEmail) body.attendees = [{ email: opts.attendeeEmail }];
 
   const created = await api(userId, "?conferenceDataVersion=1&sendUpdates=all", {
@@ -223,16 +230,23 @@ export async function createMeetInvite(userId: string, opts: { summary: string; 
   });
   type EntryPoint = { entryPointType: string; uri: string };
   const entryPoints: EntryPoint[] = created?.conferenceData?.entryPoints ?? [];
-  const meetLink = entryPoints.find((e) => e.entryPointType === "video")?.uri ?? created?.hangoutLink;
+  const meetLink: string | null = entryPoints.find((e) => e.entryPointType === "video")?.uri ?? created?.hangoutLink ?? null;
+  return { eventId: created?.id as string, meetLink };
+}
+
+/** Réunion Google Meet immédiate (dans 2 minutes), avec invitation au prospect si son email est connu. */
+export async function createMeetInvite(userId: string, opts: { summary: string; attendeeEmail?: string | null }) {
+  const { meetLink } = await createMeetEvent(userId, { summary: opts.summary, start: addMinutes(new Date(), 2), attendeeEmail: opts.attendeeEmail });
   if (!meetLink) throw new Error("Google n'a pas renvoyé de lien Google Meet.");
   return { meetLink, invited: Boolean(opts.attendeeEmail) };
 }
 
-export async function removeEvent(userId: string | null, googleEventId: string | null, entryId?: string) {
+/** Supprime l'événement Google lié. Avec notify, les invités reçoivent l'annulation. */
+export async function removeEvent(userId: string | null, googleEventId: string | null, entryId?: string, notify = false) {
   if (!googleEventId || !userId) return;
   try {
     if (!(await getGoogleAccount(userId, "CALENDAR"))) return;
-    await api(userId, `/${googleEventId}`, { method: "DELETE" });
+    await api(userId, `/${googleEventId}${notify ? "?sendUpdates=all" : ""}`, { method: "DELETE" });
   } catch (err) {
     const status = (err as { status?: number }).status;
     if (status !== 404 && status !== 410) console.error("[google] delete", (err as Error).message);

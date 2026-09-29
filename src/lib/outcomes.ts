@@ -55,6 +55,24 @@ export const CHANNEL_ENTRY_TYPES = {
   LINKEDIN: ["LINKEDIN"],
 } as const;
 
+/** Actions express du cockpit, utilisables quel que soit le canal en cours. */
+export type ExpressKind = "EMAIL" | "LINKEDIN" | "WHATSAPP" | "SMS" | "MEET_NOW";
+
+/** Tout ce qu'il faut pour annuler la dernière action du cockpit (renvoyé par le serveur, rejoué tel quel). */
+export type UndoToken = {
+  companyId: string;
+  since: string;
+  previousStatus: string;
+  previousFirstContactDate: string | null;
+  reopenIds: string[];
+  cancelledIds: string[];
+  createdEntryIds: string[];
+  interactionIds: string[];
+  statusChangeIds: string[];
+};
+
+export type ActionResult = { summary: string; undo: UndoToken; meetLink?: string | null };
+
 export function isChannel(v: unknown): v is Channel {
   return v === "CALL" || v === "EMAIL" || v === "LINKEDIN";
 }

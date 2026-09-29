@@ -13,6 +13,7 @@ import { DoneButton, NoResponseButton } from "@/components/StatusButtons";
 import { CallOutcomeButtons } from "@/components/CallOutcomeButtons";
 import { FollowUpBadge } from "@/components/FollowUpBadge";
 import { VoletDot } from "@/components/VoletBadge";
+import { LinkedText } from "@/components/LinkedText";
 import { ProductTaskBoard } from "@/components/ProductTaskBoard";
 import { AdminTaskBoard } from "@/components/AdminTaskBoard";
 import { isStorageConfigured } from "@/lib/supabaseStorage";
@@ -487,7 +488,7 @@ function TaskRow({
           {e.owner.displayName}
         </span>
       )}
-      {e.notes && <span className={muted}>{e.notes}</span>}
+      {e.notes && <LinkedText text={e.notes} className={muted} />}
       <span className="ml-auto flex gap-3">
         {showLink && (
           <a

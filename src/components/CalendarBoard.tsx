@@ -6,6 +6,7 @@ import { deleteCalendarEntry, moveEntries, updateCalendarEntryStatus } from "@/a
 import { calendarEntryStatusLabels } from "@/lib/labels";
 import { formatDuration } from "@/lib/sessions";
 import { VoletDot } from "@/components/VoletBadge";
+import { LinkedText } from "@/components/LinkedText";
 import type { BoardDay } from "@/lib/calendarData";
 
 function OwnerTag({ name }: { name: string }) {
@@ -138,7 +139,7 @@ export function CalendarBoard({ days, mode }: { days: BoardDay[]; mode: "week" |
                   </div>
                   <Link href={`/companies/${e.companyId}`} className="hover:underline">{e.company}</Link>
                   {e.contact && <span className="text-slate-500">{e.contact}</span>}
-                  {e.notes && <span className="text-slate-500">{e.notes}</span>}
+                  {e.notes && <LinkedText text={e.notes} className="text-slate-500" />}
                   <div className="flex flex-wrap gap-2 pt-1">
                     {e.synced ? (
                       <span className="text-emerald-700" title="Synchronisé avec Google Agenda">✓ Google</span>

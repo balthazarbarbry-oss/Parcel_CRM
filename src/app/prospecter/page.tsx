@@ -1,12 +1,16 @@
 import { endOfDay, startOfDay } from "date-fns";
 import { prisma } from "@/lib/prisma";
 import { currentUser } from "@/lib/currentUser";
-import { getGoogleAccount } from "@/lib/google";
+import { getGoogleAccount, isGoogleConfigured } from "@/lib/google";
 import { CHANNEL_ENTRY_TYPES, isChannel, type Channel } from "@/lib/outcomes";
 import { Cockpit, type CockpitItem } from "@/components/Cockpit";
-import type { Prisma, TemplateChannel } from "@/generated/prisma";
+import type { Prisma } from "@/generated/prisma";
 
 export const dynamic = "force-dynamic";
+
+type TemplateRow = { id: string; name: string; subject: string; body: string; channel: string };
+const pick = (rows: TemplateRow[], channel: Channel) =>
+  rows.filter((t) => t.channel === channel).map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body }));
 
 export default async function ProspecterPage({
   searchParams,
@@ -23,7 +27,7 @@ export default async function ProspecterPage({
     who === "all" ? {} : { OR: [{ ownerId: user?.uid ?? "" }, { ownerId: null }] };
   const due = { status: "PLANNED" as const, date: { lte: endOfDay(new Date()) }, ...ownerFilter };
 
-  const [entries, counts, templates, mailAccount] = await Promise.all([
+  const [entries, counts, templates, mailAccount, calendarAccount] = await Promise.all([
     prisma.calendarEntry.findMany({
       where: { ...due, type: { in: [...CHANNEL_ENTRY_TYPES[channel]] } },
       orderBy: [{ date: "asc" }, { createdAt: "asc" }],
@@ -43,8 +47,9 @@ export default async function ProspecterPage({
         prisma.calendarEntry.count({ where: { ...due, type: { in: [...CHANNEL_ENTRY_TYPES[c]] } } })
       )
     ),
-    prisma.emailTemplate.findMany({ where: { channel: channel as TemplateChannel }, orderBy: { createdAt: "desc" } }),
-    channel === "EMAIL" && user ? getGoogleAccount(user.uid, "MAIL") : null,
+    prisma.emailTemplate.findMany({ orderBy: { createdAt: "desc" } }),
+    user ? getGoogleAccount(user.uid, "MAIL") : null,
+    user && isGoogleConfigured() ? getGoogleAccount(user.uid, "CALENDAR") : null,
   ]);
 
   const todayStart = startOfDay(new Date()).getTime();
@@ -79,7 +84,7 @@ export default async function ProspecterPage({
           cms: e.company.cms,
           notes: e.company.notes,
         },
-        contact: contact ? { name: contact.name, role: contact.role, email: contact.email, phone: contact.phone } : null,
+        contact: contact ? { id: contact.id, name: contact.name, role: contact.role, email: contact.email, phone: contact.phone } : null,
         history: e.company.interactions.map((i) => ({
           id: i.id,
           date: i.date.toISOString(),
@@ -99,7 +104,13 @@ export default async function ProspecterPage({
       canSeeAll={!restricted}
       counts={{ CALL: counts[0], EMAIL: counts[1], LINKEDIN: counts[2] }}
       items={items}
-      templates={templates.map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body }))}
+      templates={{
+        CALL: pick(templates, "CALL"),
+        EMAIL: pick(templates, "EMAIL"),
+        LINKEDIN: pick(templates, "LINKEDIN"),
+      }}
+      googleReady={Boolean(calendarAccount)}
+      meName={user?.displayName ?? ""}
       gmailAccountEmail={mailAccount?.email ?? null}
     />
   );

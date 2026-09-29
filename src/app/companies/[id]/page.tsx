@@ -31,6 +31,7 @@ import { AssigneeSelect } from "@/components/AssigneeSelect";
 import { EmailComposer } from "@/components/EmailComposer";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { QuickLaunch } from "@/components/QuickLaunch";
+import { LinkedText } from "@/components/LinkedText";
 import { googleCalendarUrl } from "@/lib/gcal";
 import { currentUser } from "@/lib/currentUser";
 import { getGoogleAccount } from "@/lib/google";
@@ -368,7 +369,7 @@ export default async function CompanyDetailPage({
                   <span className="rounded-full bg-blue-50 text-blue-900 text-xs px-2 py-1">{calendarEntryTypeLabels[e.type]}</span>
                   <FollowUpBadge n={e.followUpNumber} />
                   {e.contact && <span className="text-slate-500">{e.contact.name}</span>}
-                  {e.notes && <span className="text-slate-500">{e.notes}</span>}
+                  {e.notes && <LinkedText text={e.notes} className="text-slate-500" />}
                   <span className="ml-auto flex gap-3 text-xs">
                     {hasTime(e.type) && (
                       <a className="text-blue-800 hover:underline" target="_blank" rel="noopener noreferrer" href={googleCalendarUrl({ ...e, company: { name: company.name } })}>
