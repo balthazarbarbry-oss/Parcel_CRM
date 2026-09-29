@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
-import { deleteView, importCompaniesCsv, saveView, splitToContact } from "@/app/actions";
+import { deleteView, importCompaniesCsv, quickAddFromLinkedin, saveView, splitToContact } from "@/app/actions";
 import { CompaniesTable, type Column } from "@/components/CompaniesTable";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { pipelineStatusLabels, pipelineStatusOrder, pipelineStatusSolid } from "@/lib/labels";
@@ -34,14 +34,16 @@ export default async function CompaniesPage({
   const where = buildWhere(filters);
   const filterQuery = filtersToQuery(filters);
 
-  const [total, sectors, depts, views, users, toContactStats] = await Promise.all([
+  const [total, sectors, depts, views, users, toContactStats, tagRows] = await Promise.all([
     prisma.company.count({ where }),
     prisma.company.groupBy({ by: ["sector"], _count: true, where: { sector: { not: null } }, orderBy: { sector: "asc" } }),
     prisma.company.groupBy({ by: ["department"], where: { department: { not: null } }, orderBy: { department: "asc" } }),
     prisma.savedView.findMany({ orderBy: { createdAt: "asc" } }),
     prisma.user.findMany({ orderBy: { createdAt: "asc" } }),
     prisma.company.groupBy({ by: ["assignedToId"], where: { status: "TO_CONTACT" }, _count: true }),
+    prisma.company.findMany({ where: { tags: { isEmpty: false } }, select: { tags: true } }),
   ]);
+  const allTags = [...new Set(tagRows.flatMap((r) => r.tags))].sort((a, b) => a.localeCompare(b));
 
   const pageCount = Math.max(1, Math.ceil(total / size));
   const page = Math.min(pageCount, Math.max(1, Math.floor(Number(sp.page)) || 1));
@@ -109,6 +111,7 @@ export default async function CompaniesPage({
     score: c.score,
     revenue: c.revenue,
     status: c.status,
+    tags: c.tags,
     contactName: c.contacts[0]?.name ?? null,
     contactRole: c.contacts[0]?.role ?? null,
     contactCount: c._count.contacts,
@@ -140,11 +143,25 @@ export default async function CompaniesPage({
           <a href="/api/export" className="rounded-md border border-black/15 px-4 py-2 hover:bg-slate-50">
             Exporter CSV
           </a>
+          <a href="/api/export/xlsx" className="rounded-md border border-black/15 px-4 py-2 hover:bg-slate-50">
+            Exporter Excel
+          </a>
           <Link href="/companies/new" className="rounded-md bg-blue-950 text-white px-4 py-2 hover:bg-blue-900 transition-colors">
             + Nouvelle entreprise
           </Link>
         </div>
       </div>
+
+      {sp.imported !== undefined && (
+        <p className="text-sm text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md px-4 py-2">
+          {sp.imported} entreprise(s) importée(s){Number(sp.skipped) > 0 ? `, ${sp.skipped} doublon(s) ignoré(s) (SIREN, site web ou nom déjà présents)` : ""}.
+        </p>
+      )}
+      {sp.linkedinAdded !== undefined && (
+        <p className="text-sm text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md px-4 py-2">
+          {sp.linkedinAdded} fiche(s) créée(s) depuis LinkedIn — complète-les manuellement.
+        </p>
+      )}
 
       {(views.length > 0 || hasFilters) && (
         <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -232,6 +249,14 @@ export default async function CompaniesPage({
               ))}
             </select>
             <input name="city" defaultValue={filters.city} placeholder="Ville" className={input} />
+            {allTags.length > 0 && (
+              <select name="tag" defaultValue={filters.tag ?? ""} className={input}>
+                <option value="">Tous les tags</option>
+                {allTags.map((t) => (
+                  <option key={t} value={t}>{t}</option>
+                ))}
+              </select>
+            )}
             <Tri name="email" label="Email" value={filters.email} />
             <Tri name="phone" label="Téléphone" value={filters.phone} />
             <Tri name="dirigeant" label="Dirigeant" value={filters.dirigeant} />
@@ -337,6 +362,25 @@ export default async function CompaniesPage({
         <form action={importCompaniesCsv} className="flex gap-2 mt-3 items-center">
           <input type="file" name="file" accept=".csv,text/csv" required className="text-sm" />
           <button className="rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900">Importer</button>
+        </form>
+      </details>
+
+      <details className="rounded-lg border border-black/10 bg-white p-5">
+        <summary className="font-medium cursor-pointer">Ajout rapide depuis LinkedIn</summary>
+        <p className="text-sm text-slate-500 mt-3">
+          Colle une ou plusieurs URLs de profils LinkedIn (une par ligne). Une fiche est créée pour chacune (nom déduit de
+          l&apos;URL, à corriger) — LinkedIn ne permet pas de récupérer automatiquement les infos, tout le reste est à
+          compléter à la main.
+        </p>
+        <form action={quickAddFromLinkedin} className="flex flex-col gap-2 mt-3">
+          <textarea
+            name="urls"
+            rows={4}
+            required
+            placeholder={"https://www.linkedin.com/in/jean-dupont\nhttps://www.linkedin.com/in/marie-martin"}
+            className={`${input} font-mono text-xs`}
+          />
+          <button className="self-start rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900">Ajouter</button>
         </form>
       </details>
     </div>

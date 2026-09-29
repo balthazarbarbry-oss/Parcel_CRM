@@ -109,6 +109,7 @@ model Company {
   instagram        String?
   facebook         String?
   notes            String?
+  tags             String[]       @default([])
   status           PipelineStatus @default(TO_CONTACT)
   firstContactDate DateTime?
   assignedToId     String?
@@ -318,6 +319,7 @@ model User {
   name         String   @unique
   displayName  String
   passwordHash String
+  email        String?
   volet        Volet?
   role         UserRole @default(ADMIN)
   createdAt    DateTime @default(now())

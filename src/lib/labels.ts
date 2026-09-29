@@ -80,6 +80,16 @@ export const calendarEntryTypeLabels: Record<CalendarEntryType, string> = {
 export const timedEntryTypes: CalendarEntryType[] = ["DEMO", "VISIT", "OTHER"];
 export const hasTime = (type: CalendarEntryType) => timedEntryTypes.includes(type);
 
+export const calendarEntryTypeColors: Record<CalendarEntryType, { bg: string; text: string }> = {
+  DEMO: { bg: "bg-blue-950", text: "text-white" },
+  CALL: { bg: "bg-violet-600", text: "text-white" },
+  EMAIL: { bg: "bg-red-600", text: "text-white" },
+  LINKEDIN: { bg: "bg-sky-600", text: "text-white" },
+  VISIT: { bg: "bg-emerald-600", text: "text-white" },
+  FOLLOW_UP: { bg: "bg-amber-500", text: "text-slate-900" },
+  OTHER: { bg: "bg-slate-600", text: "text-white" },
+};
+
 export const calendarEntryStatusLabels: Record<CalendarEntryStatus, string> = {
   PLANNED: "Prévu",
   DONE: "Fait",

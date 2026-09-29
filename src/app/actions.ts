@@ -13,6 +13,7 @@ import { buildWhere, pickFilters, type BulkTarget } from "@/lib/companyFilters";
 import { currentUser } from "@/lib/currentUser";
 import { FOLLOW_UP_DELAYS } from "@/lib/followUps";
 import { hashPassword } from "@/lib/auth";
+import { domainOf, normalizeName } from "@/lib/dedupe";
 import type {
   GoalPeriod,
   PipelineStatus,
@@ -148,6 +149,57 @@ export async function updateCompanyStatus(companyId: string, status: PipelineSta
   if (!STATUSES.includes(status)) throw new Error("Statut invalide");
   await setStatus(companyId, status);
   refreshAll();
+}
+
+// ---------- Tags ----------
+
+export async function addCompanyTag(companyId: string, formData: FormData) {
+  const raw = String(formData.get("tag") ?? "").trim();
+  if (!raw) return;
+  const company = await prisma.company.findUnique({ where: { id: companyId }, select: { tags: true } });
+  if (!company) return;
+  const tags = Array.from(new Set([...company.tags, raw]));
+  await prisma.company.update({ where: { id: companyId }, data: { tags } });
+  refreshAll();
+}
+
+export async function removeCompanyTag(companyId: string, tag: string) {
+  const company = await prisma.company.findUnique({ where: { id: companyId }, select: { tags: true } });
+  if (!company) return;
+  await prisma.company.update({ where: { id: companyId }, data: { tags: company.tags.filter((t) => t !== tag) } });
+  refreshAll();
+}
+
+// ---------- Ajout rapide depuis LinkedIn ----------
+
+export async function quickAddFromLinkedin(formData: FormData) {
+  await blockIfRestricted();
+  const raw = String(formData.get("urls") ?? "");
+  const urls = raw.split(/\r?\n/).map((u) => u.trim()).filter(Boolean);
+
+  let added = 0;
+  for (const url of urls) {
+    if (!/^https?:\/\//i.test(url)) continue;
+    const existing = await prisma.company.findFirst({ where: { linkedin: url } });
+    if (existing) continue;
+
+    const slug = url.replace(/\/$/, "").split("/").pop() ?? "";
+    const name = slug.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()).trim() || "Nouveau contact LinkedIn";
+
+    const company = await prisma.company.create({
+      data: {
+        name,
+        linkedin: url,
+        status: "TO_CONTACT",
+        notes: "Ajouté rapidement depuis un profil LinkedIn — fiche à compléter.",
+      },
+    });
+    await prisma.statusChange.create({ data: { companyId: company.id, status: "TO_CONTACT" } });
+    added++;
+  }
+
+  refreshAll();
+  redirect(`/companies?linkedinAdded=${added}`);
 }
 
 async function setStatus(companyId: string, status: PipelineStatus) {
@@ -558,9 +610,31 @@ export async function importCompaniesCsv(formData: FormData) {
   const rows = parseCsv(await file.text());
   const validStatuses = new Set<string>(STATUSES);
 
+  const existing = await prisma.company.findMany({ select: { siren: true, website: true, name: true } });
+  const sirenSet = new Set(existing.map((c) => c.siren?.replace(/\s/g, "")).filter((s): s is string => Boolean(s)));
+  const domainSet = new Set(existing.map((c) => domainOf(c.website)).filter(Boolean));
+  const nameSet = new Set(existing.map((c) => normalizeName(c.name)).filter((n) => n.length >= 3));
+
+  let imported = 0;
+  let skipped = 0;
+
   for (const row of rows) {
     const name = row.name?.trim();
     if (!name) continue;
+
+    const siren = row.siren?.trim().replace(/\s/g, "") || null;
+    const website = row.website?.trim() || null;
+    const domain = domainOf(website);
+    const normName = normalizeName(name);
+    const isDuplicate =
+      (siren && sirenSet.has(siren)) ||
+      (domain && domainSet.has(domain)) ||
+      (normName.length >= 3 && nameSet.has(normName));
+
+    if (isDuplicate) {
+      skipped++;
+      continue;
+    }
 
     const company = await prisma.company.create({
       data: {
@@ -600,10 +674,15 @@ export async function importCompaniesCsv(formData: FormData) {
         },
       });
     }
+
+    imported++;
+    if (siren) sirenSet.add(siren);
+    if (domain) domainSet.add(domain);
+    if (normName.length >= 3) nameSet.add(normName);
   }
 
   refreshAll();
-  redirect("/companies");
+  redirect(`/companies?imported=${imported}&skipped=${skipped}`);
 }
 
 // ---------- Objectifs ----------
@@ -635,6 +714,13 @@ export async function updateUserVolet(userId: string, formData: FormData) {
   refreshAll();
 }
 
+export async function updateUserEmail(userId: string, formData: FormData) {
+  await requireAdmin();
+  const email = emptyToNull(formData.get("email"));
+  await prisma.user.update({ where: { id: userId }, data: { email } });
+  refreshAll();
+}
+
 const slugifyName = (s: string) =>
   s
     .normalize("NFD")
@@ -650,6 +736,7 @@ export async function createUser(formData: FormData) {
   const role = roleRaw === "RESTRICTED" ? "RESTRICTED" : "ADMIN";
   const voletRaw = String(formData.get("volet") ?? "");
   const volet = (VOLETS as string[]).includes(voletRaw) ? (voletRaw as Volet) : null;
+  const email = emptyToNull(formData.get("email"));
   if (!displayName || password.length < 4) {
     throw new Error("Prénom et mot de passe (4 caractères min.) sont obligatoires");
   }
@@ -659,7 +746,7 @@ export async function createUser(formData: FormData) {
   if (existing) throw new Error("Ce prénom est déjà utilisé");
 
   await prisma.user.create({
-    data: { name, displayName, passwordHash: hashPassword(password), role, volet },
+    data: { name, displayName, passwordHash: hashPassword(password), role, volet, email },
   });
   refreshAll();
 }

@@ -25,6 +25,7 @@ export type Row = {
   contactRole: string | null;
   contactCount: number;
   assignedToName: string | null;
+  tags: string[];
 };
 
 export type UserOption = { id: string; displayName: string };
@@ -243,6 +244,13 @@ export function CompaniesTable({
                   </td>
                   <td className="px-3 py-3">
                     <Link href={`/companies/${r.id}`} className="font-medium hover:underline" onClick={(e) => e.stopPropagation()}>{r.name}</Link>
+                    {r.tags.length > 0 && (
+                      <div className="flex flex-wrap gap-1 mt-1">
+                        {r.tags.map((tag) => (
+                          <span key={tag} className="rounded-full bg-slate-100 text-slate-600 text-[10px] px-2 py-0.5">{tag}</span>
+                        ))}
+                      </div>
+                    )}
                   </td>
                   <td className="px-3 py-3 text-slate-600">
                     {r.contactName ? (

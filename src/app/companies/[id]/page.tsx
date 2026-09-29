@@ -16,6 +16,8 @@ import {
   updateCalendarEntryStatus,
   updateCompany,
   updateContact,
+  addCompanyTag,
+  removeCompanyTag,
 } from "@/app/actions";
 import { canFollowUp } from "@/lib/followUps";
 import { DoneButton, NoResponseButton } from "@/components/StatusButtons";
@@ -29,6 +31,7 @@ import { googleCalendarUrl } from "@/lib/gcal";
 import { currentUser } from "@/lib/currentUser";
 import { getGoogleAccount } from "@/lib/google";
 import {
+  calendarEntryTypeColors,
   calendarEntryTypeLabels,
   hasTime,
   interactionTypeLabels,
@@ -113,6 +116,23 @@ export default async function CompanyDetailPage({
               {[company.sector, company.city].filter(Boolean).join(" · ") || "Secteur non renseigné"}
               {company.score != null && <span> · score {company.score}</span>}
             </p>
+            <div className="flex flex-wrap items-center gap-1.5 mt-2">
+              {company.tags.map((tag) => (
+                <span key={tag} className="inline-flex items-center gap-1 rounded-full bg-slate-100 text-slate-700 text-xs font-medium pl-2.5 pr-1 py-1">
+                  {tag}
+                  <form action={removeCompanyTag.bind(null, company.id, tag)}>
+                    <button className="h-4 w-4 rounded-full hover:bg-slate-300 flex items-center justify-center text-slate-500" title="Retirer le tag">✕</button>
+                  </form>
+                </span>
+              ))}
+              <form action={addCompanyTag.bind(null, company.id)} className="flex items-center">
+                <input
+                  name="tag"
+                  placeholder="+ tag"
+                  className="w-20 focus:w-32 transition-all rounded-full border border-black/15 px-2.5 py-1 text-xs outline-none focus:border-blue-400"
+                />
+              </form>
+            </div>
           </div>
           <div className="flex items-center gap-3">
             {users.length > 0 && (
@@ -156,38 +176,40 @@ export default async function CompanyDetailPage({
           />
         </div>
 
-        <div className="mt-4 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm flex items-center gap-3 flex-wrap">
-          <span className="font-medium text-blue-950">Prochaine action</span>
+        <div
+          className={`mt-4 rounded-lg px-4 py-4 text-sm flex items-center gap-3 flex-wrap shadow-sm ${
+            next ? `${calendarEntryTypeColors[next.type].bg} ${calendarEntryTypeColors[next.type].text}` : "border border-blue-200 bg-blue-50"
+          }`}
+        >
+          <span className="font-bold text-base uppercase tracking-wide">Prochaine action</span>
           {next ? (
-            <>
-              <span>
-                {calendarEntryTypeLabels[next.type]}
-                {next.contact ? ` — ${next.contact.name}` : ""} ·{" "}
-                <span className="capitalize">{format(next.date, hasTime(next.type) ? "EEE d MMM 'à' HH:mm" : "EEE d MMM", { locale: fr })}</span>
-                {next.notes ? ` · ${next.notes}` : ""}
-              </span>
-            </>
+            <span className="font-semibold text-base">
+              {calendarEntryTypeLabels[next.type]}
+              {next.contact ? ` — ${next.contact.name}` : ""} ·{" "}
+              <span className="capitalize">{format(next.date, hasTime(next.type) ? "EEE d MMM 'à' HH:mm" : "EEE d MMM", { locale: fr })}</span>
+              {next.notes ? ` · ${next.notes}` : ""}
+            </span>
           ) : (
             <span className="text-slate-600">Aucune action planifiée.</span>
           )}
-          <a href="#taches" className="ml-auto text-blue-800 underline">Planifier une action</a>
+          <a href="#taches" className={`ml-auto underline font-medium ${next ? "" : "text-blue-800"}`}>Planifier une action</a>
         </div>
 
         {company.status === "TO_CONTACT" && (
-          <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm">
-            <p className="font-medium text-amber-900 mb-2">
+          <div className="mt-3 rounded-lg border-2 border-amber-300 bg-amber-50 px-5 py-4 text-sm shadow-sm">
+            <p className="font-bold text-base text-amber-900 mb-2.5">
               Suivi de prospection · {totalAttempts === 0 ? "jamais contactée" : `${totalAttempts} tentative(s)`}
             </p>
-            <ul className="flex flex-col gap-1">
+            <ul className="flex flex-col gap-1.5">
               {contactStats.map((s) => (
                 <li key={s.type} className="flex items-center gap-2 flex-wrap text-amber-900">
-                  <span className="w-20 shrink-0 font-medium">{calendarEntryTypeLabels[s.type]}</span>
-                  <span>
+                  <span className="w-20 shrink-0 font-bold">{calendarEntryTypeLabels[s.type]}</span>
+                  <span className="font-medium">
                     {s.attempts === 0 ? "aucune tentative" : `${s.attempts} tentative(s)`}
                     {s.lastDate ? ` · dernière le ${format(s.lastDate, "dd/MM/yyyy")}` : ""}
                   </span>
                   {s.next && (
-                    <span className="text-amber-700 inline-flex items-center gap-1">
+                    <span className="text-amber-700 inline-flex items-center gap-1 font-medium">
                       → <FollowUpBadge n={s.next.followUpNumber} />
                       {s.next.followUpNumber === 0 && "prévu"} le{" "}
                       {format(s.next.date, "dd/MM/yyyy")}
@@ -202,7 +224,7 @@ export default async function CompanyDetailPage({
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 flex flex-col gap-6">
-          <Section title="Statistiques">
+          <Section title="Infos">
             <div className="grid grid-cols-2 border border-black/10 rounded-lg overflow-hidden">
               <StatCell
                 label="Produits"

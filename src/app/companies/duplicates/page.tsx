@@ -2,15 +2,11 @@ import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { mergeCompanies } from "@/app/actions";
 import { pipelineStatusColors, pipelineStatusLabels } from "@/lib/labels";
+import { normalizeName as norm, domainOf } from "@/lib/dedupe";
 
 export const dynamic = "force-dynamic";
 
 const GROUPS_PER_PAGE = 40;
-
-const norm = (s: string | null) =>
-  (s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
-const domainOf = (w: string | null) =>
-  (w ?? "").toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/[/?#].*$/, "");
 
 export default async function DuplicatesPage({
   searchParams,

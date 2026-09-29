@@ -9,6 +9,7 @@ import {
   createEmailTemplate,
   deleteEmailTemplate,
   updateUserVolet,
+  updateUserEmail,
   createUser,
   createAssignedTask,
   deleteAssignedTask,
@@ -291,15 +292,21 @@ export default async function GestionPage({
                   <span className="ml-2 rounded-full bg-slate-100 text-slate-600 text-[11px] px-2 py-0.5 align-middle">Accès restreint</span>
                 )}
               </span>
-              <form action={updateUserVolet.bind(null, u.id)} className="flex items-center gap-2">
-                <select name="volet" defaultValue={u.volet ?? ""} className={input}>
-                  <option value="">— Non assigné —</option>
-                  {voletOrder.map((v) => (
-                    <option key={v} value={v}>{voletLabels[v]}</option>
-                  ))}
-                </select>
-                <button className="rounded-md border border-black/15 px-3 py-1.5 text-xs hover:bg-slate-50">Enregistrer</button>
-              </form>
+              <div className="flex items-center gap-2 flex-wrap">
+                <form action={updateUserVolet.bind(null, u.id)} className="flex items-center gap-2">
+                  <select name="volet" defaultValue={u.volet ?? ""} className={input}>
+                    <option value="">— Non assigné —</option>
+                    {voletOrder.map((v) => (
+                      <option key={v} value={v}>{voletLabels[v]}</option>
+                    ))}
+                  </select>
+                  <button className="rounded-md border border-black/15 px-3 py-1.5 text-xs hover:bg-slate-50">Enregistrer</button>
+                </form>
+                <form action={updateUserEmail.bind(null, u.id)} className="flex items-center gap-2">
+                  <input name="email" type="email" defaultValue={u.email ?? ""} placeholder="Email (rapport hebdo)" className={`${input} w-48`} />
+                  <button className="rounded-md border border-black/15 px-3 py-1.5 text-xs hover:bg-slate-50">Enregistrer</button>
+                </form>
+              </div>
             </li>
           ))}
           {users.length === 0 && <p className="text-sm text-slate-500">Aucun utilisateur.</p>}
@@ -313,6 +320,10 @@ export default async function GestionPage({
           <label className="flex flex-col gap-1 text-xs">
             <span className="font-medium text-slate-700">Mot de passe</span>
             <input name="password" type="password" required minLength={4} placeholder="4 caractères min." className={input} />
+          </label>
+          <label className="flex flex-col gap-1 text-xs">
+            <span className="font-medium text-slate-700">Email (optionnel)</span>
+            <input name="email" type="email" placeholder="Pour le rapport hebdo" className={input} />
           </label>
           <label className="flex flex-col gap-1 text-xs">
             <span className="font-medium text-slate-700">Type de compte</span>

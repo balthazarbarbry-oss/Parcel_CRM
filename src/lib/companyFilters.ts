@@ -14,6 +14,7 @@ export const FILTER_KEYS = [
   "phoneQuery",
   "dirigeant",
   "assignedTo",
+  "tag",
 ] as const;
 
 export type FilterKey = (typeof FILTER_KEYS)[number];
@@ -100,6 +101,7 @@ export function buildWhere(f: Filters): Prisma.CompanyWhereInput {
   }
   if (f.assignedTo === "unassigned") and.push({ assignedToId: null });
   else if (f.assignedTo) and.push({ assignedToId: f.assignedTo });
+  if (f.tag) and.push({ tags: { has: f.tag } });
 
   return and.length ? { AND: and } : {};
 }
