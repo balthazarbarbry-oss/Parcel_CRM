@@ -18,6 +18,7 @@ import {
   updateContact,
   addCompanyTag,
   removeCompanyTag,
+  logProspectionAction,
 } from "@/app/actions";
 import { canFollowUp } from "@/lib/followUps";
 import { DoneButton, NoResponseButton } from "@/components/StatusButtons";
@@ -37,6 +38,7 @@ import {
   interactionTypeLabels,
   pipelineStatusColors,
   pipelineStatusLabels,
+  pipelineStatusOrder,
 } from "@/lib/labels";
 import { isSmtpConfigured } from "@/lib/mail";
 
@@ -466,6 +468,35 @@ export default async function CompanyDetailPage({
         </div>
 
         <div className="flex flex-col gap-6">
+          <div className="rounded-lg border-2 border-emerald-300 bg-emerald-50 p-5 flex flex-col gap-3">
+            <h2 className="font-bold text-base text-emerald-900">✓ Action réalisée</h2>
+            <form action={logProspectionAction.bind(null, company.id)} className="flex flex-col gap-2">
+              <textarea
+                name="result"
+                rows={3}
+                placeholder="Résultat / réponse du prospect…"
+                className="rounded-md border border-emerald-300 bg-white px-3 py-2 text-sm"
+              />
+              <select name="status" defaultValue="" className="rounded-md border border-emerald-300 bg-white px-3 py-2 text-sm">
+                <option value="">Statut inchangé</option>
+                {pipelineStatusOrder.map((s) => (
+                  <option key={s} value={s}>{pipelineStatusLabels[s]}</option>
+                ))}
+              </select>
+              {users.length > 0 && (
+                <select name="assignedToId" defaultValue={company.assignedToId ?? ""} className="rounded-md border border-emerald-300 bg-white px-3 py-2 text-sm">
+                  <option value="">Non assigné</option>
+                  {users.map((u) => (
+                    <option key={u.id} value={u.id}>{u.displayName}</option>
+                  ))}
+                </select>
+              )}
+              <button className="self-start rounded-md bg-emerald-600 text-white text-sm font-semibold px-4 py-2 hover:bg-emerald-700">
+                Enregistrer
+              </button>
+            </form>
+          </div>
+
           <Section title="Envoyer un email">
             <EmailComposer
               companyId={company.id}

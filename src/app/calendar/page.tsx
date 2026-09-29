@@ -17,20 +17,19 @@ import {
 } from "date-fns";
 import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
-import { createCalendarEntry, disconnectGoogle, planWeek } from "@/app/actions";
-import { CompanyPicker } from "@/components/CompanyPicker";
+import { disconnectGoogle, planWeek } from "@/app/actions";
+import { AddActionForm } from "@/components/AddActionForm";
 import { CalendarBoard } from "@/components/CalendarBoard";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { buildDays } from "@/lib/calendarData";
 import { getGoogleAccount, googleConfig, isGoogleConfigured, listConnectedAccounts, syncGoogle } from "@/lib/google";
 import { currentUser } from "@/lib/currentUser";
 import { getIcsToken } from "@/lib/settings";
-import { calendarEntryTypeLabels, pipelineStatusLabels, pipelineStatusOrder, voletLabels, voletOrder } from "@/lib/labels";
+import { calendarEntryTypeLabels, pipelineStatusLabels, pipelineStatusOrder } from "@/lib/labels";
 
 export const dynamic = "force-dynamic";
 
 const input = "border border-black/15 rounded-md px-3 py-2 text-sm";
-const darkInput = "rounded-md bg-white text-slate-900 placeholder:text-slate-400 border-0 px-3 py-2 text-sm";
 const primaryBtn = "rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900 transition-colors";
 const ghostBtn = "rounded-md border border-black/15 px-3 py-1.5 hover:bg-slate-50";
 
@@ -92,7 +91,7 @@ export default async function CalendarPage({
   return (
     <div className="flex flex-col gap-6">
       <div className="flex items-center justify-between flex-wrap gap-3">
-        <h1 className="text-2xl font-semibold tracking-tight">Calendrier de prospection</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Calendrier</h1>
         <div className="flex items-center gap-2 text-sm flex-wrap">
           <div className="inline-flex rounded-md border border-black/15 overflow-hidden">
             <Link href={`/calendar?view=week&date=${format(anchor, "yyyy-MM-dd")}`} className={`px-3 py-1.5 ${view === "week" ? "bg-blue-950 text-white" : "hover:bg-slate-50"}`}>Semaine</Link>
@@ -138,40 +137,13 @@ export default async function CalendarPage({
       {!restricted && (
         <section className="rounded-lg bg-blue-950 p-5">
           <h2 className="font-semibold text-white mb-3">Ajouter une action</h2>
-          <form action={createCalendarEntry} className="flex flex-wrap gap-2 items-end">
-            <CompanyPicker />
-            <Field label="Assigné à" dark>
-              <select name="ownerId" className={darkInput} defaultValue={user?.uid}>
-                {users.map((u) => (
-                  <option key={u.id} value={u.id}>{u.displayName}</option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Date" dark>
-              <input type="date" name="date" required defaultValue={format(new Date(), "yyyy-MM-dd")} className={darkInput} />
-            </Field>
-            <Field label="Heure (call de démo)" dark>
-              <input type="time" name="time" defaultValue={format(new Date(), "HH:mm")} className={darkInput} />
-            </Field>
-            <Field label="Type" dark>
-              <select name="type" className={darkInput} defaultValue="DEMO">
-                {typeOptions.map(([value, l]) => (
-                  <option key={value} value={value}>{l}</option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Volet" dark>
-              <select name="volet" className={darkInput} defaultValue="SALES">
-                {voletOrder.map((v) => (
-                  <option key={v} value={v}>{voletLabels[v]}</option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Notes" dark>
-              <input name="notes" placeholder="Optionnel" className={`${darkInput} min-w-[160px]`} />
-            </Field>
-            <button type="submit" className="rounded-md bg-white text-blue-950 font-semibold text-sm px-4 py-2 h-[38px] hover:bg-blue-50">Ajouter</button>
-          </form>
+          <AddActionForm
+            users={users.map((u) => ({ id: u.id, displayName: u.displayName }))}
+            defaultOwnerId={user?.uid}
+            today={format(new Date(), "yyyy-MM-dd")}
+            nowTime={format(new Date(), "HH:mm")}
+            typeOptions={typeOptions}
+          />
         </section>
       )}
 
@@ -352,10 +324,10 @@ export default async function CalendarPage({
   );
 }
 
-function Field({ label, children, dark }: { label: string; children: React.ReactNode; dark?: boolean }) {
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="flex flex-col gap-1 text-xs">
-      <span className={`font-medium ${dark ? "text-blue-100" : "text-slate-700"}`}>{label}</span>
+      <span className="font-medium text-slate-700">{label}</span>
       {children}
     </label>
   );

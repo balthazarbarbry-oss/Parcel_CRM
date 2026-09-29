@@ -40,7 +40,7 @@ function LinkedinIcon() {
   );
 }
 
-const buttonBase = "h-10 w-10 rounded-full flex items-center justify-center text-white transition-colors shrink-0";
+const buttonBase = "inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold text-white transition-colors shrink-0";
 
 export function QuickLaunch({
   company,
@@ -62,10 +62,10 @@ export function QuickLaunch({
     LINKEDIN: pickDefault(templates.LINKEDIN),
   });
 
-  const buttons: { key: Channel; label: string; className: string; icon: React.ReactNode }[] = [
-    { key: "CALL", label: "Lancer un cold call", className: "bg-violet-500 hover:bg-violet-600", icon: <PhoneIcon /> },
-    { key: "EMAIL", label: "Envoyer un mail", className: "bg-red-500 hover:bg-red-600", icon: <MailIcon /> },
-    { key: "LINKEDIN", label: "Envoyer un message LinkedIn", className: "bg-blue-950 hover:bg-blue-900", icon: <LinkedinIcon /> },
+  const buttons: { key: Channel; label: string; pillLabel: string; className: string; icon: React.ReactNode }[] = [
+    { key: "CALL", label: "Lancer un cold call", pillLabel: "Appeler", className: "bg-violet-500 hover:bg-violet-600", icon: <PhoneIcon /> },
+    { key: "EMAIL", label: "Envoyer un mail", pillLabel: "Envoyer Mail", className: "bg-red-500 hover:bg-red-600", icon: <MailIcon /> },
+    { key: "LINKEDIN", label: "Envoyer un message LinkedIn", pillLabel: "Envoyer message", className: "bg-blue-950 hover:bg-blue-900", icon: <LinkedinIcon /> },
   ];
 
   const list = open ? templates[open] : [];
@@ -92,6 +92,7 @@ export function QuickLaunch({
             className={`${buttonBase} ${b.className} ${open === b.key ? "ring-2 ring-offset-2 ring-slate-400" : ""}`}
           >
             {b.icon}
+            {b.pillLabel}
           </button>
         ))}
       </div>
@@ -180,6 +181,14 @@ export function QuickLaunch({
                   <span className="text-red-600">non renseigné</span>
                 )}
               </p>
+              <a
+                href="https://meet.google.com/new"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="self-start mt-1 inline-flex items-center gap-2 rounded-lg border-2 border-violet-300 text-violet-700 text-xs font-semibold px-3 py-1.5 hover:bg-violet-50 transition-colors"
+              >
+                🎥 Lien Google Meet
+              </a>
               {template && <p className="text-slate-700 whitespace-pre-wrap border-t border-black/10 pt-2 mt-1">{body}</p>}
             </div>
           )}

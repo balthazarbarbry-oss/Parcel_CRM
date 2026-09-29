@@ -80,7 +80,7 @@ export function CalendarBoard({ days, mode }: { days: BoardDay[]; mode: "week" |
               className="font-bold text-slate-900 capitalize hover:text-blue-800"
               title="Voir la semaine"
             >
-              {month ? <span className="md:hidden text-sm text-slate-600">{day.weekday} </span> : <span className="text-sm font-semibold text-slate-600 block">{day.weekday}</span>}
+              <span className={month ? "text-xs text-slate-600" : "text-sm font-semibold text-slate-600 block"}>{day.weekday} </span>
               <span className={month ? "text-xl" : "text-3xl"}>{day.dayNum}</span>
             </Link>
 

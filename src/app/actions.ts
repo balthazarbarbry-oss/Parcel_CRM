@@ -220,6 +220,25 @@ async function setStatus(companyId: string, status: PipelineStatus) {
   await prisma.statusChange.create({ data: { companyId, status } });
 }
 
+export async function logProspectionAction(companyId: string, formData: FormData) {
+  const result = String(formData.get("result") ?? "").trim();
+  const newStatus = String(formData.get("status") ?? "");
+  const assignedToId = emptyToNull(formData.get("assignedToId"));
+  const user = await currentUser();
+
+  if (result) {
+    await prisma.interaction.create({
+      data: { type: "NOTE", content: result, companyId, authorName: user?.displayName },
+    });
+  }
+  if (newStatus && STATUSES.includes(newStatus as PipelineStatus)) {
+    await setStatus(companyId, newStatus as PipelineStatus);
+  }
+  await prisma.company.update({ where: { id: companyId }, data: { assignedToId } });
+
+  refreshAll();
+}
+
 // ---------- Contacts ----------
 
 export async function createContact(companyId: string, formData: FormData) {

@@ -289,16 +289,26 @@ function Wave({
 
               {type === "call" && (
                 <div className="flex flex-col gap-3">
-                  {entry.contactPhone ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {entry.contactPhone ? (
+                      <a
+                        href={`tel:${entry.contactPhone.replace(/\s/g, "")}`}
+                        className="inline-flex items-center gap-2 rounded-lg bg-violet-600 text-white text-lg font-bold px-4 py-2.5 hover:bg-violet-700 transition-colors"
+                      >
+                        ☎ {entry.contactPhone}
+                      </a>
+                    ) : (
+                      <span className="text-red-600 font-medium">Numéro non renseigné</span>
+                    )}
                     <a
-                      href={`tel:${entry.contactPhone.replace(/\s/g, "")}`}
-                      className="self-start inline-flex items-center gap-2 rounded-lg bg-violet-600 text-white text-lg font-bold px-4 py-2.5 hover:bg-violet-700 transition-colors"
+                      href="https://meet.google.com/new"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-2 rounded-lg border-2 border-violet-300 text-violet-700 text-sm font-semibold px-3 py-2 hover:bg-violet-50 transition-colors"
                     >
-                      ☎ {entry.contactPhone}
+                      🎥 Lien Google Meet
                     </a>
-                  ) : (
-                    <span className="text-red-600 font-medium">Numéro non renseigné</span>
-                  )}
+                  </div>
 
                   {(entry.companyScore != null ||
                     entry.companyRevenue != null ||

@@ -77,6 +77,52 @@ export default async function GestionPage({
     <div className="flex flex-col gap-8">
       <h1 className="text-2xl font-semibold tracking-tight">Gestion</h1>
 
+      {/* ---------- Management des profils restreints ---------- */}
+      {restrictedUsers.map((ru) => (
+        <section key={ru.id} className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-4">
+          <h2 className="font-medium text-lg">Management {ru.displayName}</h2>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {voletOrder.map((v) => {
+              const items = assignedTasks.filter((t) => t.ownerId === ru.id && t.volet === v);
+              const colors = voletColors[v];
+              return (
+                <div key={v} className={`rounded-lg border-2 ${colors.border} ${colors.bg} p-3 flex flex-col gap-2 min-h-[380px]`}>
+                  <h3 className="font-bold px-1">{voletLabels[v]}</h3>
+                  {items.map((t) => (
+                    <div key={t.id} className="rounded-md border border-black/10 bg-white p-3 text-sm flex flex-col gap-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="font-medium">{t.title}</span>
+                        <form action={deleteAssignedTask.bind(null, t.id)}>
+                          <button className="text-red-600 text-xs hover:underline shrink-0">Suppr.</button>
+                        </form>
+                      </div>
+                      {t.description && <p className="text-slate-600 whitespace-pre-wrap">{t.description}</p>}
+                    </div>
+                  ))}
+                  {items.length === 0 && <p className="text-xs text-slate-500 px-1">Rien ici.</p>}
+                </div>
+              );
+            })}
+          </div>
+
+          <form action={createAssignedTask} className="rounded-lg bg-blue-950 p-4 flex flex-col gap-2">
+            <input type="hidden" name="ownerId" value={ru.id} />
+            <h3 className="text-white font-semibold mb-1">Ajouter une tâche pour {ru.displayName}</h3>
+            <input name="title" required placeholder="Titre" className="rounded-md bg-white text-slate-900 placeholder:text-slate-400 border-0 px-3 py-2 text-sm" />
+            <textarea name="description" rows={2} placeholder="Description (optionnel)" className="rounded-md bg-white text-slate-900 placeholder:text-slate-400 border-0 px-3 py-2 text-sm" />
+            <div className="flex flex-wrap gap-2 items-end">
+              <select name="volet" defaultValue="SALES" className="rounded-md bg-white text-slate-900 border-0 px-3 py-2 text-sm">
+                {voletOrder.map((v) => (
+                  <option key={v} value={v}>{voletLabels[v]}</option>
+                ))}
+              </select>
+              <button className="rounded-md bg-white text-blue-950 font-semibold text-sm px-4 py-2 hover:bg-blue-50">Ajouter</button>
+            </div>
+          </form>
+        </section>
+      ))}
+
       {/* ---------- Objectifs ---------- */}
       <section id="objectifs" className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-4">
         <h2 className="font-medium text-lg">Objectifs</h2>
@@ -122,19 +168,21 @@ export default async function GestionPage({
           <span className="text-slate-600 capitalize ml-2">{periodLabel}</span>
         </div>
 
-        {goals.length === 0 ? (
-          <p className="text-sm text-slate-500">
-            Aucun objectif {isMonth ? "mensuel" : "hebdomadaire"} pour {voletLabels[goalVolet]}.
-          </p>
-        ) : (
-          <GoalBars goals={goals}>
-            {(g) => (
-              <form action={deleteGoal.bind(null, g.id)}>
-                <button className="text-xs text-red-600 hover:underline">Suppr.</button>
-              </form>
-            )}
-          </GoalBars>
-        )}
+        <div className={`rounded-lg border p-4 ${voletColors[goalVolet].bg} ${voletColors[goalVolet].border}`}>
+          {goals.length === 0 ? (
+            <p className="text-sm text-slate-600">
+              Aucun objectif {isMonth ? "mensuel" : "hebdomadaire"} pour {voletLabels[goalVolet]}.
+            </p>
+          ) : (
+            <GoalBars goals={goals}>
+              {(g) => (
+                <form action={deleteGoal.bind(null, g.id)}>
+                  <button className="text-xs text-red-600 hover:underline">Suppr.</button>
+                </form>
+              )}
+            </GoalBars>
+          )}
+        </div>
 
         <form action={createGoal} className="rounded-lg border border-black/10 p-4 flex flex-wrap gap-2 items-end">
           <input type="hidden" name="period" value={period} />
@@ -233,52 +281,6 @@ export default async function GestionPage({
           )}
         </ul>
       </section>
-
-      {/* ---------- Management des profils restreints ---------- */}
-      {restrictedUsers.map((ru) => (
-        <section key={ru.id} className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-4">
-          <h2 className="font-medium text-lg">Management {ru.displayName}</h2>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {voletOrder.map((v) => {
-              const items = assignedTasks.filter((t) => t.ownerId === ru.id && t.volet === v);
-              const colors = voletColors[v];
-              return (
-                <div key={v} className={`rounded-lg border-2 ${colors.border} ${colors.bg} p-3 flex flex-col gap-2 min-h-[160px]`}>
-                  <h3 className="font-bold px-1">{voletLabels[v]}</h3>
-                  {items.map((t) => (
-                    <div key={t.id} className="rounded-md border border-black/10 bg-white p-3 text-sm flex flex-col gap-1">
-                      <div className="flex items-start justify-between gap-2">
-                        <span className="font-medium">{t.title}</span>
-                        <form action={deleteAssignedTask.bind(null, t.id)}>
-                          <button className="text-red-600 text-xs hover:underline shrink-0">Suppr.</button>
-                        </form>
-                      </div>
-                      {t.description && <p className="text-slate-600 whitespace-pre-wrap">{t.description}</p>}
-                    </div>
-                  ))}
-                  {items.length === 0 && <p className="text-xs text-slate-500 px-1">Rien ici.</p>}
-                </div>
-              );
-            })}
-          </div>
-
-          <form action={createAssignedTask} className="rounded-lg bg-blue-950 p-4 flex flex-col gap-2">
-            <input type="hidden" name="ownerId" value={ru.id} />
-            <h3 className="text-white font-semibold mb-1">Ajouter une tâche pour {ru.displayName}</h3>
-            <input name="title" required placeholder="Titre" className="rounded-md bg-white text-slate-900 placeholder:text-slate-400 border-0 px-3 py-2 text-sm" />
-            <textarea name="description" rows={2} placeholder="Description (optionnel)" className="rounded-md bg-white text-slate-900 placeholder:text-slate-400 border-0 px-3 py-2 text-sm" />
-            <div className="flex flex-wrap gap-2 items-end">
-              <select name="volet" defaultValue="SALES" className="rounded-md bg-white text-slate-900 border-0 px-3 py-2 text-sm">
-                {voletOrder.map((v) => (
-                  <option key={v} value={v}>{voletLabels[v]}</option>
-                ))}
-              </select>
-              <button className="rounded-md bg-white text-blue-950 font-semibold text-sm px-4 py-2 hover:bg-blue-50">Ajouter</button>
-            </div>
-          </form>
-        </section>
-      ))}
 
       {/* ---------- Répartition ---------- */}
       <section id="repartition" className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-4">

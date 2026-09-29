@@ -36,7 +36,7 @@ export function CompanyPicker() {
   return (
     <>
       <label className="flex flex-col gap-1 text-xs relative">
-        <span className="font-medium text-blue-100">Entreprise</span>
+        <span className="font-medium text-blue-100">Tâche</span>
         <input type="hidden" name="companyId" value={selected?.id ?? ""} required />
         <input
           className={`${input} min-w-[220px]`}
@@ -68,7 +68,7 @@ export function CompanyPicker() {
           </ul>
         )}
       </label>
-      <label className="flex flex-col gap-1 text-xs">
+      <label className="flex flex-col gap-1 text-xs order-last">
         <span className="font-medium text-blue-100">Contact (optionnel)</span>
         <select name="contactId" className={`${input} min-w-[180px]`} defaultValue="" key={selected?.id ?? "none"}>
           <option value="">—</option>
