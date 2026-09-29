@@ -9,6 +9,7 @@ export type OutcomeKey =
   | "NOT_INTERESTED"
   | "WRONG_NUMBER"
   | "SENT"
+  | "BOUNCED"
   | "INVITE_SENT"
   | "PENDING_ACCEPT"
   | "NOT_FOUND";
@@ -32,20 +33,21 @@ export const OUTCOMES: Record<Channel, OutcomeDef[]> = {
     { key: "GATEKEEPER", label: "Barrage standard", tone: "warning", hint: "Relance planifiée" },
     { key: "CALLBACK", label: "Rappel demandé", tone: "neutral", input: "callback", hint: "Rappel à la date choisie" },
     { key: "INTERESTED", label: "Intéressé", tone: "positive", input: "demo", hint: "Démo planifiée" },
-    { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Passe en Perdu" },
-    { key: "WRONG_NUMBER", label: "Mauvais numéro", tone: "negative", hint: "Noté sur la fiche" },
+    { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Perdu (contact arrêté si non décideur)" },
+    { key: "WRONG_NUMBER", label: "Mauvais numéro", tone: "negative", hint: "2e numéro ou contact suivant" },
   ],
   EMAIL: [
     { key: "SENT", label: "Mail envoyé", tone: "neutral", hint: "Relance J+2, J+5, J+7" },
     { key: "INTERESTED", label: "Répondu, intéressé", tone: "positive", input: "demo", hint: "Démo planifiée" },
-    { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Passe en Perdu" },
+    { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Perdu (contact arrêté si non décideur)" },
+    { key: "BOUNCED", label: "Adresse invalide / mail rejeté", tone: "negative", hint: "2e email ou contact suivant" },
   ],
   LINKEDIN: [
     { key: "INVITE_SENT", label: "Demande de connexion envoyée", tone: "neutral", hint: "Message à envoyer à J+2" },
     { key: "SENT", label: "Message envoyé", tone: "neutral", hint: "Relance J+3, J+7" },
     { key: "INTERESTED", label: "Répondu, intéressé", tone: "positive", input: "demo", hint: "Démo planifiée" },
-    { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Passe en Perdu" },
-    { key: "NOT_FOUND", label: "Profil introuvable", tone: "negative", hint: "Noté sur la fiche" },
+    { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Perdu (contact arrêté si non décideur)" },
+    { key: "NOT_FOUND", label: "Profil introuvable", tone: "negative", hint: "Contact suivant sur LinkedIn" },
     { key: "PENDING_ACCEPT", label: "À contacter quand demande acceptée", tone: "warning", hint: "Tâche reportée à J+2" },
   ],
 };
@@ -77,6 +79,14 @@ export type UndoToken = {
   createdEntryIds: string[];
   interactionIds: string[];
   statusChangeIds: string[];
+  contactRestores: {
+    id: string;
+    phone: string | null;
+    phone2: string | null;
+    email: string | null;
+    email2: string | null;
+    stoppedChannels: string[];
+  }[];
 };
 
 export type ActionResult = { summary: string; undo: UndoToken; meetLink?: string | null };

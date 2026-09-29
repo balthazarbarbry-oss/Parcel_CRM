@@ -93,7 +93,27 @@ async function main() {
         assignedToId: owner?.id ?? null,
         contacts: {
           create: [
-            { name: `${first} ${last}`, role: "Gérant", email: `${first.toLowerCase()}@${slug}.fr`, phone, isPrimary: true },
+            {
+              name: `${first} ${last}`,
+              role: "Gérant",
+              email: `${first.toLowerCase()}@${slug}.fr`,
+              phone,
+              phone2: i % 7 === 0 ? `06 ${String(50 + i).padStart(2, "0")} 60 70 80` : null,
+              isPrimary: true,
+              isDecisionMaker: i % 2 === 0,
+              linkedin: i % 5 === 0 ? `https://www.linkedin.com/in/${first.toLowerCase()}-${last.toLowerCase()}` : null,
+            },
+            ...(i % 3 === 0
+              ? [
+                  {
+                    name: `${FIRST[(i + 4) % FIRST.length]} ${LAST[(i + 5) % LAST.length]}`,
+                    role: "Responsable e-commerce",
+                    email: `ecom@${slug}.fr`,
+                    phone: `07 ${String(11 + i).padStart(2, "0")} 22 33 44`,
+                    linkedin: `https://www.linkedin.com/in/ecom-${slug}`,
+                  },
+                ]
+              : []),
             ...(i % 4 === 0 ? [{ name: `Assistant ${last}`, role: "Assistant", email: `contact@${slug}.fr`, phone: null }] : []),
           ],
         },

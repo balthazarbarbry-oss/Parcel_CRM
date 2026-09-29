@@ -159,9 +159,14 @@ model Contact {
   id        String   @id @default(cuid())
   name      String
   email     String?
+  email2    String?
   phone     String?
+  phone2    String?
+  linkedin  String?
   role      String?
   isPrimary Boolean  @default(false)
+  isDecisionMaker Boolean @default(false)
+  stoppedChannels String[] @default([])
   companyId String
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

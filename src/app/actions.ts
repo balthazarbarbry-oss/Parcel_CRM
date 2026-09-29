@@ -6,6 +6,7 @@ import { addDays, format } from "date-fns";
 import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
 import {
+  CHANNEL_ENTRY_TYPES,
   LINKEDIN_MESSAGE_NOTE,
   LINKEDIN_REQUEST_NOTE,
   OUTCOMES,
@@ -25,6 +26,7 @@ import { currentUser } from "@/lib/currentUser";
 import { FOLLOW_UP_DELAYS } from "@/lib/followUps";
 import { hashPassword } from "@/lib/auth";
 import { domainOf, normalizeName } from "@/lib/dedupe";
+import { SEQUENCE_CHANNELS, eligibleFor, maxActiveContacts, pickForChannel, sortContacts } from "@/lib/contactPlan";
 import type {
   Prisma,
   GoalPeriod,
@@ -296,8 +298,12 @@ export async function createContact(companyId: string, formData: FormData) {
     data: {
       name,
       email: emptyToNull(formData.get("email")),
+      email2: emptyToNull(formData.get("email2")),
       phone: emptyToNull(formData.get("phone")),
+      phone2: emptyToNull(formData.get("phone2")),
+      linkedin: emptyToNull(formData.get("linkedin")),
       role: emptyToNull(formData.get("role")),
+      isDecisionMaker: formData.get("isDecisionMaker") === "on",
       isPrimary: existing === 0,
       companyId,
     },
@@ -317,6 +323,8 @@ export async function updateContact(contactId: string, formData: FormData) {
   const name = String(formData.get("name") ?? "").trim();
   if (!name) throw new Error("Le nom du contact est obligatoire");
 
+  // Les champs absents du formulaire (ex. formulaire simplifié) sont laissés tels quels.
+  const optional = (key: string) => (formData.has(key) ? emptyToNull(formData.get(key)) : undefined);
   await prisma.contact.update({
     where: { id: contactId },
     data: {
@@ -324,8 +332,30 @@ export async function updateContact(contactId: string, formData: FormData) {
       email: emptyToNull(formData.get("email")),
       phone: emptyToNull(formData.get("phone")),
       role: emptyToNull(formData.get("role")),
+      email2: optional("email2"),
+      phone2: optional("phone2"),
+      linkedin: optional("linkedin"),
+      isDecisionMaker: formData.has("decisionField") ? formData.get("isDecisionMaker") === "on" : undefined,
     },
   });
+  refreshAll();
+}
+
+/** Remet un contact arrêté dans la séquence : ses canaux sont réactivés et le moteur peut le relancer. */
+export async function resumeContact(contactId: string) {
+  const contact = await prisma.contact.update({ where: { id: contactId }, data: { stoppedChannels: [] }, select: { companyId: true } });
+  const company = await prisma.company.findUnique({ where: { id: contact.companyId }, select: { assignedToId: true } });
+  await advanceSequence(contact.companyId, { ownerId: company?.assignedToId ?? (await currentUser())?.uid ?? null, volet: "SALES" });
+  refreshAll();
+}
+
+/** Cible une autre personne de l'entreprise pour une tâche de prospection (depuis le cockpit). */
+export async function switchEntryContact(entryId: string, contactId: string) {
+  const entry = await prisma.calendarEntry.findUnique({ where: { id: entryId }, select: { companyId: true, status: true } });
+  if (!entry || entry.status !== "PLANNED") throw new Error("Tâche introuvable");
+  const contact = await prisma.contact.findFirst({ where: { id: contactId, companyId: entry.companyId }, select: { id: true } });
+  if (!contact) throw new Error("Contact introuvable");
+  await prisma.calendarEntry.update({ where: { id: entryId }, data: { contactId } });
   refreshAll();
 }
 
@@ -743,42 +773,69 @@ const SEQUENCE_STATUSES: PipelineStatus[] = ["TO_CONTACT", "TO_CALL"];
 const PENDING_ACCEPT_LIMIT = 3;
 
 /**
- * Séquence multicanal : chaque entreprise est contactée par mail, LinkedIn et téléphone.
- * Lance les canaux pas encore démarrés (mail si un email est connu, appel si un numéro est connu, LinkedIn toujours),
- * puis passe l'entreprise en « Perdu » quand toutes les séquences sont terminées sans réponse.
+ * Séquence multicanal : chaque entreprise est contactée par mail, LinkedIn et téléphone, contact par contact.
+ * - Chaque canal démarre sur le meilleur contact disponible (décideur d'abord, donnée du canal renseignée, canal pas arrêté).
+ * - 1 contact actif par canal, 2 pour les entreprises très pertinentes (le second démarre avec un décalage de 2 jours).
+ * - Quand un contact a fini ou arrêté un canal, le contact suivant prend le relais.
+ * - Sans aucune action restante, l'entreprise passe en « Perdu ».
  */
 async function advanceSequence(
   companyId: string,
   opts: { ownerId: string | null; volet: Volet; authorName?: string | null; undo?: UndoToken }
 ): Promise<string[]> {
-  const company = await prisma.company.findUnique({
-    where: { id: companyId },
-    include: { contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }], take: 1 } },
-  });
+  const company = await prisma.company.findUnique({ where: { id: companyId }, include: { contacts: true } });
   if (!company || !SEQUENCE_STATUSES.includes(company.status)) return [];
-  const contact = company.contacts[0] ?? null;
+  const contacts = sortContacts(company.contacts);
+  const leadId = contacts[0]?.id ?? null;
   const [entries, interactions] = await Promise.all([
-    prisma.calendarEntry.findMany({ where: { companyId, type: { in: PROSPECTING_TYPES } }, select: { type: true } }),
-    prisma.interaction.findMany({ where: { companyId, type: { in: ["CALL", "EMAIL"] } }, select: { type: true } }),
+    prisma.calendarEntry.findMany({ where: { companyId, type: { in: PROSPECTING_TYPES } }, select: { type: true, status: true, contactId: true } }),
+    prisma.interaction.findMany({ where: { companyId, type: { in: ["CALL", "EMAIL"] } }, select: { type: true, contactId: true } }),
   ]);
-  const hasEntry = (types: CalendarEntryType[]) => entries.some((e) => types.includes(e.type));
-  const hasInteraction = (type: InteractionType) => interactions.some((i) => i.type === type);
-  const toStart = [
-    { type: "EMAIL" as const, label: "mail", notes: null, ok: !!contact?.email && !hasEntry(["EMAIL", "FOLLOW_UP"]) && !hasInteraction("EMAIL") },
-    { type: "CALL" as const, label: "appel", notes: null, ok: !!contact?.phone && !hasEntry(["CALL"]) && !hasInteraction("CALL") },
-    { type: "LINKEDIN" as const, label: "LinkedIn", notes: LINKEDIN_REQUEST_NOTE, ok: !hasEntry(["LINKEDIN"]) },
-  ].filter((c) => c.ok);
+  // Les tâches et échanges sans contact précis sont attribués au contact de tête.
+  const owner = (contactId: string | null) => contactId ?? leadId;
+  const cap = maxActiveContacts(company.relevance);
+  const multi = contacts.length > 1;
+  const labels: Record<Channel, string> = { EMAIL: "mail", CALL: "appel", LINKEDIN: "LinkedIn" };
+  const started: string[] = [];
+  let firstDate: Date | null = null;
 
-  if (toStart.length) {
-    const date = dayAt(1);
-    for (const c of toStart) {
+  for (const channel of SEQUENCE_CHANNELS) {
+    const types: CalendarEntryType[] = [...CHANNEL_ENTRY_TYPES[channel]];
+    const ofChannel = entries.filter((e) => types.includes(e.type));
+    const seen = (id: string | null) =>
+      ofChannel.some((e) => owner(e.contactId) === id) ||
+      (channel !== "LINKEDIN" && interactions.some((i) => i.type === channel && owner(i.contactId) === id));
+    let active = new Set(ofChannel.filter((e) => e.status === "PLANNED").map((e) => owner(e.contactId))).size;
+
+    let pool: (typeof contacts[number] | null)[] = contacts.filter((c) => eligibleFor(c, channel));
+    if (channel === "LINKEDIN") {
+      pool.sort((a, b) => Number(!!b?.linkedin) - Number(!!a?.linkedin));
+      // Sans profil ni vrai nom, on lance quand même LinkedIn une fois (recherche sur la société).
+      if (!pool.length) pool = contacts.length ? (contacts[0].stoppedChannels.includes("LINKEDIN") ? [] : [contacts[0]]) : [null];
+    }
+
+    for (const c of pool.filter((c) => !seen(c?.id ?? null))) {
+      if (active >= cap) break;
+      const date = dayAt(active > 0 ? 3 : 1);
       const created = await prisma.calendarEntry.create({
-        data: { companyId, contactId: contact?.id ?? null, ownerId: opts.ownerId, volet: opts.volet, type: c.type, date, notes: c.notes },
+        data: {
+          companyId,
+          contactId: c?.id ?? null,
+          ownerId: opts.ownerId,
+          volet: opts.volet,
+          type: channel,
+          date,
+          notes: channel === "LINKEDIN" ? LINKEDIN_REQUEST_NOTE : null,
+        },
       });
       opts.undo?.createdEntryIds.push(created.id);
+      firstDate ??= date;
+      started.push(multi && c ? `${labels[channel]} (${c.name.split(" ")[0]})` : labels[channel]);
+      active++;
     }
-    return [`séquence lancée sur ${toStart.map((c) => c.label).join(", ")} le ${dayLabel(date)}`];
   }
+
+  if (started.length) return [`séquence lancée sur ${started.join(", ")} à partir du ${dayLabel(firstDate!)}`];
 
   const remaining = await prisma.calendarEntry.count({ where: { companyId, status: "PLANNED", type: { in: PROSPECTING_TYPES } } });
   if (remaining > 0) return [];
@@ -788,21 +845,20 @@ async function advanceSequence(
     data: {
       companyId,
       type: "NOTE",
-      content: "Séquence de prospection terminée sans réponse (mails, LinkedIn, appels) : passage automatique en Perdu",
+      content: "Séquences de prospection terminées sans réponse pour tous les contacts (mails, LinkedIn, appels) : passage automatique en Perdu",
       authorName: opts.authorName,
     },
   });
   opts.undo?.interactionIds.push(note.id);
-  return ["séquence terminée sans réponse : statut « Perdu »"];
+  return ["toutes les séquences sont terminées sans réponse : statut « Perdu »"];
 }
 
 /** Charge une tâche du cockpit avec son entreprise et le bon contact (celui de la tâche, sinon le contact principal). */
 async function loadCockpitContext(entryId: string) {
-  const entry = await prisma.calendarEntry.findUnique({ where: { id: entryId }, include: { company: true, contact: true } });
+  const entry = await prisma.calendarEntry.findUnique({ where: { id: entryId }, include: { company: true } });
   if (!entry) throw new Error("Tâche introuvable");
-  const contact =
-    entry.contact ??
-    (await prisma.contact.findFirst({ where: { companyId: entry.companyId }, orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }] }));
+  const contacts = sortContacts(await prisma.contact.findMany({ where: { companyId: entry.companyId } }));
+  const contact = contacts.find((c) => c.id === entry.contactId) ?? contacts[0] ?? null;
   const me = await currentUser();
   const undo: UndoToken = {
     companyId: entry.companyId,
@@ -814,9 +870,10 @@ async function loadCockpitContext(entryId: string) {
     createdEntryIds: [],
     interactionIds: [],
     statusChangeIds: [],
+    contactRestores: [],
   };
   const base = { companyId: entry.companyId, contactId: contact?.id ?? null, ownerId: entry.ownerId ?? me?.uid ?? null, volet: entry.volet };
-  return { entry, contact, me, undo, base };
+  return { entry, contact, contacts, me, undo, base };
 }
 type CockpitContext = Awaited<ReturnType<typeof loadCockpitContext>>;
 
@@ -852,6 +909,63 @@ async function cancelProspecting(ctx: CockpitContext) {
   await prisma.calendarEntry.updateMany({ where: { id: { in: ids } }, data: { status: "CANCELLED" } });
   ctx.undo.cancelledIds.push(...ids);
   return ids.length;
+}
+
+type ContactRow = NonNullable<CockpitContext["contact"]>;
+
+/** Mémorise l'état du contact avant modification, pour pouvoir annuler l'action. */
+function snapshotContact(ctx: CockpitContext, c: ContactRow) {
+  if (ctx.undo.contactRestores.some((r) => r.id === c.id)) return;
+  ctx.undo.contactRestores.push({
+    id: c.id,
+    phone: c.phone,
+    phone2: c.phone2,
+    email: c.email,
+    email2: c.email2,
+    stoppedChannels: [...c.stoppedChannels],
+  });
+}
+
+/** Annule les tâches prévues d'un contact (tout ou partie des canaux). Les tâches sans contact précis comptent pour le contact de tête. */
+async function cancelContactEntries(ctx: CockpitContext, c: ContactRow, channels: Channel[]) {
+  const isLead = ctx.contacts[0]?.id === c.id;
+  const open = await prisma.calendarEntry.findMany({
+    where: {
+      companyId: ctx.entry.companyId,
+      status: "PLANNED",
+      type: { in: channels.flatMap((ch) => [...CHANNEL_ENTRY_TYPES[ch]]) },
+      OR: [{ contactId: c.id }, ...(isLead ? [{ contactId: null }] : [])],
+    },
+    select: { id: true },
+  });
+  if (!open.length) return 0;
+  const ids = open.map((o) => o.id);
+  await prisma.calendarEntry.updateMany({ where: { id: { in: ids } }, data: { status: "CANCELLED" } });
+  ctx.undo.cancelledIds.push(...ids);
+  return ids.length;
+}
+
+/** Arrête des canaux pour ce contact (numéro / email / profil invalide, ou contact non intéressé). */
+async function stopContactChannels(ctx: CockpitContext, channels: Channel[]) {
+  const c = ctx.contact;
+  if (!c) return 0;
+  snapshotContact(ctx, c);
+  const stopped = Array.from(new Set([...c.stoppedChannels, ...channels]));
+  await prisma.contact.update({ where: { id: c.id }, data: { stoppedChannels: stopped } });
+  c.stoppedChannels = stopped;
+  return cancelContactEntries(ctx, c, channels);
+}
+
+/** Remplace le numéro / l'email invalide par le second, s'il existe. */
+async function promoteSecondary(ctx: CockpitContext, field: "phone" | "email") {
+  const c = ctx.contact;
+  const second = field === "phone" ? c?.phone2 : c?.email2;
+  if (!c || !second) return false;
+  snapshotContact(ctx, c);
+  const data = field === "phone" ? { phone: second, phone2: null } : { email: second, email2: null };
+  await prisma.contact.update({ where: { id: c.id }, data });
+  Object.assign(c, data);
+  return true;
 }
 
 async function scheduleFollowUp(
@@ -981,7 +1095,9 @@ export async function recordProspectOutcome(entryId: string, outcome: string, fo
       break;
     }
     case "PENDING_ACCEPT": {
-      const attempts = await prisma.interaction.count({ where: { companyId: entry.companyId, content: { startsWith: def.label } } });
+      const attempts = await prisma.interaction.count({
+        where: { companyId: entry.companyId, contactId: ctx.base.contactId, content: { startsWith: def.label } },
+      });
       if (attempts <= PENDING_ACCEPT_LIMIT) {
         const date = await scheduleLinkedinMessage(ctx);
         summary.push(`à recontacter le ${dayLabel(date)} (demande pas encore acceptée)`);
@@ -1010,11 +1126,37 @@ export async function recordProspectOutcome(entryId: string, outcome: string, fo
       break;
     }
     case "NOT_INTERESTED": {
-      if (await trackStatus(ctx, "LOST")) summary.push("statut « Perdu »");
-      const cancelled = await cancelProspecting(ctx);
-      if (cancelled) summary.push(`${cancelled} tâche(s) de prospection annulée(s)`);
+      const decisive = !ctx.contact || ctx.contact.isDecisionMaker || ctx.contacts.length <= 1;
+      if (decisive) {
+        if (await trackStatus(ctx, "LOST")) summary.push("statut « Perdu »");
+        const cancelled = await cancelProspecting(ctx);
+        if (cancelled) summary.push(`${cancelled} tâche(s) de prospection annulée(s)`);
+      } else {
+        const cancelled = await stopContactChannels(ctx, SEQUENCE_CHANNELS);
+        summary.push(`${ctx.contact!.name} n'est plus contacté${cancelled ? ` (${cancelled} tâche(s) annulée(s))` : ""}, les autres contacts continuent`);
+        await continueSequence(ctx, summary);
+      }
       break;
     }
+    case "WRONG_NUMBER":
+    case "BOUNCED": {
+      const field = def.key === "WRONG_NUMBER" ? "phone" : "email";
+      if (await promoteSecondary(ctx, field)) {
+        const created = await prisma.calendarEntry.create({ data: { ...ctx.base, type: entry.type, date: dayAt(1) } });
+        ctx.undo.createdEntryIds.push(created.id);
+        summary.push(`2e ${field === "phone" ? "numéro" : "email"} utilisé, nouvelle tentative demain`);
+      } else {
+        await stopContactChannels(ctx, [channel]);
+        summary.push(`${field === "phone" ? "appels" : "mails"} arrêtés pour ${ctx.contact?.name ?? "ce contact"}`);
+      }
+      await continueSequence(ctx, summary);
+      break;
+    }
+    case "NOT_FOUND":
+      await stopContactChannels(ctx, ["LINKEDIN"]);
+      summary.push(`LinkedIn arrêté pour ${ctx.contact?.name ?? "ce contact"}`);
+      await continueSequence(ctx, summary);
+      break;
     default:
       summary.push("noté sur la fiche");
       await continueSequence(ctx, summary);
@@ -1030,20 +1172,24 @@ export async function recordProspectOutcome(entryId: string, outcome: string, fo
  */
 export async function recordCompanyOutcome(companyId: string, channel: string, outcome: string, formData: FormData): Promise<ActionResult> {
   if (!isChannel(channel)) throw new Error("Canal invalide");
-  const planned = await prisma.calendarEntry.findFirst({
+  const plannedAll = await prisma.calendarEntry.findMany({
     where: { companyId, status: "PLANNED", type: { in: CHANNEL_TYPES[channel] } },
     orderBy: { date: "asc" },
   });
+  // Plusieurs contacts peuvent avoir une tâche prévue : on traite en priorité celle du contact que la fiche met en avant.
+  const preferred = pickForChannel(await prisma.contact.findMany({ where: { companyId } }), channel);
+  const planned = plannedAll.find((e) => e.contactId === preferred?.id) ?? plannedAll[0];
   if (planned) return recordProspectOutcome(planned.id, outcome, formData);
 
-  const [company, contact, me] = await Promise.all([
+  const [company, allContacts, me] = await Promise.all([
     prisma.company.findUnique({ where: { id: companyId }, select: { assignedToId: true } }),
-    prisma.contact.findFirst({ where: { companyId }, orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }] }),
+    prisma.contact.findMany({ where: { companyId } }),
     currentUser(),
   ]);
   if (!company) throw new Error("Entreprise introuvable");
+  const target = pickForChannel(allContacts, channel) ?? sortContacts(allContacts)[0] ?? null;
   const adHoc = await prisma.calendarEntry.create({
-    data: { companyId, contactId: contact?.id ?? null, ownerId: me?.uid ?? company.assignedToId, type: channel, date: new Date() },
+    data: { companyId, contactId: target?.id ?? null, ownerId: me?.uid ?? company.assignedToId, type: channel, date: new Date() },
   });
   try {
     const result = await recordProspectOutcome(adHoc.id, outcome, formData);
@@ -1142,6 +1288,12 @@ export async function undoProspectAction(token: UndoToken) {
   await prisma.calendarEntry.deleteMany({ where: { id: { in: created.map((e) => e.id) } } });
   await prisma.interaction.deleteMany({ where: { id: { in: token.interactionIds }, companyId } });
   await prisma.statusChange.deleteMany({ where: { id: { in: token.statusChangeIds }, companyId } });
+  for (const r of token.contactRestores ?? []) {
+    await prisma.contact.updateMany({
+      where: { id: r.id, companyId },
+      data: { phone: r.phone, phone2: r.phone2, email: r.email, email2: r.email2, stoppedChannels: r.stoppedChannels },
+    });
+  }
   await prisma.calendarEntry.updateMany({
     where: { id: { in: [...token.reopenIds, ...token.cancelledIds] }, companyId },
     data: { status: "PLANNED", completedAt: null },
@@ -1194,12 +1346,19 @@ async function enqueueCandidates(channel: Channel, userId: string, count: number
     where,
     orderBy: [{ relevance: { sort: "asc", nulls: "last" } }, { score: { sort: "desc", nulls: "last" } }, { name: "asc" }],
     take: count,
-    include: { contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }], take: 1 } },
+    include: { contacts: true },
   });
   if (candidates.length) {
     const notes = type === "LINKEDIN" ? LINKEDIN_REQUEST_NOTE : null;
     await prisma.calendarEntry.createMany({
-      data: candidates.map((c) => ({ companyId: c.id, contactId: c.contacts[0]?.id, type, date, ownerId: userId, notes })),
+      data: candidates.map((c) => ({
+        companyId: c.id,
+        contactId: (pickForChannel(c.contacts, channel) ?? sortContacts(c.contacts)[0])?.id,
+        type,
+        date,
+        ownerId: userId,
+        notes,
+      })),
     });
   }
   return candidates.length;

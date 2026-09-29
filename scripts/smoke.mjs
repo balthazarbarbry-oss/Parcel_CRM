@@ -58,11 +58,14 @@ async function main() {
   const company = await prisma.company.findFirstOrThrow({ orderBy: { createdAt: "asc" } });
   const sector = company.sector;
 
+  // Après une réinitialisation de la base, le serveur de test peut garder d'anciennes connexions : on les purge d'abord.
+  for (let i = 0; i < 4; i++) await get("/companies", admin).catch(() => {});
+
   console.log("Pages (admin)");
   await page("/", admin, ["Tableau de bord"]);
   const all = await page("/companies", admin, ["Entreprises"]);
   await page("/companies?view=pipeline", admin, ["Pipeline"]);
-  await page(`/companies/${company.id}`, admin, [company.name]);
+  await page(`/companies/${company.id}`, admin, [company.name, "Décideur"]);
   await page("/today", admin);
   await page("/today/session/call", admin);
   await page("/today/session/mail", admin);

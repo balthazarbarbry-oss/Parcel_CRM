@@ -18,6 +18,7 @@ import {
   addCompanyTag,
   removeCompanyTag,
   logProspectionAction,
+  resumeContact,
 } from "@/app/actions";
 import { canFollowUp } from "@/lib/followUps";
 import { DoneButton, NoResponseButton } from "@/components/StatusButtons";
@@ -30,6 +31,7 @@ import { AssigneeSelect } from "@/components/AssigneeSelect";
 import { EmailComposer } from "@/components/EmailComposer";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { QuickLaunch } from "@/components/QuickLaunch";
+import { phonesOf, pickForChannel, sortContacts } from "@/lib/contactPlan";
 import { LinkedText } from "@/components/LinkedText";
 import { LastCompaniesLink } from "@/components/CompaniesListMemory";
 import { googleCalendarUrl } from "@/lib/gcal";
@@ -105,7 +107,14 @@ export default async function CompanyDetailPage({
     return { type, attempts: doneForType.length, lastDate, next: nextForType };
   });
   const totalAttempts = contactStats.reduce((sum, s) => sum + s.attempts, 0);
-  const knownContact = company.contacts.find((c) => c.isPrimary) ?? company.contacts[0];
+  const knownContact = sortContacts(company.contacts)[0];
+  const asQuick = (c: (typeof company.contacts)[number] | null | undefined) =>
+    c ? { id: c.id, name: c.name, email: c.email ?? c.email2, phone: phonesOf(c)[0] ?? null, role: c.role, linkedin: c.linkedin } : null;
+  const contactsByChannel = {
+    CALL: asQuick(pickForChannel(company.contacts, "CALL")),
+    EMAIL: asQuick(pickForChannel(company.contacts, "EMAIL")),
+    LINKEDIN: asQuick(pickForChannel(company.contacts, "LINKEDIN")),
+  };
   const today = format(new Date(), "yyyy-MM-dd");
   const sirenUrl = company.siren ? `https://annuaire-entreprises.data.gouv.fr/entreprise/${company.siren.replace(/\s/g, "")}` : null;
   const mapsUrl = company.address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(company.address)}` : null;
@@ -177,6 +186,7 @@ export default async function CompanyDetailPage({
               companyNotes: company.notes,
             }}
             companyLinkedin={company.linkedin}
+            contactsByChannel={contactsByChannel}
             contact={knownContact ? { id: knownContact.id, name: knownContact.name, email: knownContact.email, phone: knownContact.phone, role: knownContact.role } : null}
             templates={{
               EMAIL: templates.map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body })),
@@ -324,9 +334,23 @@ export default async function CompanyDetailPage({
                     {contact.isPrimary && (
                       <span className="rounded-full bg-blue-950 text-white text-[11px] px-2 py-0.5">Principal</span>
                     )}
+                    {contact.isDecisionMaker && (
+                      <span className="rounded-full bg-amber-100 text-amber-800 text-[11px] font-semibold px-2 py-0.5">Décideur</span>
+                    )}
                     {contact.role && <span className="text-slate-500">{contact.role}</span>}
                     {contact.email && <a className={link} href={`mailto:${contact.email}`}>{contact.email}</a>}
+                    {contact.email2 && <a className={link} href={`mailto:${contact.email2}`}>{contact.email2}</a>}
                     {contact.phone && <a className={link} href={`tel:${contact.phone.replace(/\s/g, "")}`}>{contact.phone}</a>}
+                    {contact.phone2 && <a className={link} href={`tel:${contact.phone2.replace(/\s/g, "")}`}>{contact.phone2}</a>}
+                    {contact.linkedin && <a className={link} href={contact.linkedin} target="_blank" rel="noopener noreferrer">LinkedIn</a>}
+                    {contact.stoppedChannels.length > 0 && (
+                      <span className="text-xs text-slate-400 flex items-center gap-1.5" title="Canaux de prospection arrêtés pour ce contact">
+                        arrêté : {contact.stoppedChannels.map((c) => ({ CALL: "appel", EMAIL: "mail", LINKEDIN: "LinkedIn" })[c] ?? c).join(", ")}
+                        <form action={resumeContact.bind(null, contact.id)}>
+                          <button className="text-blue-800 hover:underline">reprendre</button>
+                        </form>
+                      </span>
+                    )}
                     <span className="ml-auto flex items-center gap-3">
                       {!contact.isPrimary && (
                         <form action={setPrimaryContact.bind(null, contact.id)}>
@@ -349,6 +373,14 @@ export default async function CompanyDetailPage({
                       <input name="role" defaultValue={contact.role ?? ""} placeholder="Fonction" className={`${input} flex-1 min-w-[140px]`} />
                       <input name="email" type="email" defaultValue={contact.email ?? ""} placeholder="Email" className={`${input} flex-1 min-w-[160px]`} />
                       <input name="phone" defaultValue={contact.phone ?? ""} placeholder="Téléphone" className={`${input} flex-1 min-w-[140px]`} />
+                      <input name="email2" type="email" defaultValue={contact.email2 ?? ""} placeholder="2e email" className={`${input} flex-1 min-w-[160px]`} />
+                      <input name="phone2" defaultValue={contact.phone2 ?? ""} placeholder="2e téléphone" className={`${input} flex-1 min-w-[140px]`} />
+                      <input name="linkedin" defaultValue={contact.linkedin ?? ""} placeholder="Profil LinkedIn (https://…)" className={`${input} flex-1 min-w-[220px]`} />
+                      <label className="flex items-center gap-2 text-sm w-full">
+                        <input type="hidden" name="decisionField" value="1" />
+                        <input type="checkbox" name="isDecisionMaker" defaultChecked={contact.isDecisionMaker} />
+                        Décideur (un « pas intéressé » de sa part passe l&apos;entreprise en Perdu)
+                      </label>
                       <button className={primaryBtn}>Enregistrer</button>
                     </form>
                   </details>
@@ -362,6 +394,12 @@ export default async function CompanyDetailPage({
               <input name="role" placeholder="Fonction" className={`${input} flex-1 min-w-[140px]`} />
               <input name="email" type="email" defaultValue={knownContact?.email ?? ""} placeholder="Email" className={`${input} flex-1 min-w-[160px]`} />
               <input name="phone" defaultValue={knownContact?.phone ?? ""} placeholder="Téléphone" className={`${input} flex-1 min-w-[140px]`} />
+              <input name="phone2" placeholder="2e téléphone" className={`${input} flex-1 min-w-[140px]`} />
+              <input name="linkedin" placeholder="Profil LinkedIn (https://…)" className={`${input} flex-1 min-w-[220px]`} />
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" name="isDecisionMaker" />
+                Décideur
+              </label>
               <button type="submit" className={primaryBtn}>Ajouter</button>
             </form>
           </Section>

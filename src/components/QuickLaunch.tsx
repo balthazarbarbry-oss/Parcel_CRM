@@ -52,11 +52,14 @@ function InfoField({ label, children }: { label: string; children: React.ReactNo
   );
 }
 
+type QuickContact = { id: string; name: string; email: string | null; phone: string | null; role?: string | null; linkedin?: string | null };
+
 export function QuickLaunch({
   companyId,
   company,
   companyLinkedin,
-  contact,
+  contact: defaultContact,
+  contactsByChannel,
   templates,
   gmailAccountEmail,
   googleReady = false,
@@ -66,7 +69,8 @@ export function QuickLaunch({
   companyId: string;
   company: CompanyInfoData & { name: string };
   companyLinkedin: string | null;
-  contact: { id: string; name: string; email: string | null; phone: string | null; role?: string | null } | null;
+  contact: QuickContact | null;
+  contactsByChannel?: Record<Channel, QuickContact | null>;
   templates: Record<Channel, TemplateData[]>;
   gmailAccountEmail: string | null;
   googleReady?: boolean;
@@ -86,6 +90,9 @@ export function QuickLaunch({
     { key: "LINKEDIN", label: "Envoyer un message LinkedIn", pillLabel: "Envoyer message", className: "bg-blue-950 hover:bg-blue-900", icon: <LinkedinIcon /> },
   ];
 
+  // Chaque canal cible le meilleur contact de l'entreprise (décideur, donnée disponible), pas forcément le contact principal.
+  const contact = (open && contactsByChannel?.[open]) || defaultContact;
+  const linkedinUrl = contact?.linkedin ?? companyLinkedin;
   const list = open ? templates[open] : [];
   const templateId = open ? templateIds[open] : "";
   const template = list.find((t) => t.id === templateId);
@@ -183,14 +190,14 @@ export function QuickLaunch({
               )}
 
               {open === "LINKEDIN" && (
-                companyLinkedin ? (
+                linkedinUrl ? (
                   <a
-                    href={companyLinkedin}
+                    href={linkedinUrl}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="font-semibold text-blue-800 hover:underline break-all"
                   >
-                    {companyLinkedin.replace(/^https?:\/\/(www\.)?/, "")}
+                    {linkedinUrl.replace(/^https?:\/\/(www\.)?/, "")}
                   </a>
                 ) : (
                   <span className="text-red-600 font-medium">Non renseigné</span>

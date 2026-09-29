@@ -11,6 +11,7 @@ import {
   logExpressAction,
   postponeEntryToTomorrow,
   recordProspectOutcome,
+  switchEntryContact,
   undoProspectAction,
   updateContact,
 } from "@/app/actions";
@@ -25,6 +26,7 @@ import {
   type UndoToken,
 } from "@/lib/outcomes";
 import { Kbd } from "@/components/Kbd";
+import { intlNumber, isMobileNumber, phonesOf } from "@/lib/contactPlan";
 import { LinkedText } from "@/components/LinkedText";
 import { OutcomeForm, OutcomeGrid } from "@/components/OutcomePicker";
 import { fillTemplate, fillTemplateNodes, templateVarsFrom } from "@/lib/templateVars";
@@ -39,6 +41,18 @@ import {
   pipelineStatusSolid,
 } from "@/lib/labels";
 import type { CalendarEntryType, CompanyCms, CompanyRelevance, InteractionType, PipelineStatus } from "@/generated/prisma";
+
+export type CockpitContact = {
+  id: string;
+  name: string;
+  role: string | null;
+  email: string | null;
+  email2: string | null;
+  phone: string | null;
+  phone2: string | null;
+  linkedin: string | null;
+  isDecisionMaker: boolean;
+};
 
 export type CockpitItem = {
   id: string;
@@ -68,7 +82,8 @@ export type CockpitItem = {
     cms: CompanyCms | null;
     notes: string | null;
   };
-  contact: { id: string; name: string; role: string | null; email: string | null; phone: string | null } | null;
+  contact: CockpitContact | null;
+  others: (CockpitContact & { stopped: boolean })[];
   history: { id: string; date: string; type: InteractionType; content: string; authorName: string | null }[];
 };
 
@@ -98,16 +113,6 @@ function isTyping(el: EventTarget | null) {
 function copyText(text: string) {
   navigator.clipboard?.writeText(text).catch(() => {});
 }
-
-/** Numéro au format international sans « + » (33612345678), pour WhatsApp. */
-function intlNumber(phone: string): string | null {
-  let d = phone.replace(/[^\d+]/g, "");
-  if (d.startsWith("+")) d = d.slice(1);
-  else if (d.startsWith("00")) d = d.slice(2);
-  else if (d.startsWith("0")) d = `33${d.slice(1)}`;
-  return d.length >= 10 ? d : null;
-}
-const isMobile = (phone: string | null | undefined) => !!phone && /^33[67]/.test(intlNumber(phone) ?? "");
 
 const AUTODIAL_KEY = "cockpit.autodial";
 function subscribeAutoDial(cb: () => void) {
@@ -213,17 +218,21 @@ export function Cockpit({
     : "";
 
   const linkedinRequestStep = !!current && current.type === "LINKEDIN" && current.notes !== null && current.notes === LINKEDIN_REQUEST_NOTE;
-  const phone = current?.contact?.phone ?? null;
-  const email = current?.contact?.email ?? null;
+  const phones = current?.contact ? phonesOf(current.contact) : [];
+  const mobile = phones.find((p) => isMobileNumber(p)) ?? null;
+  const phone = phones[0] ?? null;
+  const otherPhone = phones[1] ?? null;
+  const email = current?.contact?.email ?? current?.contact?.email2 ?? null;
+  const otherEmail = current?.contact?.email && current.contact.email2 ? current.contact.email2 : null;
   const linkedinSearch = current
     ? `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(`${current.contact?.name ?? ""} ${current.company.name}`.trim())}`
     : "";
   const hrefs = {
     call: phone ? `tel:${phone.replace(/\s/g, "")}` : null,
     mail: email ? gmailComposeUrl({ to: email, subject: mailSubject, body: mailBody, authuser: gmailAccountEmail }) : null,
-    linkedin: current ? (current.company.linkedin ?? linkedinSearch) : null,
-    whatsapp: phone && isMobile(phone) ? `https://wa.me/${intlNumber(phone)}?text=${encodeURIComponent(shortMessage)}` : null,
-    sms: phone && isMobile(phone) ? `sms:${phone.replace(/\s/g, "")}?&body=${encodeURIComponent(shortMessage)}` : null,
+    linkedin: current ? (current.contact?.linkedin ?? current.company.linkedin ?? linkedinSearch) : null,
+    whatsapp: mobile ? `https://wa.me/${intlNumber(mobile)}?text=${encodeURIComponent(shortMessage)}` : null,
+    sms: mobile ? `sms:${mobile.replace(/\s/g, "")}?&body=${encodeURIComponent(shortMessage)}` : null,
   };
 
   useEffect(() => {
@@ -406,6 +415,20 @@ export function Cockpit({
         router.refresh();
       } catch (e) {
         setToast({ ok: false, text: e instanceof Error ? e.message : "Échec de la mise à jour du contact" });
+      }
+    });
+  }
+
+  function switchContact(contactId: string, name: string) {
+    if (!current) return;
+    const id = current.id;
+    startTransition(async () => {
+      try {
+        await switchEntryContact(id, contactId);
+        setToast({ ok: true, text: `Tâche transférée à ${name}` });
+        router.refresh();
+      } catch (e) {
+        setToast({ ok: false, text: e instanceof Error ? e.message : "Échec du changement de contact" });
       }
     });
   }
@@ -693,7 +716,15 @@ export function Cockpit({
                     <input name="name" required autoFocus defaultValue={current.contact?.name ?? ""} placeholder="Nom du contact" className={field} />
                     <input name="role" defaultValue={current.contact?.role ?? ""} placeholder="Fonction" className={field} />
                     <input name="phone" defaultValue={current.contact?.phone ?? ""} placeholder="Téléphone" className={field} />
+                    <input name="phone2" defaultValue={current.contact?.phone2 ?? ""} placeholder="2e téléphone (mobile…)" className={field} />
                     <input name="email" type="email" defaultValue={current.contact?.email ?? ""} placeholder="Email" className={field} />
+                    <input name="email2" type="email" defaultValue={current.contact?.email2 ?? ""} placeholder="2e email" className={field} />
+                    <input name="linkedin" defaultValue={current.contact?.linkedin ?? ""} placeholder="Profil LinkedIn (https://…)" className={`${field} sm:col-span-2`} />
+                    <label className="sm:col-span-2 flex items-center gap-2 text-sm">
+                      <input type="hidden" name="decisionField" value="1" />
+                      <input type="checkbox" name="isDecisionMaker" defaultChecked={current.contact?.isDecisionMaker ?? false} />
+                      Décideur (un « pas intéressé » de sa part passe l&apos;entreprise en Perdu)
+                    </label>
                     <div className="sm:col-span-2 flex items-center gap-3">
                       <button className="rounded-md bg-blue-950 text-white text-sm font-semibold px-4 py-2 hover:bg-blue-900">Enregistrer le contact</button>
                       <button type="button" onClick={() => setEditingContact(false)} className="text-sm text-slate-600 hover:underline">
@@ -706,9 +737,12 @@ export function Cockpit({
                     <div className="flex items-start justify-between gap-2">
                       {current.contact ? (
                         <div>
-                          <p className="text-slate-900">
-                            {channel === "CALL" ? "Demander " : channel === "EMAIL" ? "Écrire à " : "Contacter "}
-                            <strong>{current.contact.name}</strong>
+                          <p className="text-slate-900 flex items-center gap-2 flex-wrap">
+                            <span>
+                              {channel === "CALL" ? "Demander " : channel === "EMAIL" ? "Écrire à " : "Contacter "}
+                              <strong>{current.contact.name}</strong>
+                            </span>
+                            {current.contact.isDecisionMaker && <span className={`${pill} bg-amber-100 text-amber-800`}>Décideur</span>}
                           </p>
                           {current.contact.role && <p className="text-sm text-slate-500">{current.contact.role}</p>}
                         </div>
@@ -727,10 +761,19 @@ export function Cockpit({
                           <button type="button" onClick={() => flash("phone", phone)} className="rounded-md border border-black/15 px-2.5 py-1 text-sm hover:bg-slate-50">
                             {copied === "phone" ? "Copié" : "Copier"}
                           </button>
-                          {isMobile(phone) && <span className="text-xs text-slate-500">mobile</span>}
+                          {isMobileNumber(phone) && <span className="text-xs text-slate-500">mobile</span>}
                         </div>
                       ) : (
                         channel === "CALL" && <span className="text-red-600 font-medium">Pas de numéro — ajoute-le (E)</span>
+                      )}
+                      {otherPhone && (
+                        <div className="flex items-center gap-2 flex-wrap text-sm text-slate-600">
+                          <a href={`tel:${otherPhone.replace(/\s/g, "")}`} className="hover:underline">{otherPhone}</a>
+                          <button type="button" onClick={() => flash("phone2", otherPhone)} className="rounded-md border border-black/15 px-2 py-0.5 text-xs hover:bg-slate-50">
+                            {copied === "phone2" ? "Copié" : "Copier"}
+                          </button>
+                          {isMobileNumber(otherPhone) && <span className="text-xs text-slate-500">mobile</span>}
+                        </div>
                       )}
                       {email ? (
                         <div className="flex items-center gap-2 flex-wrap">
@@ -742,7 +785,34 @@ export function Cockpit({
                       ) : (
                         channel === "EMAIL" && <span className="text-red-600 font-medium">Pas d&apos;email — ajoute-le (E)</span>
                       )}
+                      {otherEmail && <span className="text-sm text-slate-600 break-all">{otherEmail}</span>}
+                      {current.contact?.linkedin && (
+                        <a href={current.contact.linkedin} target="_blank" rel="noopener noreferrer" className="text-sm text-blue-800 hover:underline break-all">
+                          Profil LinkedIn : {cleanUrl(current.contact.linkedin)}
+                        </a>
+                      )}
                     </div>
+
+                    {current.others.length > 0 && (
+                      <div className="flex flex-col gap-1.5 rounded-lg bg-slate-50 border border-black/5 px-3 py-2">
+                        <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">
+                          Autres contacts ({current.others.length})
+                        </span>
+                        {current.others.map((o) => (
+                          <div key={o.id} className="flex items-center justify-between gap-2 text-sm">
+                            <span className="truncate">
+                              <span className="font-medium">{o.name}</span>
+                              {o.role && <span className="text-slate-500"> · {o.role}</span>}
+                              {o.isDecisionMaker && <span className={`${pill} bg-amber-100 text-amber-800 ml-1.5`}>Décideur</span>}
+                              {o.stopped && <span className="text-xs text-slate-400 ml-1.5">arrêté</span>}
+                            </span>
+                            <button type="button" onClick={() => switchContact(o.id, o.name)} className="shrink-0 rounded-md border border-black/15 bg-white px-2 py-0.5 text-xs font-medium hover:bg-slate-100">
+                              Cibler
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
 
                     <div className="flex flex-wrap gap-2">
                       {express.map((x) =>

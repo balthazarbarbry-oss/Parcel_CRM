@@ -5,6 +5,7 @@ import { getGoogleAccount, isGoogleConfigured } from "@/lib/google";
 import { CHANNEL_ENTRY_TYPES, isChannel, type Channel } from "@/lib/outcomes";
 import { Cockpit, type CockpitItem } from "@/components/Cockpit";
 import { companyRelevanceOrder } from "@/lib/labels";
+import { pickForChannel, sortContacts } from "@/lib/contactPlan";
 import type { Prisma } from "@/generated/prisma";
 
 export const dynamic = "force-dynamic";
@@ -43,7 +44,7 @@ export default async function ProspecterPage({
         company: {
           include: {
             interactions: { orderBy: { date: "desc" }, take: 4 },
-            contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }], take: 1 },
+            contacts: true,
           },
         },
       },
@@ -61,7 +62,19 @@ export default async function ProspecterPage({
   const todayStart = startOfDay(new Date()).getTime();
   const items: CockpitItem[] = entries
     .map((e) => {
-      const contact = e.contact ?? e.company.contacts[0] ?? null;
+      const all = sortContacts(e.company.contacts);
+      const contact = e.contact ?? pickForChannel(all, channel) ?? all[0] ?? null;
+      const summarize = (c: (typeof all)[number]) => ({
+        id: c.id,
+        name: c.name,
+        role: c.role,
+        email: c.email,
+        email2: c.email2,
+        phone: c.phone,
+        phone2: c.phone2,
+        linkedin: c.linkedin,
+        isDecisionMaker: c.isDecisionMaker,
+      });
       return {
         id: e.id,
         type: e.type,
@@ -90,7 +103,8 @@ export default async function ProspecterPage({
           cms: e.company.cms,
           notes: e.company.notes,
         },
-        contact: contact ? { id: contact.id, name: contact.name, role: contact.role, email: contact.email, phone: contact.phone } : null,
+        contact: contact ? summarize(contact) : null,
+        others: all.filter((c) => c.id !== contact?.id).map((c) => ({ ...summarize(c), stopped: c.stoppedChannels.length > 0 })),
         history: e.company.interactions.map((i) => ({
           id: i.id,
           date: i.date.toISOString(),
