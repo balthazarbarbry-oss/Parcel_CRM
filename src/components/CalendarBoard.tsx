@@ -55,7 +55,7 @@ export function CalendarBoard({ days, mode }: { days: BoardDay[]; mode: "week" |
   return (
     <div className="flex flex-col gap-2">
       {message && <p className="text-xs text-emerald-700">{message}</p>}
-      <div className={`grid grid-cols-1 md:grid-cols-7 gap-2 ${pending ? "opacity-70" : ""}`}>
+      <div className={`grid grid-cols-1 md:grid-cols-7 gap-3 ${pending ? "opacity-70" : ""}`}>
         {days.map((day) => (
           <div
             key={day.key}
@@ -65,7 +65,7 @@ export function CalendarBoard({ days, mode }: { days: BoardDay[]; mode: "week" |
             }}
             onDragLeave={() => setOver((o) => (o === day.key ? null : o))}
             onDrop={(e) => drop(day.key, e.dataTransfer.getData("text/plain"))}
-            className={`rounded-lg border p-2 flex flex-col gap-1.5 transition-colors ${month ? "min-h-[120px]" : "min-h-[180px] p-3 gap-2"} ${
+            className={`rounded-lg border p-2.5 flex flex-col gap-2 transition-colors ${month ? "min-h-[150px]" : "min-h-[260px] p-4 gap-2.5"} ${
               over === day.key
                 ? "border-blue-500 bg-blue-100"
                 : day.isToday
@@ -77,11 +77,11 @@ export function CalendarBoard({ days, mode }: { days: BoardDay[]; mode: "week" |
           >
             <Link
               href={`/calendar?date=${day.key}`}
-              className="text-xs font-medium text-slate-500 capitalize hover:text-slate-900"
+              className="text-sm font-semibold text-slate-600 capitalize hover:text-slate-900"
               title="Voir la semaine"
             >
-              {month ? <span className="md:hidden">{day.weekday} </span> : `${day.weekday} `}
-              {day.dayNum}
+              {month ? <span className="md:hidden">{day.weekday} </span> : <span className="text-xs font-medium text-slate-400 block">{day.weekday}</span>}
+              <span className={month ? "text-base" : "text-2xl"}>{day.dayNum}</span>
             </Link>
 
             {day.sessions.map((s) => {

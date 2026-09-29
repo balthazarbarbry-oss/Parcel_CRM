@@ -84,8 +84,6 @@ export default async function CompaniesPage({
       ["name", "Entreprise"],
       ["sector", "Secteur"],
       ["city", "Ville"],
-      ["dept", "Dép."],
-      ["score", "Score"],
       ["revenue", "CA"],
       ["status", "Statut"],
     ] as [SortKey, string][]

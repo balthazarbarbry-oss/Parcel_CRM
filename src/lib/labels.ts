@@ -134,3 +134,10 @@ export const adminTaskStatusLabels: Record<AdminTaskStatus, string> = {
 };
 
 export const adminTaskStatusOrder: AdminTaskStatus[] = ["BACKLOG", "IN_PROGRESS", "DONE"];
+
+/** Couleurs communes aux tableaux Produits/Admin : rouge = à faire, bleu = en cours, vert = fait. */
+export const taskBoardStatusColors: Record<"BACKLOG" | "IN_PROGRESS" | "DONE", { bg: string; border: string; title: string }> = {
+  BACKLOG: { bg: "bg-red-50", border: "border-red-200", title: "text-red-700" },
+  IN_PROGRESS: { bg: "bg-blue-50", border: "border-blue-200", title: "text-blue-700" },
+  DONE: { bg: "bg-emerald-50", border: "border-emerald-200", title: "text-emerald-700" },
+};

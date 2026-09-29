@@ -11,6 +11,7 @@ export const FILTER_KEYS = [
   "scoreMax",
   "email",
   "phone",
+  "phoneQuery",
   "dirigeant",
   "assignedTo",
 ] as const;
@@ -55,21 +56,27 @@ export function buildWhere(f: Filters): Prisma.CompanyWhereInput {
   const and: Prisma.CompanyWhereInput[] = [];
 
   if (f.q) {
-    and.push({
-      OR: [
-        { name: { contains: f.q } },
-        { legalName: { contains: f.q } },
-        { sector: { contains: f.q } },
-        { city: { contains: f.q } },
-        { siren: { contains: f.q } },
-        { contacts: { some: { name: { contains: f.q } } } },
-        { contacts: { some: { email: { contains: f.q } } } },
-      ],
-    });
+    // Recherche par mots-clés : chaque mot doit être trouvé quelque part (nom, secteur, ville, contact…), insensible à la casse.
+    const words = f.q.split(/\s+/).filter(Boolean);
+    for (const word of words) {
+      and.push({
+        OR: [
+          { name: { contains: word, mode: "insensitive" } },
+          { legalName: { contains: word, mode: "insensitive" } },
+          { sector: { contains: word, mode: "insensitive" } },
+          { city: { contains: word, mode: "insensitive" } },
+          { siren: { contains: word, mode: "insensitive" } },
+          { notes: { contains: word, mode: "insensitive" } },
+          { contacts: { some: { name: { contains: word, mode: "insensitive" } } } },
+          { contacts: { some: { email: { contains: word, mode: "insensitive" } } } },
+          { contacts: { some: { phone: { contains: word } } } },
+        ],
+      });
+    }
   }
   if (f.status && pipelineStatusOrder.includes(f.status as PipelineStatus)) and.push({ status: f.status as PipelineStatus });
-  if (f.sector) and.push({ sector: f.sector });
-  if (f.city) and.push({ city: { contains: f.city } });
+  if (f.sector) and.push({ sector: { equals: f.sector, mode: "insensitive" } });
+  if (f.city) and.push({ city: { contains: f.city, mode: "insensitive" } });
   if (f.dept) and.push({ department: f.dept });
   const min = Number(f.scoreMin);
   const max = Number(f.scoreMax);
@@ -83,6 +90,9 @@ export function buildWhere(f: Filters): Prisma.CompanyWhereInput {
   if (hasValue(f.phone)) {
     const c = { phone: { not: null } };
     and.push(f.phone === "yes" ? { contacts: { some: c } } : { contacts: { none: c } });
+  }
+  if (f.phoneQuery) {
+    and.push({ contacts: { some: { phone: { contains: f.phoneQuery.replace(/\s/g, "") } } } });
   }
   if (hasValue(f.dirigeant)) {
     const c = { name: { not: "Contact" } };

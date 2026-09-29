@@ -7,7 +7,7 @@ export async function GET(request: Request) {
   if (q.length < 2) return Response.json([]);
 
   const companies = await prisma.company.findMany({
-    where: { OR: [{ name: { contains: q } }, { city: { contains: q } }] },
+    where: { OR: [{ name: { contains: q, mode: "insensitive" } }, { city: { contains: q, mode: "insensitive" } }] },
     orderBy: [{ score: "desc" }, { name: "asc" }],
     take: 15,
     select: {

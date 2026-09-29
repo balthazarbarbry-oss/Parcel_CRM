@@ -129,6 +129,8 @@ export default async function CalendarPage({
       ))}
       {sync.updated > 0 && <Flash tone="ok">{sync.updated} tâche(s) mise(s) à jour depuis Google Agenda.</Flash>}
 
+      <CalendarBoard days={boardDays} mode={view} />
+
       <section className="rounded-lg border border-black/10 bg-white p-5">
         <h2 className="font-medium mb-3">Ajouter une action</h2>
         <form action={createCalendarEntry} className="flex flex-wrap gap-2 items-end">
@@ -166,8 +168,6 @@ export default async function CalendarPage({
           <button type="submit" className={`${primaryBtn} h-[38px]`}>Ajouter</button>
         </form>
       </section>
-
-      <CalendarBoard days={boardDays} mode={view} />
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <details className="rounded-lg border border-black/10 bg-white p-5" open={!account}>

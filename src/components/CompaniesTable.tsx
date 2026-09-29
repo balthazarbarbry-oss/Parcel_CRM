@@ -5,9 +5,9 @@ import { useMemo, useState, useTransition } from "react";
 import { bulkAssignOwner, bulkDelete, bulkPlanTasks, bulkUpdateStatus } from "@/app/actions";
 import {
   calendarEntryTypeLabels,
-  pipelineStatusColors,
   pipelineStatusLabels,
   pipelineStatusOrder,
+  pipelineStatusSolid,
 } from "@/lib/labels";
 import type { CalendarEntryType, PipelineStatus } from "@/generated/prisma";
 
@@ -261,11 +261,9 @@ export function CompaniesTable({
                   <td className="px-3 py-3 text-slate-600">
                     {r.city ?? "—"}
                   </td>
-                  <td className="px-3 py-3 text-slate-600">{r.department ?? "—"}</td>
-                  <td className="px-3 py-3 text-slate-600">{r.score ?? "—"}</td>
                   <td className="px-3 py-3 text-slate-600">{formatRevenue(r.revenue)}</td>
                   <td className="px-3 py-3">
-                    <span className={`inline-block rounded-full border px-2.5 py-1 text-xs font-medium whitespace-nowrap ${pipelineStatusColors[r.status]}`}>
+                    <span className={`inline-block rounded-full px-3 py-1.5 text-xs font-bold whitespace-nowrap shadow-sm ${pipelineStatusSolid[r.status].bg} ${pipelineStatusSolid[r.status].text}`}>
                       {pipelineStatusLabels[r.status]}
                     </span>
                   </td>

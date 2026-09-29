@@ -10,7 +10,15 @@ import {
 } from "@/lib/labels";
 import type { PipelineStatus } from "@/generated/prisma";
 
-type Card = { id: string; name: string; sector: string | null; city: string | null; score: number | null; status: PipelineStatus };
+type Card = {
+  id: string;
+  name: string;
+  sector: string | null;
+  city: string | null;
+  score: number | null;
+  status: PipelineStatus;
+  nextTask: { label: string; dateLabel: string } | null;
+};
 
 export function KanbanBoard({
   companies,
@@ -77,6 +85,11 @@ export function KanbanBoard({
                   {[card.sector, card.city].filter(Boolean).join(" · ")}
                   {card.score != null && <span className="ml-1 font-medium text-slate-700">· {card.score}</span>}
                 </p>
+                {card.nextTask && (
+                  <p className="text-[11px] text-blue-800 mt-1 font-medium">
+                    → {card.nextTask.label} · {card.nextTask.dateLabel}
+                  </p>
+                )}
               </div>
             ))}
             {(totals[status] ?? 0) > cards.length && (

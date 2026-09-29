@@ -9,12 +9,14 @@ import {
   adminTaskCategoryOrder,
   adminTaskStatusLabels,
   adminTaskStatusOrder,
+  taskBoardStatusColors,
 } from "@/lib/labels";
 import type { AdminTaskCategory } from "@/generated/prisma";
 
 export const dynamic = "force-dynamic";
 
 const input = "border border-black/15 rounded-md px-3 py-2 text-sm";
+const darkFormInput = "rounded-md bg-white text-slate-900 placeholder:text-slate-400 border-0 px-3 py-2 text-sm w-full";
 
 export default async function AdminPage() {
   const [tasks, users, pnlUrl] = await Promise.all([
@@ -84,36 +86,14 @@ function AdminCategorySection({
         <p className="text-sm text-slate-500">{adminTaskCategoryHints[category]}</p>
       </div>
 
-      <form action={createAdminTask} className="rounded-lg border border-black/10 bg-slate-50 p-4 flex flex-col gap-2">
-        <input type="hidden" name="category" value={category} />
-        <input name="title" required placeholder="Titre" className={input} />
-        <textarea name="description" rows={2} placeholder="Description (optionnel)" className={input} />
-        <div className="flex flex-wrap gap-2 items-end">
-          <input
-            name="link"
-            type="url"
-            placeholder={category === "DOCS" ? "Lien vers le document (optionnel)" : "Lien (optionnel)"}
-            className={`${input} flex-1 min-w-[220px]`}
-          />
-          {users.length > 0 && (
-            <select name="ownerId" defaultValue="" className={input}>
-              <option value="">Sans responsable</option>
-              {users.map((u) => (
-                <option key={u.id} value={u.id}>{u.displayName}</option>
-              ))}
-            </select>
-          )}
-          <button className="rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900">Ajouter</button>
-        </div>
-      </form>
-
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {adminTaskStatusOrder.map((status) => {
           const items = tasks.filter((t) => t.status === status);
+          const colors = taskBoardStatusColors[status];
           return (
-            <div key={status} className="rounded-lg border border-black/10 bg-slate-50 p-3 flex flex-col gap-2 min-h-[160px]">
-              <h3 className="font-medium text-sm text-slate-700 px-1">
-                {adminTaskStatusLabels[status]} <span className="text-slate-400 font-normal">· {items.length}</span>
+            <div key={status} className={`rounded-lg border-2 ${colors.border} ${colors.bg} p-3 flex flex-col gap-2 min-h-[160px]`}>
+              <h3 className={`text-base font-bold px-1 ${colors.title}`}>
+                {adminTaskStatusLabels[status]} <span className="text-sm font-medium opacity-70">· {items.length}</span>
               </h3>
               {items.map((t) => (
                 <div key={t.id} className="rounded-md border border-black/10 bg-white p-3 text-sm flex flex-col gap-2">
@@ -144,6 +124,30 @@ function AdminCategorySection({
           );
         })}
       </div>
+
+      <form action={createAdminTask} className="rounded-lg bg-blue-950 p-4 flex flex-col gap-2">
+        <input type="hidden" name="category" value={category} />
+        <h3 className="text-white font-semibold mb-1">Ajouter une tâche {adminTaskCategoryLabels[category]}</h3>
+        <input name="title" required placeholder="Titre" className={darkFormInput} />
+        <textarea name="description" rows={2} placeholder="Description (optionnel)" className={darkFormInput} />
+        <div className="flex flex-wrap gap-2 items-end">
+          <input
+            name="link"
+            type="url"
+            placeholder={category === "DOCS" ? "Lien vers le document (optionnel)" : "Lien (optionnel)"}
+            className={`${darkFormInput} flex-1 min-w-[220px]`}
+          />
+          {users.length > 0 && (
+            <select name="ownerId" defaultValue="" className={darkFormInput}>
+              <option value="">Sans responsable</option>
+              {users.map((u) => (
+                <option key={u.id} value={u.id}>{u.displayName}</option>
+              ))}
+            </select>
+          )}
+          <button className="rounded-md bg-white text-blue-950 font-semibold text-sm px-4 py-2 hover:bg-blue-50">Ajouter</button>
+        </div>
+      </form>
     </section>
   );
 }
