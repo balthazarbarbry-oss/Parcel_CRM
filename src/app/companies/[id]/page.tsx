@@ -277,11 +277,10 @@ export default async function CompanyDetailPage({
             </dl>
             {company.notes && <p className="text-sm text-slate-700 whitespace-pre-wrap mt-4 pt-4 border-t border-black/10">{company.notes}</p>}
 
-            <details className="mt-4 group">
+            <details className="mt-4 group" open>
               <summary className="list-none">
-                <span className="inline-flex items-center gap-2 rounded-md border border-blue-300 bg-blue-50 text-blue-900 text-sm font-medium px-4 py-2 cursor-pointer hover:bg-blue-100 transition-colors">
-                  ✎ Modifier la fiche
-                  <span className="text-xs opacity-70 group-open:hidden">(tous les champs)</span>
+                <span className="inline-flex items-center gap-2 rounded-md border border-blue-300 bg-blue-50 text-blue-900 text-sm font-semibold px-4 py-2 cursor-pointer hover:bg-blue-100 transition-colors">
+                  ✎ Modifier toutes les informations de l&apos;entreprise
                 </span>
               </summary>
               <form action={updateCompany.bind(null, company.id)} className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-3">

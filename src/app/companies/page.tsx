@@ -286,6 +286,7 @@ export default async function CompaniesPage({
           ...FILTER_KEYS.filter((k) => k !== "q").map((k) => ({ name: k, value: filters[k] })),
           { name: "sort", value: sortKey !== "score" ? sortKey : undefined },
           { name: "dir", value: dir !== DEFAULT_DIR[sortKey] ? dir : undefined },
+          { name: "view", value: view === "pipeline" ? "pipeline" : undefined },
         ]}
         inputClassName={`${input} w-full`}
       />
@@ -326,8 +327,10 @@ export default async function CompaniesPage({
           <form action="/companies" className="flex flex-col gap-3">
             {filters.status && <input type="hidden" name="status" value={filters.status} />}
             {filters.q && <input type="hidden" name="q" value={filters.q} />}
+            {filters.relevance && <input type="hidden" name="relevance" value={filters.relevance} />}
             {sortKey !== "score" && <input type="hidden" name="sort" value={sortKey} />}
             {dir !== DEFAULT_DIR[sortKey] && <input type="hidden" name="dir" value={dir} />}
+            {view === "pipeline" && <input type="hidden" name="view" value="pipeline" />}
             <select name="sector" defaultValue={filters.sector ?? ""} className={input}>
               <option value="">Tous les secteurs</option>
               {sectors.map((s) => (
@@ -349,6 +352,13 @@ export default async function CompaniesPage({
                 ))}
               </select>
             )}
+            <div className="flex items-center gap-2 text-sm">
+              <span className="text-slate-500">Score</span>
+              <input name="scoreMin" type="number" min={0} max={100} defaultValue={filters.scoreMin} placeholder="min" className={`${input} w-full`} />
+              <span className="text-slate-400">–</span>
+              <input name="scoreMax" type="number" min={0} max={100} defaultValue={filters.scoreMax} placeholder="max" className={`${input} w-full`} />
+            </div>
+            <input name="phoneQuery" defaultValue={filters.phoneQuery} placeholder="Numéro de téléphone" className={input} />
             <Tri name="email" label="Email" value={filters.email} />
             <Tri name="phone" label="Téléphone" value={filters.phone} />
             <Tri name="dirigeant" label="Dirigeant" value={filters.dirigeant} />
