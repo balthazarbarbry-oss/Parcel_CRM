@@ -46,3 +46,8 @@ next-env.d.ts
 prisma/dev.db
 prisma/dev.db-journal
 prisma/migrations.sqlite-archive
+
+# base de test locale (embedded-postgres)
+/.testdb
+/test-results
+/playwright-report
