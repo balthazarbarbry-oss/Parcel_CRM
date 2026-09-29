@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { bulkAssignOwner, bulkDelete, bulkPlanTasks, bulkUpdateStatus } from "@/app/actions";
 import {
@@ -53,6 +54,7 @@ export function CompaniesTable({
   filterQuery: string;
   users: UserOption[];
 }) {
+  const router = useRouter();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [allResults, setAllResults] = useState(false);
   const [status, setStatus] = useState<PipelineStatus>("TO_CALL");
@@ -231,12 +233,16 @@ export function CompaniesTable({
             </thead>
             <tbody className="divide-y divide-black/10">
               {rows.map((r) => (
-                <tr key={r.id} className={selected.has(r.id) || allResults ? "bg-blue-50" : "hover:bg-slate-50"}>
-                  <td className="pl-4 pr-1 py-3">
+                <tr
+                  key={r.id}
+                  onClick={() => router.push(`/companies/${r.id}`)}
+                  className={`cursor-pointer ${selected.has(r.id) || allResults ? "bg-blue-50" : "hover:bg-slate-50"}`}
+                >
+                  <td className="pl-4 pr-1 py-3" onClick={(e) => e.stopPropagation()}>
                     <input type="checkbox" checked={allResults || selected.has(r.id)} onChange={() => toggle(r.id)} aria-label={`Sélectionner ${r.name}`} />
                   </td>
                   <td className="px-3 py-3">
-                    <Link href={`/companies/${r.id}`} className="font-medium hover:underline">{r.name}</Link>
+                    <Link href={`/companies/${r.id}`} className="font-medium hover:underline" onClick={(e) => e.stopPropagation()}>{r.name}</Link>
                   </td>
                   <td className="px-3 py-3 text-slate-600">
                     {r.contactName ? (

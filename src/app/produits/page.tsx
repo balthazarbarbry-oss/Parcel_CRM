@@ -1,20 +1,23 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
-import { createProductTask } from "@/app/actions";
+import { createProductTask, createProductObjective } from "@/app/actions";
 import { ProductTaskBoard } from "@/components/ProductTaskBoard";
+import { ObjectiveList } from "@/components/ObjectiveList";
 import { isStorageConfigured } from "@/lib/supabaseStorage";
 
 export const dynamic = "force-dynamic";
 
+const input = "border border-black/15 rounded-md px-3 py-2 text-sm";
 const darkFormInput = "rounded-md bg-white text-slate-900 placeholder:text-slate-400 border-0 px-3 py-2 text-sm w-full";
 
 export default async function ProduitsPage() {
-  const [tasks, users] = await Promise.all([
+  const [tasks, users, objectives] = await Promise.all([
     prisma.productTask.findMany({
       orderBy: { createdAt: "desc" },
       include: { owner: { select: { displayName: true } }, attachments: { orderBy: { createdAt: "asc" } } },
     }),
     prisma.user.findMany({ orderBy: { createdAt: "asc" } }),
+    prisma.productObjective.findMany({ orderBy: { createdAt: "desc" } }),
   ]);
 
   const boardTasks = tasks.map((t) => ({
@@ -42,6 +45,16 @@ export default async function ProduitsPage() {
         users={users.map((u) => ({ id: u.id, displayName: u.displayName }))}
         storageConfigured={isStorageConfigured()}
       />
+
+      <section className="flex flex-col gap-3">
+        <h2 className="text-lg font-semibold tracking-tight">Objectifs</h2>
+        <ObjectiveList objectives={objectives} users={users.map((u) => ({ id: u.id, displayName: u.displayName }))} />
+        <form action={createProductObjective} className="rounded-lg border border-black/10 bg-white p-4 flex flex-wrap gap-2 items-end">
+          <input name="name" required placeholder="Nom de l'objectif" className={`${input} flex-1 min-w-[200px]`} />
+          <input name="description" placeholder="Descriptif (optionnel)" className={`${input} flex-1 min-w-[220px]`} />
+          <button className="rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900">Ajouter</button>
+        </form>
+      </section>
 
       <form action={createProductTask} className="rounded-lg bg-blue-950 p-5 flex flex-col gap-2">
         <h2 className="text-white font-semibold mb-1">Ajouter une tâche</h2>

@@ -62,7 +62,8 @@ export default async function CalendarPage({
     currentUser(),
   ]);
 
-  const who = sp.who ?? "all";
+  const restricted = user?.role === "RESTRICTED";
+  const who = restricted ? "me" : (sp.who ?? "all");
   const entries = who === "all" ? allEntries : allEntries.filter((e) => e.ownerId === (who === "me" ? user?.uid : who));
   const externalFiltered =
     who === "all"
@@ -104,21 +105,23 @@ export default async function CalendarPage({
         </div>
       </div>
 
-      <div className="inline-flex rounded-md border border-black/15 overflow-hidden self-start text-sm">
-        {[
-          { key: "all", label: "Tout le monde" },
-          ...(user ? [{ key: "me", label: `${user.displayName} (moi)` }] : []),
-          ...users.filter((u) => u.id !== user?.uid).map((u) => ({ key: u.id, label: u.displayName })),
-        ].map((t) => (
-          <Link
-            key={t.key}
-            href={`/calendar?view=${view}&date=${format(anchor, "yyyy-MM-dd")}&who=${t.key}`}
-            className={`px-3 py-1.5 ${who === t.key ? "bg-blue-950 text-white" : "hover:bg-slate-50"}`}
-          >
-            {t.label}
-          </Link>
-        ))}
-      </div>
+      {!restricted && (
+        <div className="inline-flex rounded-md border border-black/15 overflow-hidden self-start text-sm">
+          {[
+            { key: "all", label: "Tout le monde" },
+            ...(user ? [{ key: "me", label: `${user.displayName} (moi)` }] : []),
+            ...users.filter((u) => u.id !== user?.uid).map((u) => ({ key: u.id, label: u.displayName })),
+          ].map((t) => (
+            <Link
+              key={t.key}
+              href={`/calendar?view=${view}&date=${format(anchor, "yyyy-MM-dd")}&who=${t.key}`}
+              className={`px-3 py-1.5 ${who === t.key ? "bg-blue-950 text-white" : "hover:bg-slate-50"}`}
+            >
+              {t.label}
+            </Link>
+          ))}
+        </div>
+      )}
 
       {sp.google === "connected" && sp.purpose === "mail" && <Flash tone="ok">Compte Google pour le mail connecté. Le bouton « Ouvrir dans Gmail » est maintenant disponible dans les sessions Mail.</Flash>}
       {sp.google === "connected" && sp.purpose !== "mail" && <Flash tone="ok">Google Agenda connecté. Les call de démo, visites et autres tâches horodatées y sont maintenant envoyés automatiquement.</Flash>}
@@ -132,43 +135,45 @@ export default async function CalendarPage({
 
       <CalendarBoard days={boardDays} mode={view} />
 
-      <section className="rounded-lg bg-blue-950 p-5">
-        <h2 className="font-semibold text-white mb-3">Ajouter une action</h2>
-        <form action={createCalendarEntry} className="flex flex-wrap gap-2 items-end">
-          <CompanyPicker />
-          <Field label="Assigné à" dark>
-            <select name="ownerId" className={darkInput} defaultValue={user?.uid}>
-              {users.map((u) => (
-                <option key={u.id} value={u.id}>{u.displayName}</option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Date" dark>
-            <input type="date" name="date" required defaultValue={format(new Date(), "yyyy-MM-dd")} className={darkInput} />
-          </Field>
-          <Field label="Heure (call de démo)" dark>
-            <input type="time" name="time" defaultValue={format(new Date(), "HH:mm")} className={darkInput} />
-          </Field>
-          <Field label="Type" dark>
-            <select name="type" className={darkInput} defaultValue="DEMO">
-              {typeOptions.map(([value, l]) => (
-                <option key={value} value={value}>{l}</option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Volet" dark>
-            <select name="volet" className={darkInput} defaultValue="SALES">
-              {voletOrder.map((v) => (
-                <option key={v} value={v}>{voletLabels[v]}</option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Notes" dark>
-            <input name="notes" placeholder="Optionnel" className={`${darkInput} min-w-[160px]`} />
-          </Field>
-          <button type="submit" className="rounded-md bg-white text-blue-950 font-semibold text-sm px-4 py-2 h-[38px] hover:bg-blue-50">Ajouter</button>
-        </form>
-      </section>
+      {!restricted && (
+        <section className="rounded-lg bg-blue-950 p-5">
+          <h2 className="font-semibold text-white mb-3">Ajouter une action</h2>
+          <form action={createCalendarEntry} className="flex flex-wrap gap-2 items-end">
+            <CompanyPicker />
+            <Field label="Assigné à" dark>
+              <select name="ownerId" className={darkInput} defaultValue={user?.uid}>
+                {users.map((u) => (
+                  <option key={u.id} value={u.id}>{u.displayName}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Date" dark>
+              <input type="date" name="date" required defaultValue={format(new Date(), "yyyy-MM-dd")} className={darkInput} />
+            </Field>
+            <Field label="Heure (call de démo)" dark>
+              <input type="time" name="time" defaultValue={format(new Date(), "HH:mm")} className={darkInput} />
+            </Field>
+            <Field label="Type" dark>
+              <select name="type" className={darkInput} defaultValue="DEMO">
+                {typeOptions.map(([value, l]) => (
+                  <option key={value} value={value}>{l}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Volet" dark>
+              <select name="volet" className={darkInput} defaultValue="SALES">
+                {voletOrder.map((v) => (
+                  <option key={v} value={v}>{voletLabels[v]}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Notes" dark>
+              <input name="notes" placeholder="Optionnel" className={`${darkInput} min-w-[160px]`} />
+            </Field>
+            <button type="submit" className="rounded-md bg-white text-blue-950 font-semibold text-sm px-4 py-2 h-[38px] hover:bg-blue-50">Ajouter</button>
+          </form>
+        </section>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <details className="rounded-lg border border-black/10 bg-white p-5" open={!account}>
@@ -300,6 +305,7 @@ export default async function CalendarPage({
         </details>
       </div>
 
+      {!restricted && (
       <details className="rounded-lg border border-black/10 bg-white p-5">
         <summary className="font-medium cursor-pointer">Planifier toute la semaine d&apos;un coup</summary>
         <p className="text-sm text-slate-500 mt-2">
@@ -341,6 +347,7 @@ export default async function CalendarPage({
           <button className={`${primaryBtn} self-start`}>Planifier</button>
         </form>
       </details>
+      )}
     </div>
   );
 }

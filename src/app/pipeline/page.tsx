@@ -78,14 +78,13 @@ export default async function PipelinePage({
 
   return (
     <div className="mx-[calc(50%-50vw)] px-6 flex flex-col gap-4">
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <h1 className="text-2xl font-semibold tracking-tight">Pipeline</h1>
-        <form action="/pipeline" className="flex items-center gap-2">
-          {FILTER_KEYS.filter((k) => k !== "q").map((k) => filters[k] && <input key={k} type="hidden" name={k} value={filters[k]} />)}
-          <input name="q" defaultValue={filters.q} placeholder="Rechercher (nom, SIREN, contact…)" className={`${input} w-72`} />
-          <button className="rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900">Rechercher</button>
-        </form>
-      </div>
+      <h1 className="text-2xl font-semibold tracking-tight">Pipeline</h1>
+
+      <form action="/pipeline" className="flex items-center gap-2 w-full">
+        {FILTER_KEYS.filter((k) => k !== "q").map((k) => filters[k] && <input key={k} type="hidden" name={k} value={filters[k]} />)}
+        <input name="q" defaultValue={filters.q} placeholder="Rechercher (nom, SIREN, contact…)" className={`${input} flex-1`} />
+        <button className="rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900">Rechercher</button>
+      </form>
 
       <div className="flex gap-4 items-start">
         <aside className="w-64 shrink-0 rounded-lg border border-black/10 bg-white p-4 flex flex-col gap-3 sticky top-4">

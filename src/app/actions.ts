@@ -12,6 +12,7 @@ import { deleteProductTaskFile, isStorageConfigured, uploadProductTaskFile } fro
 import { buildWhere, pickFilters, type BulkTarget } from "@/lib/companyFilters";
 import { currentUser } from "@/lib/currentUser";
 import { FOLLOW_UP_DELAYS } from "@/lib/followUps";
+import { hashPassword } from "@/lib/auth";
 import type {
   GoalPeriod,
   PipelineStatus,
@@ -25,6 +26,17 @@ import type {
 } from "@/generated/prisma";
 
 const VOLETS: Volet[] = ["SALES", "TECH", "ADMIN"];
+
+async function requireAdmin() {
+  const me = await currentUser();
+  if (!me || me.role === "RESTRICTED") throw new Error("Action réservée aux comptes administrateurs");
+  return me;
+}
+
+async function blockIfRestricted() {
+  const me = await currentUser();
+  if (me?.role === "RESTRICTED") throw new Error("Action non autorisée pour ce compte");
+}
 const PRODUCT_TASK_STATUSES: ProductTaskStatus[] = ["BACKLOG", "IN_PROGRESS", "DONE"];
 const ADMIN_TASK_CATEGORIES: AdminTaskCategory[] = ["CRM", "DOCS"];
 const ADMIN_TASK_STATUSES: AdminTaskStatus[] = ["BACKLOG", "IN_PROGRESS", "DONE"];
@@ -308,6 +320,7 @@ function combineDateTime(dateStr: string, timeStr: string) {
 }
 
 export async function createCalendarEntry(formData: FormData) {
+  await blockIfRestricted();
   const companyId = String(formData.get("companyId") ?? "");
   const dateStr = String(formData.get("date") ?? "");
   if (!companyId || !dateStr) {
@@ -334,6 +347,7 @@ export async function createCalendarEntry(formData: FormData) {
 }
 
 export async function planWeek(formData: FormData) {
+  await blockIfRestricted();
   const weekStart = String(formData.get("weekStart") ?? "");
   const status = String(formData.get("status") ?? "TO_CONTACT") as PipelineStatus;
   const count = Math.min(500, Math.max(1, Math.floor(Number(formData.get("count") ?? 25))));
@@ -443,6 +457,7 @@ export async function moveEntries(ids: string[], dayKey: string) {
 export async function generateDailyQueue(formData: FormData) {
   const user = await currentUser();
   if (!user) throw new Error("Connecte-toi pour générer ta journée");
+  if (user.role === "RESTRICTED") throw new Error("Action non autorisée pour ce compte");
 
   const emailCount = Math.max(0, Math.min(200, Math.floor(Number(formData.get("emailCount") ?? 20))));
   const linkedinCount = Math.max(0, Math.min(200, Math.floor(Number(formData.get("linkedinCount") ?? 20))));
@@ -613,13 +628,87 @@ export async function deleteGoal(goalId: string) {
 // ---------- Gestion : répartition des utilisateurs ----------
 
 export async function updateUserVolet(userId: string, formData: FormData) {
+  await requireAdmin();
   const raw = String(formData.get("volet") ?? "");
   const volet = (VOLETS as string[]).includes(raw) ? (raw as Volet) : null;
   await prisma.user.update({ where: { id: userId }, data: { volet } });
   refreshAll();
 }
 
+const slugifyName = (s: string) =>
+  s
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "");
+
+export async function createUser(formData: FormData) {
+  await requireAdmin();
+  const displayName = String(formData.get("displayName") ?? "").trim();
+  const password = String(formData.get("password") ?? "");
+  const roleRaw = String(formData.get("role") ?? "ADMIN");
+  const role = roleRaw === "RESTRICTED" ? "RESTRICTED" : "ADMIN";
+  const voletRaw = String(formData.get("volet") ?? "");
+  const volet = (VOLETS as string[]).includes(voletRaw) ? (voletRaw as Volet) : null;
+  if (!displayName || password.length < 4) {
+    throw new Error("Prénom et mot de passe (4 caractères min.) sont obligatoires");
+  }
+  const name = slugifyName(displayName);
+  if (!name) throw new Error("Prénom invalide");
+  const existing = await prisma.user.findUnique({ where: { name } });
+  if (existing) throw new Error("Ce prénom est déjà utilisé");
+
+  await prisma.user.create({
+    data: { name, displayName, passwordHash: hashPassword(password), role, volet },
+  });
+  refreshAll();
+}
+
+// ---------- Tâches assignées (profils restreints, ex. Management Alexis) ----------
+
+export async function createAssignedTask(formData: FormData) {
+  await requireAdmin();
+  const title = String(formData.get("title") ?? "").trim();
+  const ownerId = String(formData.get("ownerId") ?? "");
+  const volet = parseVolet(formData.get("volet"));
+  if (!title || !ownerId) throw new Error("Titre et responsable sont obligatoires");
+
+  await prisma.assignedTask.create({
+    data: { title, description: emptyToNull(formData.get("description")), volet, ownerId },
+  });
+  refreshAll();
+}
+
+export async function completeAssignedTask(taskId: string) {
+  const me = await currentUser();
+  const task = await prisma.assignedTask.findUnique({ where: { id: taskId } });
+  if (!task) return;
+  if (!me || (me.role !== "ADMIN" && me.uid !== task.ownerId)) throw new Error("Action non autorisée");
+  await prisma.assignedTask.update({ where: { id: taskId }, data: { done: true } });
+  refreshAll();
+}
+
+export async function deleteAssignedTask(taskId: string) {
+  await requireAdmin();
+  await prisma.assignedTask.delete({ where: { id: taskId } });
+  refreshAll();
+}
+
 // ---------- Produits (avancées produit Parcel) ----------
+
+export async function createProductObjective(formData: FormData) {
+  const name = String(formData.get("name") ?? "").trim();
+  if (!name) throw new Error("Le nom est obligatoire");
+  await prisma.productObjective.create({
+    data: { name, description: emptyToNull(formData.get("description")) },
+  });
+  refreshAll();
+}
+
+export async function deleteProductObjective(objectiveId: string) {
+  await prisma.productObjective.delete({ where: { id: objectiveId } });
+  refreshAll();
+}
 
 export async function createProductTask(formData: FormData) {
   const title = String(formData.get("title") ?? "").trim();
@@ -781,6 +870,7 @@ export async function bulkPlanTasks(
   target: BulkTarget,
   options: { type: CalendarEntryType; date: string; perDay: number; skipWeekends: boolean }
 ) {
+  await blockIfRestricted();
   const ids = await resolveTarget(target);
   const perDay = Math.max(1, Math.floor(options.perDay) || 25);
   const timed = hasTime(options.type);

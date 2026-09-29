@@ -173,11 +173,11 @@ export default async function CompaniesPage({
         </div>
       )}
 
-      <form action="/companies" className="flex items-center gap-2 self-end">
+      <form action="/companies" className="flex items-center gap-2 w-full">
         {FILTER_KEYS.filter((k) => k !== "q").map((k) => filters[k] && <input key={k} type="hidden" name={k} value={filters[k]} />)}
         {sortKey !== "score" && <input type="hidden" name="sort" value={sortKey} />}
         {dir !== DEFAULT_DIR[sortKey] && <input type="hidden" name="dir" value={dir} />}
-        <input name="q" defaultValue={filters.q} placeholder="Rechercher (nom, SIREN, contact, email…)" className={`${input} w-80`} />
+        <input name="q" defaultValue={filters.q} placeholder="Rechercher (nom, SIREN, contact, email…)" className={`${input} flex-1`} />
         <button className="rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900">Rechercher</button>
       </form>
 
@@ -225,19 +225,13 @@ export default async function CompaniesPage({
                 <option key={s.sector} value={s.sector ?? ""}>{s.sector} ({s._count})</option>
               ))}
             </select>
-            <input name="city" defaultValue={filters.city} placeholder="Ville" className={input} />
             <select name="dept" defaultValue={filters.dept ?? ""} className={input}>
               <option value="">Département</option>
               {depts.map((d) => (
                 <option key={d.department} value={d.department ?? ""}>{d.department}</option>
               ))}
             </select>
-            <div className="flex items-center gap-2 text-sm">
-              <span className="text-slate-500">Score</span>
-              <input name="scoreMin" type="number" min={0} max={100} defaultValue={filters.scoreMin} placeholder="min" className={`${input} w-full`} />
-              <span className="text-slate-400">–</span>
-              <input name="scoreMax" type="number" min={0} max={100} defaultValue={filters.scoreMax} placeholder="max" className={`${input} w-full`} />
-            </div>
+            <input name="city" defaultValue={filters.city} placeholder="Ville" className={input} />
             <Tri name="email" label="Email" value={filters.email} />
             <Tri name="phone" label="Téléphone" value={filters.phone} />
             <Tri name="dirigeant" label="Dirigeant" value={filters.dirigeant} />

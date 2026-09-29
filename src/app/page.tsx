@@ -6,6 +6,7 @@ import { goalsWithProgress } from "@/lib/goals";
 import { GoalBars } from "@/components/GoalBars";
 import { VoletBadge } from "@/components/VoletBadge";
 import { currentUser } from "@/lib/currentUser";
+import { completeAssignedTask } from "@/app/actions";
 import {
   pipelineStatusLabels,
   pipelineStatusOrder,
@@ -59,7 +60,13 @@ function Tile({
 
 export default async function Home() {
   const now = new Date();
-  const [companies, upcomingEntries, weekly, user] = await Promise.all([
+  const user = await currentUser();
+
+  if (user?.role === "RESTRICTED") {
+    return <RestrictedDashboard userId={user.uid} now={now} />;
+  }
+
+  const [companies, upcomingEntries, weekly] = await Promise.all([
     prisma.company.findMany({ select: { status: true, assignedToId: true } }),
     prisma.calendarEntry.findMany({
       where: { status: "PLANNED", date: { gte: startOfToday() } },
@@ -68,7 +75,6 @@ export default async function Home() {
       include: { company: true, contact: true },
     }),
     goalsWithProgress("WEEK", now),
-    currentUser(),
   ]);
 
   const count = (s: PipelineStatus) => companies.filter((c) => c.status === s).length;
@@ -224,4 +230,104 @@ function startOfToday() {
   const d = new Date();
   d.setHours(0, 0, 0, 0);
   return d;
+}
+
+async function RestrictedDashboard({ userId, now }: { userId: string; now: Date }) {
+  const [entries, tasks, weekly] = await Promise.all([
+    prisma.calendarEntry.findMany({
+      where: { status: "PLANNED", ownerId: userId, date: { gte: startOfToday() } },
+      orderBy: { date: "asc" },
+      take: 30,
+      include: { company: true, contact: true },
+    }),
+    prisma.assignedTask.findMany({
+      where: { ownerId: userId, done: false },
+      orderBy: { createdAt: "asc" },
+    }),
+    goalsWithProgress("WEEK", now),
+  ]);
+
+  return (
+    <div className="flex flex-col gap-8">
+      <h1 className="text-2xl font-semibold tracking-tight">Tableau de bord</h1>
+
+      <section className="rounded-lg border border-black/10 bg-white">
+        <div className="px-5 py-4 border-b border-black/10 flex items-center justify-between">
+          <h2 className="font-medium">Prochaines actions</h2>
+          <Link href="/calendar" className="text-sm text-slate-600 hover:text-slate-900">
+            Voir le calendrier →
+          </Link>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-black/10">
+          {voletOrder.map((v) => {
+            const voletEntries = entries.filter((e) => e.volet === v);
+            const voletTasks = tasks.filter((t) => t.volet === v);
+            const empty = voletEntries.length === 0 && voletTasks.length === 0;
+            return (
+              <div key={v} className="p-4 flex flex-col gap-3">
+                <VoletBadge volet={v} />
+                {empty ? (
+                  <p className="text-xs text-slate-500">Rien de planifié.</p>
+                ) : (
+                  <ul className="flex flex-col gap-2.5">
+                    {voletEntries.map((entry) => (
+                      <li key={entry.id} className="flex flex-col gap-0.5 text-sm">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-xs text-slate-500 shrink-0">
+                            {format(entry.date, hasTime(entry.type) ? "dd/MM HH:mm" : "dd/MM")}
+                          </span>
+                          <span className="shrink-0 rounded-full bg-blue-50 text-blue-900 text-xs px-2 py-0.5 text-center">
+                            {calendarEntryTypeLabels[entry.type]}
+                          </span>
+                        </div>
+                        <Link href={`/companies/${entry.companyId}`} className="font-medium hover:underline">
+                          {entry.company.name}
+                        </Link>
+                        {entry.contact && <span className="text-xs text-slate-500">— {entry.contact.name}</span>}
+                      </li>
+                    ))}
+                    {voletTasks.map((task) => (
+                      <li key={task.id} className="flex flex-col gap-0.5 text-sm">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-medium">{task.title}</span>
+                          <form action={completeAssignedTask.bind(null, task.id)}>
+                            <button className="text-xs text-emerald-700 hover:underline shrink-0">Fait</button>
+                          </form>
+                        </div>
+                        {task.description && <span className="text-xs text-slate-500">{task.description}</span>}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      <section className="rounded-lg border border-black/10 bg-white p-5">
+        <div className="mb-4">
+          <h2 className="font-medium">Objectifs de la semaine</h2>
+          <p className="text-xs text-slate-500">
+            {format(weekly.start, "d MMM", { locale: fr })} – {format(weekly.end, "d MMM", { locale: fr })}
+          </p>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {voletOrder.map((v) => {
+            const goals = weekly.goals.filter((g) => g.volet === v);
+            return (
+              <div key={v} className={`rounded-md border p-4 ${voletColors[v].border}`}>
+                <VoletBadge volet={v} className="mb-3" />
+                {goals.length === 0 ? (
+                  <p className="text-xs text-slate-500">Aucun objectif.</p>
+                ) : (
+                  <GoalBars goals={goals} />
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </section>
+    </div>
+  );
 }

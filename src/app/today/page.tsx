@@ -49,13 +49,14 @@ export default async function TodayPage({
   const viewDay = Number.isNaN(parsedDay.getTime()) ? now : parsedDay;
   const isToday = isSameDay(viewDay, now);
   const dayKey = format(viewDay, "yyyy-MM-dd");
-  const who = whoParam ?? "me";
   const volet = (voletOrder.includes(voletParam as Volet) ? voletParam : "all") as Volet | "all";
 
   const [user, users] = await Promise.all([
     currentUser(),
     prisma.user.findMany({ orderBy: { createdAt: "asc" } }),
   ]);
+  const restricted = user?.role === "RESTRICTED";
+  const who = restricted ? "me" : (whoParam ?? "me");
   const userOptions = users.map((u) => ({ id: u.id, displayName: u.displayName }));
 
   if (volet === "TECH") {
@@ -64,7 +65,7 @@ export default async function TodayPage({
       include: { owner: { select: { displayName: true } }, attachments: { orderBy: { createdAt: "asc" } } },
     });
     return (
-      <TodayShell viewDay={viewDay} now={now} isToday={isToday} who={who} volet={volet} user={user}>
+      <TodayShell viewDay={viewDay} now={now} isToday={isToday} who={who} volet={volet} user={user} restricted={restricted}>
         <ProductTaskBoard
           tasks={productTasks.map((t) => ({
             id: t.id,
@@ -89,7 +90,7 @@ export default async function TodayPage({
       include: { owner: { select: { displayName: true } } },
     });
     return (
-      <TodayShell viewDay={viewDay} now={now} isToday={isToday} who={who} volet={volet} user={user}>
+      <TodayShell viewDay={viewDay} now={now} isToday={isToday} who={who} volet={volet} user={user} restricted={restricted}>
         {adminTaskCategoryOrder.map((category) => (
           <section key={category} className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-4">
             <h2 className="font-medium text-lg">{adminTaskCategoryLabels[category]}</h2>
@@ -170,7 +171,7 @@ export default async function TodayPage({
   }));
 
   return (
-    <TodayShell viewDay={viewDay} now={now} isToday={isToday} who={who} volet={volet} user={user}>
+    <TodayShell viewDay={viewDay} now={now} isToday={isToday} who={who} volet={volet} user={user} restricted={restricted}>
 
       {generated === "1" && (
         <p className="text-sm text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md px-4 py-2">
@@ -179,6 +180,7 @@ export default async function TodayPage({
         </p>
       )}
 
+      {!restricted && (
       <section className="rounded-lg border border-black/10 bg-white p-5">
         <h2 className="font-medium mb-3">Générer ma prospection du jour</h2>
         <p className="text-sm text-slate-600 mb-3">
@@ -205,6 +207,7 @@ export default async function TodayPage({
           </button>
         </form>
       </section>
+      )}
 
       {overdue.length > 0 && (
         <section className="rounded-lg border border-red-200 bg-white overflow-hidden">
@@ -286,6 +289,7 @@ function TodayShell({
   who,
   volet,
   user,
+  restricted,
   children,
 }: {
   viewDay: Date;
@@ -294,6 +298,7 @@ function TodayShell({
   who: string;
   volet: Volet | "all";
   user: { uid: string; displayName: string } | null;
+  restricted: boolean;
   children: React.ReactNode;
 }) {
   return (
@@ -318,20 +323,22 @@ function TodayShell({
             </Link>
             <Link href={dayHref(addDays(viewDay, 1), who, volet)} className="px-3 py-1.5 hover:bg-slate-50" aria-label="Jour suivant">→</Link>
           </div>
-          <div className="inline-flex rounded-md border border-black/15 overflow-hidden">
-            {[
-              ...(user ? [{ key: "me", label: `${user.displayName} (moi)` }] : []),
-              { key: "all", label: "Tout le monde" },
-            ].map((t) => (
-              <Link
-                key={t.key}
-                href={dayHref(viewDay, t.key, volet)}
-                className={`px-3 py-1.5 ${who === t.key ? "bg-blue-950 text-white" : "hover:bg-slate-50"}`}
-              >
-                {t.label}
-              </Link>
-            ))}
-          </div>
+          {!restricted && (
+            <div className="inline-flex rounded-md border border-black/15 overflow-hidden">
+              {[
+                ...(user ? [{ key: "me", label: `${user.displayName} (moi)` }] : []),
+                { key: "all", label: "Tout le monde" },
+              ].map((t) => (
+                <Link
+                  key={t.key}
+                  href={dayHref(viewDay, t.key, volet)}
+                  className={`px-3 py-1.5 ${who === t.key ? "bg-blue-950 text-white" : "hover:bg-slate-50"}`}
+                >
+                  {t.label}
+                </Link>
+              ))}
+            </div>
+          )}
           <div className="inline-flex rounded-md border border-black/15 overflow-hidden">
             <Link
               href={dayHref(viewDay, who, "all")}

@@ -58,6 +58,11 @@ enum Volet {
   ADMIN
 }
 
+enum UserRole {
+  ADMIN
+  RESTRICTED
+}
+
 enum ProductTaskStatus {
   BACKLOG
   IN_PROGRESS
@@ -222,6 +227,13 @@ model Goal {
   createdAt DateTime   @default(now())
 }
 
+model ProductObjective {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  createdAt   DateTime @default(now())
+}
+
 model ProductTask {
   id          String            @id @default(cuid())
   title       String
@@ -307,6 +319,7 @@ model User {
   displayName  String
   passwordHash String
   volet        Volet?
+  role         UserRole @default(ADMIN)
   createdAt    DateTime @default(now())
 
   googleAccounts    GoogleAccount[]
@@ -314,4 +327,20 @@ model User {
   assignedCompanies Company[]       @relation("AssignedCompanies")
   productTasks      ProductTask[]
   adminTasks        AdminTask[]
+  assignedTasks     AssignedTask[]
+}
+
+model AssignedTask {
+  id          String   @id @default(cuid())
+  title       String
+  description String?
+  volet       Volet
+  done        Boolean  @default(false)
+  ownerId     String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId, done])
 }

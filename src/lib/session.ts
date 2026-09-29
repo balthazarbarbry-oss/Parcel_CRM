@@ -1,7 +1,7 @@
 export const SESSION_COOKIE = "crm_session";
 const MAX_AGE_SECONDS = 60 * 60 * 24 * 30; // 30 jours
 
-export type SessionPayload = { uid: string; name: string; displayName: string; exp: number };
+export type SessionPayload = { uid: string; name: string; displayName: string; role: "ADMIN" | "RESTRICTED"; exp: number };
 
 function toBase64Url(bytes: Uint8Array): string {
   let str = "";
