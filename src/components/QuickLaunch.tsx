@@ -4,6 +4,7 @@ import { useState } from "react";
 import { fillTemplate, fillTemplateNodes } from "@/lib/templateVars";
 import { gmailComposeUrl } from "@/lib/gmailCompose";
 import { CompanyInfo, CopyButton, GoogleMeetButton, type CompanyInfoData } from "@/components/SessionRunner";
+import { CallOutcomeButtons } from "@/components/CallOutcomeButtons";
 
 type TemplateData = { id: string; name: string; subject: string; body: string };
 type Channel = "CALL" | "EMAIL" | "LINKEDIN";
@@ -52,15 +53,17 @@ function InfoField({ label, children }: { label: string; children: React.ReactNo
 }
 
 export function QuickLaunch({
+  companyId,
   company,
   companyLinkedin,
   contact,
   templates,
   gmailAccountEmail,
 }: {
+  companyId: string;
   company: CompanyInfoData & { name: string };
   companyLinkedin: string | null;
-  contact: { name: string; email: string | null; phone: string | null } | null;
+  contact: { id: string; name: string; email: string | null; phone: string | null } | null;
   templates: Record<Channel, TemplateData[]>;
   gmailAccountEmail: string | null;
 }) {
@@ -185,6 +188,9 @@ export function QuickLaunch({
           </div>
 
           <div className="flex flex-col gap-3">
+            {open === "CALL" && (
+              <CallOutcomeButtons companyId={companyId} contactId={contact?.id ?? null} variant="labeled" />
+            )}
             {list.length > 0 && (
               <label className="flex items-center gap-2 text-xs">
                 <span className="text-slate-600">Modèle</span>

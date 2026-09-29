@@ -2,18 +2,34 @@
 
 import { useState, useTransition } from "react";
 import { format } from "date-fns";
-import { completeCallOutcome } from "@/app/actions";
+import { completeCallOutcome, logCallOutcome } from "@/app/actions";
 
 const iconBtn =
   "h-7 w-7 rounded flex items-center justify-center text-sm font-bold text-white transition-colors shrink-0 disabled:opacity-40";
 
-export function CallOutcomeButtons({ entryId }: { entryId: string }) {
+const labeledBtn =
+  "inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold text-white transition-colors disabled:opacity-40 shrink-0";
+
+type Props =
+  | { entryId: string; companyId?: undefined; contactId?: undefined; variant?: "compact" | "labeled" }
+  | { entryId?: undefined; companyId: string; contactId?: string | null; variant?: "compact" | "labeled" };
+
+export function CallOutcomeButtons(props: Props) {
+  const { variant = "compact" } = props;
   const [mode, setMode] = useState<"idle" | "answered" | "notInterested">("idle");
   const [pending, startTransition] = useTransition();
+  const labeled = variant === "labeled";
+
+  function run(outcome: "NO_ANSWER" | "ANSWERED" | "NOT_INTERESTED", formData: FormData) {
+    const entryId = props.entryId;
+    if (entryId) return completeCallOutcome(entryId, outcome, formData);
+    // Props guarantees companyId is set whenever entryId is absent.
+    return logCallOutcome(props.companyId as string, props.contactId ?? null, outcome, formData);
+  }
 
   function fireNoAnswer() {
     startTransition(async () => {
-      await completeCallOutcome(entryId, "NO_ANSWER", new FormData());
+      await run("NO_ANSWER", new FormData());
     });
   }
 
@@ -29,12 +45,12 @@ export function CallOutcomeButtons({ entryId }: { entryId: string }) {
       <form
         action={(formData: FormData) =>
           startTransition(async () => {
-            await completeCallOutcome(entryId, answered ? "ANSWERED" : "NOT_INTERESTED", formData);
+            await run(answered ? "ANSWERED" : "NOT_INTERESTED", formData);
             setMode("idle");
           })
         }
         onClick={(e) => e.stopPropagation()}
-        className={`flex flex-col gap-1.5 rounded-md border p-2 text-xs w-full min-w-[220px] ${
+        className={`flex flex-col gap-1.5 rounded-md border p-2 text-xs w-full ${labeled ? "" : "min-w-[220px]"} ${
           answered ? "border-emerald-300 bg-emerald-50" : "border-red-300 bg-red-50"
         }`}
       >
@@ -67,6 +83,25 @@ export function CallOutcomeButtons({ entryId }: { entryId: string }) {
           </button>
         </div>
       </form>
+    );
+  }
+
+  if (labeled) {
+    return (
+      <div className="flex flex-col gap-2">
+        <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">Résultat de l&apos;appel</span>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" disabled={pending} onClick={() => setMode("answered")} className={`${labeledBtn} bg-emerald-600 hover:bg-emerald-700`}>
+            ✓ Répondu
+          </button>
+          <button type="button" disabled={pending} onClick={fireNoAnswer} className={`${labeledBtn} bg-amber-500 hover:bg-amber-600`}>
+            ⟳ Pas de réponse
+          </button>
+          <button type="button" disabled={pending} onClick={() => setMode("notInterested")} className={`${labeledBtn} bg-red-600 hover:bg-red-700`}>
+            ✕ Pas intéressé
+          </button>
+        </div>
+      </div>
     );
   }
 

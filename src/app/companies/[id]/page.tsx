@@ -162,6 +162,7 @@ export default async function CompanyDetailPage({
 
         <div className="mt-3">
           <QuickLaunch
+            companyId={company.id}
             company={{
               name: company.name,
               companySector: company.sector,
@@ -173,7 +174,7 @@ export default async function CompanyDetailPage({
               companyNotes: company.notes,
             }}
             companyLinkedin={company.linkedin}
-            contact={knownContact ? { name: knownContact.name, email: knownContact.email, phone: knownContact.phone } : null}
+            contact={knownContact ? { id: knownContact.id, name: knownContact.name, email: knownContact.email, phone: knownContact.phone } : null}
             templates={{
               EMAIL: templates.map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body })),
               LINKEDIN: linkedinTemplates.map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body })),

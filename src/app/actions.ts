@@ -548,11 +548,80 @@ const CALL_OUTCOMES = ["NO_ANSWER", "ANSWERED", "NOT_INTERESTED"] as const;
 type CallOutcome = (typeof CALL_OUTCOMES)[number];
 
 /**
- * Automatisation du résultat d'un appel de prospection :
- * - Pas de réponse : planifie automatiquement le prochain call de relance (comme markNoResponse).
+ * Applique l'automatisation d'un résultat d'appel de prospection :
+ * - Pas de réponse : planifie automatiquement le prochain call de relance.
  * - Répondu : enregistre le détail de la réponse et programme un call de démo.
  * - Pas intéressé : enregistre le détail et passe l'entreprise en « Perdu ».
  */
+async function applyCallOutcome(
+  ctx: { companyId: string; contactId: string | null; ownerId: string | null; volet: Volet; followUpNumber: number },
+  outcome: CallOutcome,
+  formData: FormData
+) {
+  const user = await currentUser();
+  const detail = String(formData.get("detail") ?? "").trim();
+
+  if (outcome === "NO_ANSWER") {
+    const delays = FOLLOW_UP_DELAYS.CALL;
+    if (delays && ctx.followUpNumber < delays.length) {
+      const nextNumber = ctx.followUpNumber + 1;
+      const delayDays = delays[nextNumber - 1] ?? delays[delays.length - 1];
+      const date = addDays(new Date(), delayDays);
+      date.setHours(9, 0, 0, 0);
+      await prisma.calendarEntry.create({
+        data: {
+          companyId: ctx.companyId,
+          contactId: ctx.contactId,
+          type: "CALL",
+          volet: ctx.volet,
+          date,
+          ownerId: ctx.ownerId,
+          followUpNumber: nextNumber,
+        },
+      });
+    }
+  } else if (outcome === "ANSWERED") {
+    if (detail) {
+      await prisma.interaction.create({
+        data: { type: "NOTE", content: detail, companyId: ctx.companyId, contactId: ctx.contactId, authorName: user?.displayName },
+      });
+    }
+    const dateStr = String(formData.get("date") ?? "");
+    const timeStr = String(formData.get("time") ?? "");
+    const demoDate = dateStr
+      ? combineDateTime(dateStr, timeStr)
+      : (() => {
+          const d = addDays(new Date(), 2);
+          d.setHours(10, 0, 0, 0);
+          return d;
+        })();
+    const created = await prisma.calendarEntry.create({
+      data: {
+        companyId: ctx.companyId,
+        contactId: ctx.contactId,
+        type: "DEMO",
+        volet: ctx.volet,
+        date: demoDate,
+        ownerId: ctx.ownerId,
+      },
+    });
+    await pushEntry(created.id);
+    await setStatus(ctx.companyId, "DEMO_SCHEDULED");
+  } else if (outcome === "NOT_INTERESTED") {
+    await prisma.interaction.create({
+      data: {
+        type: "NOTE",
+        content: detail || "Pas intéressé.",
+        companyId: ctx.companyId,
+        contactId: ctx.contactId,
+        authorName: user?.displayName,
+      },
+    });
+    await setStatus(ctx.companyId, "LOST");
+  }
+}
+
+/** Résultat d'un appel rattaché à une tâche planifiée (session, Aujourd'hui, fiche client). */
 export async function completeCallOutcome(entryId: string, outcome: string, formData: FormData) {
   if (!CALL_OUTCOMES.includes(outcome as CallOutcome)) throw new Error("Résultat invalide");
   const entry = await prisma.calendarEntry.findUnique({ where: { id: entryId } });
@@ -563,67 +632,47 @@ export async function completeCallOutcome(entryId: string, outcome: string, form
     data: { status: "DONE", completedAt: entry.completedAt ?? new Date() },
   });
 
-  const user = await currentUser();
-  const detail = String(formData.get("detail") ?? "").trim();
+  await applyCallOutcome(
+    { companyId: entry.companyId, contactId: entry.contactId, ownerId: entry.ownerId, volet: entry.volet, followUpNumber: entry.followUpNumber },
+    outcome as CallOutcome,
+    formData
+  );
+  refreshAll();
+}
 
-  if (outcome === "NO_ANSWER") {
-    const delays = FOLLOW_UP_DELAYS[entry.type];
-    if (delays && entry.followUpNumber < delays.length) {
-      const nextNumber = entry.followUpNumber + 1;
-      const delayDays = delays[nextNumber - 1] ?? delays[delays.length - 1];
-      const date = addDays(new Date(), delayDays);
-      date.setHours(9, 0, 0, 0);
-      await prisma.calendarEntry.create({
-        data: {
-          companyId: entry.companyId,
-          contactId: entry.contactId,
-          type: entry.type,
-          volet: entry.volet,
-          date,
-          ownerId: entry.ownerId,
-          followUpNumber: nextNumber,
-          parentId: entry.id,
-        },
-      });
-    }
-  } else if (outcome === "ANSWERED") {
-    if (detail) {
-      await prisma.interaction.create({
-        data: { type: "NOTE", content: detail, companyId: entry.companyId, contactId: entry.contactId, authorName: user?.displayName },
-      });
-    }
-    const dateStr = String(formData.get("date") ?? "");
-    const timeStr = String(formData.get("time") ?? "");
-    const demoDate = dateStr ? combineDateTime(dateStr, timeStr) : (() => {
-      const d = addDays(new Date(), 2);
-      d.setHours(10, 0, 0, 0);
-      return d;
-    })();
-    const created = await prisma.calendarEntry.create({
-      data: {
-        companyId: entry.companyId,
-        contactId: entry.contactId,
-        type: "DEMO",
-        volet: entry.volet,
-        date: demoDate,
-        ownerId: entry.ownerId,
-      },
+/** Résultat d'un appel lancé à la volée (bouton « Appeler » de la fiche client) : clôture la tâche planifiée
+ * la plus proche si elle existe, sinon journalise directement sur l'entreprise. */
+export async function logCallOutcome(companyId: string, contactId: string | null, outcome: string, formData: FormData) {
+  if (!CALL_OUTCOMES.includes(outcome as CallOutcome)) throw new Error("Résultat invalide");
+  const user = await currentUser();
+
+  const existing = await prisma.calendarEntry.findFirst({
+    where: { companyId, type: "CALL", status: "PLANNED" },
+    orderBy: { date: "asc" },
+  });
+
+  let ownerId: string | null;
+  let volet: Volet;
+  let followUpNumber: number;
+  let effectiveContactId = contactId;
+
+  if (existing) {
+    await prisma.calendarEntry.update({
+      where: { id: existing.id },
+      data: { status: "DONE", completedAt: existing.completedAt ?? new Date() },
     });
-    await pushEntry(created.id);
-    await setStatus(entry.companyId, "DEMO_SCHEDULED");
-  } else if (outcome === "NOT_INTERESTED") {
-    await prisma.interaction.create({
-      data: {
-        type: "NOTE",
-        content: detail || "Pas intéressé.",
-        companyId: entry.companyId,
-        contactId: entry.contactId,
-        authorName: user?.displayName,
-      },
-    });
-    await setStatus(entry.companyId, "LOST");
+    ownerId = existing.ownerId;
+    volet = existing.volet;
+    followUpNumber = existing.followUpNumber;
+    effectiveContactId = contactId ?? existing.contactId;
+  } else {
+    const company = await prisma.company.findUnique({ where: { id: companyId }, select: { assignedToId: true } });
+    ownerId = company?.assignedToId ?? user?.uid ?? null;
+    volet = "SALES";
+    followUpNumber = 0;
   }
 
+  await applyCallOutcome({ companyId, contactId: effectiveContactId, ownerId, volet, followUpNumber }, outcome as CallOutcome, formData);
   refreshAll();
 }
 
