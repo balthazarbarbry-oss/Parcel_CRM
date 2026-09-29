@@ -359,6 +359,18 @@ export default async function CompaniesPage({
               <input name="scoreMax" type="number" min={0} max={100} defaultValue={filters.scoreMax} placeholder="max" className={`${input} w-full`} />
             </div>
             <input name="phoneQuery" defaultValue={filters.phoneQuery} placeholder="Numéro de téléphone" className={input} />
+            <select name="phonePrefix" defaultValue={filters.phonePrefix ?? ""} className={input}>
+              <option value="">Premier numéro : tous</option>
+              <option value="01">01 — Île-de-France</option>
+              <option value="02">02 — Nord-Ouest</option>
+              <option value="03">03 — Nord-Est</option>
+              <option value="04">04 — Sud-Est</option>
+              <option value="05">05 — Sud-Ouest</option>
+              <option value="06">06 — Mobile</option>
+              <option value="07">07 — Mobile</option>
+              <option value="08">08 — Numéros spéciaux</option>
+              <option value="09">09 — Fixe VoIP</option>
+            </select>
             <Tri name="email" label="Email" value={filters.email} />
             <Tri name="phone" label="Téléphone" value={filters.phone} />
             <Tri name="dirigeant" label="Dirigeant" value={filters.dirigeant} />

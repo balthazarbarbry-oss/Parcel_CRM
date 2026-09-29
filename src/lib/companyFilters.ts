@@ -12,6 +12,7 @@ export const FILTER_KEYS = [
   "email",
   "phone",
   "phoneQuery",
+  "phonePrefix",
   "dirigeant",
   "assignedTo",
   "tag",
@@ -99,6 +100,9 @@ export function buildWhere(f: Filters): Prisma.CompanyWhereInput {
   }
   if (f.phoneQuery) {
     and.push({ contacts: { some: { phone: { contains: f.phoneQuery.replace(/\s/g, "") } } } });
+  }
+  if (f.phonePrefix) {
+    and.push({ contacts: { some: { phone: { startsWith: f.phonePrefix } } } });
   }
   if (hasValue(f.dirigeant)) {
     const c = { name: { not: "Contact" } };
