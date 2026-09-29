@@ -7,7 +7,7 @@ import { ConfirmButton } from "@/components/ConfirmButton";
 import { KanbanBoard } from "@/components/KanbanBoard";
 import { RelevanceFilterSelect } from "@/components/RelevanceFilterSelect";
 import { CompanySearchBar } from "@/components/CompanySearchBar";
-import { calendarEntryTypeLabels, hasTime, pipelineStatusLabels, pipelineStatusOrder, pipelineStatusSolid } from "@/lib/labels";
+import { calendarEntryTypeLabels, companyRelevanceOrder, hasTime, pipelineStatusLabels, pipelineStatusOrder, pipelineStatusSolid } from "@/lib/labels";
 import type { CompanyRelevance } from "@/generated/prisma";
 import {
   FILTER_KEYS,
@@ -200,6 +200,10 @@ export default async function CompaniesPage({
     if (view === "pipeline") params.set("view", "pipeline");
     return `/companies${params.toString() ? `?${params.toString()}` : ""}`;
   };
+  const relevanceHrefs: Record<string, string> = {
+    "": relevanceHref(undefined),
+    ...Object.fromEntries(companyRelevanceOrder.map((r) => [r, relevanceHref(r)])),
+  };
 
   return (
     <div className="mx-[calc(50%-50vw)] px-6 flex flex-col gap-5">
@@ -220,7 +224,7 @@ export default async function CompaniesPage({
               Pipeline
             </Link>
           </div>
-          <RelevanceFilterSelect href={relevanceHref} current={(filters.relevance as CompanyRelevance) ?? ""} />
+          <RelevanceFilterSelect hrefs={relevanceHrefs} current={(filters.relevance as CompanyRelevance) ?? ""} />
         </div>
         <div className="flex items-center gap-2 text-sm">
           <Link href="/companies/duplicates" className="rounded-md border border-black/15 px-4 py-2 hover:bg-slate-50">

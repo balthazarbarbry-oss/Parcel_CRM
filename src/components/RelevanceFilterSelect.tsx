@@ -5,10 +5,10 @@ import { companyRelevanceLabels, companyRelevanceOrder, companyRelevanceColors }
 import type { CompanyRelevance } from "@/generated/prisma";
 
 export function RelevanceFilterSelect({
-  href,
+  hrefs,
   current,
 }: {
-  href: (relevance: string | undefined) => string;
+  hrefs: Record<string, string>;
   current: CompanyRelevance | "";
 }) {
   const router = useRouter();
@@ -17,7 +17,7 @@ export function RelevanceFilterSelect({
   return (
     <select
       value={current}
-      onChange={(e) => router.push(href(e.target.value || undefined))}
+      onChange={(e) => router.push(hrefs[e.target.value] ?? hrefs[""])}
       title="Filtrer par pertinence Parcel"
       className={`rounded-full border border-black/15 px-4 py-2 text-sm font-semibold cursor-pointer transition-colors ${colors.bg} ${colors.text}`}
     >
