@@ -22,6 +22,7 @@ import {
 } from "@/app/actions";
 import { canFollowUp } from "@/lib/followUps";
 import { DoneButton, NoResponseButton } from "@/components/StatusButtons";
+import { CallOutcomeButtons } from "@/components/CallOutcomeButtons";
 import { FollowUpBadge } from "@/components/FollowUpBadge";
 import { StatusSelect } from "@/components/StatusSelect";
 import { RelevanceSelect } from "@/components/RelevanceSelect";
@@ -374,7 +375,9 @@ export default async function CompanyDetailPage({
                         + Google Agenda
                       </a>
                     )}
-                    {canFollowUp(e.type, e.followUpNumber) ? (
+                    {e.type === "CALL" ? (
+                      <CallOutcomeButtons entryId={e.id} />
+                    ) : canFollowUp(e.type, e.followUpNumber) ? (
                       <>
                         <DoneButton action={updateCalendarEntryStatus.bind(null, e.id, "DONE")} label="Répondu" />
                         <NoResponseButton action={markNoResponse.bind(null, e.id)} />

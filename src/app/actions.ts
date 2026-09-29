@@ -544,6 +544,89 @@ export async function markNoResponse(entryId: string) {
   refreshAll();
 }
 
+const CALL_OUTCOMES = ["NO_ANSWER", "ANSWERED", "NOT_INTERESTED"] as const;
+type CallOutcome = (typeof CALL_OUTCOMES)[number];
+
+/**
+ * Automatisation du résultat d'un appel de prospection :
+ * - Pas de réponse : planifie automatiquement le prochain call de relance (comme markNoResponse).
+ * - Répondu : enregistre le détail de la réponse et programme un call de démo.
+ * - Pas intéressé : enregistre le détail et passe l'entreprise en « Perdu ».
+ */
+export async function completeCallOutcome(entryId: string, outcome: string, formData: FormData) {
+  if (!CALL_OUTCOMES.includes(outcome as CallOutcome)) throw new Error("Résultat invalide");
+  const entry = await prisma.calendarEntry.findUnique({ where: { id: entryId } });
+  if (!entry) throw new Error("Tâche introuvable");
+
+  await prisma.calendarEntry.update({
+    where: { id: entryId },
+    data: { status: "DONE", completedAt: entry.completedAt ?? new Date() },
+  });
+
+  const user = await currentUser();
+  const detail = String(formData.get("detail") ?? "").trim();
+
+  if (outcome === "NO_ANSWER") {
+    const delays = FOLLOW_UP_DELAYS[entry.type];
+    if (delays && entry.followUpNumber < delays.length) {
+      const nextNumber = entry.followUpNumber + 1;
+      const delayDays = delays[nextNumber - 1] ?? delays[delays.length - 1];
+      const date = addDays(new Date(), delayDays);
+      date.setHours(9, 0, 0, 0);
+      await prisma.calendarEntry.create({
+        data: {
+          companyId: entry.companyId,
+          contactId: entry.contactId,
+          type: entry.type,
+          volet: entry.volet,
+          date,
+          ownerId: entry.ownerId,
+          followUpNumber: nextNumber,
+          parentId: entry.id,
+        },
+      });
+    }
+  } else if (outcome === "ANSWERED") {
+    if (detail) {
+      await prisma.interaction.create({
+        data: { type: "NOTE", content: detail, companyId: entry.companyId, contactId: entry.contactId, authorName: user?.displayName },
+      });
+    }
+    const dateStr = String(formData.get("date") ?? "");
+    const timeStr = String(formData.get("time") ?? "");
+    const demoDate = dateStr ? combineDateTime(dateStr, timeStr) : (() => {
+      const d = addDays(new Date(), 2);
+      d.setHours(10, 0, 0, 0);
+      return d;
+    })();
+    const created = await prisma.calendarEntry.create({
+      data: {
+        companyId: entry.companyId,
+        contactId: entry.contactId,
+        type: "DEMO",
+        volet: entry.volet,
+        date: demoDate,
+        ownerId: entry.ownerId,
+      },
+    });
+    await pushEntry(created.id);
+    await setStatus(entry.companyId, "DEMO_SCHEDULED");
+  } else if (outcome === "NOT_INTERESTED") {
+    await prisma.interaction.create({
+      data: {
+        type: "NOTE",
+        content: detail || "Pas intéressé.",
+        companyId: entry.companyId,
+        contactId: entry.contactId,
+        authorName: user?.displayName,
+      },
+    });
+    await setStatus(entry.companyId, "LOST");
+  }
+
+  refreshAll();
+}
+
 export async function deleteCalendarEntry(entryId: string) {
   const entry = await prisma.calendarEntry.findUnique({ where: { id: entryId } });
   await prisma.calendarEntry.delete({ where: { id: entryId } });

@@ -7,6 +7,7 @@ import { fillTemplate, fillTemplateNodes } from "@/lib/templateVars";
 import { canFollowUp } from "@/lib/followUps";
 import { gmailComposeUrl } from "@/lib/gmailCompose";
 import { FollowUpBadge } from "@/components/FollowUpBadge";
+import { CallOutcomeButtons } from "@/components/CallOutcomeButtons";
 import type { CalendarEntryType } from "@/generated/prisma";
 
 type EntryData = {
@@ -252,7 +253,9 @@ function Wave({
                   )}
                 </div>
                 <div className="flex items-center gap-2">
-                  {showFollowUp ? (
+                  {isDone ? null : type === "call" ? (
+                    <CallOutcomeButtons entryId={entry.id} />
+                  ) : showFollowUp ? (
                     <>
                       <button
                         type="button"

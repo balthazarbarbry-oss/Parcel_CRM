@@ -10,6 +10,7 @@ import { formatDuration, sessions, type SessionDef } from "@/lib/sessions";
 import { canFollowUp } from "@/lib/followUps";
 import { currentUser } from "@/lib/currentUser";
 import { DoneButton, NoResponseButton } from "@/components/StatusButtons";
+import { CallOutcomeButtons } from "@/components/CallOutcomeButtons";
 import { FollowUpBadge } from "@/components/FollowUpBadge";
 import { VoletDot } from "@/components/VoletBadge";
 import { ProductTaskBoard } from "@/components/ProductTaskBoard";
@@ -498,7 +499,9 @@ function TaskRow({
             + Google Agenda
           </a>
         )}
-        {canFollowUp(e.type, e.followUpNumber) ? (
+        {e.type === "CALL" ? (
+          <CallOutcomeButtons entryId={e.id} />
+        ) : canFollowUp(e.type, e.followUpNumber) ? (
           <>
             <DoneButton action={updateCalendarEntryStatus.bind(null, e.id, "DONE")} label="Répondu" />
             <NoResponseButton action={markNoResponse.bind(null, e.id)} />
