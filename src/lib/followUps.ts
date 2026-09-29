@@ -1,10 +1,23 @@
 import type { CalendarEntryType } from "@/generated/prisma";
 
+/**
+ * Séquence de prospection par canal, en jours après le premier contact (J0) :
+ * 4 mails (J0, J+2, J+5, J+7), 3 messages LinkedIn (J0, J+3, J+7), 5 appels (J0, J+2, J+4, J+7, J+10).
+ * Sans réponse une fois toutes les séquences terminées, l'entreprise passe en « Perdu ».
+ */
+export const SEQUENCE_DAYS = {
+  EMAIL: [0, 2, 5, 7],
+  LINKEDIN: [0, 3, 7],
+  CALL: [0, 2, 4, 7, 10],
+} as const;
+
+const gaps = (days: readonly number[]) => days.slice(1).map((d, i) => d - days[i]);
+
 /** Délais (en jours) avant chaque relance, par canal. Index 0 = 1ère relance, etc. */
 export const FOLLOW_UP_DELAYS: Partial<Record<CalendarEntryType, number[]>> = {
-  EMAIL: [3, 5, 7],
-  LINKEDIN: [3, 5, 7],
-  CALL: [2, 5],
+  EMAIL: gaps(SEQUENCE_DAYS.EMAIL),
+  LINKEDIN: gaps(SEQUENCE_DAYS.LINKEDIN),
+  CALL: gaps(SEQUENCE_DAYS.CALL),
 };
 
 export function canFollowUp(type: CalendarEntryType, followUpNumber: number) {

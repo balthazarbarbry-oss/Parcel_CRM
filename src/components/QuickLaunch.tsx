@@ -1,10 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { fillTemplate, fillTemplateNodes } from "@/lib/templateVars";
+import { fillTemplate, fillTemplateNodes, templateVarsFrom } from "@/lib/templateVars";
 import { gmailComposeUrl } from "@/lib/gmailCompose";
 import { CompanyInfo, CopyButton, GoogleMeetButton, type CompanyInfoData } from "@/components/SessionRunner";
-import { CallOutcomeButtons } from "@/components/CallOutcomeButtons";
+import { OutcomePicker } from "@/components/OutcomePicker";
 
 type TemplateData = { id: string; name: string; subject: string; body: string };
 type Channel = "CALL" | "EMAIL" | "LINKEDIN";
@@ -59,13 +59,19 @@ export function QuickLaunch({
   contact,
   templates,
   gmailAccountEmail,
+  googleReady = false,
+  meName = null,
+  extraVars,
 }: {
   companyId: string;
   company: CompanyInfoData & { name: string };
   companyLinkedin: string | null;
-  contact: { id: string; name: string; email: string | null; phone: string | null } | null;
+  contact: { id: string; name: string; email: string | null; phone: string | null; role?: string | null } | null;
   templates: Record<Channel, TemplateData[]>;
   gmailAccountEmail: string | null;
+  googleReady?: boolean;
+  meName?: string | null;
+  extraVars?: { productCount?: number | null; cms?: string | null };
 }) {
   const [open, setOpen] = useState<Channel | null>(null);
   const [templateIds, setTemplateIds] = useState<Record<Channel, string>>({
@@ -83,11 +89,19 @@ export function QuickLaunch({
   const list = open ? templates[open] : [];
   const templateId = open ? templateIds[open] : "";
   const template = list.find((t) => t.id === templateId);
-  const vars = {
-    prenom: contact?.name?.split(" ")[0] ?? "",
-    nom: contact?.name ?? "",
-    entreprise: company.name,
-  };
+  const vars = templateVarsFrom({
+    contactName: contact?.name,
+    contactRole: contact?.role,
+    contactEmail: contact?.email,
+    contactPhone: contact?.phone,
+    companyName: company.name,
+    city: company.companyCity,
+    sector: company.companySector,
+    website: company.companyWebsite,
+    productCount: extraVars?.productCount,
+    cms: extraVars?.cms,
+    meName,
+  });
   const subject = template ? fillTemplate(template.subject, vars) : "";
   const body = template ? fillTemplate(template.body, vars) : "";
 
@@ -188,9 +202,7 @@ export function QuickLaunch({
           </div>
 
           <div className="flex flex-col gap-3">
-            {open === "CALL" && (
-              <CallOutcomeButtons companyId={companyId} contactId={contact?.id ?? null} variant="labeled" />
-            )}
+            <OutcomePicker key={open} companyId={companyId} channel={open} email={contact?.email ?? null} googleReady={googleReady} />
             {list.length > 0 && (
               <label className="flex items-center gap-2 text-xs">
                 <span className="text-slate-600">Modèle</span>

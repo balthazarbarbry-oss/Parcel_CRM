@@ -23,6 +23,7 @@ export type FilterKey = (typeof FILTER_KEYS)[number];
 export type Filters = Partial<Record<FilterKey, string>>;
 
 export const SORTS = {
+  relevance: "relevance",
   name: "name",
   sector: "sector",
   city: "city",

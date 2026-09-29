@@ -2,6 +2,9 @@ import Link from "next/link";
 import { cookies } from "next/headers";
 import { logout } from "@/app/auth-actions";
 import { SESSION_COOKIE, verifySessionToken } from "@/lib/session";
+import { LastCompaniesLink } from "@/components/CompaniesListMemory";
+
+const navLinkClass = "rounded-md bg-white text-blue-950 font-semibold px-4 py-2 hover:bg-blue-50 transition-colors whitespace-nowrap";
 
 const links = [
   { href: "/", label: "Tableau de bord" },
@@ -55,15 +58,17 @@ export async function NavBar() {
           <span className="font-semibold tracking-tight text-2xl">CRM</span>
         </Link>
         <nav className="flex gap-2 text-sm flex-wrap items-center justify-center">
-          {links.map((link) => (
-            <Link
-              key={link.href}
-              href={link.href}
-              className="rounded-md bg-white text-blue-950 font-semibold px-4 py-2 hover:bg-blue-50 transition-colors whitespace-nowrap"
-            >
-              {link.label}
-            </Link>
-          ))}
+          {links.map((link) =>
+            link.href === "/companies" ? (
+              <LastCompaniesLink key={link.href} className={navLinkClass}>
+                {link.label}
+              </LastCompaniesLink>
+            ) : (
+              <Link key={link.href} href={link.href} className={navLinkClass}>
+                {link.label}
+              </Link>
+            )
+          )}
           <div className="flex items-center gap-1.5 ml-3">
             <Link
               href="/calendar"

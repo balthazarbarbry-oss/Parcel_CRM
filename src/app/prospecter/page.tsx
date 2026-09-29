@@ -4,9 +4,15 @@ import { currentUser } from "@/lib/currentUser";
 import { getGoogleAccount, isGoogleConfigured } from "@/lib/google";
 import { CHANNEL_ENTRY_TYPES, isChannel, type Channel } from "@/lib/outcomes";
 import { Cockpit, type CockpitItem } from "@/components/Cockpit";
+import { companyRelevanceOrder } from "@/lib/labels";
 import type { Prisma } from "@/generated/prisma";
 
 export const dynamic = "force-dynamic";
+
+const relevanceRank = (r: string | null) => {
+  const i = companyRelevanceOrder.indexOf(r as (typeof companyRelevanceOrder)[number]);
+  return i === -1 ? companyRelevanceOrder.length : i;
+};
 
 type TemplateRow = { id: string; name: string; subject: string; body: string; channel: string };
 const pick = (rows: TemplateRow[], channel: Channel) =>
@@ -94,7 +100,12 @@ export default async function ProspecterPage({
         })),
       };
     })
-    .sort((a, b) => Number(b.overdue) - Number(a.overdue) || (b.company.score ?? 0) - (a.company.score ?? 0));
+    .sort(
+      (a, b) =>
+        Number(b.overdue) - Number(a.overdue) ||
+        relevanceRank(a.company.relevance) - relevanceRank(b.company.relevance) ||
+        (b.company.score ?? 0) - (a.company.score ?? 0)
+    );
 
   return (
     <Cockpit

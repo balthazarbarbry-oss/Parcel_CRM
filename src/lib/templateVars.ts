@@ -1,26 +1,156 @@
 import { createElement, type ReactNode } from "react";
 
-export type TemplateVars = { prenom: string; nom: string; entreprise: string };
+/** Valeurs disponibles pour personnaliser les modèles (issues de la fiche client et du compte connecté). */
+export type TemplateVars = {
+  prenom: string;
+  nom: string;
+  entreprise: string;
+  fonction?: string | null;
+  email?: string | null;
+  telephone?: string | null;
+  ville?: string | null;
+  secteur?: string | null;
+  site?: string | null;
+  produits?: string | null;
+  cms?: string | null;
+  monPrenom?: string | null;
+  monNom?: string | null;
+};
+type VarKey = keyof TemplateVars;
 
-export function fillTemplate(text: string, vars: TemplateVars) {
-  return text
-    .replaceAll("{{prenom}}", vars.prenom)
-    .replaceAll("{{nom}}", vars.nom)
-    .replaceAll("{{entreprise}}", vars.entreprise);
-}
-
-const VAR_PATTERN = /(\{\{(?:prenom|nom|entreprise)\}\})/g;
-const VAR_KEYS: Record<string, keyof TemplateVars> = {
-  "{{prenom}}": "prenom",
-  "{{nom}}": "nom",
-  "{{entreprise}}": "entreprise",
+/** Libellés reconnus entre crochets, en minuscules sans accents ni espaces (ex. « [Nom prospect] » → « nomprospect »). */
+const ALIASES: Record<string, VarKey> = {
+  prenom: "prenom",
+  prenomprospect: "prenom",
+  prenomcontact: "prenom",
+  prenomduprospect: "prenom",
+  prenomducontact: "prenom",
+  nom: "nom",
+  nomprospect: "nom",
+  nomcontact: "nom",
+  nomduprospect: "nom",
+  nomducontact: "nom",
+  nomcomplet: "nom",
+  prenomnom: "nom",
+  prospect: "nom",
+  contact: "nom",
+  interlocuteur: "nom",
+  entreprise: "entreprise",
+  nomentreprise: "entreprise",
+  nomdelentreprise: "entreprise",
+  societe: "entreprise",
+  nomsociete: "entreprise",
+  boutique: "entreprise",
+  marque: "entreprise",
+  fonction: "fonction",
+  poste: "fonction",
+  role: "fonction",
+  email: "email",
+  mail: "email",
+  telephone: "telephone",
+  tel: "telephone",
+  ville: "ville",
+  secteur: "secteur",
+  site: "site",
+  siteweb: "site",
+  siteinternet: "site",
+  produits: "produits",
+  nombredeproduits: "produits",
+  nbproduits: "produits",
+  cms: "cms",
+  monprenom: "monPrenom",
+  signature: "monNom",
+  monnom: "monNom",
+  expediteur: "monNom",
 };
 
-/** Comme fillTemplate, mais renvoie des noeuds React avec les valeurs substituées mises en valeur. */
+const LEGACY: Record<string, VarKey> = { "{{prenom}}": "prenom", "{{nom}}": "nom", "{{entreprise}}": "entreprise" };
+const TOKEN = /(\{\{(?:prenom|nom|entreprise)\}\}|\[[^[\]\n]{1,40}\])/g;
+
+const normalize = (s: string) =>
+  s
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+
+/** Valeur d'un marqueur, ou null s'il n'est pas reconnu / pas renseigné sur la fiche. */
+function resolve(token: string, vars: TemplateVars): { value: string | null; known: boolean } {
+  const legacy = LEGACY[token];
+  if (legacy) return { value: vars[legacy] ?? "", known: true };
+  const key = ALIASES[normalize(token.slice(1, -1))];
+  if (!key) return { value: null, known: false };
+  const v = vars[key];
+  return { value: v ? String(v) : null, known: true };
+}
+
+/** Remplace les marqueurs {{prenom}} et [Nom prospect]-like ; un marqueur sans valeur est laissé tel quel. */
+export function fillTemplate(text: string, vars: TemplateVars) {
+  return text.replace(TOKEN, (token) => resolve(token, vars).value ?? token);
+}
+
+/** Comme fillTemplate, en mettant en valeur les données personnalisées et en signalant les marqueurs à compléter. */
 export function fillTemplateNodes(text: string, vars: TemplateVars): ReactNode[] {
-  return text.split(VAR_PATTERN).map((part, i) => {
-    const key = VAR_KEYS[part];
-    if (!key) return part;
-    return createElement("span", { key: i, className: "text-blue-700 font-semibold" }, vars[key]);
+  return text.split(TOKEN).map((part, i) => {
+    if (i % 2 === 0) return part;
+    const { value, known } = resolve(part, vars);
+    if (value !== null) return createElement("span", { key: i, className: "text-blue-700 font-semibold" }, value);
+    return createElement(
+      "span",
+      {
+        key: i,
+        className: "rounded bg-amber-100 px-1 text-amber-800 font-semibold",
+        title: known ? "Information absente de la fiche client : à compléter" : "Marqueur non reconnu : à compléter à la main",
+      },
+      part
+    );
   });
 }
+
+/** Construit les variables de modèle à partir des données de la fiche client. */
+export function templateVarsFrom(input: {
+  contactName?: string | null;
+  contactRole?: string | null;
+  contactEmail?: string | null;
+  contactPhone?: string | null;
+  companyName: string;
+  city?: string | null;
+  sector?: string | null;
+  website?: string | null;
+  productCount?: number | null;
+  cms?: string | null;
+  meName?: string | null;
+}): TemplateVars {
+  const contactName = input.contactName && input.contactName !== "Contact" ? input.contactName : "";
+  const cap = (s: string | null | undefined) => (s ? s.charAt(0).toUpperCase() + s.slice(1).toLowerCase() : null);
+  return {
+    prenom: contactName.split(" ")[0] ?? "",
+    nom: contactName,
+    entreprise: input.companyName,
+    fonction: input.contactRole,
+    email: input.contactEmail,
+    telephone: input.contactPhone,
+    ville: cap(input.city),
+    secteur: input.sector,
+    site: input.website?.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "") ?? null,
+    produits: input.productCount != null ? input.productCount.toLocaleString("fr-FR") : null,
+    cms: input.cms,
+    monPrenom: input.meName?.split(" ")[0] ?? null,
+    monNom: input.meName,
+  };
+}
+
+/** Aide affichée à côté de l'éditeur de modèles. */
+export const TEMPLATE_HELP = [
+  "[Prénom]",
+  "[Nom prospect]",
+  "[Fonction]",
+  "[Entreprise]",
+  "[Ville]",
+  "[Secteur]",
+  "[Site]",
+  "[Nombre de produits]",
+  "[CMS]",
+  "[Mon prénom]",
+  "[Signature]",
+];

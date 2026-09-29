@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
@@ -32,11 +31,13 @@ import { EmailComposer } from "@/components/EmailComposer";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { QuickLaunch } from "@/components/QuickLaunch";
 import { LinkedText } from "@/components/LinkedText";
+import { LastCompaniesLink } from "@/components/CompaniesListMemory";
 import { googleCalendarUrl } from "@/lib/gcal";
 import { currentUser } from "@/lib/currentUser";
-import { getGoogleAccount } from "@/lib/google";
+import { getGoogleAccount, isGoogleConfigured } from "@/lib/google";
 import {
   calendarEntryTypeColors,
+  companyCmsLabels,
   calendarEntryTypeLabels,
   hasTime,
   interactionTypeLabels,
@@ -82,7 +83,10 @@ export default async function CompanyDetailPage({
 
   if (!company) notFound();
 
-  const mailAccount = user ? await getGoogleAccount(user.uid, "MAIL") : null;
+  const [mailAccount, calendarAccount] = await Promise.all([
+    user ? getGoogleAccount(user.uid, "MAIL") : null,
+    user && isGoogleConfigured() ? getGoogleAccount(user.uid, "CALENDAR") : null,
+  ]);
 
   const planned = company.calendarEntries.filter((e) => e.status === "PLANNED");
   const done = company.calendarEntries.filter((e) => e.status === "DONE").slice(-5).reverse();
@@ -112,9 +116,7 @@ export default async function CompanyDetailPage({
   return (
     <div className="flex flex-col gap-8">
       <div>
-        <Link href="/companies" className="text-sm text-slate-500 hover:text-slate-900">
-          ← Entreprises
-        </Link>
+        <LastCompaniesLink className="text-sm text-slate-500 hover:text-slate-900">← Entreprises</LastCompaniesLink>
         <div className="mt-2 flex items-center justify-between flex-wrap gap-3">
           <div>
             <h1 className="text-2xl font-semibold tracking-tight">{company.name}</h1>
@@ -175,13 +177,16 @@ export default async function CompanyDetailPage({
               companyNotes: company.notes,
             }}
             companyLinkedin={company.linkedin}
-            contact={knownContact ? { id: knownContact.id, name: knownContact.name, email: knownContact.email, phone: knownContact.phone } : null}
+            contact={knownContact ? { id: knownContact.id, name: knownContact.name, email: knownContact.email, phone: knownContact.phone, role: knownContact.role } : null}
             templates={{
               EMAIL: templates.map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body })),
               LINKEDIN: linkedinTemplates.map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body })),
               CALL: callTemplates.map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body })),
             }}
             gmailAccountEmail={mailAccount?.email ?? null}
+            googleReady={Boolean(calendarAccount)}
+            meName={user?.displayName ?? null}
+            extraVars={{ productCount: company.productCount, cms: company.cms ? companyCmsLabels[company.cms] : null }}
           />
         </div>
 

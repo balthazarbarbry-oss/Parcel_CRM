@@ -5,7 +5,16 @@ import { redirect } from "next/navigation";
 import { addDays, format } from "date-fns";
 import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
-import { OUTCOMES, type ActionResult, type Channel, type ExpressKind, type UndoToken } from "@/lib/outcomes";
+import {
+  LINKEDIN_MESSAGE_NOTE,
+  LINKEDIN_REQUEST_NOTE,
+  OUTCOMES,
+  isChannel,
+  type ActionResult,
+  type Channel,
+  type ExpressKind,
+  type UndoToken,
+} from "@/lib/outcomes";
 import { sendMail } from "@/lib/mail";
 import { parseCsv } from "@/lib/csv";
 import { hasTime } from "@/lib/labels";
@@ -531,21 +540,20 @@ export async function markNoResponse(entryId: string) {
   if (delays && entry.followUpNumber < delays.length) {
     const nextNumber = entry.followUpNumber + 1;
     const delayDays = delays[nextNumber - 1] ?? delays[delays.length - 1];
-    const date = addDays(new Date(), delayDays);
-    date.setHours(9, 0, 0, 0);
     await prisma.calendarEntry.create({
       data: {
         companyId: entry.companyId,
         contactId: entry.contactId,
         type: entry.type,
         volet: entry.volet,
-        date,
+        date: dayAt(delayDays),
         ownerId: entry.ownerId,
         followUpNumber: nextNumber,
         parentId: entry.id,
       },
     });
   }
+  await advanceSequence(entry.companyId, { ownerId: entry.ownerId, volet: entry.volet, authorName: (await currentUser())?.displayName });
   refreshAll();
 }
 
@@ -571,20 +579,19 @@ async function applyCallOutcome(
     if (delays && ctx.followUpNumber < delays.length) {
       const nextNumber = ctx.followUpNumber + 1;
       const delayDays = delays[nextNumber - 1] ?? delays[delays.length - 1];
-      const date = addDays(new Date(), delayDays);
-      date.setHours(9, 0, 0, 0);
       await prisma.calendarEntry.create({
         data: {
           companyId: ctx.companyId,
           contactId: ctx.contactId,
           type: "CALL",
           volet: ctx.volet,
-          date,
+          date: dayAt(delayDays),
           ownerId: ctx.ownerId,
           followUpNumber: nextNumber,
         },
       });
     }
+    await advanceSequence(ctx.companyId, { ownerId: ctx.ownerId, volet: ctx.volet, authorName: user?.displayName });
   } else if (outcome === "ANSWERED") {
     if (detail) {
       await prisma.interaction.create({
@@ -723,6 +730,72 @@ function dateFromForm(formData: FormData, fallbackDays: number, fallbackHour: nu
 const dayLabel = (d: Date) => format(d, "EEE d MMM", { locale: fr });
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+/** Date à J+n (9 h par défaut) ; un samedi ou un dimanche est repoussé au lundi. */
+function dayAt(offsetDays: number, hour = 9) {
+  const d = addDays(new Date(), offsetDays);
+  d.setHours(hour, 0, 0, 0);
+  if (d.getDay() === 6) d.setDate(d.getDate() + 2);
+  else if (d.getDay() === 0) d.setDate(d.getDate() + 1);
+  return d;
+}
+
+const SEQUENCE_STATUSES: PipelineStatus[] = ["TO_CONTACT", "TO_CALL"];
+const PENDING_ACCEPT_LIMIT = 3;
+
+/**
+ * Séquence multicanal : chaque entreprise est contactée par mail, LinkedIn et téléphone.
+ * Lance les canaux pas encore démarrés (mail si un email est connu, appel si un numéro est connu, LinkedIn toujours),
+ * puis passe l'entreprise en « Perdu » quand toutes les séquences sont terminées sans réponse.
+ */
+async function advanceSequence(
+  companyId: string,
+  opts: { ownerId: string | null; volet: Volet; authorName?: string | null; undo?: UndoToken }
+): Promise<string[]> {
+  const company = await prisma.company.findUnique({
+    where: { id: companyId },
+    include: { contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }], take: 1 } },
+  });
+  if (!company || !SEQUENCE_STATUSES.includes(company.status)) return [];
+  const contact = company.contacts[0] ?? null;
+  const [entries, interactions] = await Promise.all([
+    prisma.calendarEntry.findMany({ where: { companyId, type: { in: PROSPECTING_TYPES } }, select: { type: true } }),
+    prisma.interaction.findMany({ where: { companyId, type: { in: ["CALL", "EMAIL"] } }, select: { type: true } }),
+  ]);
+  const hasEntry = (types: CalendarEntryType[]) => entries.some((e) => types.includes(e.type));
+  const hasInteraction = (type: InteractionType) => interactions.some((i) => i.type === type);
+  const toStart = [
+    { type: "EMAIL" as const, label: "mail", notes: null, ok: !!contact?.email && !hasEntry(["EMAIL", "FOLLOW_UP"]) && !hasInteraction("EMAIL") },
+    { type: "CALL" as const, label: "appel", notes: null, ok: !!contact?.phone && !hasEntry(["CALL"]) && !hasInteraction("CALL") },
+    { type: "LINKEDIN" as const, label: "LinkedIn", notes: LINKEDIN_REQUEST_NOTE, ok: !hasEntry(["LINKEDIN"]) },
+  ].filter((c) => c.ok);
+
+  if (toStart.length) {
+    const date = dayAt(1);
+    for (const c of toStart) {
+      const created = await prisma.calendarEntry.create({
+        data: { companyId, contactId: contact?.id ?? null, ownerId: opts.ownerId, volet: opts.volet, type: c.type, date, notes: c.notes },
+      });
+      opts.undo?.createdEntryIds.push(created.id);
+    }
+    return [`séquence lancée sur ${toStart.map((c) => c.label).join(", ")} le ${dayLabel(date)}`];
+  }
+
+  const remaining = await prisma.calendarEntry.count({ where: { companyId, status: "PLANNED", type: { in: PROSPECTING_TYPES } } });
+  if (remaining > 0) return [];
+  const changeId = await setStatus(companyId, "LOST");
+  if (changeId) opts.undo?.statusChangeIds.push(changeId);
+  const note = await prisma.interaction.create({
+    data: {
+      companyId,
+      type: "NOTE",
+      content: "Séquence de prospection terminée sans réponse (mails, LinkedIn, appels) : passage automatique en Perdu",
+      authorName: opts.authorName,
+    },
+  });
+  opts.undo?.interactionIds.push(note.id);
+  return ["séquence terminée sans réponse : statut « Perdu »"];
+}
+
 /** Charge une tâche du cockpit avec son entreprise et le bon contact (celui de la tâche, sinon le contact principal). */
 async function loadCockpitContext(entryId: string) {
   const entry = await prisma.calendarEntry.findUnique({ where: { id: entryId }, include: { company: true, contact: true } });
@@ -790,13 +863,24 @@ async function scheduleFollowUp(
   const delays = FOLLOW_UP_DELAYS[channel] ?? [];
   if (from.followUpNumber >= delays.length) return `dernière relance ${CHANNEL_WORD[channel]} faite, plus de relance prévue`;
   const next = from.followUpNumber + 1;
-  const date = addDays(new Date(), delays[next - 1]);
-  date.setHours(9, 0, 0, 0);
+  const date = dayAt(delays[next - 1]);
   const created = await prisma.calendarEntry.create({
     data: { ...ctx.base, type: from.type, date, followUpNumber: next, parentId: from.id },
   });
   ctx.undo.createdEntryIds.push(created.id);
   return `${label} n°${next} le ${dayLabel(date)}`;
+}
+
+/** Tâche « envoyer le message LinkedIn » à J+2, le temps que la demande de connexion soit acceptée. */
+async function scheduleLinkedinMessage(ctx: CockpitContext) {
+  const date = dayAt(2);
+  const created = await prisma.calendarEntry.create({ data: { ...ctx.base, type: "LINKEDIN", date, notes: LINKEDIN_MESSAGE_NOTE } });
+  ctx.undo.createdEntryIds.push(created.id);
+  return date;
+}
+
+async function continueSequence(ctx: CockpitContext, summary: string[]) {
+  summary.push(...(await advanceSequence(ctx.entry.companyId, { ...ctx.base, authorName: ctx.me?.displayName, undo: ctx.undo })));
 }
 
 /** Met à jour (ou crée) l'email du contact si un nouvel email a été saisi. Renvoie l'email à utiliser. */
@@ -887,13 +971,33 @@ export async function recordProspectOutcome(entryId: string, outcome: string, fo
     case "SENT":
       summary.push(await scheduleFollowUp(ctx, entry, channel, "relance"));
       await promoteFromToContact(ctx, summary);
+      await continueSequence(ctx, summary);
       break;
+    case "INVITE_SENT": {
+      const date = await scheduleLinkedinMessage(ctx);
+      summary.push(`message LinkedIn à envoyer le ${dayLabel(date)}, une fois la demande acceptée`);
+      await promoteFromToContact(ctx, summary);
+      await continueSequence(ctx, summary);
+      break;
+    }
+    case "PENDING_ACCEPT": {
+      const attempts = await prisma.interaction.count({ where: { companyId: entry.companyId, content: { startsWith: def.label } } });
+      if (attempts <= PENDING_ACCEPT_LIMIT) {
+        const date = await scheduleLinkedinMessage(ctx);
+        summary.push(`à recontacter le ${dayLabel(date)} (demande pas encore acceptée)`);
+      } else {
+        summary.push(`demande toujours pas acceptée après ${PENDING_ACCEPT_LIMIT} essais : fin du canal LinkedIn`);
+      }
+      await continueSequence(ctx, summary);
+      break;
+    }
     case "CALLBACK": {
       const date = dateFromForm(formData, 1, 10);
       const created = await prisma.calendarEntry.create({ data: { ...ctx.base, type: "CALL", date, notes: note || "Rappel demandé" } });
       ctx.undo.createdEntryIds.push(created.id);
       summary.push(`rappel le ${dayLabel(date)} à ${format(date, "HH:mm")}`);
       await promoteFromToContact(ctx, summary);
+      await continueSequence(ctx, summary);
       break;
     }
     case "INTERESTED": {
@@ -913,10 +1017,42 @@ export async function recordProspectOutcome(entryId: string, outcome: string, fo
     }
     default:
       summary.push("noté sur la fiche");
+      await continueSequence(ctx, summary);
   }
 
   refreshAll();
   return { summary: `${def.label} : ${summary.join(", ")}`, undo: ctx.undo, meetLink };
+}
+
+/**
+ * Résultat enregistré depuis la fiche client (sans passer par la file du cockpit) : utilise la tâche prévue sur ce canal
+ * si elle existe, sinon en crée une pour l'occasion, puis applique exactement la même automatisation que le cockpit.
+ */
+export async function recordCompanyOutcome(companyId: string, channel: string, outcome: string, formData: FormData): Promise<ActionResult> {
+  if (!isChannel(channel)) throw new Error("Canal invalide");
+  const planned = await prisma.calendarEntry.findFirst({
+    where: { companyId, status: "PLANNED", type: { in: CHANNEL_TYPES[channel] } },
+    orderBy: { date: "asc" },
+  });
+  if (planned) return recordProspectOutcome(planned.id, outcome, formData);
+
+  const [company, contact, me] = await Promise.all([
+    prisma.company.findUnique({ where: { id: companyId }, select: { assignedToId: true } }),
+    prisma.contact.findFirst({ where: { companyId }, orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }] }),
+    currentUser(),
+  ]);
+  if (!company) throw new Error("Entreprise introuvable");
+  const adHoc = await prisma.calendarEntry.create({
+    data: { companyId, contactId: contact?.id ?? null, ownerId: me?.uid ?? company.assignedToId, type: channel, date: new Date() },
+  });
+  try {
+    const result = await recordProspectOutcome(adHoc.id, outcome, formData);
+    result.undo.createdEntryIds.push(adHoc.id);
+    return result;
+  } catch (e) {
+    await prisma.calendarEntry.delete({ where: { id: adHoc.id } }).catch(() => {});
+    throw e;
+  }
 }
 
 /**
@@ -946,6 +1082,21 @@ export async function logExpressAction(entryId: string, kind: string, formData: 
         summary.push(await scheduleFollowUp(ctx, { followUpNumber: 0, type: channel }, channel, `relance ${CHANNEL_WORD[channel]}`));
       }
       await promoteFromToContact(ctx, summary);
+      await continueSequence(ctx, summary);
+      break;
+    }
+    case "LINKEDIN_INVITE": {
+      label = "Demande de connexion LinkedIn envoyée";
+      await logInteraction(ctx, "NOTE", label, "LinkedIn");
+      const planned = await prisma.calendarEntry.findFirst({
+        where: { companyId: ctx.entry.companyId, status: "PLANNED", type: "LINKEDIN" },
+        orderBy: { date: "asc" },
+      });
+      if (planned) await completeEntry(ctx, planned.id);
+      const date = await scheduleLinkedinMessage(ctx);
+      summary.push(`message à envoyer le ${dayLabel(date)}, une fois la demande acceptée`);
+      await promoteFromToContact(ctx, summary);
+      await continueSequence(ctx, summary);
       break;
     }
     case "WHATSAPP":
@@ -1041,19 +1192,20 @@ async function enqueueCandidates(channel: Channel, userId: string, count: number
   const { type, where } = QUEUE_CRITERIA[channel](userId);
   const candidates = await prisma.company.findMany({
     where,
-    orderBy: [{ score: "desc" }, { name: "asc" }],
+    orderBy: [{ relevance: { sort: "asc", nulls: "last" } }, { score: { sort: "desc", nulls: "last" } }, { name: "asc" }],
     take: count,
     include: { contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }], take: 1 } },
   });
   if (candidates.length) {
+    const notes = type === "LINKEDIN" ? LINKEDIN_REQUEST_NOTE : null;
     await prisma.calendarEntry.createMany({
-      data: candidates.map((c) => ({ companyId: c.id, contactId: c.contacts[0]?.id, type, date, ownerId: userId })),
+      data: candidates.map((c) => ({ companyId: c.id, contactId: c.contacts[0]?.id, type, date, ownerId: userId, notes })),
     });
   }
   return candidates.length;
 }
 
-/** Remplit la file du cockpit avec les meilleurs prospects (score décroissant) pour le canal choisi. */
+/** Remplit la file du cockpit avec les meilleurs prospects (pertinence Parcel puis score) pour le canal choisi. */
 export async function fillProspectQueue(channel: string, count: number) {
   const user = await currentUser();
   if (!user) throw new Error("Connecte-toi pour remplir ta file");

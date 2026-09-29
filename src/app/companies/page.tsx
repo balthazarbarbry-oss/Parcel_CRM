@@ -7,8 +7,9 @@ import { ConfirmButton } from "@/components/ConfirmButton";
 import { KanbanBoard } from "@/components/KanbanBoard";
 import { RelevanceFilterSelect } from "@/components/RelevanceFilterSelect";
 import { CompanySearchBar } from "@/components/CompanySearchBar";
+import { RememberCompaniesUrl } from "@/components/CompaniesListMemory";
 import { calendarEntryTypeLabels, companyRelevanceOrder, hasTime, pipelineStatusLabels, pipelineStatusOrder, pipelineStatusSolid } from "@/lib/labels";
-import type { CompanyRelevance } from "@/generated/prisma";
+import type { CompanyRelevance, Prisma } from "@/generated/prisma";
 import {
   FILTER_KEYS,
   PAGE_SIZES,
@@ -22,7 +23,9 @@ import {
 export const dynamic = "force-dynamic";
 
 const input = "border border-black/15 rounded-md px-3 py-2 text-sm bg-white";
+const DEFAULT_SORT: SortKey = "relevance";
 const DEFAULT_DIR: Record<SortKey, "asc" | "desc"> = {
+  relevance: "asc",
   name: "asc", sector: "asc", city: "asc", dept: "asc", score: "desc", revenue: "desc", status: "asc", updated: "desc",
 };
 const PER_COLUMN = 30;
@@ -35,7 +38,7 @@ export default async function CompaniesPage({
   const sp = await searchParams;
   const view: "liste" | "pipeline" = sp.view === "pipeline" ? "pipeline" : "liste";
   const filters = pickFilters(sp);
-  const sortKey: SortKey = sp.sort && sp.sort in SORTS ? (sp.sort as SortKey) : "score";
+  const sortKey: SortKey = sp.sort && sp.sort in SORTS ? (sp.sort as SortKey) : DEFAULT_SORT;
   const dir: "asc" | "desc" = sp.dir === "asc" || sp.dir === "desc" ? sp.dir : DEFAULT_DIR[sortKey];
   const size = PAGE_SIZES.includes(Number(sp.size)) ? Number(sp.size) : 50;
   const where = buildWhere(filters);
@@ -45,10 +48,9 @@ export default async function CompaniesPage({
     return `/companies${q ? `?${q}` : ""}`;
   };
 
-  const [total, sectors, depts, views, users, toContactStats, tagRows] = await Promise.all([
+  const [total, sectors, views, users, toContactStats, tagRows] = await Promise.all([
     prisma.company.count({ where }),
     prisma.company.groupBy({ by: ["sector"], _count: true, where: { sector: { not: null } }, orderBy: { sector: "asc" } }),
-    prisma.company.groupBy({ by: ["department"], where: { department: { not: null } }, orderBy: { department: "asc" } }),
     prisma.savedView.findMany({ orderBy: { createdAt: "asc" } }),
     prisma.user.findMany({ orderBy: { createdAt: "asc" } }),
     prisma.company.groupBy({ by: ["assignedToId"], where: { status: "TO_CONTACT" }, _count: true }),
@@ -59,26 +61,44 @@ export default async function CompaniesPage({
   const pageCount = Math.max(1, Math.ceil(total / size));
   const page = Math.min(pageCount, Math.max(1, Math.floor(Number(sp.page)) || 1));
 
-  const pageRows = view === "liste"
-    ? await prisma.company.findMany({
-        where,
-        orderBy: [{ [SORTS[sortKey]]: dir }, { name: "asc" }],
-        skip: (page - 1) * size,
-        take: size,
-        include: {
-          contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }], take: 1 },
-          _count: { select: { contacts: true } },
-          assignedTo: { select: { displayName: true } },
-        },
-      })
-    : [];
+  // Les entreprises « Perdu » passent toujours après les autres, quel que soit le tri choisi.
+  const orderBy: Prisma.CompanyOrderByWithRelationInput[] =
+    sortKey === "relevance"
+      ? [{ relevance: { sort: dir, nulls: "last" } }, { status: "asc" }, { score: { sort: "desc", nulls: "last" } }, { name: "asc" }]
+      : [{ [SORTS[sortKey]]: dir }, { name: "asc" }];
+  const rowInclude = {
+    contacts: { orderBy: [{ isPrimary: "desc" as const }, { createdAt: "asc" as const }], take: 1 },
+    _count: { select: { contacts: true } },
+    assignedTo: { select: { displayName: true } },
+  };
+  const activeWhere: Prisma.CompanyWhereInput = { AND: [where, { status: { not: "LOST" } }] };
+  const lostWhere: Prisma.CompanyWhereInput = { AND: [where, { status: "LOST" }] };
+  const pageRows = [];
+  if (view === "liste") {
+    const skip = (page - 1) * size;
+    const activeCount = await prisma.company.count({ where: activeWhere });
+    if (skip < activeCount) {
+      pageRows.push(...(await prisma.company.findMany({ where: activeWhere, orderBy, skip, take: size, include: rowInclude })));
+    }
+    if (pageRows.length < size) {
+      pageRows.push(
+        ...(await prisma.company.findMany({
+          where: lostWhere,
+          orderBy,
+          skip: Math.max(0, skip - activeCount),
+          take: size - pageRows.length,
+          include: rowInclude,
+        }))
+      );
+    }
+  }
 
   const pipelineColumns = view === "pipeline"
     ? await Promise.all(
         pipelineStatusOrder.map((status) =>
           prisma.company.findMany({
             where: { ...where, status },
-            orderBy: [{ score: "desc" }, { updatedAt: "desc" }],
+            orderBy: [{ relevance: { sort: "asc", nulls: "last" } }, { score: { sort: "desc", nulls: "last" } }, { updatedAt: "desc" }],
             take: PER_COLUMN,
             select: {
               id: true,
@@ -117,7 +137,7 @@ export default async function CompaniesPage({
 
   const link = (extra: Record<string, string | undefined>) => {
     const q = filtersToQuery(filters, {
-      sort: sortKey === "score" && dir === "desc" ? undefined : sortKey,
+      sort: sortKey === DEFAULT_SORT && dir === DEFAULT_DIR[DEFAULT_SORT] ? undefined : sortKey,
       dir: dir === DEFAULT_DIR[sortKey] ? undefined : dir,
       size: size === 50 ? undefined : String(size),
       ...extra,
@@ -153,7 +173,7 @@ export default async function CompaniesPage({
 
   const hasFilters = Object.keys(filters).length > 0;
   const viewQuery = filtersToQuery(filters, {
-    sort: sortKey === "score" && dir === "desc" ? undefined : sortKey,
+    sort: sortKey === DEFAULT_SORT && dir === DEFAULT_DIR[DEFAULT_SORT] ? undefined : sortKey,
     dir: dir === DEFAULT_DIR[sortKey] ? undefined : dir,
   });
 
@@ -205,8 +225,13 @@ export default async function CompaniesPage({
     ...Object.fromEntries(companyRelevanceOrder.map((r) => [r, relevanceHref(r)])),
   };
 
+  const currentQuery = new URLSearchParams(
+    Object.entries(sp).filter((e): e is [string, string] => typeof e[1] === "string" && e[1] !== "" && !["imported", "skipped", "linkedinAdded"].includes(e[0]))
+  ).toString();
+
   return (
     <div className="mx-[calc(50%-50vw)] px-6 flex flex-col gap-5">
+      <RememberCompaniesUrl href={`/companies${currentQuery ? `?${currentQuery}` : ""}`} />
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div className="flex items-center gap-3 flex-wrap">
           <h1 className="text-2xl font-semibold tracking-tight">Entreprises</h1>
@@ -284,7 +309,7 @@ export default async function CompaniesPage({
         defaultValue={filters.q}
         hiddenFields={[
           ...FILTER_KEYS.filter((k) => k !== "q").map((k) => ({ name: k, value: filters[k] })),
-          { name: "sort", value: sortKey !== "score" ? sortKey : undefined },
+          { name: "sort", value: sortKey !== DEFAULT_SORT ? sortKey : undefined },
           { name: "dir", value: dir !== DEFAULT_DIR[sortKey] ? dir : undefined },
           { name: "view", value: view === "pipeline" ? "pipeline" : undefined },
         ]}
@@ -328,7 +353,7 @@ export default async function CompaniesPage({
             {filters.status && <input type="hidden" name="status" value={filters.status} />}
             {filters.q && <input type="hidden" name="q" value={filters.q} />}
             {filters.relevance && <input type="hidden" name="relevance" value={filters.relevance} />}
-            {sortKey !== "score" && <input type="hidden" name="sort" value={sortKey} />}
+            {sortKey !== DEFAULT_SORT && <input type="hidden" name="sort" value={sortKey} />}
             {dir !== DEFAULT_DIR[sortKey] && <input type="hidden" name="dir" value={dir} />}
             {view === "pipeline" && <input type="hidden" name="view" value="pipeline" />}
             <select name="sector" defaultValue={filters.sector ?? ""} className={input}>
@@ -337,13 +362,6 @@ export default async function CompaniesPage({
                 <option key={s.sector} value={s.sector ?? ""}>{s.sector} ({s._count})</option>
               ))}
             </select>
-            <select name="dept" defaultValue={filters.dept ?? ""} className={input}>
-              <option value="">Département</option>
-              {depts.map((d) => (
-                <option key={d.department} value={d.department ?? ""}>{d.department}</option>
-              ))}
-            </select>
-            <input name="city" defaultValue={filters.city} placeholder="Ville" className={input} />
             {allTags.length > 0 && (
               <select name="tag" defaultValue={filters.tag ?? ""} className={input}>
                 <option value="">Tous les tags</option>
@@ -352,13 +370,6 @@ export default async function CompaniesPage({
                 ))}
               </select>
             )}
-            <div className="flex items-center gap-2 text-sm">
-              <span className="text-slate-500">Score</span>
-              <input name="scoreMin" type="number" min={0} max={100} defaultValue={filters.scoreMin} placeholder="min" className={`${input} w-full`} />
-              <span className="text-slate-400">–</span>
-              <input name="scoreMax" type="number" min={0} max={100} defaultValue={filters.scoreMax} placeholder="max" className={`${input} w-full`} />
-            </div>
-            <input name="phoneQuery" defaultValue={filters.phoneQuery} placeholder="Numéro de téléphone" className={input} />
             <select name="phonePrefix" defaultValue={filters.phonePrefix ?? ""} className={input}>
               <option value="">Premier numéro : tous</option>
               <option value="01">01 — Île-de-France</option>
@@ -372,7 +383,6 @@ export default async function CompaniesPage({
               <option value="09">09 — Fixe VoIP</option>
             </select>
             <Tri name="email" label="Email" value={filters.email} />
-            <Tri name="phone" label="Téléphone" value={filters.phone} />
             <Tri name="dirigeant" label="Dirigeant" value={filters.dirigeant} />
             {users.length > 0 && (
               <select name="assignedTo" defaultValue={filters.assignedTo ?? ""} className={input}>
@@ -402,7 +412,7 @@ export default async function CompaniesPage({
               <div className="flex items-center justify-between flex-wrap gap-3 text-sm">
                 <form action="/companies" className="flex items-center gap-2">
                   {FILTER_KEYS.map((k) => filters[k] && <input key={k} type="hidden" name={k} value={filters[k]} />)}
-                  {sortKey !== "score" && <input type="hidden" name="sort" value={sortKey} />}
+                  {sortKey !== DEFAULT_SORT && <input type="hidden" name="sort" value={sortKey} />}
                   {dir !== DEFAULT_DIR[sortKey] && <input type="hidden" name="dir" value={dir} />}
                   <label className="text-slate-500">Par page</label>
                   <select name="size" defaultValue={String(size)} className={`${input} py-1`}>
@@ -429,7 +439,7 @@ export default async function CompaniesPage({
 
                 <form action="/companies" className="flex items-center gap-2">
                   {FILTER_KEYS.map((k) => filters[k] && <input key={k} type="hidden" name={k} value={filters[k]} />)}
-                  {sortKey !== "score" && <input type="hidden" name="sort" value={sortKey} />}
+                  {sortKey !== DEFAULT_SORT && <input type="hidden" name="sort" value={sortKey} />}
                   {dir !== DEFAULT_DIR[sortKey] && <input type="hidden" name="dir" value={dir} />}
                   {size !== 50 && <input type="hidden" name="size" value={size} />}
                   <label className="text-slate-500">Aller à la page</label>

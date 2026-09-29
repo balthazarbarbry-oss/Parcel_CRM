@@ -1,14 +1,13 @@
 // Test de non-régression : parcourt les pages clés du CRM de test (port 3100) avec une session valide
 // et vérifie qu'elles répondent sans erreur, et que chaque filtre Entreprises réduit bien les résultats.
 // Prérequis : node scripts/testdb.mjs + scripts/dev-test.sh en cours d'exécution.
-import { createRequire } from "node:module";
 
 const BASE = process.env.SMOKE_BASE ?? "http://localhost:3100";
 const SECRET = process.env.SESSION_SECRET_TEST ?? "local-test-secret-not-for-production";
 process.env.DATABASE_URL = "postgresql://postgres:postgres@localhost:54329/crm_test";
 
-const require = createRequire(import.meta.url);
-const { PrismaClient } = require("../src/generated/prisma/index.js");
+const prismaModule = await import("../src/generated/prisma/index.js");
+const { PrismaClient } = prismaModule.default ?? prismaModule;
 const prisma = new PrismaClient();
 
 const b64url = (bytes) => Buffer.from(bytes).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -108,6 +107,15 @@ async function main() {
   const combo = await page(`/companies?sector=${encodeURIComponent(sector)}&phonePrefix=06`, admin);
   ok(`combinaison secteur + préfixe → ${resultCount(combo)}`);
   await page(`/companies?view=pipeline&relevance=EXTREMELY&sector=${encodeURIComponent(sector)}`, admin, ["Pipeline"]);
+
+  console.log("Tri Entreprises (pertinence puis statut, « Perdu » toujours à la fin)");
+  for (const q of ["size=200", "size=200&sort=name", "size=25&page=2"]) {
+    const html = await page(`/companies?${q}`, admin);
+    const statuses = [...html.matchAll(/whitespace-nowrap shadow-sm[^>]*>([^<]+)</g)].map((m) => m[1]);
+    const firstLost = statuses.indexOf("Perdu");
+    if (firstLost !== -1 && statuses.slice(firstLost).some((st) => st !== "Perdu")) fail(`${q} : une entreprise non perdue après « Perdu »`);
+    else ok(`${q} : « Perdu » en fin de liste (${statuses.length} lignes)`);
+  }
 
   console.log("Profil restreint");
   await page("/", restricted, ["Tableau de bord"]);

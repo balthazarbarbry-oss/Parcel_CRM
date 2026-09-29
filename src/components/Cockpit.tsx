@@ -14,8 +14,20 @@ import {
   undoProspectAction,
   updateContact,
 } from "@/app/actions";
-import { CHANNEL_LABELS, OUTCOMES, type ActionResult, type Channel, type ExpressKind, type OutcomeDef, type UndoToken } from "@/lib/outcomes";
-import { fillTemplate, fillTemplateNodes } from "@/lib/templateVars";
+import {
+  CHANNEL_LABELS,
+  LINKEDIN_REQUEST_NOTE,
+  OUTCOMES,
+  type ActionResult,
+  type Channel,
+  type ExpressKind,
+  type OutcomeDef,
+  type UndoToken,
+} from "@/lib/outcomes";
+import { Kbd } from "@/components/Kbd";
+import { LinkedText } from "@/components/LinkedText";
+import { OutcomeForm, OutcomeGrid } from "@/components/OutcomePicker";
+import { fillTemplate, fillTemplateNodes, templateVarsFrom } from "@/lib/templateVars";
 import { gmailComposeUrl } from "@/lib/gmailCompose";
 import {
   companyCmsColors,
@@ -64,13 +76,6 @@ type Template = { id: string; name: string; subject: string; body: string };
 type Toast = { ok: boolean; text: string; undo?: boolean; meetLink?: string | null };
 type LastAction = { token: UndoToken; restoreId?: string; companyName: string };
 
-const TONE: Record<OutcomeDef["tone"], string> = {
-  positive: "border-emerald-300 text-emerald-900 hover:bg-emerald-50",
-  neutral: "border-slate-300 text-slate-900 hover:bg-slate-50",
-  warning: "border-amber-300 text-slate-900 hover:bg-amber-50",
-  negative: "border-red-300 text-red-800 hover:bg-red-50",
-};
-
 const pill = "inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold";
 const expressBtn = "inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold transition-colors";
 const field = "rounded-md border border-black/15 bg-white px-3 py-2 text-sm";
@@ -80,9 +85,9 @@ const euros = (n: number) => `${Math.round(n).toLocaleString("fr-FR")} €`;
 const shortRevenue = (n: number) =>
   n >= 1e6 ? `${(n / 1e6).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} M€` : n >= 1e3 ? `${Math.round(n / 1e3)} k€` : euros(n);
 
-function defaultTemplateId(templates: Template[], followUp: number) {
-  const pattern = followUp > 0 ? /relance/i : /premier|contact/i;
-  return templates.find((t) => pattern.test(t.name))?.id ?? templates[0]?.id ?? "";
+function defaultTemplateId(templates: Template[], followUp: number, linkedinRequest = false) {
+  const pattern = linkedinRequest ? /demande|connexion|invitation/i : followUp > 0 ? /relance/i : /premier|contact/i;
+  return templates.find((t) => pattern.test(t.name))?.id ?? templates.find((t) => /premier|contact/i.test(t.name))?.id ?? templates[0]?.id ?? "";
 }
 
 function isTyping(el: EventTarget | null) {
@@ -178,13 +183,22 @@ export function Cockpit({
   }, [items, doneIds, skipped]);
   const current = queue[0] ?? null;
 
-  const vars = {
-    prenom: current?.contact?.name.split(" ")[0] ?? "",
-    nom: current?.contact?.name ?? "",
-    entreprise: current?.company.name ?? "",
-  };
+  const vars = templateVarsFrom({
+    contactName: current?.contact?.name,
+    contactRole: current?.contact?.role,
+    contactEmail: current?.contact?.email,
+    contactPhone: current?.contact?.phone,
+    companyName: current?.company.name ?? "",
+    city: current?.company.city,
+    sector: current?.company.sector,
+    website: current?.company.website,
+    productCount: current?.company.productCount,
+    cms: current?.company.cms ? companyCmsLabels[current.company.cms] : null,
+    meName,
+  });
   const channelTemplates = templates[channel];
-  const templateId = templateChoice ?? (current ? defaultTemplateId(channelTemplates, current.followUpNumber) : "");
+  const templateId =
+    templateChoice ?? (current ? defaultTemplateId(channelTemplates, current.followUpNumber, current.notes === LINKEDIN_REQUEST_NOTE) : "");
   const template = channelTemplates.find((t) => t.id === templateId);
 
   const pickTemplate = (c: Channel) =>
@@ -198,6 +212,7 @@ export function Cockpit({
     ? `Bonjour ${vars.prenom || ""}, ${meName} de Parcel. J'ai essayé de vous joindre au sujet de ${current.company.name} : quand seriez-vous disponible pour un court échange ?`.replace("Bonjour ,", "Bonjour,")
     : "";
 
+  const linkedinRequestStep = !!current && current.type === "LINKEDIN" && current.notes !== null && current.notes === LINKEDIN_REQUEST_NOTE;
   const phone = current?.contact?.phone ?? null;
   const email = current?.contact?.email ?? null;
   const linkedinSearch = current
@@ -301,14 +316,12 @@ export function Cockpit({
     }
   }
 
-  function confirmExpress() {
-    if (!expressPending || !current) return;
-    const { kind } = expressPending;
+  function confirmExpress(kind: ExpressKind | undefined = expressPending?.kind) {
+    if (!kind || !current) return;
     setExpressPending(null);
-    const sameChannel = (kind === "EMAIL" && channel === "EMAIL") || (kind === "LINKEDIN" && channel === "LINKEDIN");
-    if (sameChannel) {
-      submit(outcomes.find((o) => o.key === "SENT")!);
-      return;
+    if (kind === "EMAIL" && channel === "EMAIL") return submit(outcomes.find((o) => o.key === "SENT")!);
+    if (channel === "LINKEDIN" && (kind === "LINKEDIN" || kind === "LINKEDIN_INVITE")) {
+      return submit(outcomes.find((o) => o.key === (kind === "LINKEDIN" ? "SENT" : "INVITE_SENT"))!);
     }
     runExpress(kind);
   }
@@ -429,7 +442,7 @@ export function Cockpit({
       if (!current) return;
       if (e.key === "Enter" && expressPending) {
         e.preventDefault();
-        confirmExpress();
+        confirmExpress(expressPending.kind === "LINKEDIN" && linkedinRequestStep ? "LINKEDIN_INVITE" : expressPending.kind);
         return;
       }
       const n = Number(e.key);
@@ -463,8 +476,6 @@ export function Cockpit({
   const elapsed = Math.floor((now - startedAt) / 1000);
   const timer = `${String(Math.floor(elapsed / 60)).padStart(2, "0")}:${String(elapsed % 60).padStart(2, "0")}`;
   const tabHref = (c: Channel, w = who) => `/prospecter?canal=${c}${w === "all" ? "&who=all" : ""}`;
-  const defaultDemoDate = format(new Date(now + 2 * 86400000), "yyyy-MM-dd");
-  const defaultCallbackDate = format(new Date(now + 86400000), "yyyy-MM-dd");
 
   const channelFirst = channel === "EMAIL" ? "M" : channel === "LINKEDIN" ? "L" : "C";
   const express = (
@@ -664,6 +675,12 @@ export function Cockpit({
                 {current.company.score != null && <span className={`${pill} bg-slate-100 text-slate-700`}>Score {current.company.score}</span>}
               </div>
 
+              {current.notes && (
+                <p className="rounded-lg border-2 border-blue-200 bg-blue-50 px-3 py-2 text-sm font-medium text-blue-950">
+                  À faire : <LinkedText text={current.notes} />
+                </p>
+              )}
+
               <div className="rounded-xl border border-black/10 p-4 flex flex-col gap-3">
                 {editingContact ? (
                   <form
@@ -743,10 +760,32 @@ export function Cockpit({
 
                     {expressPending && (
                       <div className="rounded-lg border-2 border-amber-300 bg-amber-50 px-3 py-2.5 flex items-center gap-3 flex-wrap text-sm">
-                        <span className="text-amber-900">{expressPending.label}. C&apos;est envoyé ?</span>
-                        <button type="button" onClick={confirmExpress} className="rounded-md bg-amber-600 text-white font-semibold px-3 py-1.5 hover:bg-amber-700">
-                          Oui, noter{expressPending.kind === "EMAIL" || expressPending.kind === "LINKEDIN" ? " + planifier la relance" : ""} <Kbd dark>↵</Kbd>
-                        </button>
+                        {expressPending.kind === "LINKEDIN" ? (
+                          <>
+                            <span className="text-amber-900">{expressPending.label}. Qu&apos;as-tu envoyé ?</span>
+                            <button
+                              type="button"
+                              onClick={() => confirmExpress("LINKEDIN_INVITE")}
+                              className="rounded-md bg-amber-600 text-white font-semibold px-3 py-1.5 hover:bg-amber-700"
+                            >
+                              Demande de connexion (message à J+2) {linkedinRequestStep && <Kbd dark>↵</Kbd>}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => confirmExpress("LINKEDIN")}
+                              className="rounded-md bg-amber-600 text-white font-semibold px-3 py-1.5 hover:bg-amber-700"
+                            >
+                              Message (relance J+3, J+7) {!linkedinRequestStep && <Kbd dark>↵</Kbd>}
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <span className="text-amber-900">{expressPending.label}. C&apos;est envoyé ?</span>
+                            <button type="button" onClick={() => confirmExpress()} className="rounded-md bg-amber-600 text-white font-semibold px-3 py-1.5 hover:bg-amber-700">
+                              Oui, noter{expressPending.kind === "EMAIL" ? " + planifier les relances" : ""} <Kbd dark>↵</Kbd>
+                            </button>
+                          </>
+                        )}
                         <button type="button" onClick={() => setExpressPending(null)} className="text-amber-900 hover:underline">
                           Non
                         </button>
@@ -791,102 +830,22 @@ export function Cockpit({
 
               <div className="flex flex-col gap-3">
                 <h3 className="text-xs font-bold tracking-widest text-slate-400 uppercase">Résultat</h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {outcomes.map((o, i) => (
-                    <button
-                      key={o.key}
-                      type="button"
-                      onClick={() => choose(o)}
-                      className={`flex items-center justify-between gap-3 rounded-lg border-2 bg-white px-3.5 py-2.5 text-left transition-colors ${TONE[o.tone]} ${
-                        active?.key === o.key ? "ring-2 ring-offset-1 ring-blue-500" : ""
-                      }`}
-                    >
-                      <span className="flex flex-col">
-                        <span className="font-semibold">{o.label}</span>
-                        <span className="text-xs text-slate-500">{o.input === "demo" && googleReady ? "Démo + invitation Google Meet" : o.hint}</span>
-                      </span>
-                      <Kbd>{i + 1}</Kbd>
-                    </button>
-                  ))}
-                </div>
+                <OutcomeGrid outcomes={outcomes} active={active} googleReady={googleReady} onChoose={choose} />
 
                 {active && (
-                  <form
-                    ref={formRef}
+                  <OutcomeForm
                     key={`${current.id}-${active.key}`}
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      submit(active, new FormData(e.currentTarget));
-                    }}
-                    className="rounded-xl border-2 border-blue-200 bg-blue-50 p-4 flex flex-col gap-3"
-                  >
-                    <p className="font-semibold text-blue-950">
-                      {active.input === "demo" ? "Planifier la démo" : active.input === "callback" ? "Quand rappeler ?" : "Pourquoi pas intéressé ?"}
-                    </p>
-                    {(active.input === "demo" || active.input === "callback") && (
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <input
-                          type="date"
-                          name="date"
-                          required
-                          autoFocus
-                          defaultValue={active.input === "demo" ? defaultDemoDate : defaultCallbackDate}
-                          className={field}
-                        />
-                        <input type="time" name="time" required defaultValue="10:00" className={field} />
-                        {active.input === "demo" && (
-                          <select name="minutes" defaultValue="30" className={field} aria-label="Durée">
-                            <option value="30">30 min</option>
-                            <option value="45">45 min</option>
-                            <option value="60">1 h</option>
-                          </select>
-                        )}
-                      </div>
-                    )}
-                    {active.input === "demo" && (
-                      <>
-                        <input name="email" type="email" defaultValue={email ?? ""} placeholder="Email du prospect (pour l'invitation)" className={field} />
-                        {googleReady ? (
-                          <div className="flex items-center gap-3 flex-wrap text-sm">
-                            <label className="flex items-center gap-2">
-                              <input type="checkbox" name="meet" defaultChecked />
-                              Créer l&apos;événement Google Agenda avec Google Meet et envoyer l&apos;invitation
-                            </label>
-                            <button
-                              type="button"
-                              onClick={(e) => runExpress("MEET_NOW", new FormData(e.currentTarget.form ?? undefined))}
-                              className="rounded-md border border-sky-300 bg-white px-3 py-1.5 font-semibold text-sky-800 hover:bg-sky-50"
-                            >
-                              Réunion Meet maintenant
-                            </button>
-                          </div>
-                        ) : (
-                          <p className="text-sm text-slate-600">
-                            <Link href="/calendar" className="text-blue-800 underline">Connecte Google Agenda</Link> pour envoyer automatiquement
-                            l&apos;invitation Google Meet au prospect.
-                          </p>
-                        )}
-                      </>
-                    )}
-                    {active.input === "reason" && (
-                      <textarea
-                        autoFocus
-                        value={note}
-                        onChange={(e) => setNote(e.target.value)}
-                        rows={2}
-                        placeholder="Raison (optionnel) : déjà équipé, pas le budget…"
-                        className={field}
-                      />
-                    )}
-                    <div className="flex items-center gap-3">
-                      <button type="submit" className="rounded-md bg-blue-950 text-white text-sm font-semibold px-4 py-2 hover:bg-blue-900">
-                        Valider <span className="opacity-60 font-normal">⌘↵</span>
-                      </button>
-                      <button type="button" onClick={() => setActive(null)} className="text-sm text-slate-600 hover:underline">
-                        Annuler <span className="opacity-60">Échap</span>
-                      </button>
-                    </div>
-                  </form>
+                    def={active}
+                    now={now}
+                    email={email}
+                    googleReady={googleReady}
+                    note={note}
+                    onNoteChange={setNote}
+                    onSubmit={(fd) => submit(active, fd)}
+                    onCancel={() => setActive(null)}
+                    onMeetNow={(fd) => runExpress("MEET_NOW", fd)}
+                    formRef={formRef}
+                  />
                 )}
 
                 {active?.input !== "reason" && (
@@ -955,7 +914,6 @@ export function Cockpit({
 
               <section className="rounded-2xl border border-black/10 bg-white p-5 flex flex-col gap-3">
                 <h3 className="font-semibold">Historique</h3>
-                {current.notes && <p className="text-sm rounded-lg bg-amber-50 border border-amber-200 px-3 py-2">Tâche : {current.notes}</p>}
                 {current.company.notes && <p className="text-sm text-slate-600 italic">{current.company.notes}</p>}
                 {current.history.length === 0 ? (
                   <p className="text-sm text-slate-500">Premier contact avec cette entreprise.</p>
@@ -996,18 +954,6 @@ export function Cockpit({
         )}
       </div>
     </div>
-  );
-}
-
-function Kbd({ children, dark = false }: { children: React.ReactNode; dark?: boolean }) {
-  return (
-    <kbd
-      className={`inline-flex min-w-5 items-center justify-center rounded border px-1 py-px font-mono text-[11px] leading-none ${
-        dark ? "border-white/40 text-white/90" : "border-black/20 bg-white text-slate-500"
-      }`}
-    >
-      {children}
-    </kbd>
   );
 }
 

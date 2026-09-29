@@ -1,6 +1,5 @@
 // Jeu de données fictif pour la base de test locale (jamais pour la production).
 // Comptes de test : balthazar / vianney / alexis — mot de passe : test1234
-import { createRequire } from "node:module";
 import { randomBytes, scryptSync } from "node:crypto";
 
 if (!process.env.DATABASE_URL?.includes("localhost:54329")) {
@@ -8,8 +7,8 @@ if (!process.env.DATABASE_URL?.includes("localhost:54329")) {
   process.exit(1);
 }
 
-const require = createRequire(import.meta.url);
-const { PrismaClient } = require("../src/generated/prisma/index.js");
+const prismaModule = await import("../src/generated/prisma/index.js");
+const { PrismaClient } = prismaModule.default ?? prismaModule;
 const prisma = new PrismaClient();
 
 const hash = (pw) => {
@@ -138,9 +137,10 @@ async function main() {
 
   await prisma.emailTemplate.createMany({
     data: [
-      { name: "Premier contact", channel: "EMAIL", volet: "SALES", subject: "{{entreprise}} × Parcel", body: "Bonjour {{prenom}},\n\nJ'ai découvert {{entreprise}} et je pense que Parcel pourrait vous aider à convertir davantage vos visiteurs.\n\nDisponible 15 minutes cette semaine ?\n\nBalthazar" },
+      { name: "Premier contact", channel: "EMAIL", volet: "SALES", subject: "[Entreprise] × Parcel", body: "Bonjour [Prénom],\n\nJ'ai découvert [Entreprise] ([Ville]) et ses [Nombre de produits] produits : Parcel pourrait vous aider à convertir davantage vos visiteurs.\n\nVoici mon agenda : [Lien Calendly]\n\n[Signature]" },
       { name: "Relance", channel: "EMAIL", volet: "SALES", subject: "Re: {{entreprise}} × Parcel", body: "Bonjour {{prenom}},\n\nJe me permets de revenir vers vous au sujet de Parcel.\n\nBalthazar" },
       { name: "Premier contact", channel: "LINKEDIN", volet: "SALES", subject: "", body: "Bonjour {{prenom}}, j'accompagne des boutiques comme {{entreprise}} : ravi d'échanger !" },
+      { name: "Demande de connexion", channel: "LINKEDIN", volet: "SALES", subject: "", body: "Bonjour [Prénom], je travaille avec des boutiques [Secteur] comme [Entreprise] : ravi de vous compter dans mon réseau." },
       { name: "Premier contact", channel: "CALL", volet: "SALES", subject: "", body: "Bonjour, Balthazar de Parcel. Je souhaiterais parler à {{nom}}.\n\nOn a créé un vendeur IA pour les boutiques en ligne comme {{entreprise}}…" },
     ],
   });

@@ -19,6 +19,7 @@ import {
   deleteCrmSuggestion,
 } from "@/app/actions";
 import { currentUser } from "@/lib/currentUser";
+import { TEMPLATE_HELP } from "@/lib/templateVars";
 import { goalsWithProgress, metricOptions } from "@/lib/goals";
 import { GoalBars } from "@/components/GoalBars";
 import { voletOrder, voletLabels, voletColors, taskPriorityOrder, taskPriorityLabels, taskPriorityColors } from "@/lib/labels";
@@ -355,9 +356,20 @@ export default async function GestionPage({
             name="body"
             required
             rows={6}
-            placeholder={activeChannel.key === "CALL" ? "Bonjour {{prenom}}, Balthazar de Parcel…" : "Bonjour {{prenom}},\n\n…"}
+            placeholder={
+              activeChannel.key === "CALL"
+                ? "Bonjour, [Mon prénom] de Parcel. Je souhaiterais parler à [Nom prospect]…"
+                : "Bonjour [Prénom],\n\nJ'ai découvert [Entreprise]…\n\n[Signature]"
+            }
             className={input}
           />
+          <p className="text-xs text-slate-500">
+            Personnalisation automatique : écris entre crochets, remplacé par les infos de la fiche client —{" "}
+            {TEMPLATE_HELP.map((v) => (
+              <code key={v} className="mr-1.5 rounded bg-slate-100 px-1 text-slate-700">{v}</code>
+            ))}
+            Un crochet sans info sur la fiche reste surligné en orange pour le compléter.
+          </p>
           <button className="self-start rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900">
             Enregistrer le modèle
           </button>
