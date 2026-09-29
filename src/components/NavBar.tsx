@@ -6,7 +6,6 @@ import { SESSION_COOKIE, verifySessionToken } from "@/lib/session";
 const links = [
   { href: "/", label: "Tableau de bord" },
   { href: "/companies", label: "Entreprises" },
-  { href: "/pipeline", label: "Pipeline" },
   { href: "/produits", label: "Produits" },
   { href: "/admin", label: "Admin" },
 ];

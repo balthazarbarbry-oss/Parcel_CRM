@@ -114,10 +114,10 @@ export default async function Home() {
             <ol className="flex items-start min-w-[760px]">
               {mainSteps.map((status, i) => (
                 <li key={status} className="flex-1 flex flex-col items-center relative">
-                  {i > 0 && <span className="absolute top-7 right-1/2 w-full h-0.5 bg-blue-200 -z-0" />}
+                  {i > 0 && <span className="absolute top-7 right-1/2 w-full h-0.5 bg-blue-200" />}
                   <Link
                     href={hrefFor(status)}
-                    className="relative z-10 flex flex-col items-center gap-2 group"
+                    className="flex flex-col items-center gap-2 group"
                   >
                     <span
                       className={`h-14 w-14 rounded-full flex items-center justify-center text-lg font-semibold border-2 transition-colors ${

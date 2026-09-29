@@ -24,6 +24,7 @@ import { canFollowUp } from "@/lib/followUps";
 import { DoneButton, NoResponseButton } from "@/components/StatusButtons";
 import { FollowUpBadge } from "@/components/FollowUpBadge";
 import { StatusSelect } from "@/components/StatusSelect";
+import { RelevanceSelect } from "@/components/RelevanceSelect";
 import { AssigneeSelect } from "@/components/AssigneeSelect";
 import { EmailComposer } from "@/components/EmailComposer";
 import { ConfirmButton } from "@/components/ConfirmButton";
@@ -145,6 +146,7 @@ export default async function CompanyDetailPage({
               />
             )}
             <StatusSelect companyId={company.id} status={company.status} />
+            <RelevanceSelect companyId={company.id} relevance={company.relevance} />
             <ConfirmButton
               action={deleteCompany.bind(null, company.id)}
               message={`Supprimer ${company.name} et tout son historique ?`}

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { fillTemplate } from "@/lib/templateVars";
 import { gmailComposeUrl } from "@/lib/gmailCompose";
-import { CompanyInfo, type CompanyInfoData } from "@/components/SessionRunner";
+import { CompanyInfo, GoogleMeetButton, type CompanyInfoData } from "@/components/SessionRunner";
 
 type TemplateData = { id: string; name: string; subject: string; body: string };
 type Channel = "CALL" | "EMAIL" | "LINKEDIN";
@@ -181,14 +181,9 @@ export function QuickLaunch({
                   <span className="text-red-600">non renseigné</span>
                 )}
               </p>
-              <a
-                href="https://meet.google.com/new"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="self-start mt-1 inline-flex items-center gap-2 rounded-lg border-2 border-violet-300 text-violet-700 text-xs font-semibold px-3 py-1.5 hover:bg-violet-50 transition-colors"
-              >
-                🎥 Lien Google Meet
-              </a>
+              <div className="mt-1">
+                <GoogleMeetButton companyName={company.name} attendeeEmail={contact?.email} />
+              </div>
               {template && <p className="text-slate-700 whitespace-pre-wrap border-t border-black/10 pt-2 mt-1">{body}</p>}
             </div>
           )}

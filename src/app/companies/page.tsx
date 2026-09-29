@@ -1,9 +1,11 @@
 import Link from "next/link";
+import { format } from "date-fns";
 import { prisma } from "@/lib/prisma";
 import { deleteView, importCompaniesCsv, quickAddFromLinkedin, saveView, splitToContact } from "@/app/actions";
 import { CompaniesTable, type Column } from "@/components/CompaniesTable";
 import { ConfirmButton } from "@/components/ConfirmButton";
-import { pipelineStatusLabels, pipelineStatusOrder, pipelineStatusSolid } from "@/lib/labels";
+import { KanbanBoard } from "@/components/KanbanBoard";
+import { calendarEntryTypeLabels, hasTime, pipelineStatusLabels, pipelineStatusOrder, pipelineStatusSolid } from "@/lib/labels";
 import {
   FILTER_KEYS,
   PAGE_SIZES,
@@ -20,6 +22,7 @@ const input = "border border-black/15 rounded-md px-3 py-2 text-sm bg-white";
 const DEFAULT_DIR: Record<SortKey, "asc" | "desc"> = {
   name: "asc", sector: "asc", city: "asc", dept: "asc", score: "desc", revenue: "desc", status: "asc", updated: "desc",
 };
+const PER_COLUMN = 30;
 
 export default async function CompaniesPage({
   searchParams,
@@ -27,12 +30,17 @@ export default async function CompaniesPage({
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
   const sp = await searchParams;
+  const view: "liste" | "pipeline" = sp.view === "pipeline" ? "pipeline" : "liste";
   const filters = pickFilters(sp);
   const sortKey: SortKey = sp.sort && sp.sort in SORTS ? (sp.sort as SortKey) : "score";
   const dir: "asc" | "desc" = sp.dir === "asc" || sp.dir === "desc" ? sp.dir : DEFAULT_DIR[sortKey];
   const size = PAGE_SIZES.includes(Number(sp.size)) ? Number(sp.size) : 50;
   const where = buildWhere(filters);
   const filterQuery = filtersToQuery(filters);
+  const viewHref = (v: "liste" | "pipeline") => {
+    const q = filtersToQuery(filters, { view: v === "liste" ? undefined : v });
+    return `/companies${q ? `?${q}` : ""}`;
+  };
 
   const [total, sectors, depts, views, users, toContactStats, tagRows] = await Promise.all([
     prisma.company.count({ where }),
@@ -48,17 +56,61 @@ export default async function CompaniesPage({
   const pageCount = Math.max(1, Math.ceil(total / size));
   const page = Math.min(pageCount, Math.max(1, Math.floor(Number(sp.page)) || 1));
 
-  const pageRows = await prisma.company.findMany({
-    where,
-    orderBy: [{ [SORTS[sortKey]]: dir }, { name: "asc" }],
-    skip: (page - 1) * size,
-    take: size,
-    include: {
-      contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }], take: 1 },
-      _count: { select: { contacts: true } },
-      assignedTo: { select: { displayName: true } },
-    },
-  });
+  const pageRows = view === "liste"
+    ? await prisma.company.findMany({
+        where,
+        orderBy: [{ [SORTS[sortKey]]: dir }, { name: "asc" }],
+        skip: (page - 1) * size,
+        take: size,
+        include: {
+          contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }], take: 1 },
+          _count: { select: { contacts: true } },
+          assignedTo: { select: { displayName: true } },
+        },
+      })
+    : [];
+
+  const pipelineColumns = view === "pipeline"
+    ? await Promise.all(
+        pipelineStatusOrder.map((status) =>
+          prisma.company.findMany({
+            where: { ...where, status },
+            orderBy: [{ score: "desc" }, { updatedAt: "desc" }],
+            take: PER_COLUMN,
+            select: {
+              id: true,
+              name: true,
+              sector: true,
+              city: true,
+              score: true,
+              status: true,
+              calendarEntries: {
+                where: { status: "PLANNED" },
+                orderBy: { date: "asc" },
+                take: 1,
+                select: { date: true, type: true },
+              },
+            },
+          })
+        )
+      )
+    : [];
+  const pipelineTotals = view === "pipeline" ? await prisma.company.groupBy({ by: ["status"], _count: true, where }) : [];
+  const pipelineTotalByStatus = Object.fromEntries(pipelineTotals.map((t) => [t.status, t._count]));
+  const pipelineCards = pipelineColumns.flat().map((c) => ({
+    id: c.id,
+    name: c.name,
+    sector: c.sector,
+    city: c.city,
+    score: c.score,
+    status: c.status,
+    nextTask: c.calendarEntries[0]
+      ? {
+          label: calendarEntryTypeLabels[c.calendarEntries[0].type],
+          dateLabel: format(c.calendarEntries[0].date, hasTime(c.calendarEntries[0].type) ? "dd/MM HH:mm" : "dd/MM"),
+        }
+      : null,
+  }));
 
   const link = (extra: Record<string, string | undefined>) => {
     const q = filtersToQuery(filters, {
@@ -129,13 +181,30 @@ export default async function CompaniesPage({
       if (filters[k]) params.set(k, filters[k]!);
     }
     if (status) params.set("status", status);
+    if (view === "pipeline") params.set("view", "pipeline");
     return `/companies${params.toString() ? `?${params.toString()}` : ""}`;
   };
 
   return (
     <div className="mx-[calc(50%-50vw)] px-6 flex flex-col gap-5">
       <div className="flex items-center justify-between flex-wrap gap-3">
-        <h1 className="text-2xl font-semibold tracking-tight">Entreprises</h1>
+        <div className="flex items-center gap-3 flex-wrap">
+          <h1 className="text-2xl font-semibold tracking-tight">Entreprises</h1>
+          <div className="flex items-center gap-1 rounded-md border border-black/15 bg-white p-1">
+            <Link
+              href={viewHref("liste")}
+              className={`rounded px-3 py-1.5 text-sm font-medium transition-colors ${view === "liste" ? "bg-blue-950 text-white" : "text-slate-600 hover:bg-slate-100"}`}
+            >
+              Liste
+            </Link>
+            <Link
+              href={viewHref("pipeline")}
+              className={`rounded px-3 py-1.5 text-sm font-medium transition-colors ${view === "pipeline" ? "bg-blue-950 text-white" : "text-slate-600 hover:bg-slate-100"}`}
+            >
+              Pipeline
+            </Link>
+          </div>
+        </div>
         <div className="flex items-center gap-2 text-sm">
           <Link href="/companies/duplicates" className="rounded-md border border-black/15 px-4 py-2 hover:bg-slate-50">
             Doublons
@@ -277,52 +346,58 @@ export default async function CompaniesPage({
         </aside>
 
         <div className="flex-1 min-w-0 flex flex-col gap-5">
-          <p className="text-sm text-slate-500">{total.toLocaleString("fr-FR")} résultat(s)</p>
+          {view === "pipeline" ? (
+            <KanbanBoard companies={pipelineCards} totals={pipelineTotalByStatus} perColumn={PER_COLUMN} />
+          ) : (
+            <>
+              <p className="text-sm text-slate-500">{total.toLocaleString("fr-FR")} résultat(s)</p>
 
-          <CompaniesTable rows={rows} columns={columns} total={total} filterQuery={filterQuery} users={users.map((u) => ({ id: u.id, displayName: u.displayName }))} />
+              <CompaniesTable rows={rows} columns={columns} total={total} filterQuery={filterQuery} users={users.map((u) => ({ id: u.id, displayName: u.displayName }))} />
 
-      <div className="flex items-center justify-between flex-wrap gap-3 text-sm">
-        <form action="/companies" className="flex items-center gap-2">
-          {FILTER_KEYS.map((k) => filters[k] && <input key={k} type="hidden" name={k} value={filters[k]} />)}
-          {sortKey !== "score" && <input type="hidden" name="sort" value={sortKey} />}
-          {dir !== DEFAULT_DIR[sortKey] && <input type="hidden" name="dir" value={dir} />}
-          <label className="text-slate-500">Par page</label>
-          <select name="size" defaultValue={String(size)} className={`${input} py-1`}>
-            {PAGE_SIZES.map((n) => (
-              <option key={n} value={n}>{n}</option>
-            ))}
-          </select>
-          <button className="rounded-md border border-black/15 px-3 py-1 hover:bg-slate-50">OK</button>
-        </form>
+              <div className="flex items-center justify-between flex-wrap gap-3 text-sm">
+                <form action="/companies" className="flex items-center gap-2">
+                  {FILTER_KEYS.map((k) => filters[k] && <input key={k} type="hidden" name={k} value={filters[k]} />)}
+                  {sortKey !== "score" && <input type="hidden" name="sort" value={sortKey} />}
+                  {dir !== DEFAULT_DIR[sortKey] && <input type="hidden" name="dir" value={dir} />}
+                  <label className="text-slate-500">Par page</label>
+                  <select name="size" defaultValue={String(size)} className={`${input} py-1`}>
+                    {PAGE_SIZES.map((n) => (
+                      <option key={n} value={n}>{n}</option>
+                    ))}
+                  </select>
+                  <button className="rounded-md border border-black/15 px-3 py-1 hover:bg-slate-50">OK</button>
+                </form>
 
-        <div className="flex items-center gap-3">
-          {page > 1 && (
-            <Link href={link({ page: String(page - 1) })} className="rounded-md border border-black/15 px-3 py-1.5 hover:bg-slate-50">
-              ← Précédent
-            </Link>
-          )}
-          <span className="text-slate-600">Page {page} / {pageCount}</span>
-          {page < pageCount && (
-            <Link href={link({ page: String(page + 1) })} className="rounded-md border border-black/15 px-3 py-1.5 hover:bg-slate-50">
-              Suivant →
-            </Link>
+                <div className="flex items-center gap-3">
+                  {page > 1 && (
+                    <Link href={link({ page: String(page - 1) })} className="rounded-md border border-black/15 px-3 py-1.5 hover:bg-slate-50">
+                      ← Précédent
+                    </Link>
+                  )}
+                  <span className="text-slate-600">Page {page} / {pageCount}</span>
+                  {page < pageCount && (
+                    <Link href={link({ page: String(page + 1) })} className="rounded-md border border-black/15 px-3 py-1.5 hover:bg-slate-50">
+                      Suivant →
+                    </Link>
+                  )}
+                </div>
+
+                <form action="/companies" className="flex items-center gap-2">
+                  {FILTER_KEYS.map((k) => filters[k] && <input key={k} type="hidden" name={k} value={filters[k]} />)}
+                  {sortKey !== "score" && <input type="hidden" name="sort" value={sortKey} />}
+                  {dir !== DEFAULT_DIR[sortKey] && <input type="hidden" name="dir" value={dir} />}
+                  {size !== 50 && <input type="hidden" name="size" value={size} />}
+                  <label className="text-slate-500">Aller à la page</label>
+                  <input name="page" type="number" min={1} max={pageCount} defaultValue={page} className={`${input} w-20 py-1`} />
+                  <button className="rounded-md border border-black/15 px-3 py-1 hover:bg-slate-50">Aller</button>
+                </form>
+              </div>
+            </>
           )}
         </div>
-
-        <form action="/companies" className="flex items-center gap-2">
-          {FILTER_KEYS.map((k) => filters[k] && <input key={k} type="hidden" name={k} value={filters[k]} />)}
-          {sortKey !== "score" && <input type="hidden" name="sort" value={sortKey} />}
-          {dir !== DEFAULT_DIR[sortKey] && <input type="hidden" name="dir" value={dir} />}
-          {size !== 50 && <input type="hidden" name="size" value={size} />}
-          <label className="text-slate-500">Aller à la page</label>
-          <input name="page" type="number" min={1} max={pageCount} defaultValue={page} className={`${input} w-20 py-1`} />
-          <button className="rounded-md border border-black/15 px-3 py-1 hover:bg-slate-50">Aller</button>
-        </form>
-      </div>
-        </div>
       </div>
 
-      {users.length >= 2 && (
+      {view === "liste" && users.length >= 2 && (
         <details className="rounded-lg border border-black/10 bg-white p-5">
           <summary className="font-medium cursor-pointer">Répartir les prospects « À contacter »</summary>
           <p className="text-sm text-slate-500 mt-3">
@@ -349,40 +424,44 @@ export default async function CompaniesPage({
         </details>
       )}
 
-      <details className="rounded-lg border border-black/10 bg-white p-5">
-        <summary className="font-medium cursor-pointer">Importer un fichier CSV</summary>
-        <p className="text-sm text-slate-500 mt-3">
-          Colonnes reconnues (première ligne = en-têtes) : <code>name</code> (obligatoire), <code>legal_name</code>,{" "}
-          <code>sector</code>, <code>website</code>, <code>size</code>, <code>city</code>, <code>score</code>,{" "}
-          <code>siren</code>, <code>naf</code>, <code>revenue</code>, <code>revenue_year</code>, <code>address</code>,{" "}
-          <code>postal_code</code>, <code>linkedin</code>, <code>instagram</code>, <code>facebook</code>, <code>status</code>,{" "}
-          <code>notes</code>, <code>contact_name</code>, <code>contact_email</code>, <code>contact_phone</code>,{" "}
-          <code>contact_role</code>. Le plus simple : exporte d&apos;abord un CSV pour obtenir le modèle.
-        </p>
-        <form action={importCompaniesCsv} className="flex gap-2 mt-3 items-center">
-          <input type="file" name="file" accept=".csv,text/csv" required className="text-sm" />
-          <button className="rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900">Importer</button>
-        </form>
-      </details>
+      {view === "liste" && (
+        <details className="rounded-lg border border-black/10 bg-white p-5">
+          <summary className="font-medium cursor-pointer">Importer un fichier CSV</summary>
+          <p className="text-sm text-slate-500 mt-3">
+            Colonnes reconnues (première ligne = en-têtes) : <code>name</code> (obligatoire), <code>legal_name</code>,{" "}
+            <code>sector</code>, <code>website</code>, <code>size</code>, <code>city</code>, <code>score</code>,{" "}
+            <code>siren</code>, <code>naf</code>, <code>revenue</code>, <code>revenue_year</code>, <code>address</code>,{" "}
+            <code>postal_code</code>, <code>linkedin</code>, <code>instagram</code>, <code>facebook</code>, <code>status</code>,{" "}
+            <code>notes</code>, <code>contact_name</code>, <code>contact_email</code>, <code>contact_phone</code>,{" "}
+            <code>contact_role</code>. Le plus simple : exporte d&apos;abord un CSV pour obtenir le modèle.
+          </p>
+          <form action={importCompaniesCsv} className="flex gap-2 mt-3 items-center">
+            <input type="file" name="file" accept=".csv,text/csv" required className="text-sm" />
+            <button className="rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900">Importer</button>
+          </form>
+        </details>
+      )}
 
-      <details className="rounded-lg border border-black/10 bg-white p-5">
-        <summary className="font-medium cursor-pointer">Ajout rapide depuis LinkedIn</summary>
-        <p className="text-sm text-slate-500 mt-3">
-          Colle une ou plusieurs URLs de profils LinkedIn (une par ligne). Une fiche est créée pour chacune (nom déduit de
-          l&apos;URL, à corriger) — LinkedIn ne permet pas de récupérer automatiquement les infos, tout le reste est à
-          compléter à la main.
-        </p>
-        <form action={quickAddFromLinkedin} className="flex flex-col gap-2 mt-3">
-          <textarea
-            name="urls"
-            rows={4}
-            required
-            placeholder={"https://www.linkedin.com/in/jean-dupont\nhttps://www.linkedin.com/in/marie-martin"}
-            className={`${input} font-mono text-xs`}
-          />
-          <button className="self-start rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900">Ajouter</button>
-        </form>
-      </details>
+      {view === "liste" && (
+        <details className="rounded-lg border border-black/10 bg-white p-5">
+          <summary className="font-medium cursor-pointer">Ajout rapide depuis LinkedIn</summary>
+          <p className="text-sm text-slate-500 mt-3">
+            Colle une ou plusieurs URLs de profils LinkedIn (une par ligne). Une fiche est créée pour chacune (nom déduit de
+            l&apos;URL, à corriger) — LinkedIn ne permet pas de récupérer automatiquement les infos, tout le reste est à
+            compléter à la main.
+          </p>
+          <form action={quickAddFromLinkedin} className="flex flex-col gap-2 mt-3">
+            <textarea
+              name="urls"
+              rows={4}
+              required
+              placeholder={"https://www.linkedin.com/in/jean-dupont\nhttps://www.linkedin.com/in/marie-martin"}
+              className={`${input} font-mono text-xs`}
+            />
+            <button className="self-start rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900">Ajouter</button>
+          </form>
+        </details>
+      )}
     </div>
   );
 }

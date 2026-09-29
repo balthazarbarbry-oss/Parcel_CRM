@@ -7,7 +7,7 @@ import { prisma } from "@/lib/prisma";
 import { sendMail } from "@/lib/mail";
 import { parseCsv } from "@/lib/csv";
 import { hasTime } from "@/lib/labels";
-import { disconnectGoogleAccount, pushEntry, removeEvent } from "@/lib/google";
+import { createMeetInvite, disconnectGoogleAccount, getGoogleAccount, pushEntry, removeEvent } from "@/lib/google";
 import { deleteProductTaskFile, isStorageConfigured, uploadProductTaskFile } from "@/lib/supabaseStorage";
 import { buildWhere, pickFilters, type BulkTarget } from "@/lib/companyFilters";
 import { currentUser } from "@/lib/currentUser";
@@ -24,6 +24,8 @@ import type {
   AdminTaskCategory,
   AdminTaskStatus,
   TaskPriority,
+  ProductTaskCategory,
+  CompanyRelevance,
 } from "@/generated/prisma";
 
 const VOLETS: Volet[] = ["SALES", "TECH", "ADMIN"];
@@ -39,6 +41,19 @@ async function blockIfRestricted() {
   if (me?.role === "RESTRICTED") throw new Error("Action non autorisée pour ce compte");
 }
 const PRODUCT_TASK_STATUSES: ProductTaskStatus[] = ["BACKLOG", "IN_PROGRESS", "DONE"];
+const PRODUCT_TASK_CATEGORIES: ProductTaskCategory[] = ["SITE", "PARCEL"];
+
+function parseCategory(value: FormDataEntryValue | null): ProductTaskCategory | null {
+  const raw = String(value ?? "");
+  return (PRODUCT_TASK_CATEGORIES as string[]).includes(raw) ? (raw as ProductTaskCategory) : null;
+}
+
+function parseDueDate(value: FormDataEntryValue | null): Date | null {
+  const raw = String(value ?? "").trim();
+  if (!raw) return null;
+  const d = new Date(raw);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
 const ADMIN_TASK_CATEGORIES: AdminTaskCategory[] = ["CRM", "DOCS"];
 const ADMIN_TASK_STATUSES: AdminTaskStatus[] = ["BACKLOG", "IN_PROGRESS", "DONE"];
 const TASK_PRIORITIES: TaskPriority[] = ["NORMAL", "IMPORTANT", "URGENT"];
@@ -148,6 +163,14 @@ export async function deleteCompany(companyId: string) {
 export async function updateCompanyStatus(companyId: string, status: PipelineStatus) {
   if (!STATUSES.includes(status)) throw new Error("Statut invalide");
   await setStatus(companyId, status);
+  refreshAll();
+}
+
+const COMPANY_RELEVANCES: CompanyRelevance[] = ["EXTREMELY", "VERY", "MEDIUM", "LOW"];
+
+export async function updateCompanyRelevance(companyId: string, relevance: string) {
+  const value = COMPANY_RELEVANCES.includes(relevance as CompanyRelevance) ? (relevance as CompanyRelevance) : null;
+  await prisma.company.update({ where: { id: companyId }, data: { relevance: value } });
   refreshAll();
 }
 
@@ -415,6 +438,15 @@ export async function createCalendarEntry(formData: FormData) {
   });
   if (hasTime(type)) await pushEntry(created.id);
   refreshAll();
+}
+
+/** Crée une invitation Google Meet (événement + visio) et l'envoie directement au prospect si son email est connu. */
+export async function createGoogleMeetInvite(companyName: string, attendeeEmail: string | null) {
+  const user = await currentUser();
+  if (!user) throw new Error("Non connecté");
+  const account = await getGoogleAccount(user.uid, "CALENDAR");
+  if (!account) throw new Error("Connecte ton Google Agenda (page Gestion) pour créer une invitation Meet.");
+  return createMeetInvite(user.uid, { summary: `Meeting Parcel × ${companyName}`, attendeeEmail });
 }
 
 export async function planWeek(formData: FormData) {
@@ -819,11 +851,15 @@ export async function deleteProductObjective(objectiveId: string) {
 export async function createProductTask(formData: FormData) {
   const title = String(formData.get("title") ?? "").trim();
   if (!title) throw new Error("Le titre est obligatoire");
+  const assigneeIds = formData.getAll("assigneeIds").map(String).filter(Boolean);
   await prisma.productTask.create({
     data: {
       title,
       description: emptyToNull(formData.get("description")),
-      ownerId: emptyToNull(formData.get("ownerId")),
+      priority: parsePriority(formData.get("priority")),
+      category: parseCategory(formData.get("category")),
+      dueDate: parseDueDate(formData.get("dueDate")),
+      assignees: assigneeIds.length ? { connect: assigneeIds.map((id) => ({ id })) } : undefined,
     },
   });
   refreshAll();
@@ -838,13 +874,19 @@ export async function updateProductTaskStatus(taskId: string, status: ProductTas
 export async function updateProductTask(taskId: string, formData: FormData) {
   const title = String(formData.get("title") ?? "").trim();
   if (!title) throw new Error("Le titre est obligatoire");
+  const assigneeIds = formData.getAll("assigneeIds").map(String).filter(Boolean);
   await prisma.productTask.update({
     where: { id: taskId },
     data: {
       title,
       description: emptyToNull(formData.get("description")),
-      ownerId: emptyToNull(formData.get("ownerId")),
       priority: parsePriority(formData.get("priority")),
+      category: parseCategory(formData.get("category")),
+      dueDate: parseDueDate(formData.get("dueDate")),
+      status: PRODUCT_TASK_STATUSES.includes(formData.get("status") as ProductTaskStatus)
+        ? (formData.get("status") as ProductTaskStatus)
+        : undefined,
+      assignees: { set: assigneeIds.map((id) => ({ id })) },
     },
   });
   refreshAll();
@@ -852,6 +894,24 @@ export async function updateProductTask(taskId: string, formData: FormData) {
 
 export async function deleteProductTask(taskId: string) {
   await prisma.productTask.delete({ where: { id: taskId } });
+  refreshAll();
+}
+
+export async function addProductTaskChecklistItem(taskId: string, formData: FormData) {
+  const text = String(formData.get("text") ?? "").trim();
+  if (!text) return;
+  const count = await prisma.productTaskChecklistItem.count({ where: { productTaskId: taskId } });
+  await prisma.productTaskChecklistItem.create({ data: { productTaskId: taskId, text, order: count } });
+  refreshAll();
+}
+
+export async function toggleProductTaskChecklistItem(itemId: string, done: boolean) {
+  await prisma.productTaskChecklistItem.update({ where: { id: itemId }, data: { done } });
+  refreshAll();
+}
+
+export async function deleteProductTaskChecklistItem(itemId: string) {
+  await prisma.productTaskChecklistItem.delete({ where: { id: itemId } });
   refreshAll();
 }
 
@@ -867,11 +927,25 @@ export async function uploadProductTaskAttachment(taskId: string, formData: Form
   refreshAll();
 }
 
+/** Colle un lien ou un extrait de code/texte en pièce jointe, sans passer par le stockage de fichiers. */
+export async function addProductTaskLink(taskId: string, formData: FormData) {
+  const content = String(formData.get("content") ?? "").trim();
+  if (!content) return;
+  const isUrl = /^https?:\/\//i.test(content);
+  const name = isUrl
+    ? content.replace(/^https?:\/\/(www\.)?/, "").slice(0, 60)
+    : `${content.slice(0, 40)}${content.length > 40 ? "…" : ""}`;
+  await prisma.productTaskAttachment.create({
+    data: { productTaskId: taskId, content, name, contentType: isUrl ? "text/link" : "text/plain" },
+  });
+  refreshAll();
+}
+
 export async function deleteProductTaskAttachment(attachmentId: string) {
   const attachment = await prisma.productTaskAttachment.findUnique({ where: { id: attachmentId } });
   if (!attachment) return;
   await prisma.productTaskAttachment.delete({ where: { id: attachmentId } });
-  await deleteProductTaskFile(attachment.path);
+  if (attachment.path) await deleteProductTaskFile(attachment.path);
   refreshAll();
 }
 

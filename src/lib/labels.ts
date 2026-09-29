@@ -5,9 +5,11 @@ import type {
   CalendarEntryStatus,
   Volet,
   ProductTaskStatus,
+  ProductTaskCategory,
   AdminTaskCategory,
   AdminTaskStatus,
   TaskPriority,
+  CompanyRelevance,
 } from "@/generated/prisma";
 
 export const pipelineStatusLabels: Record<PipelineStatus, string> = {
@@ -148,16 +150,46 @@ export const taskBoardStatusColors: Record<"BACKLOG" | "IN_PROGRESS" | "DONE", {
   DONE: { bg: "bg-emerald-50", border: "border-emerald-200", title: "text-emerald-700" },
 };
 
+/** fort = rouge, moyen = orange, faible = jaune. */
 export const taskPriorityLabels: Record<TaskPriority, string> = {
-  NORMAL: "À faire",
-  IMPORTANT: "Important",
-  URGENT: "Urgent",
+  NORMAL: "Faible",
+  IMPORTANT: "Moyen",
+  URGENT: "Fort",
 };
 
 export const taskPriorityOrder: TaskPriority[] = ["NORMAL", "IMPORTANT", "URGENT"];
 
 export const taskPriorityColors: Record<TaskPriority, { bg: string; text: string; dot: string }> = {
-  NORMAL: { bg: "bg-slate-100", text: "text-slate-700", dot: "bg-slate-400" },
-  IMPORTANT: { bg: "bg-amber-100", text: "text-amber-800", dot: "bg-amber-500" },
+  NORMAL: { bg: "bg-yellow-100", text: "text-yellow-800", dot: "bg-yellow-400" },
+  IMPORTANT: { bg: "bg-orange-100", text: "text-orange-800", dot: "bg-orange-500" },
   URGENT: { bg: "bg-red-100", text: "text-red-800", dot: "bg-red-500" },
+};
+
+export const productTaskCategoryLabels: Record<ProductTaskCategory, string> = {
+  SITE: "Site",
+  PARCEL: "Parcel",
+};
+
+export const productTaskCategoryOrder: ProductTaskCategory[] = ["SITE", "PARCEL"];
+
+/** Site en marron, Parcel en violet. */
+export const productTaskCategoryColors: Record<ProductTaskCategory, { bg: string; text: string; dot: string }> = {
+  SITE: { bg: "bg-[#efe4da]", text: "text-[#6b4a2f]", dot: "bg-[#8a5a35]" },
+  PARCEL: { bg: "bg-purple-100", text: "text-purple-800", dot: "bg-purple-500" },
+};
+
+export const companyRelevanceLabels: Record<CompanyRelevance, string> = {
+  EXTREMELY: "Extrêmement",
+  VERY: "Très",
+  MEDIUM: "Moyennement",
+  LOW: "Peu",
+};
+
+export const companyRelevanceOrder: CompanyRelevance[] = ["EXTREMELY", "VERY", "MEDIUM", "LOW"];
+
+export const companyRelevanceColors: Record<CompanyRelevance, { bg: string; text: string }> = {
+  EXTREMELY: { bg: "bg-emerald-500", text: "text-white" },
+  VERY: { bg: "bg-lime-400", text: "text-slate-900" },
+  MEDIUM: { bg: "bg-amber-400", text: "text-slate-900" },
+  LOW: { bg: "bg-slate-300", text: "text-slate-700" },
 };

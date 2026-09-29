@@ -5,6 +5,7 @@ import { ProductTaskBoard } from "@/components/ProductTaskBoard";
 import { ObjectiveList } from "@/components/ObjectiveList";
 import { VoletBadge } from "@/components/VoletBadge";
 import { isStorageConfigured } from "@/lib/supabaseStorage";
+import { taskPriorityLabels, taskPriorityOrder, productTaskCategoryLabels, productTaskCategoryOrder } from "@/lib/labels";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +16,11 @@ export default async function ProduitsPage() {
   const [tasks, users, objectives] = await Promise.all([
     prisma.productTask.findMany({
       orderBy: { createdAt: "desc" },
-      include: { owner: { select: { displayName: true } }, attachments: { orderBy: { createdAt: "asc" } } },
+      include: {
+        assignees: { select: { id: true, displayName: true } },
+        attachments: { orderBy: { createdAt: "asc" } },
+        checklist: { orderBy: { order: "asc" } },
+      },
     }),
     prisma.user.findMany({ orderBy: { createdAt: "asc" } }),
     prisma.productObjective.findMany({ orderBy: { createdAt: "desc" } }),
@@ -27,9 +32,18 @@ export default async function ProduitsPage() {
     description: t.description,
     status: t.status,
     priority: t.priority,
-    ownerId: t.ownerId,
-    ownerName: t.owner?.displayName ?? null,
-    attachments: t.attachments.map((a) => ({ id: a.id, url: a.url, name: a.name, contentType: a.contentType })),
+    category: t.category,
+    dueDate: t.dueDate ? t.dueDate.toISOString() : null,
+    assigneeIds: t.assignees.map((u) => u.id),
+    assigneeNames: t.assignees.map((u) => u.displayName),
+    attachments: t.attachments.map((a) => ({
+      id: a.id,
+      url: a.url,
+      name: a.name,
+      contentType: a.contentType,
+      content: a.content,
+    })),
+    checklist: t.checklist.map((c) => ({ id: c.id, text: c.text, done: c.done })),
   }));
 
   return (
@@ -64,9 +78,22 @@ export default async function ProduitsPage() {
         <h2 className="text-white font-semibold mb-1">Ajouter une tâche</h2>
         <input name="title" required placeholder="Titre de la tâche" className={darkFormInput} />
         <textarea name="description" rows={3} placeholder="Description (optionnel)" className={darkFormInput} />
+        <div className="flex flex-wrap gap-2">
+          <select name="priority" defaultValue="NORMAL" className={`${darkFormInput} flex-1 min-w-[140px]`}>
+            {taskPriorityOrder.map((p) => (
+              <option key={p} value={p}>{taskPriorityLabels[p]}</option>
+            ))}
+          </select>
+          <select name="category" defaultValue="" className={`${darkFormInput} flex-1 min-w-[140px]`}>
+            <option value="">Sans catégorie</option>
+            {productTaskCategoryOrder.map((c) => (
+              <option key={c} value={c}>{productTaskCategoryLabels[c]}</option>
+            ))}
+          </select>
+          <input type="date" name="dueDate" className={`${darkFormInput} flex-1 min-w-[140px]`} />
+        </div>
         {users.length > 0 && (
-          <select name="ownerId" defaultValue="" className={`${darkFormInput} self-start`}>
-            <option value="">Sans responsable</option>
+          <select name="assigneeIds" multiple defaultValue={[]} className={`${darkFormInput} h-24`}>
             {users.map((u) => (
               <option key={u.id} value={u.id}>{u.displayName}</option>
             ))}

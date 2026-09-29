@@ -202,6 +202,32 @@ export async function pushEntry(entryId: string) {
   }
 }
 
+/** Crée un événement Google Calendar immédiat avec visio Google Meet, et invite le prospect par email si connu
+ * (Google se charge d'envoyer l'invitation). Renvoie le lien Meet à ouvrir tout de suite. */
+export async function createMeetInvite(userId: string, opts: { summary: string; attendeeEmail?: string | null }) {
+  const start = addMinutes(new Date(), 2);
+  const end = addMinutes(start, EVENT_MINUTES);
+  const body: Record<string, unknown> = {
+    summary: opts.summary,
+    start: { dateTime: start.toISOString(), timeZone: timeZone() },
+    end: { dateTime: end.toISOString(), timeZone: timeZone() },
+    conferenceData: {
+      createRequest: { requestId: crypto.randomUUID(), conferenceSolutionKey: { type: "hangoutsMeet" } },
+    },
+  };
+  if (opts.attendeeEmail) body.attendees = [{ email: opts.attendeeEmail }];
+
+  const created = await api(userId, "?conferenceDataVersion=1&sendUpdates=all", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+  type EntryPoint = { entryPointType: string; uri: string };
+  const entryPoints: EntryPoint[] = created?.conferenceData?.entryPoints ?? [];
+  const meetLink = entryPoints.find((e) => e.entryPointType === "video")?.uri ?? created?.hangoutLink;
+  if (!meetLink) throw new Error("Google n'a pas renvoyé de lien Google Meet.");
+  return { meetLink, invited: Boolean(opts.attendeeEmail) };
+}
+
 export async function removeEvent(userId: string | null, googleEventId: string | null, entryId?: string) {
   if (!googleEventId || !userId) return;
   try {

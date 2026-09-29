@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import Link from "next/link";
-import { updateCalendarEntryStatus, markNoResponse } from "@/app/actions";
+import { updateCalendarEntryStatus, markNoResponse, createGoogleMeetInvite } from "@/app/actions";
 import { fillTemplate } from "@/lib/templateVars";
 import { canFollowUp } from "@/lib/followUps";
 import { gmailComposeUrl } from "@/lib/gmailCompose";
@@ -84,6 +84,57 @@ export function CompanyInfo({ entry }: { entry: CompanyInfoData }) {
         </div>
       )}
       {entry.companyNotes && <p className="text-xs text-slate-600 italic max-w-md">{entry.companyNotes}</p>}
+    </div>
+  );
+}
+
+/** Bouton qui crée une invitation Google Calendar avec visio Google Meet et invite le prospect par email s'il est connu. */
+export function GoogleMeetButton({ companyName, attendeeEmail }: { companyName: string; attendeeEmail?: string | null }) {
+  const [pending, startTransition] = useTransition();
+  const [result, setResult] = useState<{ meetLink: string; invited: boolean } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  function create() {
+    setError(null);
+    startTransition(async () => {
+      try {
+        const r = await createGoogleMeetInvite(companyName, attendeeEmail ?? null);
+        setResult(r);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Échec de la création");
+      }
+    });
+  }
+
+  if (result) {
+    return (
+      <div className="flex flex-col gap-0.5 text-xs">
+        <a
+          href={result.meetLink}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-2 rounded-lg bg-violet-600 text-white text-sm font-semibold px-3 py-2 hover:bg-violet-700 transition-colors self-start"
+        >
+          🎥 Ouvrir Google Meet →
+        </a>
+        <span className="text-slate-500">
+          {result.invited ? `Invitation envoyée à ${attendeeEmail}.` : "Aucun email connu : partage ce lien toi-même."}
+        </span>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-1">
+      <button
+        type="button"
+        disabled={pending}
+        onClick={create}
+        className="inline-flex items-center gap-2 rounded-lg border-2 border-violet-300 text-violet-700 text-sm font-semibold px-3 py-2 hover:bg-violet-50 transition-colors disabled:opacity-60 self-start"
+      >
+        🎥 {pending ? "Création…" : "Créer une invitation Meet"}
+      </button>
+      {error && <span className="text-xs text-red-600">{error}</span>}
     </div>
   );
 }
@@ -300,14 +351,7 @@ function Wave({
                     ) : (
                       <span className="text-red-600 font-medium">Numéro non renseigné</span>
                     )}
-                    <a
-                      href="https://meet.google.com/new"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-2 rounded-lg border-2 border-violet-300 text-violet-700 text-sm font-semibold px-3 py-2 hover:bg-violet-50 transition-colors"
-                    >
-                      🎥 Lien Google Meet
-                    </a>
+                    <GoogleMeetButton companyName={entry.companyName} attendeeEmail={entry.contactEmail} />
                   </div>
 
                   {(entry.companyScore != null ||

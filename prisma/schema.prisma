@@ -86,6 +86,18 @@ enum TaskPriority {
   URGENT
 }
 
+enum ProductTaskCategory {
+  SITE
+  PARCEL
+}
+
+enum CompanyRelevance {
+  EXTREMELY
+  VERY
+  MEDIUM
+  LOW
+}
+
 model Company {
   id               String         @id @default(cuid())
   name             String
@@ -110,6 +122,7 @@ model Company {
   facebook         String?
   notes            String?
   tags             String[]       @default([])
+  relevance        CompanyRelevance?
   status           PipelineStatus @default(TO_CONTACT)
   firstContactDate DateTime?
   assignedToId     String?
@@ -236,26 +249,42 @@ model ProductObjective {
 }
 
 model ProductTask {
-  id          String            @id @default(cuid())
+  id          String               @id @default(cuid())
   title       String
   description String?
-  status      ProductTaskStatus @default(BACKLOG)
-  priority    TaskPriority      @default(NORMAL)
-  ownerId     String?
-  createdAt   DateTime          @default(now())
-  updatedAt   DateTime          @updatedAt
+  status      ProductTaskStatus    @default(BACKLOG)
+  priority    TaskPriority         @default(NORMAL)
+  category    ProductTaskCategory?
+  dueDate     DateTime?
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
 
-  owner       User?                    @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  assignees   User[]                     @relation("ProductTaskAssignees")
   attachments ProductTaskAttachment[]
+  checklist   ProductTaskChecklistItem[]
 
   @@index([status])
+}
+
+model ProductTaskChecklistItem {
+  id            String   @id @default(cuid())
+  productTaskId String
+  text          String
+  done          Boolean  @default(false)
+  order         Int      @default(0)
+  createdAt     DateTime @default(now())
+
+  productTask ProductTask @relation(fields: [productTaskId], references: [id], onDelete: Cascade)
+
+  @@index([productTaskId])
 }
 
 model ProductTaskAttachment {
   id            String   @id @default(cuid())
   productTaskId String
-  url           String
-  path          String
+  url           String?
+  path          String?
+  content       String?
   name          String
   contentType   String?
   createdAt     DateTime @default(now())
@@ -324,12 +353,12 @@ model User {
   role         UserRole @default(ADMIN)
   createdAt    DateTime @default(now())
 
-  googleAccounts    GoogleAccount[]
-  calendarEntries   CalendarEntry[]
-  assignedCompanies Company[]       @relation("AssignedCompanies")
-  productTasks      ProductTask[]
-  adminTasks        AdminTask[]
-  assignedTasks     AssignedTask[]
+  googleAccounts       GoogleAccount[]
+  calendarEntries      CalendarEntry[]
+  assignedCompanies    Company[]       @relation("AssignedCompanies")
+  assignedProductTasks ProductTask[]   @relation("ProductTaskAssignees")
+  adminTasks           AdminTask[]
+  assignedTasks        AssignedTask[]
 }
 
 model AssignedTask {

@@ -62,7 +62,11 @@ export default async function TodayPage({
   if (volet === "TECH") {
     const productTasks = await prisma.productTask.findMany({
       orderBy: { createdAt: "desc" },
-      include: { owner: { select: { displayName: true } }, attachments: { orderBy: { createdAt: "asc" } } },
+      include: {
+        assignees: { select: { id: true, displayName: true } },
+        attachments: { orderBy: { createdAt: "asc" } },
+        checklist: { orderBy: { order: "asc" } },
+      },
     });
     return (
       <TodayShell viewDay={viewDay} now={now} isToday={isToday} who={who} volet={volet} user={user} restricted={restricted}>
@@ -73,9 +77,18 @@ export default async function TodayPage({
             description: t.description,
             status: t.status,
             priority: t.priority,
-            ownerId: t.ownerId,
-            ownerName: t.owner?.displayName ?? null,
-            attachments: t.attachments.map((a) => ({ id: a.id, url: a.url, name: a.name, contentType: a.contentType })),
+            category: t.category,
+            dueDate: t.dueDate ? t.dueDate.toISOString() : null,
+            assigneeIds: t.assignees.map((u) => u.id),
+            assigneeNames: t.assignees.map((u) => u.displayName),
+            attachments: t.attachments.map((a) => ({
+              id: a.id,
+              url: a.url,
+              name: a.name,
+              contentType: a.contentType,
+              content: a.content,
+            })),
+            checklist: t.checklist.map((c) => ({ id: c.id, text: c.text, done: c.done })),
           }))}
           users={userOptions}
           storageConfigured={isStorageConfigured()}
