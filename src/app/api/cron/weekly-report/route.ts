@@ -4,19 +4,16 @@ import { buildWeeklyReportText } from "@/lib/weeklyReport";
 
 export const dynamic = "force-dynamic";
 
-// Vercel Cron déclenche cette route en UTC ; on vérifie ici l'heure locale (Europe/Paris,
-// forcée process-wide dans instrumentation.ts) pour n'envoyer qu'à 14h heure de Paris,
-// que ce soit l'heure d'été ou d'hiver. Programmer le cron à 12h ET 13h UTC pour couvrir les deux cas.
+// Le plan Vercel Hobby limite les Cron Jobs à un seul déclenchement par jour : le cron est donc
+// programmé une fois, à 12h UTC (= 14h à Paris en heure d'été). En heure d'hiver (novembre-mars),
+// 12h UTC correspond à 13h à Paris — décalage d'une heure inévitable sans plan Pro (qui permettrait
+// un cron plus précis ou plusieurs déclenchements pour vérifier l'heure locale exacte).
 export async function GET(request: Request) {
   if (process.env.CRON_SECRET) {
     const auth = request.headers.get("authorization");
     if (auth !== `Bearer ${process.env.CRON_SECRET}`) {
       return Response.json({ error: "Non autorisé" }, { status: 401 });
     }
-  }
-
-  if (new Date().getHours() !== 14) {
-    return Response.json({ skipped: true, reason: "Pas encore 14h heure de Paris" });
   }
 
   if (!isSmtpConfigured()) {
