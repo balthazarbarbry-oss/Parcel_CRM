@@ -1,0 +1,5 @@
+-- CreateEnum
+CREATE TYPE "CompanyCms" AS ENUM ('SHOPIFY', 'PRESTASHOP', 'WOOCOMMERCE', 'MAGENTO', 'BIGCOMMERCE', 'WIX', 'SQUARESPACE', 'OTHER');
+
+-- AlterTable
+ALTER TABLE "Company" ADD COLUMN "cms" "CompanyCms";

@@ -26,6 +26,7 @@ import type {
   TaskPriority,
   ProductTaskCategory,
   CompanyRelevance,
+  CompanyCms,
 } from "@/generated/prisma";
 
 const VOLETS: Volet[] = ["SALES", "TECH", "ADMIN"];
@@ -171,6 +172,14 @@ const COMPANY_RELEVANCES: CompanyRelevance[] = ["EXTREMELY", "VERY", "MEDIUM", "
 export async function updateCompanyRelevance(companyId: string, relevance: string) {
   const value = COMPANY_RELEVANCES.includes(relevance as CompanyRelevance) ? (relevance as CompanyRelevance) : null;
   await prisma.company.update({ where: { id: companyId }, data: { relevance: value } });
+  refreshAll();
+}
+
+const COMPANY_CMS_OPTIONS: CompanyCms[] = ["SHOPIFY", "PRESTASHOP", "WOOCOMMERCE", "MAGENTO", "BIGCOMMERCE", "WIX", "SQUARESPACE", "OTHER"];
+
+export async function updateCompanyCms(companyId: string, cms: string) {
+  const value = COMPANY_CMS_OPTIONS.includes(cms as CompanyCms) ? (cms as CompanyCms) : null;
+  await prisma.company.update({ where: { id: companyId }, data: { cms: value } });
   refreshAll();
 }
 

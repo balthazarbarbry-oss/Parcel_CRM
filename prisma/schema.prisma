@@ -98,6 +98,17 @@ enum CompanyRelevance {
   LOW
 }
 
+enum CompanyCms {
+  SHOPIFY
+  PRESTASHOP
+  WOOCOMMERCE
+  MAGENTO
+  BIGCOMMERCE
+  WIX
+  SQUARESPACE
+  OTHER
+}
+
 model Company {
   id               String         @id @default(cuid())
   name             String
@@ -123,6 +134,7 @@ model Company {
   notes            String?
   tags             String[]       @default([])
   relevance        CompanyRelevance?
+  cms              CompanyCms?
   status           PipelineStatus @default(TO_CONTACT)
   firstContactDate DateTime?
   assignedToId     String?

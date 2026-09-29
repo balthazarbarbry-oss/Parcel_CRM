@@ -5,7 +5,10 @@ import { deleteView, importCompaniesCsv, quickAddFromLinkedin, saveView, splitTo
 import { CompaniesTable, type Column } from "@/components/CompaniesTable";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { KanbanBoard } from "@/components/KanbanBoard";
+import { RelevanceFilterSelect } from "@/components/RelevanceFilterSelect";
+import { CompanySearchBar } from "@/components/CompanySearchBar";
 import { calendarEntryTypeLabels, hasTime, pipelineStatusLabels, pipelineStatusOrder, pipelineStatusSolid } from "@/lib/labels";
+import type { CompanyRelevance } from "@/generated/prisma";
 import {
   FILTER_KEYS,
   PAGE_SIZES,
@@ -168,6 +171,8 @@ export default async function CompaniesPage({
     contactRole: c.contacts[0]?.role ?? null,
     contactCount: c._count.contacts,
     assignedToName: c.assignedTo?.displayName ?? null,
+    cms: c.cms,
+    relevance: c.relevance,
   }));
 
   const toContactByUser = new Map(toContactStats.map((s) => [s.assignedToId, s._count]));
@@ -181,6 +186,17 @@ export default async function CompaniesPage({
       if (filters[k]) params.set(k, filters[k]!);
     }
     if (status) params.set("status", status);
+    if (view === "pipeline") params.set("view", "pipeline");
+    return `/companies${params.toString() ? `?${params.toString()}` : ""}`;
+  };
+
+  const relevanceHref = (relevance?: string) => {
+    const params = new URLSearchParams();
+    for (const k of FILTER_KEYS) {
+      if (k === "relevance") continue;
+      if (filters[k]) params.set(k, filters[k]!);
+    }
+    if (relevance) params.set("relevance", relevance);
     if (view === "pipeline") params.set("view", "pipeline");
     return `/companies${params.toString() ? `?${params.toString()}` : ""}`;
   };
@@ -204,6 +220,7 @@ export default async function CompaniesPage({
               Pipeline
             </Link>
           </div>
+          <RelevanceFilterSelect href={relevanceHref} current={(filters.relevance as CompanyRelevance) ?? ""} />
         </div>
         <div className="flex items-center gap-2 text-sm">
           <Link href="/companies/duplicates" className="rounded-md border border-black/15 px-4 py-2 hover:bg-slate-50">
@@ -259,13 +276,15 @@ export default async function CompaniesPage({
         </div>
       )}
 
-      <form action="/companies" className="flex items-center gap-2 w-full">
-        {FILTER_KEYS.filter((k) => k !== "q").map((k) => filters[k] && <input key={k} type="hidden" name={k} value={filters[k]} />)}
-        {sortKey !== "score" && <input type="hidden" name="sort" value={sortKey} />}
-        {dir !== DEFAULT_DIR[sortKey] && <input type="hidden" name="dir" value={dir} />}
-        <input name="q" defaultValue={filters.q} placeholder="Rechercher (nom, SIREN, contact, email…)" className={`${input} flex-1`} />
-        <button className="rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900">Rechercher</button>
-      </form>
+      <CompanySearchBar
+        defaultValue={filters.q}
+        hiddenFields={[
+          ...FILTER_KEYS.filter((k) => k !== "q").map((k) => ({ name: k, value: filters[k] })),
+          { name: "sort", value: sortKey !== "score" ? sortKey : undefined },
+          { name: "dir", value: dir !== DEFAULT_DIR[sortKey] ? dir : undefined },
+        ]}
+        inputClassName={`${input} w-full`}
+      />
 
       <div className="flex gap-4 items-start">
         <aside className="w-64 shrink-0 rounded-lg border border-black/10 bg-white p-4 flex flex-col gap-3 sticky top-4">

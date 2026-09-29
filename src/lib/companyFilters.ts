@@ -1,5 +1,5 @@
-import type { Prisma, PipelineStatus } from "@/generated/prisma";
-import { pipelineStatusOrder } from "@/lib/labels";
+import type { Prisma, PipelineStatus, CompanyRelevance } from "@/generated/prisma";
+import { pipelineStatusOrder, companyRelevanceOrder } from "@/lib/labels";
 
 export const FILTER_KEYS = [
   "q",
@@ -15,6 +15,7 @@ export const FILTER_KEYS = [
   "dirigeant",
   "assignedTo",
   "tag",
+  "relevance",
 ] as const;
 
 export type FilterKey = (typeof FILTER_KEYS)[number];
@@ -57,7 +58,7 @@ export function buildWhere(f: Filters): Prisma.CompanyWhereInput {
   const and: Prisma.CompanyWhereInput[] = [];
 
   if (f.q) {
-    // Recherche par mots-clés : chaque mot doit être trouvé quelque part (nom, secteur, ville, contact…), insensible à la casse.
+    // Recherche par mots-clés : chaque mot doit être trouvé quelque part (nom, secteur, ville, tag, site, contact…), insensible à la casse.
     const words = f.q.split(/\s+/).filter(Boolean);
     for (const word of words) {
       and.push({
@@ -66,8 +67,12 @@ export function buildWhere(f: Filters): Prisma.CompanyWhereInput {
           { legalName: { contains: word, mode: "insensitive" } },
           { sector: { contains: word, mode: "insensitive" } },
           { city: { contains: word, mode: "insensitive" } },
+          { department: { contains: word, mode: "insensitive" } },
+          { postalCode: { contains: word, mode: "insensitive" } },
           { siren: { contains: word, mode: "insensitive" } },
+          { website: { contains: word, mode: "insensitive" } },
           { notes: { contains: word, mode: "insensitive" } },
+          { tags: { has: word } },
           { contacts: { some: { name: { contains: word, mode: "insensitive" } } } },
           { contacts: { some: { email: { contains: word, mode: "insensitive" } } } },
           { contacts: { some: { phone: { contains: word } } } },
@@ -102,6 +107,9 @@ export function buildWhere(f: Filters): Prisma.CompanyWhereInput {
   if (f.assignedTo === "unassigned") and.push({ assignedToId: null });
   else if (f.assignedTo) and.push({ assignedToId: f.assignedTo });
   if (f.tag) and.push({ tags: { has: f.tag } });
+  if (f.relevance && companyRelevanceOrder.includes(f.relevance as CompanyRelevance)) {
+    and.push({ relevance: f.relevance as CompanyRelevance });
+  }
 
   return and.length ? { AND: and } : {};
 }

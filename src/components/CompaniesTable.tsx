@@ -6,11 +6,15 @@ import { useMemo, useState, useTransition } from "react";
 import { bulkAssignOwner, bulkDelete, bulkPlanTasks, bulkUpdateStatus } from "@/app/actions";
 import {
   calendarEntryTypeLabels,
+  companyCmsColors,
+  companyCmsLabels,
+  companyRelevanceColors,
+  companyRelevanceLabels,
   pipelineStatusLabels,
   pipelineStatusOrder,
   pipelineStatusSolid,
 } from "@/lib/labels";
-import type { CalendarEntryType, PipelineStatus } from "@/generated/prisma";
+import type { CalendarEntryType, CompanyCms, CompanyRelevance, PipelineStatus } from "@/generated/prisma";
 
 export type Row = {
   id: string;
@@ -26,6 +30,8 @@ export type Row = {
   contactCount: number;
   assignedToName: string | null;
   tags: string[];
+  cms: CompanyCms | null;
+  relevance: CompanyRelevance | null;
 };
 
 export type UserOption = { id: string; displayName: string };
@@ -244,8 +250,18 @@ export function CompaniesTable({
                   </td>
                   <td className="px-3 py-3">
                     <Link href={`/companies/${r.id}`} className="font-medium hover:underline" onClick={(e) => e.stopPropagation()}>{r.name}</Link>
-                    {r.tags.length > 0 && (
+                    {(r.cms || r.relevance || r.tags.length > 0) && (
                       <div className="flex flex-wrap gap-1 mt-1">
+                        {r.relevance && (
+                          <span className={`rounded-full text-[10px] font-bold px-2 py-0.5 ${companyRelevanceColors[r.relevance].bg} ${companyRelevanceColors[r.relevance].text}`}>
+                            {companyRelevanceLabels[r.relevance]}
+                          </span>
+                        )}
+                        {r.cms && (
+                          <span className={`rounded-full text-[10px] font-bold px-2 py-0.5 ${companyCmsColors[r.cms].bg} ${companyCmsColors[r.cms].text}`}>
+                            {companyCmsLabels[r.cms]}
+                          </span>
+                        )}
                         {r.tags.map((tag) => (
                           <span key={tag} className="rounded-full bg-slate-100 text-slate-600 text-[10px] px-2 py-0.5">{tag}</span>
                         ))}

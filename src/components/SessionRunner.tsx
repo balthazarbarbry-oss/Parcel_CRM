@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { updateCalendarEntryStatus, markNoResponse, createGoogleMeetInvite } from "@/app/actions";
-import { fillTemplate } from "@/lib/templateVars";
+import { fillTemplate, fillTemplateNodes } from "@/lib/templateVars";
 import { canFollowUp } from "@/lib/followUps";
 import { gmailComposeUrl } from "@/lib/gmailCompose";
 import { FollowUpBadge } from "@/components/FollowUpBadge";
@@ -85,6 +85,24 @@ export function CompanyInfo({ entry }: { entry: CompanyInfoData }) {
       )}
       {entry.companyNotes && <p className="text-xs text-slate-600 italic max-w-md">{entry.companyNotes}</p>}
     </div>
+  );
+}
+
+export function CopyButton({ value }: { value: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        navigator.clipboard.writeText(value).then(() => {
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1500);
+        });
+      }}
+      className="rounded-md border border-black/15 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 shrink-0"
+    >
+      {copied ? "Copié !" : "Copier"}
+    </button>
   );
 }
 
@@ -272,118 +290,128 @@ function Wave({
                 </div>
               </div>
 
-              <CompanyInfo entry={entry} />
-
-              {type === "mail" && (
-                <div className="flex flex-col gap-1">
-                  <p className="text-slate-600">
-                    À :{" "}
-                    {entry.contactEmail ? (
-                      <a className="text-blue-800 hover:underline" href={`mailto:${entry.contactEmail}`}>
-                        {entry.contactEmail}
-                      </a>
-                    ) : (
-                      <span className="text-red-600">aucun email connu</span>
-                    )}
-                  </p>
-                  {template && (
-                    <>
-                      <p className="text-slate-600">
-                        Objet : <span className="text-slate-800">{subject}</span>
-                      </p>
-                      <p className="text-slate-700 whitespace-pre-wrap border-t border-black/10 pt-2 mt-1">{body}</p>
-                      <div className="flex items-center gap-3 mt-1 flex-wrap">
-                        {entry.contactEmail && (
-                          <a
-                            href={`mailto:${entry.contactEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`}
-                            className="text-blue-800 hover:underline text-xs"
-                          >
-                            Ouvrir dans mon client mail →
-                          </a>
-                        )}
-                        {entry.contactEmail && (
-                          <a
-                            href={gmailComposeUrl({ to: entry.contactEmail, subject, body, authuser: gmailAccountEmail })}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-xs rounded-md bg-blue-950 text-white px-3 py-1.5 hover:bg-blue-900"
-                          >
-                            Ouvrir dans Gmail →
-                          </a>
-                        )}
-                      </div>
-                    </>
-                  )}
-                </div>
-              )}
-
-              {type === "linkedin" && (
-                <div className="flex flex-col gap-1">
-                  <p className="text-slate-600">
-                    Profil :{" "}
-                    {entry.companyLinkedin ? (
-                      <a
-                        className="text-blue-800 hover:underline"
-                        href={entry.companyLinkedin}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        {entry.companyLinkedin.replace(/^https?:\/\/(www\.)?/, "")}
-                      </a>
-                    ) : (
-                      <span className="text-red-600">non renseigné</span>
-                    )}
-                  </p>
-                  {template && <p className="text-slate-700 whitespace-pre-wrap border-t border-black/10 pt-2 mt-1">{body}</p>}
-                </div>
-              )}
-
-              {type === "call" && (
+              <div className="grid md:grid-cols-2 gap-4">
                 <div className="flex flex-col gap-3">
-                  <div className="flex flex-wrap items-center gap-2">
-                    {entry.contactPhone ? (
-                      <a
-                        href={`tel:${entry.contactPhone.replace(/\s/g, "")}`}
-                        className="inline-flex items-center gap-2 rounded-lg bg-violet-600 text-white text-lg font-bold px-4 py-2.5 hover:bg-violet-700 transition-colors"
-                      >
-                        ☎ {entry.contactPhone}
-                      </a>
-                    ) : (
-                      <span className="text-red-600 font-medium">Numéro non renseigné</span>
+                  <CompanyInfo entry={entry} />
+
+                  <div className="rounded-lg border border-black/10 bg-slate-50 p-3 flex flex-col gap-2">
+                    <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">
+                      {type === "call" ? "Contact" : type === "mail" ? "Destinataire" : "Profil LinkedIn"}
+                    </span>
+
+                    {type === "mail" && (
+                      entry.contactEmail ? (
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <a className="font-semibold text-blue-800 hover:underline break-all" href={`mailto:${entry.contactEmail}`}>
+                            {entry.contactEmail}
+                          </a>
+                          <CopyButton value={entry.contactEmail} />
+                        </div>
+                      ) : (
+                        <span className="text-red-600 font-medium">Aucun email connu</span>
+                      )
                     )}
-                    <GoogleMeetButton companyName={entry.companyName} attendeeEmail={entry.contactEmail} />
+
+                    {type === "linkedin" && (
+                      entry.companyLinkedin ? (
+                        <a
+                          className="font-semibold text-blue-800 hover:underline break-all"
+                          href={entry.companyLinkedin}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          {entry.companyLinkedin.replace(/^https?:\/\/(www\.)?/, "")}
+                        </a>
+                      ) : (
+                        <span className="text-red-600 font-medium">Non renseigné</span>
+                      )
+                    )}
+
+                    {type === "call" && (
+                      <>
+                        {entry.contactPhone ? (
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <a href={`tel:${entry.contactPhone.replace(/\s/g, "")}`} className="text-xl font-bold text-slate-900 hover:underline">
+                              {entry.contactPhone}
+                            </a>
+                            <CopyButton value={entry.contactPhone} />
+                          </div>
+                        ) : (
+                          <span className="text-red-600 font-medium">Non renseigné</span>
+                        )}
+                        <GoogleMeetButton companyName={entry.companyName} attendeeEmail={entry.contactEmail} />
+                      </>
+                    )}
                   </div>
 
-                  {(entry.companyScore != null ||
-                    entry.companyRevenue != null ||
-                    entry.companySize ||
-                    entry.companyMonthlyVisits != null ||
-                    entry.companyProductCount != null ||
-                    entry.companyAvgPrice != null) && (
-                    <div className="flex flex-wrap gap-2">
-                      {entry.companyScore != null && <StatChip label="Score" value={String(entry.companyScore)} />}
-                      {entry.companyRevenue != null && <StatChip label="CA" value={`${entry.companyRevenue.toLocaleString("fr-FR")} €`} />}
-                      {entry.companySize && <StatChip label="Effectif" value={entry.companySize} />}
-                      {entry.companyMonthlyVisits != null && (
-                        <StatChip label="Visites/mois" value={`~${entry.companyMonthlyVisits.toLocaleString("fr-FR")}`} />
-                      )}
-                      {entry.companyProductCount != null && (
-                        <StatChip label="Produits" value={entry.companyProductCount.toLocaleString("fr-FR")} />
-                      )}
-                      {entry.companyAvgPrice != null && (
-                        <StatChip label="Prix moyen" value={`${Math.round(entry.companyAvgPrice).toLocaleString("fr-FR")} €`} />
-                      )}
+                  {type === "call" &&
+                    (entry.companyScore != null ||
+                      entry.companyRevenue != null ||
+                      entry.companySize ||
+                      entry.companyMonthlyVisits != null ||
+                      entry.companyProductCount != null ||
+                      entry.companyAvgPrice != null) && (
+                      <div className="flex flex-wrap gap-2">
+                        {entry.companyScore != null && <StatChip label="Score" value={String(entry.companyScore)} />}
+                        {entry.companyRevenue != null && <StatChip label="CA" value={`${entry.companyRevenue.toLocaleString("fr-FR")} €`} />}
+                        {entry.companySize && <StatChip label="Effectif" value={entry.companySize} />}
+                        {entry.companyMonthlyVisits != null && (
+                          <StatChip label="Visites/mois" value={`~${entry.companyMonthlyVisits.toLocaleString("fr-FR")}`} />
+                        )}
+                        {entry.companyProductCount != null && (
+                          <StatChip label="Produits" value={entry.companyProductCount.toLocaleString("fr-FR")} />
+                        )}
+                        {entry.companyAvgPrice != null && (
+                          <StatChip label="Prix moyen" value={`${Math.round(entry.companyAvgPrice).toLocaleString("fr-FR")} €`} />
+                        )}
+                      </div>
+                    )}
+                </div>
+
+                <div className="flex flex-col gap-3">
+                  {template && type === "mail" && (
+                    <p className="text-sm text-slate-600">Objet : <span className="text-slate-800 font-medium">{subject}</span></p>
+                  )}
+                  {template && (
+                    <div
+                      className={`rounded-lg border-2 p-3 flex-1 ${
+                        type === "call" ? "border-violet-200 bg-violet-50" : "border-black/10 bg-slate-50"
+                      }`}
+                    >
+                      <p
+                        className={`text-[11px] font-bold uppercase tracking-wide mb-1.5 ${
+                          type === "call" ? "text-violet-700" : "text-slate-400"
+                        }`}
+                      >
+                        {type === "call" ? "Pitch" : "Script"}
+                      </p>
+                      <p className="text-slate-800 whitespace-pre-wrap leading-relaxed">{fillTemplateNodes(template.body, vars)}</p>
                     </div>
                   )}
-
-                  {template && (
-                    <div className="rounded-lg border-2 border-violet-200 bg-violet-50 p-4">
-                      <p className="text-[11px] font-bold text-violet-700 uppercase tracking-wide mb-1.5">Pitch</p>
-                      <p className="text-slate-800 whitespace-pre-wrap leading-relaxed">{body}</p>
+                  {template && type === "mail" && (
+                    <div className="flex items-center gap-3 flex-wrap">
+                      {entry.contactEmail && (
+                        <a
+                          href={`mailto:${entry.contactEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`}
+                          className="text-blue-800 hover:underline text-sm"
+                        >
+                          Ouvrir dans mon client mail →
+                        </a>
+                      )}
+                      {entry.contactEmail && (
+                        <a
+                          href={gmailComposeUrl({ to: entry.contactEmail, subject, body, authuser: gmailAccountEmail })}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-sm rounded-md bg-blue-950 text-white px-3 py-1.5 hover:bg-blue-900"
+                        >
+                          Ouvrir dans Gmail →
+                        </a>
+                      )}
                     </div>
                   )}
                 </div>
-              )}
+              </div>
 
               {entry.notes && <p className="text-xs text-slate-500">{entry.notes}</p>}
             </li>

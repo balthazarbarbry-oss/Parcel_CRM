@@ -10,6 +10,7 @@ import type {
   AdminTaskStatus,
   TaskPriority,
   CompanyRelevance,
+  CompanyCms,
 } from "@/generated/prisma";
 
 export const pipelineStatusLabels: Record<PipelineStatus, string> = {
@@ -192,4 +193,28 @@ export const companyRelevanceColors: Record<CompanyRelevance, { bg: string; text
   VERY: { bg: "bg-lime-400", text: "text-slate-900" },
   MEDIUM: { bg: "bg-amber-400", text: "text-slate-900" },
   LOW: { bg: "bg-slate-300", text: "text-slate-700" },
+};
+
+export const companyCmsLabels: Record<CompanyCms, string> = {
+  SHOPIFY: "Shopify",
+  PRESTASHOP: "PrestaShop",
+  WOOCOMMERCE: "WooCommerce",
+  MAGENTO: "Magento",
+  BIGCOMMERCE: "BigCommerce",
+  WIX: "Wix",
+  SQUARESPACE: "Squarespace",
+  OTHER: "Autre",
+};
+
+export const companyCmsOrder: CompanyCms[] = ["SHOPIFY", "PRESTASHOP", "WOOCOMMERCE", "MAGENTO", "BIGCOMMERCE", "WIX", "SQUARESPACE", "OTHER"];
+
+export const companyCmsColors: Record<CompanyCms, { bg: string; text: string }> = {
+  SHOPIFY: { bg: "bg-emerald-100", text: "text-emerald-800" },
+  PRESTASHOP: { bg: "bg-sky-100", text: "text-sky-800" },
+  WOOCOMMERCE: { bg: "bg-purple-100", text: "text-purple-800" },
+  MAGENTO: { bg: "bg-orange-100", text: "text-orange-800" },
+  BIGCOMMERCE: { bg: "bg-teal-100", text: "text-teal-800" },
+  WIX: { bg: "bg-yellow-100", text: "text-yellow-900" },
+  SQUARESPACE: { bg: "bg-slate-200", text: "text-slate-800" },
+  OTHER: { bg: "bg-slate-100", text: "text-slate-600" },
 };
