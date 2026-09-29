@@ -120,9 +120,69 @@ async function main() {
     else ok(`${q} : « Perdu » en fin de liste (${statuses.length} lignes)`);
   }
 
+  console.log("Filtres actifs en vert foncé");
+  const noFilter = await get("/companies", admin);
+  if (noFilter.html.includes("bg-emerald-800")) fail("un filtre est en vert alors qu'aucun n'est activé");
+  else ok("aucun filtre actif : rien en vert");
+  for (const q of ["status=TO_CALL", "relevance=EXTREMELY", "phonePrefix=06", "email=no"]) {
+    const { html } = await get(`/companies?${q}`, admin);
+    if (html.includes("bg-emerald-800")) ok(`${q} : filtre en vert foncé`);
+    else fail(`${q} : filtre activé mais pas en vert foncé`);
+  }
+
+  console.log("Résultats LinkedIn (ordre et couleurs)");
+  const li = await page("/prospecter?canal=LINKEDIN&who=all", admin);
+  const order = ["À contacter quand demande acceptée", "Message envoyé", "En attente d&#x27;acceptation", "Répondu, intéressé", "Pas intéressé", "Profil introuvable"];
+  const positions = order.map((label) => li.indexOf(label.replace("&#x27;", "'")) === -1 ? li.indexOf(label) : li.indexOf(label.replace("&#x27;", "'")));
+  if (positions.some((x) => x === -1)) fail(`résultats LinkedIn manquants (${positions.join(",")})`);
+  else if (positions.some((x, i) => i > 0 && x < positions[i - 1])) fail(`ordre LinkedIn incorrect (${positions.join(",")})`);
+  else ok("ordre : à contacter quand acceptée, message envoyé, en attente, répondu, refus, introuvable");
+  if (li.includes("bg-blue-50") && li.includes("bg-slate-100") && li.includes("bg-emerald-50")) ok("couleurs bleu / gris / vert présentes");
+  else fail("couleurs des résultats LinkedIn manquantes");
+
+  console.log("Statuts de prospection automatiques (À appeler / En attente)");
+  const owner = await prisma.user.findUniqueOrThrow({ where: { name: "balthazar" } });
+  const dayAt = (offset) => {
+    const d = new Date();
+    d.setDate(d.getDate() + offset);
+    d.setHours(9, 0, 0, 0);
+    return d;
+  };
+  const mkCompany = async (name, status, phone, entries) => {
+    const c = await prisma.company.create({
+      data: { name, status, contacts: { create: [{ name: "Test Smoke", email: "smoke@example.test", phone, isPrimary: true }] } },
+      include: { contacts: true },
+    });
+    for (const [type, offset, entryStatus] of entries) {
+      await prisma.calendarEntry.create({
+        data: { companyId: c.id, contactId: c.contacts[0].id, ownerId: owner.id, type, date: dayAt(offset), status: entryStatus ?? "PLANNED", completedAt: entryStatus === "DONE" ? dayAt(offset) : null },
+      });
+    }
+    return c;
+  };
+  await prisma.company.deleteMany({ where: { name: { startsWith: "[SMOKE]" } } });
+  const cases = [
+    { name: "[SMOKE] téléphone", status: "TO_CONTACT", phone: "01 02 03 04 05", entries: [], expect: "TO_CALL" },
+    { name: "[SMOKE] sans téléphone", status: "TO_CONTACT", phone: "  ", entries: [], expect: "TO_CONTACT" },
+    { name: "[SMOKE] contacté, relance dans 2 jours", status: "TO_CALL", phone: "01 02 03 04 05", entries: [["CALL", -1, "DONE"], ["EMAIL", 2]], expect: "ON_HOLD" },
+    { name: "[SMOKE] jamais contacté, appel dans 3 jours", status: "TO_CALL", phone: "01 02 03 04 05", entries: [["CALL", 3]], expect: "TO_CALL" },
+    { name: "[SMOKE] relance due aujourd'hui", status: "ON_HOLD", phone: "01 02 03 04 05", entries: [["EMAIL", -2, "DONE"], ["LINKEDIN", 0]], expect: "TO_CALL" },
+    { name: "[SMOKE] relance en retard", status: "TO_CALL", phone: "01 02 03 04 05", entries: [["EMAIL", -3, "DONE"], ["EMAIL", -1]], expect: "TO_CALL" },
+    { name: "[SMOKE] déjà signé", status: "WON", phone: "01 02 03 04 05", entries: [["CALL", -3, "DONE"], ["CALL", 4]], expect: "WON" },
+  ];
+  for (const t of cases) {
+    const c = await mkCompany(t.name, t.status, t.phone, t.entries);
+    await page(`/companies/${c.id}`, admin);
+    const now = (await prisma.company.findUniqueOrThrow({ where: { id: c.id } })).status;
+    if (now === t.expect) ok(`${t.name} → ${now}`);
+    else fail(`${t.name} : ${now} au lieu de ${t.expect}`);
+  }
+  await prisma.company.deleteMany({ where: { name: { startsWith: "[SMOKE]" } } });
+
   console.log("Profil restreint");
   await page("/", restricted, ["Tableau de bord"]);
   await page("/prospecter", restricted, ["Prospecter"]);
+  await page(`/companies/${company.id}`, restricted, ["Pertinence", "CMS"]);
   const g = await get("/gestion", restricted);
   if (g.status === 307 || g.status === 303 || g.html.includes("NEXT_REDIRECT") || !g.html.includes("Management")) ok("/gestion inaccessible au profil restreint");
   else fail("/gestion accessible au profil restreint");

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { addDays, endOfDay, format, isSameDay, startOfDay, subDays } from "date-fns";
 import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
+import { PROSPECTING_STATUSES, syncProspectingStatuses } from "@/lib/statusSync";
 import { deleteCalendarEntry, generateDailyQueue, markNoResponse, updateCalendarEntryStatus } from "@/app/actions";
 import { googleCalendarUrl } from "@/lib/gcal";
 import { SessionCalendarLink } from "@/components/SessionCalendarLink";
@@ -46,6 +47,7 @@ export default async function TodayPage({
   }>;
 }) {
   const { who: whoParam, volet: voletParam, date: dateParam, generated, emailAdded, linkedinAdded, callAdded } = await searchParams;
+  await syncProspectingStatuses();
   const now = new Date();
   const parsedDay = dateParam ? new Date(`${dateParam}T00:00`) : now;
   const viewDay = Number.isNaN(parsedDay.getTime()) ? now : parsedDay;
@@ -149,7 +151,7 @@ export default async function TodayPage({
     user
       ? prisma.company.count({
           where: {
-            status: "TO_CONTACT",
+            status: { in: PROSPECTING_STATUSES },
             assignedToId: user.uid,
             calendarEntries: { none: { type: "EMAIL", status: { not: "CANCELLED" } } },
             interactions: { none: { type: "EMAIL" } },
@@ -159,7 +161,7 @@ export default async function TodayPage({
     user
       ? prisma.company.count({
           where: {
-            status: "TO_CONTACT",
+            status: { in: PROSPECTING_STATUSES },
             assignedToId: user.uid,
             calendarEntries: { none: { type: "LINKEDIN", status: { not: "CANCELLED" } } },
           },

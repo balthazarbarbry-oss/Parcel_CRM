@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { format } from "date-fns";
 import { prisma } from "@/lib/prisma";
+import { syncProspectingStatuses } from "@/lib/statusSync";
 import { deleteView, importCompaniesCsv, quickAddFromLinkedin, saveView, splitToContact } from "@/app/actions";
 import { CompaniesTable, type Column } from "@/components/CompaniesTable";
 import { ConfirmButton } from "@/components/ConfirmButton";
@@ -8,7 +9,7 @@ import { KanbanBoard } from "@/components/KanbanBoard";
 import { RelevanceFilterSelect } from "@/components/RelevanceFilterSelect";
 import { CompanySearchBar } from "@/components/CompanySearchBar";
 import { RememberCompaniesUrl } from "@/components/CompaniesListMemory";
-import { calendarEntryTypeLabels, companyRelevanceOrder, hasTime, pipelineStatusLabels, pipelineStatusOrder, pipelineStatusSolid } from "@/lib/labels";
+import { calendarEntryTypeLabels, companyRelevanceOrder, hasTime, FILTER_ACTIVE, pipelineStatusChip, pipelineStatusLabels, pipelineStatusOrder } from "@/lib/labels";
 import type { CompanyRelevance, Prisma } from "@/generated/prisma";
 import {
   FILTER_KEYS,
@@ -23,6 +24,10 @@ import {
 export const dynamic = "force-dynamic";
 
 const input = "border border-black/15 rounded-md px-3 py-2 text-sm bg-white";
+/** Liste déroulante de filtre : vert foncé quand le filtre est activé. */
+const filterInput = (active: boolean) =>
+  active ? `border rounded-md px-3 py-2 text-sm font-medium ${FILTER_ACTIVE}` : input;
+const OPTION = "bg-white text-slate-900 font-normal";
 const DEFAULT_SORT: SortKey = "relevance";
 const DEFAULT_DIR: Record<SortKey, "asc" | "desc"> = {
   relevance: "asc",
@@ -36,6 +41,7 @@ export default async function CompaniesPage({
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
   const sp = await searchParams;
+  await syncProspectingStatuses();
   const view: "liste" | "pipeline" = sp.view === "pipeline" ? "pipeline" : "liste";
   const filters = pickFilters(sp);
   const sortKey: SortKey = sp.sort && sp.sort in SORTS ? (sp.sort as SortKey) : DEFAULT_SORT;
@@ -313,7 +319,7 @@ export default async function CompaniesPage({
           { name: "dir", value: dir !== DEFAULT_DIR[sortKey] ? dir : undefined },
           { name: "view", value: view === "pipeline" ? "pipeline" : undefined },
         ]}
-        inputClassName={`${input} w-full`}
+        inputClassName={`${input} w-full ${filters.q ? "border-emerald-800 ring-1 ring-emerald-800" : ""}`}
       />
 
       <div className="flex gap-4 items-start">
@@ -332,14 +338,13 @@ export default async function CompaniesPage({
                 Tous
               </Link>
               {pipelineStatusOrder.map((s) => {
-                const solid = pipelineStatusSolid[s];
                 const active = filters.status === s;
                 return (
                   <Link
                     key={s}
                     href={statusHref(s)}
                     className={`rounded-full px-2.5 py-1 text-xs font-semibold border transition-colors ${
-                      active ? `${solid.bg} ${solid.text} border-transparent shadow-sm` : "border-black/15 text-slate-600 hover:bg-slate-50"
+                      active ? `${FILTER_ACTIVE} shadow-sm` : pipelineStatusChip[s]
                     }`}
                   >
                     {pipelineStatusLabels[s]}
@@ -356,40 +361,40 @@ export default async function CompaniesPage({
             {sortKey !== DEFAULT_SORT && <input type="hidden" name="sort" value={sortKey} />}
             {dir !== DEFAULT_DIR[sortKey] && <input type="hidden" name="dir" value={dir} />}
             {view === "pipeline" && <input type="hidden" name="view" value="pipeline" />}
-            <select name="sector" defaultValue={filters.sector ?? ""} className={input}>
-              <option value="">Tous les secteurs</option>
+            <select name="sector" defaultValue={filters.sector ?? ""} className={filterInput(!!filters.sector)}>
+              <option className={OPTION} value="">Tous les secteurs</option>
               {sectors.map((s) => (
-                <option key={s.sector} value={s.sector ?? ""}>{s.sector} ({s._count})</option>
+                <option key={s.sector} value={s.sector ?? ""} className={OPTION}>{s.sector} ({s._count})</option>
               ))}
             </select>
             {allTags.length > 0 && (
-              <select name="tag" defaultValue={filters.tag ?? ""} className={input}>
-                <option value="">Tous les tags</option>
+              <select name="tag" defaultValue={filters.tag ?? ""} className={filterInput(!!filters.tag)}>
+                <option className={OPTION} value="">Tous les tags</option>
                 {allTags.map((t) => (
-                  <option key={t} value={t}>{t}</option>
+                  <option key={t} value={t} className={OPTION}>{t}</option>
                 ))}
               </select>
             )}
-            <select name="phonePrefix" defaultValue={filters.phonePrefix ?? ""} className={input}>
-              <option value="">Premier numéro : tous</option>
-              <option value="01">01 — Île-de-France</option>
-              <option value="02">02 — Nord-Ouest</option>
-              <option value="03">03 — Nord-Est</option>
-              <option value="04">04 — Sud-Est</option>
-              <option value="05">05 — Sud-Ouest</option>
-              <option value="06">06 — Mobile</option>
-              <option value="07">07 — Mobile</option>
-              <option value="08">08 — Numéros spéciaux</option>
-              <option value="09">09 — Fixe VoIP</option>
+            <select name="phonePrefix" defaultValue={filters.phonePrefix ?? ""} className={filterInput(!!filters.phonePrefix)}>
+              <option className={OPTION} value="">Premier numéro : tous</option>
+              <option className={OPTION} value="01">01 — Île-de-France</option>
+              <option className={OPTION} value="02">02 — Nord-Ouest</option>
+              <option className={OPTION} value="03">03 — Nord-Est</option>
+              <option className={OPTION} value="04">04 — Sud-Est</option>
+              <option className={OPTION} value="05">05 — Sud-Ouest</option>
+              <option className={OPTION} value="06">06 — Mobile</option>
+              <option className={OPTION} value="07">07 — Mobile</option>
+              <option className={OPTION} value="08">08 — Numéros spéciaux</option>
+              <option className={OPTION} value="09">09 — Fixe VoIP</option>
             </select>
             <Tri name="email" label="Email" value={filters.email} />
             <Tri name="dirigeant" label="Dirigeant" value={filters.dirigeant} />
             {users.length > 0 && (
-              <select name="assignedTo" defaultValue={filters.assignedTo ?? ""} className={input}>
-                <option value="">Assigné : tous</option>
-                <option value="unassigned">Non assigné</option>
+              <select name="assignedTo" defaultValue={filters.assignedTo ?? ""} className={filterInput(!!filters.assignedTo)}>
+                <option className={OPTION} value="">Assigné : tous</option>
+                <option className={OPTION} value="unassigned">Non assigné</option>
                 {users.map((u) => (
-                  <option key={u.id} value={u.id}>{u.displayName}</option>
+                  <option className={OPTION} key={u.id} value={u.id}>{u.displayName}</option>
                 ))}
               </select>
             )}
@@ -523,10 +528,10 @@ export default async function CompaniesPage({
 
 function Tri({ name, label, value }: { name: string; label: string; value?: string }) {
   return (
-    <select name={name} defaultValue={value ?? ""} className={input} aria-label={label}>
-      <option value="">{label} : tous</option>
-      <option value="yes">Avec {label.toLowerCase()}</option>
-      <option value="no">Sans {label.toLowerCase()}</option>
+    <select name={name} defaultValue={value ?? ""} className={filterInput(!!value)} aria-label={label}>
+      <option className={OPTION} value="">{label} : tous</option>
+      <option value="yes" className={OPTION}>Avec {label.toLowerCase()}</option>
+      <option value="no" className={OPTION}>Sans {label.toLowerCase()}</option>
     </select>
   );
 }

@@ -62,6 +62,22 @@ export const pipelineStatusColors: Record<PipelineStatus, string> = {
   LOST: "bg-red-50 text-red-700 border-red-300",
 };
 
+/** Pastille claire de chaque statut (filtres) : mêmes teintes que les pastilles vives, en version discrète. */
+export const pipelineStatusChip: Record<PipelineStatus, string> = {
+  TO_CONTACT: "bg-red-50 text-red-700 border-red-200 hover:bg-red-100",
+  TO_CALL: "bg-violet-50 text-violet-700 border-violet-200 hover:bg-violet-100",
+  DEMO_SCHEDULED: "bg-blue-50 text-blue-800 border-blue-200 hover:bg-blue-100",
+  PROPOSAL_TO_SEND: "bg-sky-50 text-sky-700 border-sky-200 hover:bg-sky-100",
+  NEGOTIATION_CALL: "bg-yellow-50 text-yellow-800 border-yellow-300 hover:bg-yellow-100",
+  WON: "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100",
+  DEPLOYMENT: "bg-teal-50 text-teal-700 border-teal-200 hover:bg-teal-100",
+  ON_HOLD: "bg-orange-50 text-orange-700 border-orange-200 hover:bg-orange-100",
+  LOST: "bg-slate-100 text-slate-600 border-slate-300 hover:bg-slate-200",
+};
+
+/** Un filtre activé est toujours en vert foncé, pour voir d'un coup d'œil ce qui restreint la liste. */
+export const FILTER_ACTIVE = "bg-emerald-800 text-white border-emerald-800 hover:bg-emerald-900";
+
 export const interactionTypeLabels: Record<InteractionType, string> = {
   NOTE: "Note",
   CALL: "Appel",

@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransiti
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
 import {
+  addProspectContact,
   createContact,
   fillProspectQueue,
   logExpressAction,
@@ -29,13 +30,12 @@ import { Kbd } from "@/components/Kbd";
 import { intlNumber, isMobileNumber, phonesOf } from "@/lib/contactPlan";
 import { LinkedText } from "@/components/LinkedText";
 import { OutcomeForm, OutcomeGrid } from "@/components/OutcomePicker";
+import { RelevanceSelect } from "@/components/RelevanceSelect";
+import { CmsSelect } from "@/components/CmsSelect";
 import { fillTemplate, fillTemplateNodes, templateVarsFrom } from "@/lib/templateVars";
 import { gmailComposeUrl } from "@/lib/gmailCompose";
 import {
-  companyCmsColors,
   companyCmsLabels,
-  companyRelevanceColors,
-  companyRelevanceLabels,
   interactionTypeLabels,
   pipelineStatusLabels,
   pipelineStatusSolid,
@@ -171,6 +171,7 @@ export function Cockpit({
   const [copied, setCopied] = useState<string | null>(null);
   const [expressPending, setExpressPending] = useState<{ kind: ExpressKind; label: string } | null>(null);
   const [editingContact, setEditingContact] = useState(false);
+  const [addingContact, setAddingContact] = useState(false);
   const [fillCount, setFillCount] = useState(channel === "CALL" ? 15 : 20);
   const [startedAt] = useState(() => Date.now());
   const [now, setNow] = useState(() => Date.now());
@@ -419,6 +420,21 @@ export function Cockpit({
     });
   }
 
+  function addContact(form: FormData) {
+    if (!current) return;
+    const { id, company } = current;
+    startTransition(async () => {
+      try {
+        const created = await addProspectContact(id, form);
+        setAddingContact(false);
+        setToast({ ok: true, text: `${company.name} — ${created.name} ajouté${form.get("target") === "on" ? " et ciblé pour cette tâche" : ""}` });
+        router.refresh();
+      } catch (e) {
+        setToast({ ok: false, text: e instanceof Error ? e.message : "Échec de l'ajout du contact" });
+      }
+    });
+  }
+
   function switchContact(contactId: string, name: string) {
     if (!current) return;
     const id = current.id;
@@ -452,6 +468,7 @@ export function Cockpit({
         setActive(null);
         setExpressPending(null);
         setEditingContact(false);
+        setAddingContact(false);
         (document.activeElement as HTMLElement | null)?.blur();
         return;
       }
@@ -483,6 +500,7 @@ export function Cockpit({
         w: () => launch("WHATSAPP"),
         g: () => setActive(demoDef),
         e: () => setEditingContact(true),
+        a: () => setAddingContact(true),
         s: skip,
         d: postpone,
         n: () => document.getElementById("cockpit-note")?.focus(),
@@ -684,17 +702,9 @@ export function Cockpit({
                 <span className={`${pill} ${pipelineStatusSolid[current.company.status].bg} ${pipelineStatusSolid[current.company.status].text}`}>
                   {pipelineStatusLabels[current.company.status]}
                 </span>
-                {current.company.relevance && (
-                  <span className={`${pill} ${companyRelevanceColors[current.company.relevance].bg} ${companyRelevanceColors[current.company.relevance].text}`}>
-                    Pertinence : {companyRelevanceLabels[current.company.relevance]}
-                  </span>
-                )}
+                <RelevanceSelect key={`rel-${current.company.id}`} companyId={current.company.id} relevance={current.company.relevance} compact />
                 {current.company.sector && <span className={`${pill} bg-blue-50 text-blue-900`}>{current.company.sector}</span>}
-                {current.company.cms && (
-                  <span className={`${pill} ${companyCmsColors[current.company.cms].bg} ${companyCmsColors[current.company.cms].text}`}>
-                    {companyCmsLabels[current.company.cms]}
-                  </span>
-                )}
+                <CmsSelect key={`cms-${current.company.id}`} companyId={current.company.id} cms={current.company.cms} compact />
                 {current.company.score != null && <span className={`${pill} bg-slate-100 text-slate-700`}>Score {current.company.score}</span>}
               </div>
 
@@ -749,10 +759,50 @@ export function Cockpit({
                       ) : (
                         <p className="text-sm text-amber-700 font-medium">Aucun contact enregistré.</p>
                       )}
-                      <button type="button" onClick={() => setEditingContact(true)} className="shrink-0 text-sm text-blue-800 hover:underline">
-                        {current.contact ? "Modifier" : "Ajouter"} <Kbd>E</Kbd>
-                      </button>
+                      <div className="shrink-0 flex items-center gap-3">
+                        <button type="button" onClick={() => setEditingContact(true)} className="text-sm text-blue-800 hover:underline">
+                          {current.contact ? "Modifier" : "Ajouter"} <Kbd>E</Kbd>
+                        </button>
+                        {current.contact && (
+                          <button type="button" onClick={() => setAddingContact(true)} className="text-sm text-blue-800 hover:underline">
+                            + Autre contact <Kbd>A</Kbd>
+                          </button>
+                        )}
+                      </div>
                     </div>
+
+                    {addingContact && (
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          addContact(new FormData(e.currentTarget));
+                        }}
+                        className="grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-lg border-2 border-blue-200 bg-blue-50 p-3"
+                      >
+                        <p className="sm:col-span-2 font-semibold text-blue-950">Ajouter un contact à {current.company.name}</p>
+                        <input name="name" required autoFocus placeholder="Nom du contact" className={field} />
+                        <input name="role" placeholder="Fonction" className={field} />
+                        <input name="phone" placeholder="Téléphone" className={field} />
+                        <input name="phone2" placeholder="2e téléphone (mobile…)" className={field} />
+                        <input name="email" type="email" placeholder="Email" className={field} />
+                        <input name="email2" type="email" placeholder="2e email" className={field} />
+                        <input name="linkedin" placeholder="Profil LinkedIn (https://…)" className={`${field} sm:col-span-2`} />
+                        <label className="sm:col-span-2 flex items-center gap-2 text-sm">
+                          <input type="checkbox" name="isDecisionMaker" />
+                          Décideur (un « pas intéressé » de sa part passe l&apos;entreprise en Perdu)
+                        </label>
+                        <label className="sm:col-span-2 flex items-center gap-2 text-sm">
+                          <input type="checkbox" name="target" />
+                          Cibler ce contact pour la tâche en cours
+                        </label>
+                        <div className="sm:col-span-2 flex items-center gap-3">
+                          <button className="rounded-md bg-blue-950 text-white text-sm font-semibold px-4 py-2 hover:bg-blue-900">Ajouter le contact</button>
+                          <button type="button" onClick={() => setAddingContact(false)} className="text-sm text-slate-600 hover:underline">
+                            Annuler <span className="opacity-60">Échap</span>
+                          </button>
+                        </div>
+                      </form>
+                    )}
 
                     <div className="flex flex-col gap-1">
                       {phone ? (
@@ -838,7 +888,7 @@ export function Cockpit({
                               onClick={() => confirmExpress("LINKEDIN_INVITE")}
                               className="rounded-md bg-amber-600 text-white font-semibold px-3 py-1.5 hover:bg-amber-700"
                             >
-                              Demande de connexion (message à J+2) {linkedinRequestStep && <Kbd dark>↵</Kbd>}
+                              Demande envoyée, à contacter quand acceptée (J+2) {linkedinRequestStep && <Kbd dark>↵</Kbd>}
                             </button>
                             <button
                               type="button"

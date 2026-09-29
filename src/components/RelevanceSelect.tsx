@@ -8,9 +8,11 @@ import type { CompanyRelevance } from "@/generated/prisma";
 export function RelevanceSelect({
   companyId,
   relevance,
+  compact = false,
 }: {
   companyId: string;
   relevance: CompanyRelevance | null;
+  compact?: boolean;
 }) {
   const [isPending, startTransition] = useTransition();
   const colors = relevance ? companyRelevanceColors[relevance] : { bg: "bg-slate-100", text: "text-slate-500" };
@@ -26,7 +28,7 @@ export function RelevanceSelect({
         });
       }}
       title="Pertinence de Parcel pour cette entreprise"
-      className={`rounded-full px-4 py-1.5 text-sm font-semibold border-none disabled:opacity-60 cursor-pointer ${colors.bg} ${colors.text}`}
+      className={`rounded-full ${compact ? "px-2.5 py-1 text-xs" : "px-4 py-1.5 text-sm"} font-semibold border-none disabled:opacity-60 cursor-pointer ${colors.bg} ${colors.text}`}
     >
       <option value="" className="bg-white text-slate-900">Pertinence : non évaluée</option>
       {companyRelevanceOrder.map((r) => (

@@ -8,10 +8,12 @@ import { OUTCOMES, type Channel, type OutcomeDef, type UndoToken } from "@/lib/o
 import { Kbd } from "@/components/Kbd";
 
 const TONE: Record<OutcomeDef["tone"], string> = {
-  positive: "border-emerald-300 text-emerald-900 hover:bg-emerald-50",
-  neutral: "border-slate-300 text-slate-900 hover:bg-slate-50",
-  warning: "border-amber-300 text-slate-900 hover:bg-amber-50",
-  negative: "border-red-300 text-red-800 hover:bg-red-50",
+  positive: "border-emerald-400 bg-emerald-50 text-emerald-900 hover:bg-emerald-100",
+  neutral: "border-slate-300 bg-white text-slate-900 hover:bg-slate-50",
+  info: "border-blue-400 bg-blue-50 text-blue-900 hover:bg-blue-100",
+  waiting: "border-slate-300 bg-slate-100 text-slate-700 hover:bg-slate-200",
+  warning: "border-amber-300 bg-amber-50 text-slate-900 hover:bg-amber-100",
+  negative: "border-red-300 bg-red-50 text-red-800 hover:bg-red-100",
 };
 const field = "rounded-md border border-black/15 bg-white px-3 py-2 text-sm";
 
@@ -36,7 +38,7 @@ export function OutcomeGrid({
           key={o.key}
           type="button"
           onClick={() => onChoose(o)}
-          className={`flex items-center justify-between gap-3 rounded-lg border-2 bg-white px-3.5 py-2.5 text-left transition-colors ${TONE[o.tone]} ${
+          className={`flex items-center justify-between gap-3 rounded-lg border-2 px-3.5 py-2.5 text-left transition-colors ${TONE[o.tone]} ${
             active?.key === o.key ? "ring-2 ring-offset-1 ring-blue-500" : ""
           }`}
         >

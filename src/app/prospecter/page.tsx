@@ -1,5 +1,6 @@
 import { endOfDay, startOfDay } from "date-fns";
 import { prisma } from "@/lib/prisma";
+import { syncProspectingStatuses } from "@/lib/statusSync";
 import { currentUser } from "@/lib/currentUser";
 import { getGoogleAccount, isGoogleConfigured } from "@/lib/google";
 import { CHANNEL_ENTRY_TYPES, isChannel, type Channel } from "@/lib/outcomes";
@@ -25,6 +26,7 @@ export default async function ProspecterPage({
   searchParams: Promise<{ canal?: string; who?: string }>;
 }) {
   const sp = await searchParams;
+  await syncProspectingStatuses();
   const channel: Channel = isChannel(sp.canal) ? sp.canal : "CALL";
   const user = await currentUser();
   const restricted = user?.role === "RESTRICTED";

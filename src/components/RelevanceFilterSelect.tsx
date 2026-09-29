@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { companyRelevanceLabels, companyRelevanceOrder, companyRelevanceColors } from "@/lib/labels";
+import { companyRelevanceLabels, companyRelevanceOrder, FILTER_ACTIVE } from "@/lib/labels";
 import type { CompanyRelevance } from "@/generated/prisma";
 
 export function RelevanceFilterSelect({
@@ -12,18 +12,17 @@ export function RelevanceFilterSelect({
   current: CompanyRelevance | "";
 }) {
   const router = useRouter();
-  const colors = current ? companyRelevanceColors[current] : { bg: "bg-white", text: "text-slate-700" };
 
   return (
     <select
       value={current}
       onChange={(e) => router.push(hrefs[e.target.value] ?? hrefs[""])}
       title="Filtrer par pertinence Parcel"
-      className={`rounded-full border border-black/15 px-4 py-2 text-sm font-semibold cursor-pointer transition-colors ${colors.bg} ${colors.text}`}
+      className={`rounded-full border px-4 py-2 text-sm font-semibold cursor-pointer transition-colors ${current ? FILTER_ACTIVE : "border-black/15 bg-white text-slate-700"}`}
     >
-      <option value="">Pertinence Parcel : toutes</option>
+      <option value="" className="bg-white text-slate-900">Pertinence Parcel : toutes</option>
       {companyRelevanceOrder.map((r) => (
-        <option key={r} value={r}>Pertinence : {companyRelevanceLabels[r]}</option>
+        <option key={r} value={r} className="bg-white text-slate-900">Pertinence : {companyRelevanceLabels[r]}</option>
       ))}
     </select>
   );

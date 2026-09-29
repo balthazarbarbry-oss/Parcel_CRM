@@ -20,7 +20,8 @@ export type OutcomeInput = "demo" | "callback" | "reason";
 export type OutcomeDef = {
   key: OutcomeKey;
   label: string;
-  tone: "positive" | "neutral" | "warning" | "negative";
+  /** Couleur du bouton : vert = réponse positive, bleu = message envoyé, gris = en attente, orange = à recontacter, rouge = refus. */
+  tone: "positive" | "neutral" | "info" | "waiting" | "warning" | "negative";
   input?: OutcomeInput;
   /** Ce que l'automatisation fera, affiché sous le bouton. */
   hint: string;
@@ -43,12 +44,12 @@ export const OUTCOMES: Record<Channel, OutcomeDef[]> = {
     { key: "BOUNCED", label: "Adresse invalide / mail rejeté", tone: "negative", hint: "2e email ou contact suivant" },
   ],
   LINKEDIN: [
-    { key: "INVITE_SENT", label: "Demande de connexion envoyée", tone: "neutral", hint: "Message à envoyer à J+2" },
-    { key: "SENT", label: "Message envoyé", tone: "neutral", hint: "Relance J+3, J+7" },
+    { key: "INVITE_SENT", label: "À contacter quand demande acceptée", tone: "warning", hint: "Demande envoyée : message à J+2" },
+    { key: "SENT", label: "Message envoyé", tone: "info", hint: "Relance J+3, J+7" },
+    { key: "PENDING_ACCEPT", label: "En attente d'acceptation", tone: "waiting", hint: "Pas encore acceptée : on revérifie à J+2" },
     { key: "INTERESTED", label: "Répondu, intéressé", tone: "positive", input: "demo", hint: "Démo planifiée" },
     { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Perdu (contact arrêté si non décideur)" },
     { key: "NOT_FOUND", label: "Profil introuvable", tone: "negative", hint: "Contact suivant sur LinkedIn" },
-    { key: "PENDING_ACCEPT", label: "À contacter quand demande acceptée", tone: "warning", hint: "Tâche reportée à J+2" },
   ],
 };
 

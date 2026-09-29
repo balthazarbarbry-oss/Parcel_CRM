@@ -2,6 +2,7 @@ import Link from "next/link";
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
+import { syncProspectingStatuses } from "@/lib/statusSync";
 import { goalsWithProgress } from "@/lib/goals";
 import { GoalBars } from "@/components/GoalBars";
 import { VoletBadge } from "@/components/VoletBadge";
@@ -22,7 +23,8 @@ import type { GoalRow } from "@/components/GoalBars";
 
 export const dynamic = "force-dynamic";
 
-const mainSteps = pipelineStatusOrder.slice(0, 6);
+/** Frise du parcours de prospection : « En attente » et « Perdu » n'y figurent pas, seulement dans la liste des entreprises. */
+const mainSteps = pipelineStatusOrder.filter((s) => s !== "ON_HOLD" && s !== "LOST" && s !== "DEPLOYMENT");
 
 const circleColors: Partial<Record<PipelineStatus, string>> = {
   TO_CONTACT: "bg-red-100 border-red-300 text-red-700",
@@ -117,6 +119,7 @@ export default async function Home() {
     return <RestrictedDashboard userId={user.uid} now={now} />;
   }
 
+  await syncProspectingStatuses();
   const [companies, upcomingEntries, weekly, freeObjectives] = await Promise.all([
     prisma.company.findMany({ select: { status: true, assignedToId: true } }),
     prisma.calendarEntry.findMany({

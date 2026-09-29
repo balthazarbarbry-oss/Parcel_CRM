@@ -27,6 +27,7 @@ import { FOLLOW_UP_DELAYS } from "@/lib/followUps";
 import { hashPassword } from "@/lib/auth";
 import { domainOf, normalizeName } from "@/lib/dedupe";
 import { SEQUENCE_CHANNELS, eligibleFor, maxActiveContacts, pickForChannel, sortContacts } from "@/lib/contactPlan";
+import { PROSPECTING_STATUSES, syncProspectingStatuses } from "@/lib/statusSync";
 import type {
   Prisma,
   GoalPeriod,
@@ -105,6 +106,12 @@ function refreshAll() {
   revalidatePath("/", "layout");
 }
 
+/** Recalcule les statuts de prospection (À appeler / En attente) touchés par l'action, puis rafraîchit les pages. */
+async function settle(companyId?: string) {
+  await syncProspectingStatuses({ companyId, force: true });
+  refreshAll();
+}
+
 // ---------- Entreprises ----------
 
 export async function createCompany(formData: FormData) {
@@ -179,7 +186,7 @@ export async function deleteCompany(companyId: string) {
 export async function updateCompanyStatus(companyId: string, status: PipelineStatus) {
   if (!STATUSES.includes(status)) throw new Error("Statut invalide");
   await setStatus(companyId, status);
-  refreshAll();
+  await settle();
 }
 
 const COMPANY_RELEVANCES: CompanyRelevance[] = ["EXTREMELY", "VERY", "MEDIUM", "LOW"];
@@ -284,7 +291,7 @@ export async function logProspectionAction(companyId: string, formData: FormData
   }
   await prisma.company.update({ where: { id: companyId }, data: { assignedToId } });
 
-  refreshAll();
+  await settle();
 }
 
 // ---------- Contacts ----------
@@ -308,7 +315,48 @@ export async function createContact(companyId: string, formData: FormData) {
       companyId,
     },
   });
-  refreshAll();
+  await settle(companyId);
+}
+
+/**
+ * Ajoute un contact à l'entreprise depuis la prospection (une personne trouvée au téléphone, sur LinkedIn…).
+ * Avec « cibler », la tâche en cours lui est transférée ; sinon il entre dans la séquence dès qu'une place se libère
+ * (tout de suite, avec un décalage, pour les entreprises très pertinentes).
+ */
+export async function addProspectContact(entryId: string, formData: FormData) {
+  const entry = await prisma.calendarEntry.findUnique({ where: { id: entryId } });
+  if (!entry) throw new Error("Tâche introuvable");
+  const name = String(formData.get("name") ?? "").trim();
+  if (!name) throw new Error("Le nom du contact est obligatoire");
+  const me = await currentUser();
+
+  const existing = await prisma.contact.count({ where: { companyId: entry.companyId } });
+  const contact = await prisma.contact.create({
+    data: {
+      name,
+      email: emptyToNull(formData.get("email")),
+      email2: emptyToNull(formData.get("email2")),
+      phone: emptyToNull(formData.get("phone")),
+      phone2: emptyToNull(formData.get("phone2")),
+      linkedin: emptyToNull(formData.get("linkedin")),
+      role: emptyToNull(formData.get("role")),
+      isDecisionMaker: formData.get("isDecisionMaker") === "on",
+      isPrimary: existing === 0,
+      companyId: entry.companyId,
+    },
+  });
+
+  if (formData.get("target") === "on" && entry.status === "PLANNED") {
+    await prisma.calendarEntry.update({ where: { id: entryId }, data: { contactId: contact.id } });
+  } else {
+    // Séquence déjà entamée : le nouveau contact peut la rejoindre. Sinon elle démarrera au premier résultat enregistré.
+    const started = await prisma.calendarEntry.count({ where: { companyId: entry.companyId, status: "DONE", type: { in: PROSPECTING_TYPES } } });
+    if (started > 0) {
+      await advanceSequence(entry.companyId, { ownerId: entry.ownerId ?? me?.uid ?? null, volet: entry.volet, authorName: me?.displayName });
+    }
+  }
+  await settle(entry.companyId);
+  return { id: contact.id, name: contact.name };
 }
 
 export async function setPrimaryContact(contactId: string) {
@@ -338,7 +386,7 @@ export async function updateContact(contactId: string, formData: FormData) {
       isDecisionMaker: formData.has("decisionField") ? formData.get("isDecisionMaker") === "on" : undefined,
     },
   });
-  refreshAll();
+  await settle();
 }
 
 /** Remet un contact arrêté dans la séquence : ses canaux sont réactivés et le moteur peut le relancer. */
@@ -346,7 +394,7 @@ export async function resumeContact(contactId: string) {
   const contact = await prisma.contact.update({ where: { id: contactId }, data: { stoppedChannels: [] }, select: { companyId: true } });
   const company = await prisma.company.findUnique({ where: { id: contact.companyId }, select: { assignedToId: true } });
   await advanceSequence(contact.companyId, { ownerId: company?.assignedToId ?? (await currentUser())?.uid ?? null, volet: "SALES" });
-  refreshAll();
+  await settle(contact.companyId);
 }
 
 /** Cible une autre personne de l'entreprise pour une tâche de prospection (depuis le cockpit). */
@@ -366,7 +414,7 @@ export async function deleteContact(contactId: string) {
     const next = await prisma.contact.findFirst({ where: { companyId: contact.companyId }, orderBy: { createdAt: "asc" } });
     if (next) await prisma.contact.update({ where: { id: next.id }, data: { isPrimary: true } });
   }
-  refreshAll();
+  await settle();
 }
 
 // ---------- Notes & interactions ----------
@@ -490,7 +538,7 @@ export async function createCalendarEntry(formData: FormData) {
     },
   });
   if (hasTime(type)) await pushEntry(created.id);
-  refreshAll();
+  await settle();
 }
 
 /** Crée une invitation Google Meet (événement + visio) et l'envoie directement au prospect si son email est connu. */
@@ -537,7 +585,7 @@ export async function planWeek(formData: FormData) {
   });
 
   await prisma.calendarEntry.createMany({ data });
-  refreshAll();
+  await settle();
 }
 
 export async function updateCalendarEntryStatus(
@@ -553,7 +601,7 @@ export async function updateCalendarEntryStatus(
     },
   });
   if (status === "CANCELLED") await removeEvent(entry.ownerId, entry.googleEventId, entry.id);
-  refreshAll();
+  await settle();
 }
 
 /** Marque une tâche mail/LinkedIn/cold call comme faite sans réponse, et planifie automatiquement la relance suivante. */
@@ -584,7 +632,7 @@ export async function markNoResponse(entryId: string) {
     });
   }
   await advanceSequence(entry.companyId, { ownerId: entry.ownerId, volet: entry.volet, authorName: (await currentUser())?.displayName });
-  refreshAll();
+  await settle();
 }
 
 const CALL_OUTCOMES = ["NO_ANSWER", "ANSWERED", "NOT_INTERESTED"] as const;
@@ -679,7 +727,7 @@ export async function completeCallOutcome(entryId: string, outcome: string, form
     outcome as CallOutcome,
     formData
   );
-  refreshAll();
+  await settle();
 }
 
 /** Résultat d'un appel lancé à la volée (bouton « Appeler » de la fiche client) : clôture la tâche planifiée
@@ -715,14 +763,14 @@ export async function logCallOutcome(companyId: string, contactId: string | null
   }
 
   await applyCallOutcome({ companyId, contactId: effectiveContactId, ownerId, volet, followUpNumber }, outcome as CallOutcome, formData);
-  refreshAll();
+  await settle();
 }
 
 export async function deleteCalendarEntry(entryId: string) {
   const entry = await prisma.calendarEntry.findUnique({ where: { id: entryId } });
   await prisma.calendarEntry.delete({ where: { id: entryId } });
   if (entry?.googleEventId) await removeEvent(entry.ownerId, entry.googleEventId);
-  refreshAll();
+  await settle();
 }
 
 export async function moveEntries(ids: string[], dayKey: string) {
@@ -735,7 +783,7 @@ export async function moveEntries(ids: string[], dayKey: string) {
     await prisma.calendarEntry.update({ where: { id: e.id }, data: { date: next } });
     if (hasTime(e.type)) await pushEntry(e.id);
   }
-  refreshAll();
+  await settle();
   return { moved: entries.length };
 }
 
@@ -769,7 +817,8 @@ function dayAt(offsetDays: number, hour = 9) {
   return d;
 }
 
-const SEQUENCE_STATUSES: PipelineStatus[] = ["TO_CONTACT", "TO_CALL"];
+// « En attente » en fait partie : une entreprise qui vient de se réveiller doit pouvoir poursuivre sa séquence.
+const SEQUENCE_STATUSES: PipelineStatus[] = ["TO_CONTACT", "TO_CALL", "ON_HOLD"];
 const PENDING_ACCEPT_LIMIT = 3;
 
 /**
@@ -884,7 +933,9 @@ async function trackStatus(ctx: CockpitContext, status: PipelineStatus) {
 }
 
 async function promoteFromToContact(ctx: CockpitContext, summary: string[]) {
-  if (ctx.entry.company.status === "TO_CONTACT" && (await trackStatus(ctx, "TO_CALL"))) summary.push("statut « À appeler »");
+  // Seules les entreprises qu'on peut appeler passent en « À appeler » ; les autres restent « À contacter ».
+  const callable = ctx.contacts.some((c) => c.phone || c.phone2);
+  if (ctx.entry.company.status === "TO_CONTACT" && callable && (await trackStatus(ctx, "TO_CALL"))) summary.push("statut « À appeler »");
 }
 
 async function completeEntry(ctx: CockpitContext, entryId: string) {
@@ -1162,7 +1213,7 @@ export async function recordProspectOutcome(entryId: string, outcome: string, fo
       await continueSequence(ctx, summary);
   }
 
-  refreshAll();
+  await settle(entry.companyId);
   return { summary: `${def.label} : ${summary.join(", ")}`, undo: ctx.undo, meetLink };
 }
 
@@ -1270,7 +1321,7 @@ export async function logExpressAction(entryId: string, kind: string, formData: 
       throw new Error("Action inconnue");
   }
 
-  refreshAll();
+  await settle(ctx.entry.companyId);
   return { summary: `${label} : ${summary.join(", ")}`, undo: ctx.undo, meetLink };
 }
 
@@ -1307,7 +1358,7 @@ export async function undoProspectAction(token: UndoToken) {
       },
     });
   }
-  refreshAll();
+  await settle(companyId);
 }
 
 /** Reporte une tâche du cockpit au lendemain (même heure). */
@@ -1319,7 +1370,7 @@ const QUEUE_CRITERIA: Record<Channel, (userId: string) => { type: CalendarEntryT
   EMAIL: (userId) => ({
     type: "EMAIL",
     where: {
-      status: "TO_CONTACT",
+      status: { in: PROSPECTING_STATUSES },
       assignedToId: userId,
       calendarEntries: { none: { type: "EMAIL", status: { not: "CANCELLED" } } },
       interactions: { none: { type: "EMAIL" } },
@@ -1328,7 +1379,7 @@ const QUEUE_CRITERIA: Record<Channel, (userId: string) => { type: CalendarEntryT
   LINKEDIN: (userId) => ({
     type: "LINKEDIN",
     where: {
-      status: "TO_CONTACT",
+      status: { in: PROSPECTING_STATUSES },
       assignedToId: userId,
       calendarEntries: { none: { type: "LINKEDIN", status: { not: "CANCELLED" } } },
     },
@@ -1488,7 +1539,7 @@ export async function importCompaniesCsv(formData: FormData) {
     if (normName.length >= 3) nameSet.add(normName);
   }
 
-  refreshAll();
+  await settle();
   redirect(`/companies?imported=${imported}&skipped=${skipped}`);
 }
 
@@ -1824,7 +1875,7 @@ export async function bulkUpdateStatus(target: BulkTarget, status: PipelineStatu
     await prisma.statusChange.createMany({ data: todo.map((companyId) => ({ companyId, status })) });
     changed += todo.length;
   }
-  refreshAll();
+  await settle();
   return { changed };
 }
 
@@ -1856,7 +1907,7 @@ export async function bulkPlanTasks(
     return { companyId, date, type: options.type };
   });
   for (const part of chunk(data)) await prisma.calendarEntry.createMany({ data: part });
-  refreshAll();
+  await settle();
   return { created: data.length, days: days.length };
 }
 
@@ -1913,7 +1964,7 @@ export async function splitToContact(formData: FormData) {
     }
   }
 
-  refreshAll();
+  await settle();
 }
 
 // ---------- Vues enregistrées ----------
@@ -1987,5 +2038,5 @@ export async function mergeCompanies(formData: FormData) {
   if (contacts.length && !contacts.some((c) => c.isPrimary)) {
     await prisma.contact.update({ where: { id: contacts[0].id }, data: { isPrimary: true } });
   }
-  refreshAll();
+  await settle();
 }

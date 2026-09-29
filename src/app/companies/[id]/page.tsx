@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
+import { syncProspectingStatuses } from "@/lib/statusSync";
 import {
   createCalendarEntry,
   createContact,
@@ -61,6 +62,7 @@ export default async function CompanyDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
+  await syncProspectingStatuses({ companyId: id });
 
   const [company, templates, linkedinTemplates, callTemplates, users, user] = await Promise.all([
     prisma.company.findUnique({
