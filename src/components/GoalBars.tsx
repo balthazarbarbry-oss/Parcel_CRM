@@ -2,6 +2,14 @@ import { metricLabel } from "@/lib/goals";
 
 export type GoalRow = { id: string; metric: string; target: number; value: number };
 
+/** Rouge sous 50%, orange de 50 à 80%, vert clair jusqu'à juste avant 100%, vert foncé à 100%. */
+function barColor(pct: number) {
+  if (pct >= 100) return "bg-emerald-700";
+  if (pct >= 80) return "bg-emerald-400";
+  if (pct >= 50) return "bg-orange-400";
+  return "bg-red-500";
+}
+
 export function GoalBars({ goals, children }: { goals: GoalRow[]; children?: (goal: GoalRow) => React.ReactNode }) {
   return (
     <ul className="flex flex-col gap-4">
@@ -20,10 +28,7 @@ export function GoalBars({ goals, children }: { goals: GoalRow[]; children?: (go
               </span>
             </div>
             <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
-              <div
-                className={`h-full rounded-full transition-all ${done ? "bg-emerald-500" : "bg-blue-900"}`}
-                style={{ width: `${pct}%` }}
-              />
+              <div className={`h-full rounded-full transition-all ${barColor(pct)}`} style={{ width: `${pct}%` }} />
             </div>
           </li>
         );

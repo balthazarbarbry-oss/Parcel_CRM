@@ -242,10 +242,21 @@ model Goal {
 }
 
 model ProductObjective {
-  id          String   @id @default(cuid())
+  id          String       @id @default(cuid())
   name        String
   description String?
-  createdAt   DateTime @default(now())
+  volet       Volet        @default(TECH)
+  priority    TaskPriority @default(NORMAL)
+  dueDate     DateTime?
+  done        Boolean      @default(false)
+  createdAt   DateTime     @default(now())
+}
+
+model CrmSuggestion {
+  id         String   @id @default(cuid())
+  content    String
+  authorName String?
+  createdAt  DateTime @default(now())
 }
 
 model ProductTask {

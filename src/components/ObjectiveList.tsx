@@ -1,9 +1,19 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { createProductTask, deleteProductObjective } from "@/app/actions";
+import { format } from "date-fns";
+import { createProductTask, deleteProductObjective, toggleProductObjectiveDone } from "@/app/actions";
+import { taskPriorityColors, taskPriorityLabels } from "@/lib/labels";
+import type { TaskPriority } from "@/generated/prisma";
 
-type Objective = { id: string; name: string; description: string | null };
+type Objective = {
+  id: string;
+  name: string;
+  description: string | null;
+  priority: TaskPriority;
+  dueDate: string | null;
+  done: boolean;
+};
 type UserOption = { id: string; displayName: string };
 
 export function ObjectiveList({ objectives, users }: { objectives: Objective[]; users: UserOption[] }) {
@@ -16,38 +26,57 @@ export function ObjectiveList({ objectives, users }: { objectives: Objective[]; 
         <table className="w-full text-sm">
           <thead className="bg-slate-50 text-slate-500 text-left">
             <tr>
+              <th className="px-3 py-2 font-medium w-10" />
               <th className="px-3 py-2 font-medium">Nom</th>
               <th className="px-3 py-2 font-medium">Descriptif</th>
+              <th className="px-3 py-2 font-medium">Priorité</th>
+              <th className="px-3 py-2 font-medium">Échéance</th>
               <th className="px-3 py-2 w-10" />
               <th className="px-3 py-2 w-10" />
             </tr>
           </thead>
           <tbody className="divide-y divide-black/10">
-            {objectives.map((o) => (
-              <tr key={o.id}>
-                <td className="px-3 py-2 font-medium align-top">{o.name}</td>
-                <td className="px-3 py-2 text-slate-600 align-top">{o.description ?? "—"}</td>
-                <td className="px-3 py-2 align-top">
-                  <button
-                    type="button"
-                    onClick={() => setConverting(o)}
-                    title="Transformer en tâche"
-                    aria-label="Transformer en tâche"
-                    className="h-7 w-7 rounded-md bg-blue-950 text-white flex items-center justify-center hover:bg-blue-900"
-                  >
-                    →
-                  </button>
-                </td>
-                <td className="px-3 py-2 align-top">
-                  <form action={deleteProductObjective.bind(null, o.id)}>
-                    <button className="text-red-600 text-xs hover:underline">Suppr.</button>
-                  </form>
-                </td>
-              </tr>
-            ))}
+            {objectives.map((o) => {
+              const pColors = taskPriorityColors[o.priority];
+              return (
+                <tr key={o.id}>
+                  <td className="px-3 py-2 align-top">
+                    <input
+                      type="checkbox"
+                      checked={o.done}
+                      onChange={(e) => startTransition(() => toggleProductObjectiveDone(o.id, e.target.checked))}
+                    />
+                  </td>
+                  <td className={`px-3 py-2 font-medium align-top ${o.done ? "line-through text-slate-400" : ""}`}>{o.name}</td>
+                  <td className="px-3 py-2 text-slate-600 align-top">{o.description ?? "—"}</td>
+                  <td className="px-3 py-2 align-top">
+                    <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${pColors.bg} ${pColors.text}`}>
+                      {taskPriorityLabels[o.priority]}
+                    </span>
+                  </td>
+                  <td className="px-3 py-2 align-top text-slate-600">{o.dueDate ? format(new Date(o.dueDate), "dd/MM/yy") : "—"}</td>
+                  <td className="px-3 py-2 align-top">
+                    <button
+                      type="button"
+                      onClick={() => setConverting(o)}
+                      title="Transformer en tâche"
+                      aria-label="Transformer en tâche"
+                      className="h-7 w-7 rounded-md bg-blue-950 text-white flex items-center justify-center hover:bg-blue-900"
+                    >
+                      →
+                    </button>
+                  </td>
+                  <td className="px-3 py-2 align-top">
+                    <form action={deleteProductObjective.bind(null, o.id)}>
+                      <button className="text-red-600 text-xs hover:underline">Suppr.</button>
+                    </form>
+                  </td>
+                </tr>
+              );
+            })}
             {objectives.length === 0 && (
               <tr>
-                <td colSpan={4} className="px-3 py-4 text-slate-500 text-center">Aucun objectif.</td>
+                <td colSpan={7} className="px-3 py-4 text-slate-500 text-center">Aucun objectif.</td>
               </tr>
             )}
           </tbody>

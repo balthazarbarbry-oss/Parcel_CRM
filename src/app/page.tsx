@@ -6,7 +6,7 @@ import { goalsWithProgress } from "@/lib/goals";
 import { GoalBars } from "@/components/GoalBars";
 import { VoletBadge } from "@/components/VoletBadge";
 import { currentUser } from "@/lib/currentUser";
-import { completeAssignedTask } from "@/app/actions";
+import { completeAssignedTask, createCrmSuggestion } from "@/app/actions";
 import {
   pipelineStatusLabels,
   pipelineStatusOrder,
@@ -14,12 +14,15 @@ import {
   hasTime,
   voletOrder,
   voletColors,
+  taskPriorityLabels,
+  taskPriorityColors,
 } from "@/lib/labels";
-import type { PipelineStatus } from "@/generated/prisma";
+import type { PipelineStatus, Volet, TaskPriority } from "@/generated/prisma";
+import type { GoalRow } from "@/components/GoalBars";
 
 export const dynamic = "force-dynamic";
 
-const mainSteps = pipelineStatusOrder.slice(0, 7);
+const mainSteps = pipelineStatusOrder.slice(0, 6);
 
 const circleColors: Partial<Record<PipelineStatus, string>> = {
   TO_CONTACT: "bg-red-100 border-red-300 text-red-700",
@@ -35,6 +38,54 @@ const leftTiles: { status: PipelineStatus; label: string; className: string }[] 
   { status: "TO_CALL", label: "À appeler", className: "bg-violet-500 text-white hover:bg-violet-600" },
   { status: "PROPOSAL_TO_SEND", label: "Proposition", className: "bg-sky-400 text-white hover:bg-sky-500" },
 ];
+
+type FreeObjective = { id: string; name: string; priority: TaskPriority; dueDate: Date | null; done: boolean };
+
+function ObjectivesPanel({ volet, goals, freeObjectives }: { volet: Volet; goals: GoalRow[]; freeObjectives: FreeObjective[] }) {
+  if (volet === "SALES") {
+    return goals.length === 0 ? (
+      <p className="text-xs text-slate-500">
+        Aucun objectif.{" "}
+        <Link href="/gestion#objectifs" className="underline">Ajoute-en un</Link>.
+      </p>
+    ) : (
+      <GoalBars goals={goals} />
+    );
+  }
+  return freeObjectives.length === 0 ? (
+    <p className="text-xs text-slate-500">
+      Aucun objectif.{" "}
+      <Link href={`/gestion?gv=${volet}#objectifs`} className="underline">Ajoute-en un</Link>.
+    </p>
+  ) : (
+    <ul className="flex flex-col gap-2">
+      {freeObjectives.map((o) => (
+        <li key={o.id} className="text-sm flex items-center gap-1.5 flex-wrap">
+          <span className={o.done ? "line-through text-slate-400" : "font-medium"}>{o.name}</span>
+          <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${taskPriorityColors[o.priority].bg} ${taskPriorityColors[o.priority].text}`}>
+            {taskPriorityLabels[o.priority]}
+          </span>
+          {o.dueDate && <span className="text-xs text-slate-500">📅 {format(o.dueDate, "dd/MM")}</span>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function SuggestionBox() {
+  return (
+    <section className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-3">
+      <h2 className="font-medium">Améliorations CRM</h2>
+      <p className="text-xs text-slate-500">
+        Une idée, un bug, une amélioration à proposer ? Note-la ici, elle part directement à Balthazar.
+      </p>
+      <form action={createCrmSuggestion} className="flex flex-col gap-2">
+        <textarea name="content" rows={2} required placeholder="Ton idée…" className="rounded-md border border-black/15 px-3 py-2 text-sm" />
+        <button className="self-start rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900">Envoyer</button>
+      </form>
+    </section>
+  );
+}
 
 function Tile({
   href,
@@ -66,7 +117,7 @@ export default async function Home() {
     return <RestrictedDashboard userId={user.uid} now={now} />;
   }
 
-  const [companies, upcomingEntries, weekly] = await Promise.all([
+  const [companies, upcomingEntries, weekly, freeObjectives] = await Promise.all([
     prisma.company.findMany({ select: { status: true, assignedToId: true } }),
     prisma.calendarEntry.findMany({
       where: { status: "PLANNED", date: { gte: startOfToday() } },
@@ -75,6 +126,7 @@ export default async function Home() {
       include: { company: true, contact: true },
     }),
     goalsWithProgress("WEEK", now),
+    prisma.productObjective.findMany({ where: { volet: { in: ["TECH", "ADMIN"] } }, orderBy: { createdAt: "desc" } }),
   ]);
 
   const count = (s: PipelineStatus) => companies.filter((c) => c.status === s).length;
@@ -114,10 +166,10 @@ export default async function Home() {
             <ol className="flex items-start min-w-[760px]">
               {mainSteps.map((status, i) => (
                 <li key={status} className="flex-1 flex flex-col items-center relative">
-                  {i > 0 && <span className="absolute top-7 right-1/2 w-full h-0.5 bg-blue-200" />}
+                  {i > 0 && <span className="absolute top-7 right-1/2 w-full h-px bg-black/40" />}
                   <Link
                     href={hrefFor(status)}
-                    className="flex flex-col items-center gap-2 group"
+                    className="relative z-10 flex flex-col items-center gap-2 group"
                   >
                     <span
                       className={`h-14 w-14 rounded-full flex items-center justify-center text-lg font-semibold border-2 transition-colors ${
@@ -156,22 +208,14 @@ export default async function Home() {
             return (
               <div key={v} className={`rounded-md border p-4 ${voletColors[v].border}`}>
                 <VoletBadge volet={v} className="mb-3" />
-                {goals.length === 0 ? (
-                  <p className="text-xs text-slate-500">
-                    Aucun objectif.{" "}
-                    <Link href="/gestion#objectifs" className="underline">
-                      Ajoute-en un
-                    </Link>
-                    .
-                  </p>
-                ) : (
-                  <GoalBars goals={goals} />
-                )}
+                <ObjectivesPanel volet={v} goals={goals} freeObjectives={freeObjectives.filter((o) => o.volet === v)} />
               </div>
             );
           })}
         </div>
       </section>
+
+      <SuggestionBox />
 
       <section className="rounded-lg border border-black/10 bg-white">
         <div className="px-5 py-4 border-b border-black/10 flex items-center justify-between">
@@ -233,7 +277,7 @@ function startOfToday() {
 }
 
 async function RestrictedDashboard({ userId, now }: { userId: string; now: Date }) {
-  const [entries, tasks, weekly] = await Promise.all([
+  const [entries, tasks, weekly, freeObjectives] = await Promise.all([
     prisma.calendarEntry.findMany({
       where: { status: "PLANNED", ownerId: userId, date: { gte: startOfToday() } },
       orderBy: { date: "asc" },
@@ -245,6 +289,7 @@ async function RestrictedDashboard({ userId, now }: { userId: string; now: Date 
       orderBy: { createdAt: "asc" },
     }),
     goalsWithProgress("WEEK", now),
+    prisma.productObjective.findMany({ where: { volet: { in: ["TECH", "ADMIN"] } }, orderBy: { createdAt: "desc" } }),
   ]);
 
   return (
@@ -318,16 +363,14 @@ async function RestrictedDashboard({ userId, now }: { userId: string; now: Date 
             return (
               <div key={v} className={`rounded-md border p-4 ${voletColors[v].border}`}>
                 <VoletBadge volet={v} className="mb-3" />
-                {goals.length === 0 ? (
-                  <p className="text-xs text-slate-500">Aucun objectif.</p>
-                ) : (
-                  <GoalBars goals={goals} />
-                )}
+                <ObjectivesPanel volet={v} goals={goals} freeObjectives={freeObjectives.filter((o) => o.volet === v)} />
               </div>
             );
           })}
         </div>
       </section>
+
+      <SuggestionBox />
     </div>
   );
 }

@@ -23,8 +23,17 @@ export default async function ProduitsPage() {
       },
     }),
     prisma.user.findMany({ orderBy: { createdAt: "asc" } }),
-    prisma.productObjective.findMany({ orderBy: { createdAt: "desc" } }),
+    prisma.productObjective.findMany({ where: { volet: "TECH" }, orderBy: { createdAt: "desc" } }),
   ]);
+
+  const objectiveRows = objectives.map((o) => ({
+    id: o.id,
+    name: o.name,
+    description: o.description,
+    priority: o.priority,
+    dueDate: o.dueDate ? o.dueDate.toISOString() : null,
+    done: o.done,
+  }));
 
   const boardTasks = tasks.map((t) => ({
     id: t.id,
@@ -66,10 +75,17 @@ export default async function ProduitsPage() {
 
       <section className="flex flex-col gap-3">
         <h2 className="text-lg font-semibold tracking-tight">Objectifs</h2>
-        <ObjectiveList objectives={objectives} users={users.map((u) => ({ id: u.id, displayName: u.displayName }))} />
+        <ObjectiveList objectives={objectiveRows} users={users.map((u) => ({ id: u.id, displayName: u.displayName }))} />
         <form action={createProductObjective} className="rounded-lg border border-black/10 bg-white p-4 flex flex-wrap gap-2 items-end">
+          <input type="hidden" name="volet" value="TECH" />
           <input name="name" required placeholder="Nom de l'objectif" className={`${input} flex-1 min-w-[200px]`} />
           <input name="description" placeholder="Descriptif (optionnel)" className={`${input} flex-1 min-w-[220px]`} />
+          <select name="priority" defaultValue="NORMAL" className={input}>
+            {taskPriorityOrder.map((p) => (
+              <option key={p} value={p}>{taskPriorityLabels[p]}</option>
+            ))}
+          </select>
+          <input type="date" name="dueDate" className={input} />
           <button className="rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900">Ajouter</button>
         </form>
       </section>

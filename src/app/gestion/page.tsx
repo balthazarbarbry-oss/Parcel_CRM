@@ -13,11 +13,15 @@ import {
   createUser,
   createAssignedTask,
   deleteAssignedTask,
+  createProductObjective,
+  toggleProductObjectiveDone,
+  deleteProductObjective,
+  deleteCrmSuggestion,
 } from "@/app/actions";
 import { currentUser } from "@/lib/currentUser";
 import { goalsWithProgress, metricOptions } from "@/lib/goals";
 import { GoalBars } from "@/components/GoalBars";
-import { voletOrder, voletLabels, voletColors } from "@/lib/labels";
+import { voletOrder, voletLabels, voletColors, taskPriorityOrder, taskPriorityLabels, taskPriorityColors } from "@/lib/labels";
 import type { TemplateChannel, Volet } from "@/generated/prisma";
 
 export const dynamic = "force-dynamic";
@@ -53,13 +57,16 @@ export default async function GestionPage({
   const templateVolet: Volet = isVolet(sp.tv) ? sp.tv : "SALES";
   const activeChannel = channels.find((c) => c.key === sp.tc) ?? channels[0];
 
-  const [{ start, end, goals }, templates, templateCounts, users, assignedTasks] = await Promise.all([
+  const [{ start, end, goals }, templates, templateCounts, users, assignedTasks, freeObjectives, suggestions] = await Promise.all([
     goalsWithProgress(period, goalAnchor, goalVolet),
     prisma.emailTemplate.findMany({ where: { channel: activeChannel.key, volet: templateVolet }, orderBy: { createdAt: "desc" } }),
     prisma.emailTemplate.groupBy({ by: ["channel", "volet"], _count: true }),
     prisma.user.findMany({ orderBy: { createdAt: "asc" } }),
     prisma.assignedTask.findMany({ where: { done: false }, orderBy: { createdAt: "asc" } }),
+    prisma.productObjective.findMany({ where: { volet: goalVolet }, orderBy: { createdAt: "desc" } }),
+    prisma.crmSuggestion.findMany({ orderBy: { createdAt: "desc" } }),
   ]);
+  const isBalthazar = me.name === "balthazar";
 
   const restrictedUsers = users.filter((u) => u.role === "RESTRICTED");
 
@@ -168,42 +175,135 @@ export default async function GestionPage({
           <span className="text-slate-600 capitalize ml-2">{periodLabel}</span>
         </div>
 
-        <div className={`rounded-lg border p-4 ${voletColors[goalVolet].bg} ${voletColors[goalVolet].border}`}>
-          {goals.length === 0 ? (
-            <p className="text-sm text-slate-600">
-              Aucun objectif {isMonth ? "mensuel" : "hebdomadaire"} pour {voletLabels[goalVolet]}.
-            </p>
-          ) : (
-            <GoalBars goals={goals}>
-              {(g) => (
-                <form action={deleteGoal.bind(null, g.id)}>
-                  <button className="text-xs text-red-600 hover:underline">Suppr.</button>
-                </form>
+        {goalVolet === "SALES" ? (
+          <>
+            <div className={`rounded-lg border p-4 ${voletColors[goalVolet].bg} ${voletColors[goalVolet].border}`}>
+              {goals.length === 0 ? (
+                <p className="text-sm text-slate-600">
+                  Aucun objectif {isMonth ? "mensuel" : "hebdomadaire"} pour {voletLabels[goalVolet]}.
+                </p>
+              ) : (
+                <GoalBars goals={goals}>
+                  {(g) => (
+                    <form action={deleteGoal.bind(null, g.id)}>
+                      <button className="text-xs text-red-600 hover:underline">Suppr.</button>
+                    </form>
+                  )}
+                </GoalBars>
               )}
-            </GoalBars>
-          )}
-        </div>
+            </div>
 
-        <form action={createGoal} className="rounded-lg border border-black/10 p-4 flex flex-wrap gap-2 items-end">
-          <input type="hidden" name="period" value={period} />
-          <input type="hidden" name="volet" value={goalVolet} />
-          <label className="flex flex-col gap-1 text-xs flex-1 min-w-[220px]">
-            <span className="font-medium text-slate-700">
-              Objectif {isMonth ? "du mois" : "de la semaine"} ({voletLabels[goalVolet]})
-            </span>
-            <select name="metric" className={input}>
-              {metricOptions().map((m) => (
-                <option key={m.value} value={m.value}>{m.label}</option>
-              ))}
-            </select>
-          </label>
-          <label className="flex flex-col gap-1 text-xs">
-            <span className="font-medium text-slate-700">Cible</span>
-            <input type="number" name="target" min={1} defaultValue={10} required className={`${input} w-24`} />
-          </label>
-          <button className="rounded-md bg-blue-950 text-white text-sm px-4 py-2 h-[38px] hover:bg-blue-900">Ajouter</button>
-        </form>
+            <form action={createGoal} className="rounded-lg border border-black/10 p-4 flex flex-wrap gap-2 items-end">
+              <input type="hidden" name="period" value={period} />
+              <input type="hidden" name="volet" value={goalVolet} />
+              <label className="flex flex-col gap-1 text-xs flex-1 min-w-[220px]">
+                <span className="font-medium text-slate-700">
+                  Objectif {isMonth ? "du mois" : "de la semaine"} ({voletLabels[goalVolet]})
+                </span>
+                <select name="metric" className={input}>
+                  {metricOptions().map((m) => (
+                    <option key={m.value} value={m.value}>{m.label}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 text-xs">
+                <span className="font-medium text-slate-700">Cible</span>
+                <input type="number" name="target" min={1} defaultValue={10} required className={`${input} w-24`} />
+              </label>
+              <button className="rounded-md bg-blue-950 text-white text-sm px-4 py-2 h-[38px] hover:bg-blue-900">Ajouter</button>
+            </form>
+          </>
+        ) : (
+          <>
+            <div className={`rounded-lg border p-4 ${voletColors[goalVolet].bg} ${voletColors[goalVolet].border}`}>
+              {freeObjectives.length === 0 ? (
+                <p className="text-sm text-slate-600">Aucun objectif pour {voletLabels[goalVolet]}.</p>
+              ) : (
+                <ul className="flex flex-col gap-2">
+                  {freeObjectives.map((o) => {
+                    const pColors = taskPriorityColors[o.priority];
+                    return (
+                      <li key={o.id} className="rounded-md border border-black/10 bg-white p-3 flex items-start justify-between gap-3">
+                        <div className="flex flex-col gap-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className={`font-medium ${o.done ? "line-through text-slate-400" : ""}`}>{o.name}</span>
+                            <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${pColors.bg} ${pColors.text}`}>
+                              {taskPriorityLabels[o.priority]}
+                            </span>
+                            {o.dueDate && (
+                              <span className="text-xs text-slate-500">📅 {format(o.dueDate, "dd/MM/yy")}</span>
+                            )}
+                          </div>
+                          {o.description && <p className="text-sm text-slate-600">{o.description}</p>}
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <form action={toggleProductObjectiveDone.bind(null, o.id, !o.done)}>
+                            <button className="text-xs text-emerald-700 hover:underline">{o.done ? "Réouvrir" : "Fait"}</button>
+                          </form>
+                          <form action={deleteProductObjective.bind(null, o.id)}>
+                            <button className="text-xs text-red-600 hover:underline">Suppr.</button>
+                          </form>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+
+            <form action={createProductObjective} className="rounded-lg border border-black/10 p-4 flex flex-wrap gap-2 items-end">
+              <input type="hidden" name="volet" value={goalVolet} />
+              <label className="flex flex-col gap-1 text-xs flex-1 min-w-[200px]">
+                <span className="font-medium text-slate-700">Nouvel objectif ({voletLabels[goalVolet]})</span>
+                <input name="name" required placeholder="Nom de l'objectif" className={input} />
+              </label>
+              <label className="flex flex-col gap-1 text-xs flex-1 min-w-[180px]">
+                <span className="font-medium text-slate-700">Détail (optionnel)</span>
+                <input name="description" placeholder="Détail" className={input} />
+              </label>
+              <label className="flex flex-col gap-1 text-xs">
+                <span className="font-medium text-slate-700">Priorité</span>
+                <select name="priority" defaultValue="NORMAL" className={input}>
+                  {taskPriorityOrder.map((p) => (
+                    <option key={p} value={p}>{taskPriorityLabels[p]}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 text-xs">
+                <span className="font-medium text-slate-700">Date de fin</span>
+                <input type="date" name="dueDate" className={input} />
+              </label>
+              <button className="rounded-md bg-blue-950 text-white text-sm px-4 py-2 h-[38px] hover:bg-blue-900">Ajouter</button>
+            </form>
+          </>
+        )}
       </section>
+
+      {/* ---------- Améliorations CRM (Balthazar uniquement) ---------- */}
+      {isBalthazar && (
+        <section className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-3">
+          <h2 className="font-medium text-lg">Améliorations CRM proposées</h2>
+          {suggestions.length === 0 ? (
+            <p className="text-sm text-slate-500">Rien pour l&apos;instant.</p>
+          ) : (
+            <ul className="flex flex-col gap-2">
+              {suggestions.map((s) => (
+                <li key={s.id} className="rounded-md border border-black/10 bg-slate-50 p-3 flex items-start justify-between gap-3 text-sm">
+                  <div>
+                    <p className="text-slate-800 whitespace-pre-wrap">{s.content}</p>
+                    <p className="text-xs text-slate-500 mt-1">
+                      {s.authorName ?? "Anonyme"} · {format(s.createdAt, "d MMM 'à' HH:mm", { locale: fr })}
+                    </p>
+                  </div>
+                  <form action={deleteCrmSuggestion.bind(null, s.id)}>
+                    <button className="text-red-600 text-xs hover:underline shrink-0">Suppr.</button>
+                  </form>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
 
       {/* ---------- Modèles ---------- */}
       <section id="modeles" className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-4">

@@ -42,6 +42,15 @@ function LinkedinIcon() {
 
 const buttonBase = "inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold text-white transition-colors shrink-0";
 
+function InfoField({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">{label}</span>
+      <div className="text-sm text-slate-800">{children}</div>
+    </div>
+  );
+}
+
 export function QuickLaunch({
   company,
   companyLinkedin,
@@ -98,7 +107,7 @@ export function QuickLaunch({
       </div>
 
       {open && (
-        <div className="rounded-lg border border-black/10 bg-white p-4 text-sm flex flex-col gap-3">
+        <div className="rounded-lg border border-black/10 bg-white p-4 text-sm flex flex-col gap-4">
           <CompanyInfo entry={company} />
 
           {list.length > 0 && (
@@ -117,24 +126,25 @@ export function QuickLaunch({
           )}
 
           {open === "EMAIL" && (
-            <div className="flex flex-col gap-1">
-              <p className="text-slate-600">
-                À :{" "}
+            <div className="flex flex-col gap-3">
+              <InfoField label="Destinataire">
                 {contact?.email ? (
-                  <a className="text-blue-800 hover:underline" href={`mailto:${contact.email}`}>{contact.email}</a>
+                  <a className="text-blue-800 font-medium hover:underline" href={`mailto:${contact.email}`}>
+                    {contact.name ? `${contact.name} — ` : ""}{contact.email}
+                  </a>
                 ) : (
-                  <span className="text-red-600">aucun email connu</span>
+                  <span className="text-red-600 font-medium">Aucun email connu</span>
                 )}
-              </p>
+              </InfoField>
               {template && (
                 <>
-                  <p className="text-slate-600">Objet : <span className="text-slate-800">{subject}</span></p>
-                  <p className="text-slate-700 whitespace-pre-wrap border-t border-black/10 pt-2 mt-1">{body}</p>
-                  <div className="flex items-center gap-3 mt-1 flex-wrap">
+                  <InfoField label="Objet">{subject}</InfoField>
+                  <div className="rounded-lg border border-black/10 bg-slate-50 p-3 text-slate-700 whitespace-pre-wrap">{body}</div>
+                  <div className="flex items-center gap-3 flex-wrap">
                     {contact?.email && (
                       <a
                         href={`mailto:${contact.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`}
-                        className="text-blue-800 hover:underline text-xs"
+                        className="text-blue-800 hover:underline text-sm"
                       >
                         Ouvrir dans mon client mail →
                       </a>
@@ -144,7 +154,7 @@ export function QuickLaunch({
                         href={gmailComposeUrl({ to: contact.email, subject, body, authuser: gmailAccountEmail })}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="text-xs rounded-md bg-blue-950 text-white px-3 py-1.5 hover:bg-blue-900"
+                        className="text-sm rounded-md bg-blue-950 text-white px-3 py-1.5 hover:bg-blue-900"
                       >
                         Ouvrir dans Gmail →
                       </a>
@@ -156,35 +166,41 @@ export function QuickLaunch({
           )}
 
           {open === "LINKEDIN" && (
-            <div className="flex flex-col gap-1">
-              <p className="text-slate-600">
-                Profil :{" "}
+            <div className="flex flex-col gap-3">
+              <InfoField label="Profil LinkedIn">
                 {companyLinkedin ? (
-                  <a className="text-blue-800 hover:underline" href={companyLinkedin} target="_blank" rel="noopener noreferrer">
+                  <a className="text-blue-800 font-medium hover:underline" href={companyLinkedin} target="_blank" rel="noopener noreferrer">
                     {companyLinkedin.replace(/^https?:\/\/(www\.)?/, "")}
                   </a>
                 ) : (
-                  <span className="text-red-600">non renseigné</span>
+                  <span className="text-red-600 font-medium">Non renseigné</span>
                 )}
-              </p>
-              {template && <p className="text-slate-700 whitespace-pre-wrap border-t border-black/10 pt-2 mt-1">{body}</p>}
+              </InfoField>
+              {template && <div className="rounded-lg border border-black/10 bg-slate-50 p-3 text-slate-700 whitespace-pre-wrap">{body}</div>}
             </div>
           )}
 
           {open === "CALL" && (
-            <div className="flex flex-col gap-1">
-              <p className="text-slate-600">
-                Numéro :{" "}
+            <div className="flex flex-col gap-3">
+              <InfoField label={contact?.name ? `Numéro — ${contact.name}` : "Numéro"}>
                 {contact?.phone ? (
-                  <a className="text-blue-800 hover:underline" href={`tel:${contact.phone.replace(/\s/g, "")}`}>{contact.phone}</a>
+                  <a
+                    href={`tel:${contact.phone.replace(/\s/g, "")}`}
+                    className="inline-flex items-center gap-2 rounded-lg bg-violet-600 text-white text-base font-bold px-4 py-2 hover:bg-violet-700 transition-colors"
+                  >
+                    ☎ {contact.phone}
+                  </a>
                 ) : (
-                  <span className="text-red-600">non renseigné</span>
+                  <span className="text-red-600 font-medium">Non renseigné</span>
                 )}
-              </p>
-              <div className="mt-1">
-                <GoogleMeetButton companyName={company.name} attendeeEmail={contact?.email} />
-              </div>
-              {template && <p className="text-slate-700 whitespace-pre-wrap border-t border-black/10 pt-2 mt-1">{body}</p>}
+              </InfoField>
+              <GoogleMeetButton companyName={company.name} attendeeEmail={contact?.email} />
+              {template && (
+                <div className="rounded-lg border-2 border-violet-200 bg-violet-50 p-3">
+                  <p className="text-[11px] font-bold text-violet-700 uppercase tracking-wide mb-1">Pitch</p>
+                  <p className="text-slate-800 whitespace-pre-wrap leading-relaxed">{body}</p>
+                </div>
+              )}
             </div>
           )}
         </div>

@@ -54,34 +54,36 @@ export async function NavBar() {
           <img src="/logo-white.png" alt="Logo" className="h-10 w-auto" />
           <span className="font-semibold tracking-tight text-2xl">CRM</span>
         </Link>
-        <nav className="flex gap-1.5 text-sm flex-wrap items-center justify-center">
+        <nav className="flex gap-2 text-sm flex-wrap items-center justify-center">
           {links.map((link) => (
             <Link
               key={link.href}
               href={link.href}
-              className="rounded-md bg-white text-blue-950 font-medium px-3 py-1.5 hover:bg-blue-50 transition-colors whitespace-nowrap"
+              className="rounded-md bg-white text-blue-950 font-medium px-4 py-2 hover:bg-blue-50 transition-colors whitespace-nowrap"
             >
               {link.label}
             </Link>
           ))}
-          <Link
-            href="/calendar"
-            title="Calendrier"
-            aria-label="Calendrier"
-            className="h-9 w-9 flex items-center justify-center rounded-md hover:bg-white/10 transition-colors"
-          >
-            <CalendarIcon />
-          </Link>
-          {isAdmin && (
+          <div className="flex items-center gap-1.5 ml-3">
             <Link
-              href="/gestion"
-              title="Gestion"
-              aria-label="Gestion"
+              href="/calendar"
+              title="Calendrier"
+              aria-label="Calendrier"
               className="h-9 w-9 flex items-center justify-center rounded-md hover:bg-white/10 transition-colors"
             >
-              <GearIcon />
+              <CalendarIcon />
             </Link>
-          )}
+            {isAdmin && (
+              <Link
+                href="/gestion"
+                title="Gestion"
+                aria-label="Gestion"
+                className="h-9 w-9 flex items-center justify-center rounded-md hover:bg-white/10 transition-colors"
+              >
+                <GearIcon />
+              </Link>
+            )}
+          </div>
         </nav>
         <div className="flex items-center gap-3 lg:justify-end">
           <Link

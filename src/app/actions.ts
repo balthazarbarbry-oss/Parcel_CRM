@@ -838,13 +838,39 @@ export async function createProductObjective(formData: FormData) {
   const name = String(formData.get("name") ?? "").trim();
   if (!name) throw new Error("Le nom est obligatoire");
   await prisma.productObjective.create({
-    data: { name, description: emptyToNull(formData.get("description")) },
+    data: {
+      name,
+      description: emptyToNull(formData.get("description")),
+      volet: parseVolet(formData.get("volet")),
+      priority: parsePriority(formData.get("priority")),
+      dueDate: parseDueDate(formData.get("dueDate")),
+    },
   });
+  refreshAll();
+}
+
+export async function toggleProductObjectiveDone(objectiveId: string, done: boolean) {
+  await prisma.productObjective.update({ where: { id: objectiveId }, data: { done } });
   refreshAll();
 }
 
 export async function deleteProductObjective(objectiveId: string) {
   await prisma.productObjective.delete({ where: { id: objectiveId } });
+  refreshAll();
+}
+
+// ---------- Suggestions d'amélioration du CRM ----------
+
+export async function createCrmSuggestion(formData: FormData) {
+  const content = String(formData.get("content") ?? "").trim();
+  if (!content) return;
+  const me = await currentUser();
+  await prisma.crmSuggestion.create({ data: { content, authorName: me?.displayName ?? null } });
+  refreshAll();
+}
+
+export async function deleteCrmSuggestion(suggestionId: string) {
+  await prisma.crmSuggestion.delete({ where: { id: suggestionId } });
   refreshAll();
 }
 
