@@ -65,23 +65,23 @@ export function CalendarBoard({ days, mode }: { days: BoardDay[]; mode: "week" |
             }}
             onDragLeave={() => setOver((o) => (o === day.key ? null : o))}
             onDrop={(e) => drop(day.key, e.dataTransfer.getData("text/plain"))}
-            className={`rounded-lg border p-2.5 flex flex-col gap-2 transition-colors ${month ? "min-h-[150px]" : "min-h-[260px] p-4 gap-2.5"} ${
+            className={`rounded-lg border-2 p-3 flex flex-col gap-2 transition-colors ${month ? "min-h-[190px]" : "min-h-[320px] p-4 gap-2.5"} ${
               over === day.key
                 ? "border-blue-500 bg-blue-100"
                 : day.isToday
                   ? "border-blue-950 bg-blue-50"
                   : day.inMonth
-                    ? "border-black/10 bg-white"
+                    ? "border-slate-300 bg-white"
                     : "border-black/5 bg-slate-50 opacity-60"
             }`}
           >
             <Link
               href={`/calendar?date=${day.key}`}
-              className="text-sm font-semibold text-slate-600 capitalize hover:text-slate-900"
+              className="font-bold text-slate-900 capitalize hover:text-blue-800"
               title="Voir la semaine"
             >
-              {month ? <span className="md:hidden">{day.weekday} </span> : <span className="text-xs font-medium text-slate-400 block">{day.weekday}</span>}
-              <span className={month ? "text-base" : "text-2xl"}>{day.dayNum}</span>
+              {month ? <span className="md:hidden text-sm text-slate-600">{day.weekday} </span> : <span className="text-sm font-semibold text-slate-600 block">{day.weekday}</span>}
+              <span className={month ? "text-xl" : "text-3xl"}>{day.dayNum}</span>
             </Link>
 
             {day.sessions.map((s) => {

@@ -79,13 +79,7 @@ export default async function PipelinePage({
   return (
     <div className="mx-[calc(50%-50vw)] px-6 flex flex-col gap-4">
       <div className="flex items-center justify-between flex-wrap gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Pipeline</h1>
-          <p className="text-sm text-slate-500">
-            Glisse une entreprise dans une colonne pour changer son statut. Les {PER_COLUMN} meilleurs scores de chaque
-            étape sont affichés.
-          </p>
-        </div>
+        <h1 className="text-2xl font-semibold tracking-tight">Pipeline</h1>
         <form action="/pipeline" className="flex items-center gap-2">
           {FILTER_KEYS.filter((k) => k !== "q").map((k) => filters[k] && <input key={k} type="hidden" name={k} value={filters[k]} />)}
           <input name="q" defaultValue={filters.q} placeholder="Rechercher (nom, SIREN, contact…)" className={`${input} w-72`} />

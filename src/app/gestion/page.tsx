@@ -142,9 +142,6 @@ export default async function GestionPage({
       {/* ---------- Modèles ---------- */}
       <section id="modeles" className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-4">
         <h2 className="font-medium text-lg">Modèles</h2>
-        <p className="text-xs text-slate-500">
-          Variables disponibles : <code>{"{{prenom}}"}</code>, <code>{"{{nom}}"}</code>, <code>{"{{entreprise}}"}</code>.
-        </p>
 
         <div className="flex gap-2 flex-wrap">
           {voletOrder.map((v) => (
@@ -222,10 +219,6 @@ export default async function GestionPage({
       {/* ---------- Répartition ---------- */}
       <section id="repartition" className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-4">
         <h2 className="font-medium text-lg">Répartition des utilisateurs</h2>
-        <p className="text-sm text-slate-500">
-          Assigne chaque personne à un volet (Sales, Tech, Admin). C&apos;est une indication d&apos;équipe par défaut,
-          indépendante du volet choisi sur chaque tâche individuelle.
-        </p>
         <ul className="flex flex-col gap-2">
           {users.map((u) => (
             <li key={u.id} className="flex items-center justify-between gap-3 rounded-md border border-black/10 px-4 py-2.5 text-sm flex-wrap">

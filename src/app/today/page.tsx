@@ -12,6 +12,10 @@ import { currentUser } from "@/lib/currentUser";
 import { DoneButton, NoResponseButton } from "@/components/StatusButtons";
 import { FollowUpBadge } from "@/components/FollowUpBadge";
 import { VoletDot } from "@/components/VoletBadge";
+import { ProductTaskBoard } from "@/components/ProductTaskBoard";
+import { AdminTaskBoard } from "@/components/AdminTaskBoard";
+import { isStorageConfigured } from "@/lib/supabaseStorage";
+import { adminTaskCategoryLabels, adminTaskCategoryOrder } from "@/lib/labels";
 import type { CalendarEntryType, Volet } from "@/generated/prisma";
 
 export const dynamic = "force-dynamic";
@@ -29,17 +33,89 @@ const otherTypes: CalendarEntryType[] = ["VISIT", "OTHER"];
 export default async function TodayPage({
   searchParams,
 }: {
-  searchParams: Promise<{ who?: string; volet?: string; date?: string; generated?: string; mailAdded?: string; callAdded?: string }>;
+  searchParams: Promise<{
+    who?: string;
+    volet?: string;
+    date?: string;
+    generated?: string;
+    emailAdded?: string;
+    linkedinAdded?: string;
+    callAdded?: string;
+  }>;
 }) {
-  const { who: whoParam, volet: voletParam, date: dateParam, generated, mailAdded, callAdded } = await searchParams;
+  const { who: whoParam, volet: voletParam, date: dateParam, generated, emailAdded, linkedinAdded, callAdded } = await searchParams;
   const now = new Date();
   const parsedDay = dateParam ? new Date(`${dateParam}T00:00`) : now;
   const viewDay = Number.isNaN(parsedDay.getTime()) ? now : parsedDay;
   const isToday = isSameDay(viewDay, now);
   const dayKey = format(viewDay, "yyyy-MM-dd");
-  const [user, users, allEntries, recentDone] = await Promise.all([
+  const who = whoParam ?? "me";
+  const volet = (voletOrder.includes(voletParam as Volet) ? voletParam : "all") as Volet | "all";
+
+  const [user, users] = await Promise.all([
     currentUser(),
     prisma.user.findMany({ orderBy: { createdAt: "asc" } }),
+  ]);
+  const userOptions = users.map((u) => ({ id: u.id, displayName: u.displayName }));
+
+  if (volet === "TECH") {
+    const productTasks = await prisma.productTask.findMany({
+      orderBy: { createdAt: "desc" },
+      include: { owner: { select: { displayName: true } }, attachments: { orderBy: { createdAt: "asc" } } },
+    });
+    return (
+      <TodayShell viewDay={viewDay} now={now} isToday={isToday} who={who} volet={volet} user={user}>
+        <ProductTaskBoard
+          tasks={productTasks.map((t) => ({
+            id: t.id,
+            title: t.title,
+            description: t.description,
+            status: t.status,
+            priority: t.priority,
+            ownerId: t.ownerId,
+            ownerName: t.owner?.displayName ?? null,
+            attachments: t.attachments.map((a) => ({ id: a.id, url: a.url, name: a.name, contentType: a.contentType })),
+          }))}
+          users={userOptions}
+          storageConfigured={isStorageConfigured()}
+        />
+      </TodayShell>
+    );
+  }
+
+  if (volet === "ADMIN") {
+    const adminTasks = await prisma.adminTask.findMany({
+      orderBy: { createdAt: "desc" },
+      include: { owner: { select: { displayName: true } } },
+    });
+    return (
+      <TodayShell viewDay={viewDay} now={now} isToday={isToday} who={who} volet={volet} user={user}>
+        {adminTaskCategoryOrder.map((category) => (
+          <section key={category} className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-4">
+            <h2 className="font-medium text-lg">{adminTaskCategoryLabels[category]}</h2>
+            <AdminTaskBoard
+              tasks={adminTasks
+                .filter((t) => t.category === category)
+                .map((t) => ({
+                  id: t.id,
+                  title: t.title,
+                  description: t.description,
+                  link: t.link,
+                  status: t.status,
+                  priority: t.priority,
+                  ownerId: t.ownerId,
+                  ownerName: t.owner?.displayName ?? null,
+                }))}
+              users={userOptions}
+              linkPlaceholder={category === "DOCS" ? "Lien vers le document (optionnel)" : "Lien (optionnel)"}
+            />
+          </section>
+        ))}
+      </TodayShell>
+    );
+  }
+
+  const [allEntries, recentDone] = await Promise.all([
     prisma.calendarEntry.findMany({
       where: { status: "PLANNED", date: { lte: endOfDay(viewDay) } },
       orderBy: [{ date: "asc" }, { createdAt: "asc" }],
@@ -53,14 +129,23 @@ export default async function TodayPage({
     }),
   ]);
 
-  const [mailBacklog, callBacklog] = await Promise.all([
+  const [emailBacklog, linkedinBacklog, callBacklog] = await Promise.all([
     user
       ? prisma.company.count({
           where: {
             status: "TO_CONTACT",
             assignedToId: user.uid,
-            calendarEntries: { none: { type: { in: ["EMAIL", "LINKEDIN"] }, status: { not: "CANCELLED" } } },
+            calendarEntries: { none: { type: "EMAIL", status: { not: "CANCELLED" } } },
             interactions: { none: { type: "EMAIL" } },
+          },
+        })
+      : 0,
+    user
+      ? prisma.company.count({
+          where: {
+            status: "TO_CONTACT",
+            assignedToId: user.uid,
+            calendarEntries: { none: { type: "LINKEDIN", status: { not: "CANCELLED" } } },
           },
         })
       : 0,
@@ -68,9 +153,6 @@ export default async function TodayPage({
       where: { status: "TO_CALL", calendarEntries: { none: { type: "CALL", status: { not: "CANCELLED" } } } },
     }),
   ]);
-
-  const who = whoParam ?? "me";
-  const volet = (voletOrder.includes(voletParam as Volet) ? voletParam : "all") as Volet | "all";
   const entries =
     (who === "all"
       ? allEntries
@@ -88,84 +170,31 @@ export default async function TodayPage({
   }));
 
   return (
-    <div className="flex flex-col gap-8">
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">
-            {isToday ? "À faire aujourd'hui" : "À faire"}
-          </h1>
-          <p className="text-2xl sm:text-3xl font-bold text-slate-800 capitalize mt-1">
-            {format(viewDay, "EEEE d MMMM yyyy", { locale: fr })}
-          </p>
-        </div>
-        <div className="flex items-center gap-2 text-sm flex-wrap">
-          <div className="inline-flex rounded-md border border-black/15 overflow-hidden">
-            <Link href={dayHref(subDays(viewDay, 1), who, volet)} className="px-3 py-1.5 hover:bg-slate-50" aria-label="Jour précédent">←</Link>
-            <Link
-              href={dayHref(now, who, volet)}
-              className={`px-3 py-1.5 capitalize ${isToday ? "bg-blue-950 text-white" : "hover:bg-slate-50"}`}
-            >
-              {isToday ? "Aujourd'hui" : format(viewDay, "d MMM", { locale: fr })}
-            </Link>
-            <Link href={dayHref(addDays(viewDay, 1), who, volet)} className="px-3 py-1.5 hover:bg-slate-50" aria-label="Jour suivant">→</Link>
-          </div>
-          <div className="inline-flex rounded-md border border-black/15 overflow-hidden">
-            {[
-              ...(user ? [{ key: "me", label: `${user.displayName} (moi)` }] : []),
-              { key: "all", label: "Tout le monde" },
-            ].map((t) => (
-              <Link
-                key={t.key}
-                href={dayHref(viewDay, t.key, volet)}
-                className={`px-3 py-1.5 ${who === t.key ? "bg-blue-950 text-white" : "hover:bg-slate-50"}`}
-              >
-                {t.label}
-              </Link>
-            ))}
-          </div>
-          <div className="inline-flex rounded-md border border-black/15 overflow-hidden">
-            <Link
-              href={dayHref(viewDay, who, "all")}
-              className={`px-3 py-1.5 ${volet === "all" ? "bg-blue-950 text-white" : "hover:bg-slate-50"}`}
-            >
-              Tous les volets
-            </Link>
-            {voletOrder.map((v) => (
-              <Link
-                key={v}
-                href={dayHref(viewDay, who, v)}
-                className={`px-3 py-1.5 ${volet === v ? "bg-blue-950 text-white" : "hover:bg-slate-50"}`}
-              >
-                {voletLabels[v]}
-              </Link>
-            ))}
-          </div>
-        </div>
-      </div>
+    <TodayShell viewDay={viewDay} now={now} isToday={isToday} who={who} volet={volet} user={user}>
 
       {generated === "1" && (
         <p className="text-sm text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md px-4 py-2">
-          Journée générée : {mailAdded ?? 0} entreprise(s) ajoutée(s) en mail/LinkedIn, {callAdded ?? 0} en cold call.
-          {(Number(mailAdded) === 0 && Number(callAdded) === 0) && " Rien à ajouter (backlog vide ou déjà en file)."}
+          Journée générée : {emailAdded ?? 0} entreprise(s) en mail, {linkedinAdded ?? 0} en LinkedIn, {callAdded ?? 0} en cold call.
+          {(Number(emailAdded) === 0 && Number(linkedinAdded) === 0 && Number(callAdded) === 0) && " Rien à ajouter (backlog vide ou déjà en file)."}
         </p>
       )}
 
       <section className="rounded-lg border border-black/10 bg-white p-5">
-        <h2 className="font-medium mb-1">Générer ma prospection du jour</h2>
-        <p className="text-sm text-slate-500 mb-3">
-          Choisit automatiquement, parmi les entreprises jamais contactées, les mieux scorées — sans reprendre celles déjà
-          mises en file un autre jour. Les mails/LinkedIn viennent de tes propres « À contacter » ; les cold calls viennent
-          du pool commun « À appeler ».
-        </p>
+        <h2 className="font-medium mb-3">Générer ma prospection du jour</h2>
         <p className="text-sm text-slate-600 mb-3">
-          Reste à mettre en file : <strong>{mailBacklog.toLocaleString("fr-FR")}</strong> à contacter (mail/LinkedIn),{" "}
+          Reste à mettre en file : <strong>{emailBacklog.toLocaleString("fr-FR")}</strong> à contacter par mail,{" "}
+          <strong>{linkedinBacklog.toLocaleString("fr-FR")}</strong> par LinkedIn,{" "}
           <strong>{callBacklog.toLocaleString("fr-FR")}</strong> à appeler.
         </p>
         <form action={generateDailyQueue} className="flex flex-wrap items-end gap-4">
           <input type="hidden" name="date" value={dayKey} />
           <label className="flex flex-col gap-1 text-xs">
-            <span className="font-medium text-slate-700">Entreprises à contacter (mail + LinkedIn)</span>
-            <input type="number" name="mailCount" min={0} max={200} defaultValue={20} className="border border-black/15 rounded-md px-3 py-1.5 text-sm w-24" />
+            <span className="font-medium text-slate-700">Entreprises à contacter par mail</span>
+            <input type="number" name="emailCount" min={0} max={200} defaultValue={20} className="border border-black/15 rounded-md px-3 py-1.5 text-sm w-24" />
+          </label>
+          <label className="flex flex-col gap-1 text-xs">
+            <span className="font-medium text-slate-700">Entreprises à contacter par LinkedIn</span>
+            <input type="number" name="linkedinCount" min={0} max={200} defaultValue={20} className="border border-black/15 rounded-md px-3 py-1.5 text-sm w-24" />
           </label>
           <label className="flex flex-col gap-1 text-xs">
             <span className="font-medium text-slate-700">Entreprises à appeler</span>
@@ -246,6 +275,83 @@ export default async function TodayPage({
           </ul>
         )}
       </section>
+    </TodayShell>
+  );
+}
+
+function TodayShell({
+  viewDay,
+  now,
+  isToday,
+  who,
+  volet,
+  user,
+  children,
+}: {
+  viewDay: Date;
+  now: Date;
+  isToday: boolean;
+  who: string;
+  volet: Volet | "all";
+  user: { uid: string; displayName: string } | null;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-col gap-8">
+      <div className="flex items-center justify-between flex-wrap gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">
+            {isToday ? "À faire aujourd'hui" : "À faire"}
+          </h1>
+          <p className="text-2xl sm:text-3xl font-bold text-slate-800 capitalize mt-1">
+            {format(viewDay, "EEEE d MMMM yyyy", { locale: fr })}
+          </p>
+        </div>
+        <div className="flex items-center gap-2 text-sm flex-wrap">
+          <div className="inline-flex rounded-md border border-black/15 overflow-hidden">
+            <Link href={dayHref(subDays(viewDay, 1), who, volet)} className="px-3 py-1.5 hover:bg-slate-50" aria-label="Jour précédent">←</Link>
+            <Link
+              href={dayHref(now, who, volet)}
+              className={`px-3 py-1.5 capitalize ${isToday ? "bg-blue-950 text-white" : "hover:bg-slate-50"}`}
+            >
+              {isToday ? "Aujourd'hui" : format(viewDay, "d MMM", { locale: fr })}
+            </Link>
+            <Link href={dayHref(addDays(viewDay, 1), who, volet)} className="px-3 py-1.5 hover:bg-slate-50" aria-label="Jour suivant">→</Link>
+          </div>
+          <div className="inline-flex rounded-md border border-black/15 overflow-hidden">
+            {[
+              ...(user ? [{ key: "me", label: `${user.displayName} (moi)` }] : []),
+              { key: "all", label: "Tout le monde" },
+            ].map((t) => (
+              <Link
+                key={t.key}
+                href={dayHref(viewDay, t.key, volet)}
+                className={`px-3 py-1.5 ${who === t.key ? "bg-blue-950 text-white" : "hover:bg-slate-50"}`}
+              >
+                {t.label}
+              </Link>
+            ))}
+          </div>
+          <div className="inline-flex rounded-md border border-black/15 overflow-hidden">
+            <Link
+              href={dayHref(viewDay, who, "all")}
+              className={`px-3 py-1.5 ${volet === "all" ? "bg-blue-950 text-white" : "hover:bg-slate-50"}`}
+            >
+              Tous les volets
+            </Link>
+            {voletOrder.map((v) => (
+              <Link
+                key={v}
+                href={dayHref(viewDay, who, v)}
+                className={`px-3 py-1.5 ${volet === v ? "bg-blue-950 text-white" : "hover:bg-slate-50"}`}
+              >
+                {voletLabels[v]}
+              </Link>
+            ))}
+          </div>
+        </div>
+      </div>
+      {children}
     </div>
   );
 }

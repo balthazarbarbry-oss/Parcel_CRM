@@ -75,6 +75,12 @@ enum AdminTaskStatus {
   DONE
 }
 
+enum TaskPriority {
+  NORMAL
+  IMPORTANT
+  URGENT
+}
+
 model Company {
   id               String         @id @default(cuid())
   name             String
@@ -221,6 +227,7 @@ model ProductTask {
   title       String
   description String?
   status      ProductTaskStatus @default(BACKLOG)
+  priority    TaskPriority      @default(NORMAL)
   ownerId     String?
   createdAt   DateTime          @default(now())
   updatedAt   DateTime          @updatedAt
@@ -252,6 +259,7 @@ model AdminTask {
   description String?
   link        String?
   status      AdminTaskStatus   @default(BACKLOG)
+  priority    TaskPriority      @default(NORMAL)
   ownerId     String?
   createdAt   DateTime          @default(now())
   updatedAt   DateTime          @updatedAt

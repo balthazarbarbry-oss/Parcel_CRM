@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { deleteView, importCompaniesCsv, saveView, splitToContact } from "@/app/actions";
 import { CompaniesTable, type Column } from "@/components/CompaniesTable";
 import { ConfirmButton } from "@/components/ConfirmButton";
-import { pipelineStatusLabels, pipelineStatusOrder } from "@/lib/labels";
+import { pipelineStatusLabels, pipelineStatusOrder, pipelineStatusSolid } from "@/lib/labels";
 import {
   FILTER_KEYS,
   PAGE_SIZES,
@@ -119,8 +119,18 @@ export default async function CompaniesPage({
   const toContactUnassigned = toContactByUser.get(null) ?? 0;
   const toContactTotal = toContactStats.reduce((sum, s) => sum + s._count, 0);
 
+  const statusHref = (status?: string) => {
+    const params = new URLSearchParams();
+    for (const k of FILTER_KEYS) {
+      if (k === "status") continue;
+      if (filters[k]) params.set(k, filters[k]!);
+    }
+    if (status) params.set("status", status);
+    return `/companies${params.toString() ? `?${params.toString()}` : ""}`;
+  };
+
   return (
-    <div className="flex flex-col gap-5">
+    <div className="mx-[calc(50%-50vw)] px-6 flex flex-col gap-5">
       <div className="flex items-center justify-between flex-wrap gap-3">
         <h1 className="text-2xl font-semibold tracking-tight">Entreprises</h1>
         <div className="flex items-center gap-2 text-sm">
@@ -163,59 +173,94 @@ export default async function CompaniesPage({
         </div>
       )}
 
-      <form action="/companies" className="rounded-lg border border-black/10 bg-white p-4 flex flex-col gap-3">
+      <form action="/companies" className="flex items-center gap-2 self-end">
+        {FILTER_KEYS.filter((k) => k !== "q").map((k) => filters[k] && <input key={k} type="hidden" name={k} value={filters[k]} />)}
         {sortKey !== "score" && <input type="hidden" name="sort" value={sortKey} />}
         {dir !== DEFAULT_DIR[sortKey] && <input type="hidden" name="dir" value={dir} />}
-        <div className="flex flex-wrap gap-2">
-          <input name="q" defaultValue={filters.q} placeholder="Rechercher (nom, SIREN, contact, email…)" className={`${input} flex-1 min-w-[240px]`} />
-          <select name="status" defaultValue={filters.status ?? ""} className={input}>
-            <option value="">Tous les statuts</option>
-            {pipelineStatusOrder.map((s) => (
-              <option key={s} value={s}>{pipelineStatusLabels[s]}</option>
-            ))}
-          </select>
-          <select name="sector" defaultValue={filters.sector ?? ""} className={`${input} max-w-[220px]`}>
-            <option value="">Tous les secteurs</option>
-            {sectors.map((s) => (
-              <option key={s.sector} value={s.sector ?? ""}>{s.sector} ({s._count})</option>
-            ))}
-          </select>
-        </div>
-        <div className="flex flex-wrap gap-2 items-center text-sm">
-          <input name="city" defaultValue={filters.city} placeholder="Ville" className={`${input} w-40`} />
-          <select name="dept" defaultValue={filters.dept ?? ""} className={input}>
-            <option value="">Département</option>
-            {depts.map((d) => (
-              <option key={d.department} value={d.department ?? ""}>{d.department}</option>
-            ))}
-          </select>
-          <span className="text-slate-500 ml-2">Score</span>
-          <input name="scoreMin" type="number" min={0} max={100} defaultValue={filters.scoreMin} placeholder="min" className={`${input} w-20`} />
-          <span className="text-slate-400">–</span>
-          <input name="scoreMax" type="number" min={0} max={100} defaultValue={filters.scoreMax} placeholder="max" className={`${input} w-20`} />
-          <Tri name="email" label="Email" value={filters.email} />
-          <Tri name="phone" label="Téléphone" value={filters.phone} />
-          <Tri name="dirigeant" label="Dirigeant" value={filters.dirigeant} />
-          {users.length > 0 && (
-            <select name="assignedTo" defaultValue={filters.assignedTo ?? ""} className={input}>
-              <option value="">Assigné : tous</option>
-              <option value="unassigned">Non assigné</option>
-              {users.map((u) => (
-                <option key={u.id} value={u.id}>{u.displayName}</option>
-              ))}
-            </select>
-          )}
-        </div>
-        <div className="flex items-center gap-2">
-          <button className="rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900">Filtrer</button>
-          {hasFilters && (
-            <Link href="/companies" className="text-sm text-slate-600 underline">Réinitialiser</Link>
-          )}
-          <span className="ml-auto text-sm text-slate-500">{total.toLocaleString("fr-FR")} résultat(s)</span>
-        </div>
+        <input name="q" defaultValue={filters.q} placeholder="Rechercher (nom, SIREN, contact, email…)" className={`${input} w-80`} />
+        <button className="rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900">Rechercher</button>
       </form>
 
-      <CompaniesTable rows={rows} columns={columns} total={total} filterQuery={filterQuery} users={users.map((u) => ({ id: u.id, displayName: u.displayName }))} />
+      <div className="flex gap-4 items-start">
+        <aside className="w-64 shrink-0 rounded-lg border border-black/10 bg-white p-4 flex flex-col gap-3 sticky top-4">
+          <h2 className="font-medium text-sm text-slate-700">Filtrer les entreprises</h2>
+
+          <div className="flex flex-col gap-1.5">
+            <span className="text-xs font-medium text-slate-500">Statut</span>
+            <div className="flex flex-wrap gap-1.5">
+              <Link
+                href={statusHref(undefined)}
+                className={`rounded-full px-2.5 py-1 text-xs font-semibold border transition-colors ${
+                  !filters.status ? "bg-slate-800 text-white border-slate-800" : "border-black/15 text-slate-600 hover:bg-slate-50"
+                }`}
+              >
+                Tous
+              </Link>
+              {pipelineStatusOrder.map((s) => {
+                const solid = pipelineStatusSolid[s];
+                const active = filters.status === s;
+                return (
+                  <Link
+                    key={s}
+                    href={statusHref(s)}
+                    className={`rounded-full px-2.5 py-1 text-xs font-semibold border transition-colors ${
+                      active ? `${solid.bg} ${solid.text} border-transparent shadow-sm` : "border-black/15 text-slate-600 hover:bg-slate-50"
+                    }`}
+                  >
+                    {pipelineStatusLabels[s]}
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+
+          <form action="/companies" className="flex flex-col gap-3">
+            {filters.status && <input type="hidden" name="status" value={filters.status} />}
+            {filters.q && <input type="hidden" name="q" value={filters.q} />}
+            {sortKey !== "score" && <input type="hidden" name="sort" value={sortKey} />}
+            {dir !== DEFAULT_DIR[sortKey] && <input type="hidden" name="dir" value={dir} />}
+            <select name="sector" defaultValue={filters.sector ?? ""} className={input}>
+              <option value="">Tous les secteurs</option>
+              {sectors.map((s) => (
+                <option key={s.sector} value={s.sector ?? ""}>{s.sector} ({s._count})</option>
+              ))}
+            </select>
+            <input name="city" defaultValue={filters.city} placeholder="Ville" className={input} />
+            <select name="dept" defaultValue={filters.dept ?? ""} className={input}>
+              <option value="">Département</option>
+              {depts.map((d) => (
+                <option key={d.department} value={d.department ?? ""}>{d.department}</option>
+              ))}
+            </select>
+            <div className="flex items-center gap-2 text-sm">
+              <span className="text-slate-500">Score</span>
+              <input name="scoreMin" type="number" min={0} max={100} defaultValue={filters.scoreMin} placeholder="min" className={`${input} w-full`} />
+              <span className="text-slate-400">–</span>
+              <input name="scoreMax" type="number" min={0} max={100} defaultValue={filters.scoreMax} placeholder="max" className={`${input} w-full`} />
+            </div>
+            <Tri name="email" label="Email" value={filters.email} />
+            <Tri name="phone" label="Téléphone" value={filters.phone} />
+            <Tri name="dirigeant" label="Dirigeant" value={filters.dirigeant} />
+            {users.length > 0 && (
+              <select name="assignedTo" defaultValue={filters.assignedTo ?? ""} className={input}>
+                <option value="">Assigné : tous</option>
+                <option value="unassigned">Non assigné</option>
+                {users.map((u) => (
+                  <option key={u.id} value={u.id}>{u.displayName}</option>
+                ))}
+              </select>
+            )}
+            <button className="rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900">Filtrer</button>
+            {hasFilters && (
+              <Link href="/companies" className="text-sm text-slate-600 underline text-center">Réinitialiser</Link>
+            )}
+          </form>
+        </aside>
+
+        <div className="flex-1 min-w-0 flex flex-col gap-5">
+          <p className="text-sm text-slate-500">{total.toLocaleString("fr-FR")} résultat(s)</p>
+
+          <CompaniesTable rows={rows} columns={columns} total={total} filterQuery={filterQuery} users={users.map((u) => ({ id: u.id, displayName: u.displayName }))} />
 
       <div className="flex items-center justify-between flex-wrap gap-3 text-sm">
         <form action="/companies" className="flex items-center gap-2">
@@ -254,6 +299,8 @@ export default async function CompaniesPage({
           <input name="page" type="number" min={1} max={pageCount} defaultValue={page} className={`${input} w-20 py-1`} />
           <button className="rounded-md border border-black/15 px-3 py-1 hover:bg-slate-50">Aller</button>
         </form>
+      </div>
+        </div>
       </div>
 
       {users.length >= 2 && (

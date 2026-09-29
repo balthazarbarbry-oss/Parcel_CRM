@@ -21,12 +21,19 @@ import type {
   ProductTaskStatus,
   AdminTaskCategory,
   AdminTaskStatus,
+  TaskPriority,
 } from "@/generated/prisma";
 
 const VOLETS: Volet[] = ["SALES", "TECH", "ADMIN"];
 const PRODUCT_TASK_STATUSES: ProductTaskStatus[] = ["BACKLOG", "IN_PROGRESS", "DONE"];
 const ADMIN_TASK_CATEGORIES: AdminTaskCategory[] = ["CRM", "DOCS"];
 const ADMIN_TASK_STATUSES: AdminTaskStatus[] = ["BACKLOG", "IN_PROGRESS", "DONE"];
+const TASK_PRIORITIES: TaskPriority[] = ["NORMAL", "IMPORTANT", "URGENT"];
+
+function parsePriority(value: FormDataEntryValue | null): TaskPriority {
+  const raw = String(value ?? "NORMAL");
+  return (TASK_PRIORITIES as string[]).includes(raw) ? (raw as TaskPriority) : "NORMAL";
+}
 
 function parseVolet(value: FormDataEntryValue | null): Volet {
   const raw = String(value ?? "SALES");
@@ -437,34 +444,58 @@ export async function generateDailyQueue(formData: FormData) {
   const user = await currentUser();
   if (!user) throw new Error("Connecte-toi pour générer ta journée");
 
-  const mailCount = Math.max(0, Math.min(200, Math.floor(Number(formData.get("mailCount") ?? 20))));
+  const emailCount = Math.max(0, Math.min(200, Math.floor(Number(formData.get("emailCount") ?? 20))));
+  const linkedinCount = Math.max(0, Math.min(200, Math.floor(Number(formData.get("linkedinCount") ?? 20))));
   const callCount = Math.max(0, Math.min(200, Math.floor(Number(formData.get("callCount") ?? 15))));
   const dateStr = String(formData.get("date") ?? "");
   const today = /^\d{4}-\d{2}-\d{2}$/.test(dateStr) ? new Date(`${dateStr}T09:00`) : new Date();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) today.setHours(9, 0, 0, 0);
 
-  let mailAdded = 0;
-  if (mailCount > 0) {
+  let emailAdded = 0;
+  if (emailCount > 0) {
     const candidates = await prisma.company.findMany({
       where: {
         status: "TO_CONTACT",
         assignedToId: user.uid,
-        calendarEntries: { none: { type: { in: ["EMAIL", "LINKEDIN"] }, status: { not: "CANCELLED" } } },
+        calendarEntries: { none: { type: "EMAIL", status: { not: "CANCELLED" } } },
         interactions: { none: { type: "EMAIL" } },
       },
       orderBy: [{ score: "desc" }, { name: "asc" }],
-      take: mailCount,
+      take: emailCount,
       include: { contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }], take: 1 } },
     });
-    const data = candidates.flatMap((c) => {
-      const contactId = c.contacts[0]?.id;
-      return [
-        { companyId: c.id, contactId, type: "EMAIL" as const, date: today, ownerId: user.uid },
-        { companyId: c.id, contactId, type: "LINKEDIN" as const, date: today, ownerId: user.uid },
-      ];
-    });
+    const data = candidates.map((c) => ({
+      companyId: c.id,
+      contactId: c.contacts[0]?.id,
+      type: "EMAIL" as const,
+      date: today,
+      ownerId: user.uid,
+    }));
     if (data.length) await prisma.calendarEntry.createMany({ data });
-    mailAdded = candidates.length;
+    emailAdded = candidates.length;
+  }
+
+  let linkedinAdded = 0;
+  if (linkedinCount > 0) {
+    const candidates = await prisma.company.findMany({
+      where: {
+        status: "TO_CONTACT",
+        assignedToId: user.uid,
+        calendarEntries: { none: { type: "LINKEDIN", status: { not: "CANCELLED" } } },
+      },
+      orderBy: [{ score: "desc" }, { name: "asc" }],
+      take: linkedinCount,
+      include: { contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }], take: 1 } },
+    });
+    const data = candidates.map((c) => ({
+      companyId: c.id,
+      contactId: c.contacts[0]?.id,
+      type: "LINKEDIN" as const,
+      date: today,
+      ownerId: user.uid,
+    }));
+    if (data.length) await prisma.calendarEntry.createMany({ data });
+    linkedinAdded = candidates.length;
   }
 
   let callAdded = 0;
@@ -491,7 +522,7 @@ export async function generateDailyQueue(formData: FormData) {
 
   refreshAll();
   const dayParam = dateStr || format(new Date(), "yyyy-MM-dd");
-  redirect(`/today?date=${dayParam}&generated=1&mailAdded=${mailAdded}&callAdded=${callAdded}`);
+  redirect(`/today?date=${dayParam}&generated=1&emailAdded=${emailAdded}&linkedinAdded=${linkedinAdded}&callAdded=${callAdded}`);
 }
 
 export async function disconnectGoogle(purpose: "CALENDAR" | "MAIL") {
@@ -609,6 +640,21 @@ export async function updateProductTaskStatus(taskId: string, status: ProductTas
   refreshAll();
 }
 
+export async function updateProductTask(taskId: string, formData: FormData) {
+  const title = String(formData.get("title") ?? "").trim();
+  if (!title) throw new Error("Le titre est obligatoire");
+  await prisma.productTask.update({
+    where: { id: taskId },
+    data: {
+      title,
+      description: emptyToNull(formData.get("description")),
+      ownerId: emptyToNull(formData.get("ownerId")),
+      priority: parsePriority(formData.get("priority")),
+    },
+  });
+  refreshAll();
+}
+
 export async function deleteProductTask(taskId: string) {
   await prisma.productTask.delete({ where: { id: taskId } });
   refreshAll();
@@ -659,6 +705,22 @@ export async function createAdminTask(formData: FormData) {
 export async function updateAdminTaskStatus(taskId: string, status: AdminTaskStatus) {
   if (!ADMIN_TASK_STATUSES.includes(status)) throw new Error("Statut invalide");
   await prisma.adminTask.update({ where: { id: taskId }, data: { status } });
+  refreshAll();
+}
+
+export async function updateAdminTask(taskId: string, formData: FormData) {
+  const title = String(formData.get("title") ?? "").trim();
+  if (!title) throw new Error("Le titre est obligatoire");
+  await prisma.adminTask.update({
+    where: { id: taskId },
+    data: {
+      title,
+      description: emptyToNull(formData.get("description")),
+      link: emptyToNull(formData.get("link")),
+      ownerId: emptyToNull(formData.get("ownerId")),
+      priority: parsePriority(formData.get("priority")),
+    },
+  });
   refreshAll();
 }
 

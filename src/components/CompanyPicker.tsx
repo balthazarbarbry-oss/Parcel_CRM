@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 
 type Result = { id: string; name: string; city: string | null; contacts: { id: string; name: string }[] };
 
-const input = "border border-black/15 rounded-md px-3 py-2 text-sm";
+const input = "rounded-md bg-white text-slate-900 placeholder:text-slate-400 border-0 px-3 py-2 text-sm";
 
 export function CompanyPicker() {
   const [query, setQuery] = useState("");
@@ -36,7 +36,7 @@ export function CompanyPicker() {
   return (
     <>
       <label className="flex flex-col gap-1 text-xs relative">
-        <span className="font-medium text-slate-700">Entreprise</span>
+        <span className="font-medium text-blue-100">Entreprise</span>
         <input type="hidden" name="companyId" value={selected?.id ?? ""} required />
         <input
           className={`${input} min-w-[220px]`}
@@ -69,7 +69,7 @@ export function CompanyPicker() {
         )}
       </label>
       <label className="flex flex-col gap-1 text-xs">
-        <span className="font-medium text-slate-700">Contact (optionnel)</span>
+        <span className="font-medium text-blue-100">Contact (optionnel)</span>
         <select name="contactId" className={`${input} min-w-[180px]`} defaultValue="" key={selected?.id ?? "none"}>
           <option value="">—</option>
           {selected?.contacts.map((c) => (

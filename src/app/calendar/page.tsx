@@ -30,6 +30,7 @@ import { calendarEntryTypeLabels, pipelineStatusLabels, pipelineStatusOrder, vol
 export const dynamic = "force-dynamic";
 
 const input = "border border-black/15 rounded-md px-3 py-2 text-sm";
+const darkInput = "rounded-md bg-white text-slate-900 placeholder:text-slate-400 border-0 px-3 py-2 text-sm";
 const primaryBtn = "rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900 transition-colors";
 const ghostBtn = "rounded-md border border-black/15 px-3 py-1.5 hover:bg-slate-50";
 
@@ -131,41 +132,41 @@ export default async function CalendarPage({
 
       <CalendarBoard days={boardDays} mode={view} />
 
-      <section className="rounded-lg border border-black/10 bg-white p-5">
-        <h2 className="font-medium mb-3">Ajouter une action</h2>
+      <section className="rounded-lg bg-blue-950 p-5">
+        <h2 className="font-semibold text-white mb-3">Ajouter une action</h2>
         <form action={createCalendarEntry} className="flex flex-wrap gap-2 items-end">
           <CompanyPicker />
-          <Field label="Assigné à">
-            <select name="ownerId" className={input} defaultValue={user?.uid}>
+          <Field label="Assigné à" dark>
+            <select name="ownerId" className={darkInput} defaultValue={user?.uid}>
               {users.map((u) => (
                 <option key={u.id} value={u.id}>{u.displayName}</option>
               ))}
             </select>
           </Field>
-          <Field label="Date">
-            <input type="date" name="date" required defaultValue={format(new Date(), "yyyy-MM-dd")} className={input} />
+          <Field label="Date" dark>
+            <input type="date" name="date" required defaultValue={format(new Date(), "yyyy-MM-dd")} className={darkInput} />
           </Field>
-          <Field label="Heure (call de démo)">
-            <input type="time" name="time" defaultValue={format(new Date(), "HH:mm")} className={input} />
+          <Field label="Heure (call de démo)" dark>
+            <input type="time" name="time" defaultValue={format(new Date(), "HH:mm")} className={darkInput} />
           </Field>
-          <Field label="Type">
-            <select name="type" className={input} defaultValue="DEMO">
+          <Field label="Type" dark>
+            <select name="type" className={darkInput} defaultValue="DEMO">
               {typeOptions.map(([value, l]) => (
                 <option key={value} value={value}>{l}</option>
               ))}
             </select>
           </Field>
-          <Field label="Volet">
-            <select name="volet" className={input} defaultValue="SALES">
+          <Field label="Volet" dark>
+            <select name="volet" className={darkInput} defaultValue="SALES">
               {voletOrder.map((v) => (
                 <option key={v} value={v}>{voletLabels[v]}</option>
               ))}
             </select>
           </Field>
-          <Field label="Notes">
-            <input name="notes" placeholder="Optionnel" className={`${input} min-w-[160px]`} />
+          <Field label="Notes" dark>
+            <input name="notes" placeholder="Optionnel" className={`${darkInput} min-w-[160px]`} />
           </Field>
-          <button type="submit" className={`${primaryBtn} h-[38px]`}>Ajouter</button>
+          <button type="submit" className="rounded-md bg-white text-blue-950 font-semibold text-sm px-4 py-2 h-[38px] hover:bg-blue-50">Ajouter</button>
         </form>
       </section>
 
@@ -344,10 +345,10 @@ export default async function CalendarPage({
   );
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+function Field({ label, children, dark }: { label: string; children: React.ReactNode; dark?: boolean }) {
   return (
     <label className="flex flex-col gap-1 text-xs">
-      <span className="font-medium text-slate-700">{label}</span>
+      <span className={`font-medium ${dark ? "text-blue-100" : "text-slate-700"}`}>{label}</span>
       {children}
     </label>
   );

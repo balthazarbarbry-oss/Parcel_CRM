@@ -7,6 +7,7 @@ import type {
   ProductTaskStatus,
   AdminTaskCategory,
   AdminTaskStatus,
+  TaskPriority,
 } from "@/generated/prisma";
 
 export const pipelineStatusLabels: Record<PipelineStatus, string> = {
@@ -120,11 +121,6 @@ export const adminTaskCategoryLabels: Record<AdminTaskCategory, string> = {
   DOCS: "Docs",
 };
 
-export const adminTaskCategoryHints: Record<AdminTaskCategory, string> = {
-  CRM: "Tâches d'amélioration et de gestion du CRM.",
-  DOCS: "Documents à produire ou à référencer (juridique, pricing, etc.) — ajoute un lien une fois le document disponible.",
-};
-
 export const adminTaskCategoryOrder: AdminTaskCategory[] = ["CRM", "DOCS"];
 
 export const adminTaskStatusLabels: Record<AdminTaskStatus, string> = {
@@ -140,4 +136,18 @@ export const taskBoardStatusColors: Record<"BACKLOG" | "IN_PROGRESS" | "DONE", {
   BACKLOG: { bg: "bg-red-50", border: "border-red-200", title: "text-red-700" },
   IN_PROGRESS: { bg: "bg-blue-50", border: "border-blue-200", title: "text-blue-700" },
   DONE: { bg: "bg-emerald-50", border: "border-emerald-200", title: "text-emerald-700" },
+};
+
+export const taskPriorityLabels: Record<TaskPriority, string> = {
+  NORMAL: "À faire",
+  IMPORTANT: "Important",
+  URGENT: "Urgent",
+};
+
+export const taskPriorityOrder: TaskPriority[] = ["NORMAL", "IMPORTANT", "URGENT"];
+
+export const taskPriorityColors: Record<TaskPriority, { bg: string; text: string; dot: string }> = {
+  NORMAL: { bg: "bg-slate-100", text: "text-slate-700", dot: "bg-slate-400" },
+  IMPORTANT: { bg: "bg-amber-100", text: "text-amber-800", dot: "bg-amber-500" },
+  URGENT: { bg: "bg-red-100", text: "text-red-800", dot: "bg-red-500" },
 };
