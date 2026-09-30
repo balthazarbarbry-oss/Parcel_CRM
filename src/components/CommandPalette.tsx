@@ -165,7 +165,7 @@ export function CommandPalette({ isAdmin }: { isAdmin: boolean }) {
       { title: "Prospecter — Mails", keywords: "cockpit email relances", href: "/prospecter?canal=EMAIL" },
       { title: "Prospecter — LinkedIn", keywords: "cockpit messages", href: "/prospecter?canal=LINKEDIN" },
       { title: "Aujourd'hui", keywords: "tâches du jour", href: "/today" },
-      { title: "Tableau de bord", keywords: "accueil quoi faire maintenant", href: "/" },
+      { title: "Suivi", keywords: "tableau de bord accueil quoi faire maintenant", href: "/" },
       { title: "Entreprises", keywords: "liste pipeline", href: "/companies" },
       { title: "Nouvelle entreprise", keywords: "créer ajouter", href: "/companies/new" },
       { title: "Calendrier", keywords: "agenda démos", href: "/calendar" },

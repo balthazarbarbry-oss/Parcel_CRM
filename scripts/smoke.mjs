@@ -65,7 +65,7 @@ async function main() {
   for (let i = 0; i < 4; i++) await get("/companies", admin).catch(() => {});
 
   console.log("Pages (admin)");
-  await page("/", admin, ["Tableau de bord"]);
+  await page("/", admin, ["Suivi"]);
   const all = await page("/companies", admin, ["Entreprises"]);
   await page("/companies?view=pipeline", admin, ["Pipeline"]);
   await page(`/companies/${company.id}`, admin, [company.name, "Décideur"]);
@@ -310,7 +310,7 @@ async function main() {
 
   console.log("Écran « À faire maintenant » et recherche ⌘K");
   const home = await page("/", admin, ["À faire maintenant", "Prospection du jour", 'aria-label="Rechercher"']);
-  check(home.includes("Lancer les appels") || home.includes("Rien à faire") || home.includes("tout est traité"), "tableau de bord : actions de prospection du jour", "tableau de bord : boutons d'action absents");
+  check(home.includes("Lancer les appels") || home.includes("Rien à faire") || home.includes("tout est traité"), "Suivi : actions de prospection du jour", "Suivi : boutons d'action absents");
   const search = async (q, cookie = admin) => (await fetch(`${BASE}/api/search?q=${encodeURIComponent(q)}`, { headers: { cookie } })).json();
   const byName = await search("rando");
   check(byName.companies.length > 0 && /^rando/i.test(byName.companies[0].name), "recherche : le nom qui commence par la saisie passe en premier", `recherche rando : ${JSON.stringify(byName.companies.map((c) => c.name))}`);
@@ -326,7 +326,7 @@ async function main() {
   check(health.ok === true && health.missing.length === 0, "toutes les colonnes attendues existent (API /api/health)", `colonnes manquantes : ${JSON.stringify(health.missing)}`);
 
   console.log("Profil restreint");
-  await page("/", restricted, ["Tableau de bord", "À faire maintenant"]);
+  await page("/", restricted, ["Suivi", "À faire maintenant"]);
   await page("/prospecter", restricted, ["Prospecter"]);
   await page(`/companies/${company.id}`, restricted, ["Pertinence", "CMS"]);
   const g = await get("/gestion", restricted);

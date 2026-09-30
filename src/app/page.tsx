@@ -142,7 +142,7 @@ export default async function Home() {
   return (
     <div className="flex flex-col gap-8">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-semibold tracking-tight">Tableau de bord</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Suivi</h1>
         <Link
           href="/companies/new"
           className="rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900 transition-colors"
@@ -300,7 +300,7 @@ async function RestrictedDashboard({ userId, now }: { userId: string; now: Date 
 
   return (
     <div className="flex flex-col gap-8">
-      <h1 className="text-2xl font-semibold tracking-tight">Tableau de bord</h1>
+      <h1 className="text-2xl font-semibold tracking-tight">Suivi</h1>
 
       <NowPanel userId={userId} restricted />
 

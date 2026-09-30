@@ -12,7 +12,7 @@ import { REPLY_NOTE_PREFIX } from "@/lib/outcomes";
 const navLinkClass = "rounded-md bg-white text-blue-950 font-semibold px-4 py-2 hover:bg-blue-50 transition-colors whitespace-nowrap";
 
 const links = [
-  { href: "/", label: "Tableau de bord" },
+  { href: "/", label: "Suivi" },
   { href: "/companies", label: "Entreprises" },
   { href: "/produits", label: "Produits" },
   { href: "/admin", label: "Admin" },
@@ -71,13 +71,14 @@ export async function NavBar() {
 
   return (
     <header className="bg-[#0a1029] text-white sticky top-0 z-10 shadow-sm">
-      <div className="mx-auto w-full max-w-6xl px-6 py-4 flex flex-col items-center gap-3 lg:grid lg:grid-cols-[1fr_auto_1fr]">
-        <Link href="/" className="flex items-center gap-3 lg:justify-self-start" aria-label="CRM">
+      {/* Grand écran : « CRM », les onglets centrés dans l'espace restant, puis les icônes et le reste à droite. Écran plus étroit : les onglets passent sur une seconde ligne, centrés. */}
+      <div className="mx-auto w-full max-w-7xl px-6 py-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-3 xl:flex-nowrap">
+        <Link href="/" className="order-1 flex items-center gap-3 shrink-0" aria-label="CRM">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/logo-white.png" alt="Logo" className="h-10 w-auto" />
           <span className="font-semibold tracking-tight text-2xl">CRM</span>
         </Link>
-        <nav className="flex gap-2 text-sm flex-wrap items-center justify-center">
+        <nav className="order-3 w-full xl:order-2 xl:w-auto xl:flex-1 flex gap-2 text-sm flex-wrap items-center justify-center">
           {links.map((link) =>
             link.href === "/companies" ? (
               <LastCompaniesLink key={link.href} className={navLinkClass}>
@@ -89,7 +90,9 @@ export async function NavBar() {
               </Link>
             )
           )}
-          <div className="flex items-center gap-1.5 ml-3">
+        </nav>
+        <div className="order-2 xl:order-3 flex items-center gap-3 xl:shrink-0 flex-wrap justify-center w-full sm:w-auto sm:justify-end">
+          <div className="flex items-center gap-1.5">
             <PaletteButton />
             <Link
               href="/calendar"
@@ -110,8 +113,6 @@ export async function NavBar() {
               </Link>
             )}
           </div>
-        </nav>
-        <div className="flex items-center gap-3 lg:justify-end">
           <Link
             href={replyCount > 0 ? "/prospecter?canal=EMAIL" : "/prospecter"}
             title={replyCount > 0 ? `${replyCount} réponse(s) de prospects à traiter` : undefined}
