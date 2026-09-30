@@ -43,7 +43,8 @@ export async function CockpitPage({
   if (!restricted) await syncProspectingStatuses();
   // Session lancée depuis la liste des entreprises : la file se limite à ce lot.
   const session = mode === "prospect" ? await loadProspectSession(sp.session, user?.uid) : null;
-  const who = restricted || session ? "me" : sp.who === "all" ? "all" : "me";
+  // Suivre : toute l'équipe par défaut (pas de choix « ma file / équipe » sur cette page).
+  const who = restricted || session ? "me" : mode === "follow" || sp.who === "all" ? "all" : "me";
 
   // Un profil restreint ne voit que ses propres tâches (pas celles sans responsable).
   const ownerFilter: Prisma.CalendarEntryWhereInput = restricted

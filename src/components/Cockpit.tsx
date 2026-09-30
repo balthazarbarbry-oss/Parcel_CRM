@@ -654,6 +654,12 @@ export function Cockpit({
         <header className="flex items-center justify-between flex-wrap gap-3">
           <div className="flex items-center gap-4 flex-wrap">
             <h1 className="text-2xl font-semibold tracking-tight">{mode === "follow" ? "Suivre" : "Prospecter"}</h1>
+            {mode === "follow" && (
+              <Link href="/suivre" className="rounded-md border border-sky-300 bg-sky-50 px-3 py-1.5 text-sm font-semibold text-sky-900 hover:bg-sky-100">
+                ← Tous les clients en suivi
+              </Link>
+            )}
+            {mode !== "follow" && (
             <nav className="flex items-center gap-1 rounded-lg border border-black/10 bg-white p-1">
               {(Object.keys(CHANNEL_LABELS) as Channel[]).map((c) => (
                 <Link
@@ -667,12 +673,8 @@ export function Cockpit({
                 </Link>
               ))}
             </nav>
-            {mode === "follow" && (
-              <Link href="/suivre?vue=tous" className="rounded-md border border-sky-300 bg-sky-50 px-3 py-1.5 text-sm font-semibold text-sky-900 hover:bg-sky-100">
-                Tous les clients en suivi →
-              </Link>
             )}
-            {canSeeAll && !session && (
+            {mode !== "follow" && canSeeAll && !session && (
               <nav className="flex items-center gap-1 rounded-lg border border-black/10 bg-white p-1 text-sm">
                 {(["me", "all"] as const).map((w) => (
                   <Link

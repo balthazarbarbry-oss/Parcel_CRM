@@ -4,8 +4,8 @@ import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
 import { currentUser } from "@/lib/currentUser";
 import { IN_PIPELINE } from "@/lib/companyFilters";
-import { ENTRY_FOLLOW, FOLLOW_STATUSES } from "@/lib/followUp";
-import { CHANNEL_ENTRY_TYPES, CHANNEL_LABELS, type Channel } from "@/lib/outcomes";
+import { FOLLOW_STATUSES } from "@/lib/followUp";
+import { CHANNEL_ENTRY_TYPES } from "@/lib/outcomes";
 import { calendarEntryTypeLabels, pipelineStatusLabels, pipelineStatusSolid } from "@/lib/labels";
 import type { Prisma } from "@/generated/prisma";
 
@@ -15,45 +15,24 @@ const STALE_DAYS = 7;
  * « Suivre » — vue d'ensemble : tous les clients de « Call de démo planifié » jusqu'au déploiement, par étape,
  * avec la prochaine action, le dernier échange, et ceux qui n'ont plus de nouvelles.
  */
-export async function FollowOverview({ searchParams }: { searchParams: Promise<{ who?: string }> }) {
-  const sp = await searchParams;
+export async function FollowOverview() {
   const user = await currentUser();
   const restricted = user?.role === "RESTRICTED";
-  const who = restricted ? "me" : sp.who === "all" ? "all" : "me";
-  const mine: Prisma.CompanyWhereInput = restricted
-    ? { assignedToId: user?.uid ?? "" }
-    : who === "all"
-      ? {}
-      : { OR: [{ assignedToId: user?.uid ?? "" }, { assignedToId: null }] };
+  // Toute l'équipe voit tous les clients en suivi (chaque carte porte l'initiale de son responsable) ; un profil restreint ne voit que les siens.
+  const mine: Prisma.CompanyWhereInput = restricted ? { assignedToId: user?.uid ?? "" } : {};
   const now = new Date();
   const today = startOfDay(now);
 
-  const [companies, counts] = await Promise.all([
-    prisma.company.findMany({
-      where: { AND: [{ status: { in: FOLLOW_STATUSES } }, IN_PIPELINE, mine] },
-      take: 300,
-      include: {
-        contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }], take: 1 },
-        assignedTo: { select: { displayName: true } },
-        calendarEntries: { where: { status: "PLANNED" }, orderBy: { date: "asc" }, take: 1 },
-        interactions: { orderBy: { date: "desc" }, take: 1 },
-      },
-    }),
-    Promise.all(
-      (["CALL", "EMAIL", "LINKEDIN"] as const).map((c) =>
-        prisma.calendarEntry.count({
-          where: {
-            status: "PLANNED",
-            date: { lte: endOfDay(now) },
-            type: { in: [...CHANNEL_ENTRY_TYPES[c]] },
-            AND: [ENTRY_FOLLOW, restricted ? { ownerId: user?.uid ?? "" } : who === "all" ? {} : { OR: [{ ownerId: user?.uid ?? "" }, { ownerId: null }] }],
-          },
-        })
-      )
-    ),
-  ]);
-  const channelCounts: Record<Channel, number> = { CALL: counts[0], EMAIL: counts[1], LINKEDIN: counts[2] };
-  const whoHref = (w: "me" | "all") => `/suivre?vue=tous${w === "all" ? "&who=all" : ""}`;
+  const companies = await prisma.company.findMany({
+    where: { AND: [{ status: { in: FOLLOW_STATUSES } }, IN_PIPELINE, mine] },
+    take: 300,
+    include: {
+      contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }], take: 1 },
+      assignedTo: { select: { displayName: true } },
+      calendarEntries: { where: { status: "PLANNED" }, orderBy: { date: "asc" }, take: 1 },
+      interactions: { orderBy: { date: "desc" }, take: 1 },
+    },
+  });
 
   const rows = companies.map((c) => {
     const next = c.calendarEntries[0] ?? null;
@@ -67,28 +46,23 @@ export async function FollowOverview({ searchParams }: { searchParams: Promise<{
     return { c, next, last, lastAt, idleDays, overdue, due, stale };
   });
 
+  const lateCount = rows.filter((r) => r.overdue).length;
+  const todayCount = rows.filter((r) => r.due && !r.overdue).length;
+  const staleCount = rows.filter((r) => r.stale).length;
+
   return (
     <div className="mx-[calc(50%-50vw)] px-4 sm:px-6">
       <div className="mx-auto flex max-w-[1400px] flex-col gap-5">
-        <header className="flex flex-wrap items-center gap-4">
+        <header className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
           <h1 className="text-2xl font-semibold tracking-tight">Suivre</h1>
-          <nav className="flex items-center gap-1 rounded-lg border border-black/10 bg-white p-1">
-            {(Object.keys(CHANNEL_LABELS) as Channel[]).map((c) => (
-              <Link key={c} href={`/suivre?canal=${c}${who === "all" ? "&who=all" : ""}`} className="rounded-md px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100">
-                {CHANNEL_LABELS[c]} <span className="text-slate-400">{channelCounts[c]}</span>
-              </Link>
-            ))}
-            <span className="rounded-md bg-sky-600 px-3 py-1.5 text-sm font-semibold text-white">Tous les clients {rows.length}</span>
-          </nav>
-          {!restricted && (
-            <nav className="flex items-center gap-1 rounded-lg border border-black/10 bg-white p-1 text-sm">
-              {(["me", "all"] as const).map((w) => (
-                <Link key={w} href={whoHref(w)} className={`rounded-md px-3 py-1.5 font-medium ${w === who ? "bg-slate-800 text-white" : "text-slate-600 hover:bg-slate-100"}`}>
-                  {w === "me" ? "Mes clients" : "Toute l'équipe"}
-                </Link>
-              ))}
-            </nav>
-          )}
+          <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-slate-600">
+            <span>
+              <strong className="text-slate-900">{rows.length}</strong> client{rows.length > 1 ? "s" : ""} en suivi
+            </span>
+            {lateCount > 0 && <span className="font-semibold text-red-600">{lateCount} en retard</span>}
+            {todayCount > 0 && <span className="font-semibold text-sky-700">{todayCount} à traiter aujourd&apos;hui</span>}
+            {staleCount > 0 && <span className="font-semibold text-amber-700">{staleCount} à relancer</span>}
+          </p>
         </header>
 
         <p className="text-sm text-slate-600">
@@ -151,7 +125,7 @@ export async function FollowOverview({ searchParams }: { searchParams: Promise<{
                           Fiche →
                         </Link>
                         {channelType && due && (
-                          <Link href={`/suivre?canal=${channelType}&who=all&focus=${next!.id}`} className="rounded-md bg-sky-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-sky-700">
+                          <Link href={`/suivre?canal=${channelType}&focus=${next!.id}`} className="rounded-md bg-sky-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-sky-700">
                             Traiter maintenant
                           </Link>
                         )}
