@@ -66,6 +66,8 @@ type OpenJob = {
   fallback: number;
   /** Navigateur autre que Chrome : rien n'est ouvert, on propose la commande pour Chrome. */
   nonChrome: boolean;
+  /** Nouvel essai qui n'a ouvert qu'un onglet : les pop-ups ne sont toujours pas autorisés (Chrome n'en accepte qu'un par clic). */
+  stillBlocked?: boolean;
 };
 
 export function CompaniesTable({
@@ -141,7 +143,7 @@ export function CompaniesTable({
         }
       } else blocked.push(l);
     }
-    setJob({ ...base, opened: base.opened + opened, blocked, rest, nonChrome: false });
+    setJob({ ...base, opened: base.opened + opened, blocked, rest, nonChrome: false, stillBlocked: base.blocked.length > 0 && blocked.length > 0 && opened <= 1 });
   }
 
   /**
@@ -303,18 +305,41 @@ export function CompaniesTable({
                       {job.fallback > 0 && ` · ${job.fallback} sans page LinkedIn : recherche LinkedIn ouverte à la place`}.
                     </p>
                     {job.blocked.length > 0 && (
-                      <div className="flex flex-col gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-amber-950">
-                        <p>
-                          Chrome a bloqué <strong>{job.blocked.length}</strong> onglet{job.blocked.length > 1 ? "s" : ""}. Clique sur l&apos;icône « pop-up bloquée » à droite de la barre d&apos;adresse,
-                          choisis « Toujours autoriser les pop-ups », puis rouvre les onglets bloqués.
+                      <div className={`flex flex-col gap-2.5 rounded-md border px-3 py-2.5 text-amber-950 ${job.stillBlocked ? "border-red-400 bg-red-50" : "border-amber-300 bg-amber-50"}`}>
+                        <p className="font-semibold">
+                          {job.stillBlocked
+                            ? "Toujours bloqué : Chrome n'ouvre qu'un onglet par clic tant que les pop-ups ne sont pas autorisés pour le CRM."
+                            : `Chrome n'a ouvert qu'un onglet : il a bloqué les ${job.blocked.length} autre${job.blocked.length > 1 ? "s" : ""} (blocage des pop-ups).`}
                         </p>
-                        <button
-                          type="button"
-                          onClick={() => openBatch({ ...job, opened: job.opened }, [...job.blocked, ...job.rest])}
-                          className="self-start rounded-md bg-amber-600 px-3.5 py-1.5 font-semibold text-white hover:bg-amber-700"
-                        >
-                          Rouvrir les onglets bloqués
-                        </button>
+                        <ol className="list-decimal pl-5 flex flex-col gap-1">
+                          <li>
+                            Dans la barre d&apos;adresse de Chrome, à droite, clique sur l&apos;icône <strong>« pop-up bloqué »</strong> (une fenêtre avec une croix), puis sur
+                            <strong> « Toujours autoriser les pop-ups et redirections de {window.location.origin} »</strong> et « Terminé ».
+                          </li>
+                          <li>
+                            Icône absente ? Ouvre <strong>chrome://settings/content/popups</strong> dans Chrome et ajoute <strong>{window.location.origin}</strong> dans « Autorisés à envoyer des pop-ups ».{" "}
+                            <button
+                              type="button"
+                              onClick={() => navigator.clipboard?.writeText("chrome://settings/content/popups").catch(() => {})}
+                              className="underline"
+                            >
+                              Copier cette adresse
+                            </button>
+                          </li>
+                          <li>Reviens ici et clique sur « Rouvrir les onglets bloqués » : tous s&apos;ouvrent d&apos;un coup.</li>
+                        </ol>
+                        <div className="flex flex-wrap items-center gap-3">
+                          <button
+                            type="button"
+                            onClick={() => openBatch({ ...job, opened: job.opened }, [...job.blocked, ...job.rest])}
+                            className="rounded-md bg-amber-600 px-3.5 py-1.5 font-semibold text-white hover:bg-amber-700"
+                          >
+                            Rouvrir les onglets bloqués
+                          </button>
+                          <button type="button" onClick={() => copyChromeCommand([...job.blocked, ...job.rest])} className="text-sm underline">
+                            {copied ? "Commande copiée ✓" : "Ou : copier la commande Terminal (ouvre tout dans Chrome, sans rien autoriser)"}
+                          </button>
+                        </div>
                       </div>
                     )}
                     {job.blocked.length === 0 && job.rest.length > 0 && (
