@@ -543,7 +543,7 @@ export function CompaniesTable({
                   </td>
                   <td className="px-3 py-3 text-slate-600">{formatRevenue(r.revenue)}</td>
                   <td className="px-3 py-3" onClick={stop}>
-                    <StatusSelect companyId={r.id} status={r.status} companyName={r.name} compact />
+                    <StatusSelect companyId={r.id} status={r.status} companyName={r.name} compact archived={r.relevance === "LOW"} />
                   </td>
                 </tr>
               ))}

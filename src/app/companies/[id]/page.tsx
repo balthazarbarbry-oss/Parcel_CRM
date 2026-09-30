@@ -185,7 +185,7 @@ export default async function CompanyDetailPage({
                 users={users.map((u) => ({ id: u.id, displayName: u.displayName }))}
               />
             )}
-            <StatusSelect companyId={company.id} status={company.status} companyName={company.name} />
+            <StatusSelect companyId={company.id} status={company.status} companyName={company.name} archived={company.relevance === "LOW"} />
             <RelevanceSelect companyId={company.id} relevance={company.relevance} />
             <CmsSelect companyId={company.id} cms={company.cms} />
             <ConfirmButton

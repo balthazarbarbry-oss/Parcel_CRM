@@ -5,6 +5,9 @@ import { useOptimistic, useState, useTransition } from "react";
 import { updateCompanyStatus } from "@/app/actions";
 import { StatusChangeDialog, needsStatusDialog } from "@/components/StatusChangeDialog";
 import {
+  ARCHIVED_HINT,
+  ARCHIVED_LABEL,
+  archivedSolid,
   pipelineStatusLabels,
   pipelineStatusOrder,
   pipelineStatusSolid,
@@ -23,10 +26,15 @@ type Card = {
 
 export function KanbanBoard({
   companies,
+  archived = [],
+  archivedTotal = 0,
   totals,
   perColumn,
 }: {
   companies: Card[];
+  /** Catégorie « Archivée » (pertinence « Peu ») : une colonne en lecture seule, hors du glisser-déposer. */
+  archived?: Card[];
+  archivedTotal?: number;
   totals: Record<string, number>;
   perColumn: number;
 }) {
@@ -110,6 +118,25 @@ export function KanbanBoard({
           </div>
         );
       })}
+      {(archived.length > 0 || archivedTotal > 0) && (
+        <div className="w-72 shrink-0 rounded-lg border border-dashed border-slate-300 bg-slate-50/60 p-3 flex flex-col gap-2 min-h-[240px]" title={ARCHIVED_HINT}>
+          <div className="flex flex-col items-center gap-1 pb-2">
+            <span className={`inline-flex items-center justify-center rounded-full px-4 py-2 text-sm font-bold text-center shadow-sm ${archivedSolid.bg} ${archivedSolid.text}`}>{ARCHIVED_LABEL}</span>
+            <span className="text-xs text-slate-500 font-medium">{archivedTotal} entreprise(s) · hors pipeline</span>
+          </div>
+          {archived.map((card) => (
+            <Link key={card.id} href={`/companies/${card.id}`} className="block rounded-md border border-black/10 bg-white/80 p-3 text-sm text-slate-600 shadow-sm transition-all hover:border-slate-400 hover:shadow-md">
+              <span className="font-medium">{card.name}</span>
+              <p className="text-xs text-slate-500 mt-0.5">{[card.sector, card.city].filter(Boolean).join(" · ")}</p>
+            </Link>
+          ))}
+          {archivedTotal > archived.length && (
+            <Link href="/companies?status=ARCHIVED" className="text-xs text-center text-slate-500 hover:text-slate-900 underline pt-1">
+              + {archivedTotal - archived.length} autres — voir la liste
+            </Link>
+          )}
+        </div>
+      )}
       {dialog && <StatusChangeDialog companyId={dialog.id} companyName={dialog.name} status={dialog.status} onClose={() => setDialog(null)} />}
     </div>
   );

@@ -937,7 +937,7 @@ export async function planWeek(formData: FormData) {
   }
 
   const companies = await prisma.company.findMany({
-    where: { status, calendarEntries: { none: { type, status: "PLANNED" } } },
+    where: { status, AND: [IN_PIPELINE], calendarEntries: { none: { type, status: "PLANNED" } } },
     orderBy: [{ score: "desc" }, { name: "asc" }],
     take: count,
     select: { id: true },
@@ -2843,7 +2843,8 @@ export async function startProspectSession(target: BulkTarget, channelRaw: strin
   const eligible: (typeof companies)[number][] = [];
   let overflow = 0;
   for (const c of companies) {
-    if (c.status === "WON" || c.status === "DEPLOYMENT") skipped.push({ name: c.name, reason: "déjà client" });
+    if (c.relevance === "LOW") skipped.push({ name: c.name, reason: "archivée (pertinence « Peu »)" });
+    else if (c.status === "WON" || c.status === "DEPLOYMENT") skipped.push({ name: c.name, reason: "déjà client" });
     else if (channel === "CALL" && !pickForChannel(c.contacts, "CALL")) skipped.push({ name: c.name, reason: "aucun numéro" });
     else if (channel === "EMAIL" && !pickForChannel(c.contacts, "EMAIL")) skipped.push({ name: c.name, reason: "aucun email" });
     else if (eligible.length >= SESSION_MAX) overflow++;
@@ -2988,7 +2989,7 @@ export async function splitToContact(formData: FormData) {
   if (users.length < 2) throw new Error("Il faut au moins deux comptes pour répartir");
 
   const companies = await prisma.company.findMany({
-    where: { status, ...(resetAll ? {} : { assignedToId: null }) },
+    where: { status, AND: [IN_PIPELINE], ...(resetAll ? {} : { assignedToId: null }) },
     select: { id: true },
   });
 

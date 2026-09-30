@@ -7,6 +7,10 @@ import {
   companyRelevanceColors,
   companyRelevanceLabels,
   companyRelevanceOrder,
+  ARCHIVED,
+  ARCHIVED_HINT,
+  ARCHIVED_LABEL,
+  archivedChip,
   pipelineStatusChip,
   pipelineStatusLabels,
   pipelineStatusOrder,
@@ -129,6 +133,14 @@ export function CompanyFilterPanel({
               {pipelineStatusLabels[s]} <Count n={statusCounts[s] ?? 0} />
             </Chip>
           ))}
+          <Chip
+            href={filters.status === ARCHIVED ? hrefFor({ status: undefined }) : hrefFor({ status: ARCHIVED })}
+            active={filters.status === ARCHIVED}
+            className={archivedChip}
+            title={ARCHIVED_HINT}
+          >
+            {ARCHIVED_LABEL} <Count n={statusCounts[ARCHIVED] ?? 0} />
+          </Chip>
         </div>
       </div>
 

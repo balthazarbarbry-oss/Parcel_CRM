@@ -21,7 +21,7 @@ import {
 } from "@/lib/labels";
 import type { PipelineStatus, Volet, TaskPriority } from "@/generated/prisma";
 import type { GoalRow } from "@/components/GoalBars";
-import { ENTRY_IN_PIPELINE, IN_PIPELINE } from "@/lib/companyFilters";
+import { ARCHIVED_WHERE, ENTRY_IN_PIPELINE, IN_PIPELINE, POOLS } from "@/lib/companyFilters";
 
 export const dynamic = "force-dynamic";
 
@@ -37,10 +37,11 @@ const circleColors: Partial<Record<PipelineStatus, string>> = {
   WON: "bg-emerald-100 border-emerald-300 text-emerald-700",
 };
 
-const leftTiles: { status: PipelineStatus; label: string; className: string }[] = [
-  { status: "TO_CONTACT", label: "À contacter", className: "bg-red-500 text-white hover:bg-red-600" },
-  { status: "TO_CALL", label: "À appeler", className: "bg-violet-500 text-white hover:bg-violet-600" },
+const leftTiles: { status: PipelineStatus | "ARCHIVED"; label: string; className: string; title?: string }[] = [
+  { status: "TO_CONTACT", label: "À contacter", className: "bg-red-500 text-white hover:bg-red-600", title: "Prospects d'avant le call de démo qui ont au moins un email" },
+  { status: "TO_CALL", label: "À appeler", className: "bg-violet-500 text-white hover:bg-violet-600", title: "Prospects d'avant le call de démo qui ont au moins un numéro de téléphone" },
   { status: "PROPOSAL_TO_SEND", label: "Proposition", className: "bg-sky-400 text-white hover:bg-sky-500" },
+  { status: "ARCHIVED", label: "Archivées", className: "bg-slate-400 text-white hover:bg-slate-500", title: "Pertinence « Peu » : hors pipeline, non comptées ailleurs" },
 ];
 
 /** Nom de la tâche : lien vers l'entreprise, ou simple titre pour une tâche sans entreprise (ex. Management). */
@@ -107,15 +108,18 @@ function Tile({
   count,
   label,
   className,
+  title,
 }: {
   href: string;
   count: number;
   label: string;
   className: string;
+  title?: string;
 }) {
   return (
     <Link
       href={href}
+      title={title}
       className={`h-24 w-full rounded-lg flex flex-col items-center justify-center gap-1 text-center px-1 transition-colors ${className}`}
     >
       <span className="text-2xl font-semibold leading-none">{count}</span>
@@ -133,9 +137,13 @@ export default async function Home() {
   }
 
   await syncProspectingStatuses();
-  const [companies, upcomingEntries, weekly, freeObjectives] = await Promise.all([
-    // Les entreprises de pertinence « Peu » sont hors pipeline : elles ne comptent pas dans les chiffres.
-    prisma.company.findMany({ where: IN_PIPELINE, select: { status: true, assignedToId: true } }),
+  const [statusGroups, toContactMine, toCallAll, archivedCount, upcomingEntries, weekly, freeObjectives] = await Promise.all([
+    // Les entreprises de pertinence « Peu » sont hors pipeline : elles ne comptent pas dans les chiffres (elles ont leur catégorie « Archivées »).
+    prisma.company.groupBy({ by: ["status"], _count: true, where: IN_PIPELINE }),
+    // « À contacter » / « À appeler » : les prospects d'avant le call de démo qui ont au moins un email / un numéro (« À contacter » = les miens).
+    user ? prisma.company.count({ where: { AND: [POOLS.contact, { assignedToId: user.uid }] } }) : Promise.resolve(0),
+    prisma.company.count({ where: POOLS.call }),
+    prisma.company.count({ where: ARCHIVED_WHERE }),
     prisma.calendarEntry.findMany({
       where: { status: "PLANNED", date: { gte: startOfToday() }, AND: [ENTRY_IN_PIPELINE] },
       orderBy: { date: "asc" },
@@ -146,11 +154,17 @@ export default async function Home() {
     prisma.productObjective.findMany({ where: { volet: { in: ["TECH", "ADMIN"] } }, orderBy: { createdAt: "desc" } }),
   ]);
 
-  const count = (s: PipelineStatus) => companies.filter((c) => c.status === s).length;
-  const myToContact = companies.filter((c) => c.status === "TO_CONTACT" && c.assignedToId === user?.uid).length;
-  const displayCount = (s: PipelineStatus) => (s === "TO_CONTACT" ? myToContact : count(s));
-  const hrefFor = (s: PipelineStatus) =>
-    s === "TO_CONTACT" && user ? `/companies?status=${s}&assignedTo=${user.uid}` : `/companies?status=${s}`;
+  const byStatus = Object.fromEntries(statusGroups.map((g) => [g.status, g._count])) as Partial<Record<PipelineStatus, number>>;
+  const displayCount = (s: PipelineStatus | "ARCHIVED") =>
+    s === "ARCHIVED" ? archivedCount : s === "TO_CONTACT" ? toContactMine : s === "TO_CALL" ? toCallAll : (byStatus[s] ?? 0);
+  const hrefFor = (s: PipelineStatus | "ARCHIVED") =>
+    s === "ARCHIVED"
+      ? "/companies?status=ARCHIVED"
+      : s === "TO_CONTACT"
+        ? `/companies?pool=contact${user ? `&assignedTo=${user.uid}` : ""}`
+        : s === "TO_CALL"
+          ? "/companies?pool=call"
+          : `/companies?status=${s}`;
 
   return (
     <div className="flex flex-col gap-8">
@@ -167,15 +181,20 @@ export default async function Home() {
       {user && <NowPanel userId={user.uid} />}
 
       <section className="rounded-lg border border-black/10 bg-white p-5">
-        <h2 className="font-medium mb-4">Parcours de prospection</h2>
+        <h2 className="font-medium">Parcours de prospection</h2>
+        <p className="mb-4 mt-1 text-xs text-slate-500">
+          Tout prospect d&apos;avant le call de démo est <strong>à contacter</strong> (au moins un email) et <strong>à appeler</strong> (au moins un numéro) : il compte dans chaque
+          chiffre dont il remplit la condition. Les entreprises de pertinence « Peu » sont <strong>archivées</strong> : hors pipeline, elles ne comptent nulle part ailleurs.
+        </p>
         <div className="flex flex-col gap-6">
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {leftTiles.map((t) => (
               <Tile
                 key={t.status}
                 href={hrefFor(t.status)}
                 count={displayCount(t.status)}
                 className={t.className}
+                title={t.title}
                 label={t.status === "TO_CONTACT" ? `${t.label} (moi)` : t.label}
               />
             ))}
@@ -188,6 +207,7 @@ export default async function Home() {
                   {i > 0 && <span className="absolute top-7 right-1/2 w-full h-px bg-black/40" />}
                   <Link
                     href={hrefFor(status)}
+                    title={leftTiles.find((t) => t.status === status)?.title}
                     className="relative z-10 flex flex-col items-center gap-2 group"
                   >
                     <span

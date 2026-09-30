@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { displayStatus } from "@/lib/labels";
 
 export const dynamic = "force-dynamic";
 
@@ -28,8 +29,10 @@ export async function GET(request: Request) {
       sector: true,
       score: true,
       status: true,
+      relevance: true,
       contacts: { select: { id: true, name: true }, orderBy: { createdAt: "asc" } },
     },
   });
-  return Response.json(companies);
+  // « ARCHIVED » pour une entreprise de pertinence « Peu » (hors pipeline).
+  return Response.json(companies.map(({ relevance, ...c }) => ({ ...c, status: displayStatus({ status: c.status, relevance }) })));
 }

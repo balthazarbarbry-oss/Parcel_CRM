@@ -1,5 +1,5 @@
 import type { Prisma, PipelineStatus, CompanyRelevance } from "@/generated/prisma";
-import { pipelineStatusOrder, companyRelevanceOrder } from "@/lib/labels";
+import { ARCHIVED, pipelineStatusOrder, companyRelevanceOrder } from "@/lib/labels";
 
 export const FILTER_KEYS = [
   "q",
@@ -18,6 +18,7 @@ export const FILTER_KEYS = [
   "tag",
   "relevance",
   "pipeline",
+  "pool",
 ] as const;
 
 export type FilterKey = (typeof FILTER_KEYS)[number];
@@ -70,6 +71,28 @@ export function phonePrefixes(value: string): string[] {
  */
 export const IN_PIPELINE: Prisma.CompanyWhereInput = { OR: [{ relevance: null }, { relevance: { not: "LOW" } }] };
 
+/** Catégorie « Archivée » : les entreprises de pertinence « Peu » (l'inverse de IN_PIPELINE). */
+export const ARCHIVED_WHERE: Prisma.CompanyWhereInput = { relevance: "LOW" };
+
+/** Avant le call de démo : ce sont encore des prospects (« En attente » = déjà contactés, en attente d'une relance). « Perdu » n'en fait pas partie. */
+export const PRE_DEMO_STATUSES: PipelineStatus[] = ["TO_CONTACT", "TO_CALL", "ON_HOLD"];
+
+const filled = (field: "email" | "email2" | "phone" | "phone2"): Prisma.ContactWhereInput => ({ [field]: { not: "" } });
+/** Au moins un contact avec une adresse email / un numéro de téléphone renseigné. */
+export const HAS_EMAIL: Prisma.CompanyWhereInput = { contacts: { some: { OR: [filled("email"), filled("email2")] } } };
+export const HAS_PHONE: Prisma.CompanyWhereInput = { contacts: { some: { OR: [filled("phone"), filled("phone2")] } } };
+
+/**
+ * Chiffres « À contacter » et « À appeler » du tableau de bord : toute entreprise d'avant le call de démo (hors archivées) compte comme
+ * « à contacter » si elle a au moins un email, et comme « à appeler » si elle a au moins un numéro (elle peut être dans les deux).
+ */
+export const POOLS = {
+  contact: { AND: [IN_PIPELINE, { status: { in: PRE_DEMO_STATUSES } }, HAS_EMAIL] },
+  call: { AND: [IN_PIPELINE, { status: { in: PRE_DEMO_STATUSES } }, HAS_PHONE] },
+} satisfies Record<string, Prisma.CompanyWhereInput>;
+export type Pool = keyof typeof POOLS;
+export const isPool = (v: unknown): v is Pool => v === "contact" || v === "call";
+
 /** Même règle pour une tâche du calendrier : les tâches sans entreprise (management…) ne sont jamais écartées. */
 export const ENTRY_IN_PIPELINE: Prisma.CalendarEntryWhereInput = { OR: [{ companyId: null }, { company: { is: IN_PIPELINE } }] };
 
@@ -99,7 +122,10 @@ export function buildWhere(f: Filters): Prisma.CompanyWhereInput {
       });
     }
   }
-  if (f.status && pipelineStatusOrder.includes(f.status as PipelineStatus)) and.push({ status: f.status as PipelineStatus });
+  // Un statut ne compte que les entreprises de la pipeline : celles de pertinence « Peu » sont dans la catégorie « Archivée ».
+  if (f.status === ARCHIVED) and.push(ARCHIVED_WHERE);
+  else if (f.status && pipelineStatusOrder.includes(f.status as PipelineStatus)) and.push({ status: f.status as PipelineStatus }, IN_PIPELINE);
+  if (isPool(f.pool)) and.push(POOLS[f.pool]);
   if (f.sector) and.push({ sector: { equals: f.sector, mode: "insensitive" } });
   if (f.city) and.push({ city: { contains: f.city, mode: "insensitive" } });
   if (f.dept) and.push({ department: f.dept });

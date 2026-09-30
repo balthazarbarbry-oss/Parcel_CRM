@@ -10,9 +10,10 @@ import { KanbanBoard } from "@/components/KanbanBoard";
 import { CompanyFilterPanel } from "@/components/CompanyFilterPanel";
 import { CompanySearchBar } from "@/components/CompanySearchBar";
 import { RememberCompaniesUrl } from "@/components/CompaniesListMemory";
-import { calendarEntryTypeLabels, companyRelevanceLabels, hasTime, pipelineStatusLabels, pipelineStatusOrder } from "@/lib/labels";
+import { ARCHIVED, ARCHIVED_LABEL, calendarEntryTypeLabels, companyRelevanceLabels, hasTime, pipelineStatusLabels, pipelineStatusOrder } from "@/lib/labels";
 import type { Prisma } from "@/generated/prisma";
 import {
+  ARCHIVED_WHERE,
   FILTER_KEYS,
   IN_PIPELINE,
   PAGE_SIZES,
@@ -54,21 +55,23 @@ export default async function CompaniesPage({
     return `/companies${q ? `?${q}` : ""}`;
   };
 
-  const [total, sectors, views, users, toContactStats, tagRows, statusGroups, relevanceGroups] = await Promise.all([
+  const [total, sectors, views, users, toContactStats, tagRows, statusGroups, archivedTotal, relevanceGroups] = await Promise.all([
     prisma.company.count({ where }),
     prisma.company.groupBy({ by: ["sector"], _count: true, where: { sector: { not: null } }, orderBy: { sector: "asc" } }),
     prisma.savedView.findMany({ orderBy: { createdAt: "asc" } }),
     prisma.user.findMany({ orderBy: { createdAt: "asc" } }),
-    prisma.company.groupBy({ by: ["assignedToId"], where: { status: "TO_CONTACT" }, _count: true }),
+    prisma.company.groupBy({ by: ["assignedToId"], where: { status: "TO_CONTACT", AND: [IN_PIPELINE] }, _count: true }),
     // Liste des tags existants : la base les dédoublonne (au lieu de rapatrier les tags de toutes les entreprises à chaque chargement).
     prisma.$queryRawUnsafe<{ tag: string }[]>(`SELECT DISTINCT unnest("tags") AS tag FROM "Company"`),
     // Effectifs affichés sur les pastilles : chaque groupe est compté avec les autres filtres appliqués (sauf le sien).
-    prisma.company.groupBy({ by: ["status"], _count: true, where: buildWhere({ ...filters, status: undefined }) }),
+    // Les entreprises de pertinence « Peu » ne comptent dans aucun statut : elles ont leur catégorie « Archivée ».
+    prisma.company.groupBy({ by: ["status"], _count: true, where: { AND: [buildWhere({ ...filters, status: undefined }), IN_PIPELINE] } }),
+    prisma.company.count({ where: { AND: [buildWhere({ ...filters, status: undefined }), ARCHIVED_WHERE] } }),
     prisma.company.groupBy({ by: ["relevance"], _count: true, where: buildWhere({ ...filters, relevance: undefined }) }),
   ]);
-  const statusCounts = Object.fromEntries(statusGroups.map((g) => [g.status, g._count]));
+  const statusCounts: Record<string, number> = { ...Object.fromEntries(statusGroups.map((g) => [g.status, g._count])), [ARCHIVED]: archivedTotal };
   const relevanceCounts = Object.fromEntries(relevanceGroups.map((g) => [g.relevance ?? "none", g._count]));
-  const allStatusTotal = statusGroups.reduce((sum, g) => sum + g._count, 0);
+  const allStatusTotal = statusGroups.reduce((sum, g) => sum + g._count, 0) + archivedTotal;
   const allTags = tagRows.map((r) => r.tag).sort((a, b) => a.localeCompare(b));
 
   const pageCount = Math.max(1, Math.ceil(total / size));
@@ -131,9 +134,17 @@ export default async function CompaniesPage({
         )
       )
     : [];
+  const archivedColumn = view === "pipeline"
+    ? await prisma.company.findMany({
+        where: { AND: [where, ARCHIVED_WHERE] },
+        orderBy: [{ score: { sort: "desc", nulls: "last" } }, { updatedAt: "desc" }],
+        take: PER_COLUMN,
+        select: { id: true, name: true, sector: true, city: true, score: true, status: true, calendarEntries: { where: { status: "PLANNED" }, orderBy: { date: "asc" }, take: 1, select: { date: true, type: true } } },
+      })
+    : [];
   const pipelineTotals = view === "pipeline" ? await prisma.company.groupBy({ by: ["status"], _count: true, where: { AND: [where, IN_PIPELINE] } }) : [];
   const pipelineTotalByStatus = Object.fromEntries(pipelineTotals.map((t) => [t.status, t._count]));
-  const pipelineCards = pipelineColumns.flat().map((c) => ({
+  const toCard = (c: (typeof archivedColumn)[number]) => ({
     id: c.id,
     name: c.name,
     sector: c.sector,
@@ -146,7 +157,9 @@ export default async function CompaniesPage({
           dateLabel: format(c.calendarEntries[0].date, hasTime(c.calendarEntries[0].type) ? "dd/MM HH:mm" : "dd/MM"),
         }
       : null,
-  }));
+  });
+  const pipelineCards = pipelineColumns.flat().map(toCard);
+  const archivedCards = archivedColumn.map(toCard);
 
   const link = (extra: Record<string, string | undefined>) => {
     const q = filtersToQuery(filters, {
@@ -232,7 +245,8 @@ export default async function CompaniesPage({
   const activeCount = FILTER_KEYS.filter((k) => k !== "q" && filters[k]).length;
   const filterLabels: Record<string, (v: string) => string> = {
     q: (v) => `Recherche : « ${v} »`,
-    status: (v) => `Statut : ${pipelineStatusLabels[v as keyof typeof pipelineStatusLabels] ?? v}`,
+    status: (v) => `Statut : ${v === ARCHIVED ? ARCHIVED_LABEL : (pipelineStatusLabels[v as keyof typeof pipelineStatusLabels] ?? v)}`,
+    pool: (v) => (v === "call" ? "À appeler (prospect avec un numéro)" : "À contacter (prospect avec un email)"),
     relevance: (v) => `Pertinence : ${v === "none" ? "non classifiée" : (companyRelevanceLabels[v as keyof typeof companyRelevanceLabels] ?? v)}`,
     pipeline: () => "Dans la pipeline (hors « Peu »)",
     sector: (v) => `Secteur : ${v}`,
@@ -375,7 +389,7 @@ export default async function CompaniesPage({
 
         <div className="flex-1 min-w-0 flex flex-col gap-5">
           {view === "pipeline" ? (
-            <KanbanBoard companies={pipelineCards} totals={pipelineTotalByStatus} perColumn={PER_COLUMN} />
+            <KanbanBoard companies={pipelineCards} archived={archivedCards} archivedTotal={archivedTotal} totals={pipelineTotalByStatus} perColumn={PER_COLUMN} />
           ) : (
             <>
               <p className="text-sm text-slate-500">{total.toLocaleString("fr-FR")} résultat(s)</p>

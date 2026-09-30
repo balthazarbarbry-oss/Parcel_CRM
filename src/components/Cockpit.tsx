@@ -44,9 +44,10 @@ import { localDay } from "@/lib/dates";
 import { LinkedinIcon, MailIcon, PhoneIcon, SmsIcon, VideoIcon, WhatsappIcon } from "@/components/ChannelIcons";
 import {
   companyCmsLabels,
+  displayStatus,
   interactionTypeLabels,
-  pipelineStatusLabels,
-  pipelineStatusSolid,
+  statusLabel,
+  statusSolid,
 } from "@/lib/labels";
 import type { CalendarEntryType, CompanyCms, CompanyRelevance, InteractionType, PipelineStatus } from "@/generated/prisma";
 
@@ -894,8 +895,8 @@ export function Cockpit({
               </div>
 
               <div className="flex flex-wrap gap-1.5">
-                <span className={`${pill} ${pipelineStatusSolid[current.company.status].bg} ${pipelineStatusSolid[current.company.status].text}`}>
-                  {pipelineStatusLabels[current.company.status]}
+                <span className={`${pill} ${statusSolid(displayStatus(current.company)).bg} ${statusSolid(displayStatus(current.company)).text}`}>
+                  {statusLabel(displayStatus(current.company))}
                 </span>
                 {current.company.sector && <span className={`${pill} bg-blue-50 text-blue-900`}>{current.company.sector}</span>}
                 <CmsSelect key={`cms-${current.company.id}`} companyId={current.company.id} cms={current.company.cms} compact />

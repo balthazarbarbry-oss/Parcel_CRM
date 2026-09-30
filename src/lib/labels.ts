@@ -25,6 +25,18 @@ export const pipelineStatusLabels: Record<PipelineStatus, string> = {
   LOST: "Perdu",
 };
 
+/**
+ * Catégorie « Archivée » : les entreprises de pertinence « Peu » (hors pipeline). Ce n'est pas un statut enregistré : le statut d'origine
+ * est conservé, et l'entreprise y revient dès que sa pertinence change.
+ */
+export const ARCHIVED = "ARCHIVED" as const;
+export type StatusOrArchived = PipelineStatus | typeof ARCHIVED;
+export const ARCHIVED_LABEL = "Archivée";
+export const ARCHIVED_HINT = "Pertinence « Peu » : hors pipeline (ni prospection, ni suivi, ni chiffres). Change la pertinence pour la remettre en jeu.";
+
+/** Ce qu'on affiche comme statut : « Archivée » pour une entreprise de pertinence « Peu », sinon son statut. */
+export const displayStatus = (c: { status: PipelineStatus; relevance: CompanyRelevance | null }): StatusOrArchived => (c.relevance === "LOW" ? ARCHIVED : c.status);
+
 export const pipelineStatusOrder: PipelineStatus[] = [
   "TO_CONTACT",
   "TO_CALL",
@@ -74,6 +86,12 @@ export const pipelineStatusChip: Record<PipelineStatus, string> = {
   ON_HOLD: "bg-orange-50 text-orange-700 border-orange-200 hover:bg-orange-100",
   LOST: "bg-slate-100 text-slate-600 border-slate-300 hover:bg-slate-200",
 };
+
+export const archivedSolid = { bg: "bg-slate-200 ring-1 ring-slate-400", text: "text-slate-700" };
+export const archivedChip = "bg-slate-50 text-slate-600 border-slate-300 border-dashed hover:bg-slate-100";
+
+export const statusLabel = (s: StatusOrArchived) => (s === ARCHIVED ? ARCHIVED_LABEL : pipelineStatusLabels[s]);
+export const statusSolid = (s: StatusOrArchived) => (s === ARCHIVED ? archivedSolid : pipelineStatusSolid[s]);
 
 /** Un filtre activé est toujours en vert foncé, pour voir d'un coup d'œil ce qui restreint la liste. */
 export const FILTER_ACTIVE = "bg-emerald-800 text-white border-emerald-800 hover:bg-emerald-900";

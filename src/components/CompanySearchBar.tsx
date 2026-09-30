@@ -2,10 +2,9 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { pipelineStatusLabels, pipelineStatusSolid } from "@/lib/labels";
-import type { PipelineStatus } from "@/generated/prisma";
+import { statusLabel, statusSolid, type StatusOrArchived } from "@/lib/labels";
 
-type Result = { id: string; name: string; city: string | null; sector: string | null; score: number | null; status: PipelineStatus };
+type Result = { id: string; name: string; city: string | null; sector: string | null; score: number | null; status: StatusOrArchived };
 
 export function CompanySearchBar({
   defaultValue,
@@ -83,9 +82,9 @@ export function CompanySearchBar({
                     )}
                   </span>
                   <span
-                    className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${pipelineStatusSolid[r.status].bg} ${pipelineStatusSolid[r.status].text}`}
+                    className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${statusSolid(r.status).bg} ${statusSolid(r.status).text}`}
                   >
-                    {pipelineStatusLabels[r.status]}
+                    {statusLabel(r.status)}
                   </span>
                 </Link>
               </li>
