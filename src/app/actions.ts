@@ -14,6 +14,7 @@ import {
   isChannel,
   isReplyTask,
   outcomesForTask,
+  LEGACY_OUTCOMES,
   type ActionResult,
   type Channel,
   type ExpressKind,
@@ -1538,7 +1539,7 @@ async function processOutcome(
   const { entry } = ctx;
   if (entry.status !== "PLANNED") throw new Error("Cette tâche a déjà été traitée");
   const channel = channelOfEntry(entry.type);
-  const def = [...outcomesForTask(channel, entry.notes), ...OUTCOMES[channel]].find((o) => o.key === outcome);
+  const def = [...outcomesForTask(channel, entry.notes), ...OUTCOMES[channel], ...LEGACY_OUTCOMES].find((o) => o.key === outcome);
   if (!def) throw new Error("Résultat invalide");
 
   const note = String(formData.get("note") ?? "").trim();
@@ -1565,18 +1566,22 @@ async function processOutcome(
       await promoteFromToContact(ctx, summary);
       await continueSequence(ctx, summary);
       break;
-    case "INVITE_SENT": {
-      const date = await scheduleLinkedinMessage(ctx);
-      summary.push(`message LinkedIn à envoyer le ${dayLabel(date)}, une fois la demande acceptée`);
-      await promoteFromToContact(ctx, summary);
-      await continueSequence(ctx, summary);
-      break;
-    }
+    case "INVITE_SENT":
     case "PENDING_ACCEPT": {
+      // « En attente d'acceptation » : la demande de connexion vient d'être envoyée (première étape), ou n'est toujours pas acceptée.
+      const firstRequest = def.key === "INVITE_SENT" || entry.notes === LINKEDIN_REQUEST_NOTE;
+      if (firstRequest) {
+        const date = await scheduleLinkedinMessage(ctx);
+        summary.push(`message LinkedIn à envoyer le ${dayLabel(date)}, une fois la demande acceptée`);
+        await promoteFromToContact(ctx, summary);
+        await continueSequence(ctx, summary);
+        break;
+      }
+      // Le résultat qu'on vient d'enregistrer compte déjà dans les essais (ainsi que la demande initiale, enregistrée sous le même libellé).
       const attempts = await prisma.interaction.count({
         where: { companyId: entry.companyId, contactId: ctx.base.contactId, content: { startsWith: def.label } },
       });
-      if (attempts <= PENDING_ACCEPT_LIMIT) {
+      if (attempts <= PENDING_ACCEPT_LIMIT + 1) {
         const date = await scheduleLinkedinMessage(ctx);
         summary.push(`à recontacter le ${dayLabel(date)} (demande pas encore acceptée)`);
       } else {
@@ -1619,7 +1624,10 @@ async function processOutcome(
     }
     case "CALLBACK": {
       const date = dateFromForm(formData, 1, 10);
-      const created = await prisma.calendarEntry.create({ data: { ...ctx.base, type: "CALL", date, notes: note || "Rappel demandé" } });
+      // Le rappel va dans la liste de celui qui l'a promis (pas forcément le responsable de la tâche d'origine).
+      const created = await prisma.calendarEntry.create({
+        data: { ...ctx.base, ownerId: ctx.me?.uid ?? ctx.base.ownerId, type: "CALL", date, notes: note || "Rappel demandé" },
+      });
       ctx.undo.createdEntryIds.push(created.id);
       summary.push(`rappel le ${dayLabel(date)} à ${format(date, "HH:mm")}`);
       await promoteFromToContact(ctx, summary);

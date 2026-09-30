@@ -40,6 +40,7 @@ import { gmailComposeUrl } from "@/lib/gmailCompose";
 import { shortUrl } from "@/lib/format";
 import { FAMILY_PATTERN, isStageStatus, playFor, type StageOutcomeDef } from "@/lib/stagePlaybook";
 import { TemplateEditDialog } from "@/components/TemplateEditDialog";
+import { LinkedinIcon, MailIcon, PhoneIcon, SmsIcon, VideoIcon, WhatsappIcon } from "@/components/ChannelIcons";
 import {
   companyCmsLabels,
   interactionTypeLabels,
@@ -98,7 +99,7 @@ type Toast = { ok: boolean; text: string; undo?: boolean; meetLink?: string | nu
 type LastAction = { token: UndoToken; restoreId?: string; companyName: string };
 
 const pill = "inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold";
-const expressBtn = "inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold transition-colors";
+const expressBtn = "inline-flex items-center gap-1.5 rounded-lg px-3 py-2.5 text-sm font-semibold transition-colors";
 const field = "rounded-md border border-black/15 bg-white px-3 py-2 text-sm";
 
 const cleanUrl = shortUrl;
@@ -402,7 +403,7 @@ export function Cockpit({
       return def ? submit(def) : runExpress(kind);
     }
     if (channel === "LINKEDIN" && (kind === "LINKEDIN" || kind === "LINKEDIN_INVITE")) {
-      const def = kind === "LINKEDIN" ? (pickOutcome("SENT") ?? firstSent()) : pickOutcome("INVITE_SENT");
+      const def = kind === "LINKEDIN" ? (pickOutcome("SENT") ?? firstSent()) : pickOutcome("INVITE_SENT", "PENDING_ACCEPT");
       return def ? submit(def) : runExpress(kind);
     }
     runExpress(kind);
@@ -636,12 +637,12 @@ export function Cockpit({
   const express = (
     current
       ? [
-          { key: "C", label: "Appeler", className: "bg-violet-600 text-white hover:bg-violet-700", show: !!hrefs.call, href: hrefs.call ?? undefined },
-          { key: "M", label: "Mail", className: "bg-red-600 text-white hover:bg-red-700", show: true, onClick: () => launch("EMAIL") },
-          { key: "L", label: "LinkedIn", className: "bg-blue-950 text-white hover:bg-blue-900", show: true, onClick: () => launch("LINKEDIN") },
-          { key: "W", label: "WhatsApp", className: "bg-emerald-600 text-white hover:bg-emerald-700", show: !!hrefs.whatsapp, onClick: () => launch("WHATSAPP") },
-          { key: "", label: "SMS", className: "border border-black/15 hover:bg-slate-50", show: !!hrefs.sms, onClick: () => launch("SMS") },
-          { key: "G", label: "Démo + Meet", className: "bg-sky-600 text-white hover:bg-sky-700", show: true, onClick: () => setActive(demoDef) },
+          { key: "C", label: "Appeler", icon: <PhoneIcon />, className: "bg-violet-600 text-white hover:bg-violet-700", show: !!hrefs.call, href: hrefs.call ?? undefined },
+          { key: "M", label: "Mail", icon: <MailIcon />, className: "bg-red-600 text-white hover:bg-red-700", show: true, onClick: () => launch("EMAIL") },
+          { key: "L", label: "LinkedIn", icon: <LinkedinIcon />, className: "bg-blue-950 text-white hover:bg-blue-900", show: true, onClick: () => launch("LINKEDIN") },
+          { key: "W", label: "WhatsApp", icon: <WhatsappIcon />, className: "bg-emerald-600 text-white hover:bg-emerald-700", show: !!hrefs.whatsapp, onClick: () => launch("WHATSAPP") },
+          { key: "", label: "SMS", icon: <SmsIcon />, className: "bg-slate-700 text-white hover:bg-slate-800", show: !!hrefs.sms, onClick: () => launch("SMS") },
+          { key: "G", label: "Démo + Meet", icon: <VideoIcon />, className: "bg-sky-600 text-white hover:bg-sky-700", show: true, onClick: () => setActive(demoDef) },
         ]
       : []
   )
@@ -860,9 +861,9 @@ export function Cockpit({
                       {cleanUrl(current.company.website)} ↗
                     </a>
                   )}
-                  <p className="text-sm text-slate-500 mt-0.5">
-                    {[current.company.legalName, current.company.siren && `SIREN ${current.company.siren}`, current.company.size].filter(Boolean).join(" · ")}
-                  </p>
+                  <div className="mt-2">
+                    <RelevanceSelect key={`rel-${current.company.id}`} companyId={current.company.id} relevance={current.company.relevance} large />
+                  </div>
                 </div>
                 <Link
                   href={`/companies/${current.company.id}`}
@@ -877,7 +878,6 @@ export function Cockpit({
                 <span className={`${pill} ${pipelineStatusSolid[current.company.status].bg} ${pipelineStatusSolid[current.company.status].text}`}>
                   {pipelineStatusLabels[current.company.status]}
                 </span>
-                <RelevanceSelect key={`rel-${current.company.id}`} companyId={current.company.id} relevance={current.company.relevance} compact />
                 {current.company.sector && <span className={`${pill} bg-blue-50 text-blue-900`}>{current.company.sector}</span>}
                 <CmsSelect key={`cms-${current.company.id}`} companyId={current.company.id} cms={current.company.cms} compact />
                 {current.company.score != null && <span className={`${pill} bg-slate-100 text-slate-700`}>Score {current.company.score}</span>}
@@ -1040,15 +1040,15 @@ export function Cockpit({
                       </div>
                     )}
 
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex flex-wrap gap-1.5">
                       {express.map((x) =>
                         x.href ? (
-                          <a key={x.label} href={x.href} className={`${expressBtn} ${x.className}`}>
-                            {x.label} <Kbd dark>{x.key}</Kbd>
+                          <a key={x.label} href={x.href} title={x.label} aria-label={x.label} className={`${expressBtn} ${x.className}`}>
+                            {x.icon} <Kbd dark>{x.key}</Kbd>
                           </a>
                         ) : (
-                          <button key={x.label} type="button" onClick={x.onClick} className={`${expressBtn} ${x.className}`}>
-                            {x.label} {x.key && <Kbd dark>{x.key}</Kbd>}
+                          <button key={x.label} type="button" onClick={x.onClick} title={x.label} aria-label={x.label} className={`${expressBtn} ${x.className}`}>
+                            {x.icon} {x.key && <Kbd dark>{x.key}</Kbd>}
                           </button>
                         )
                       )}
@@ -1257,7 +1257,7 @@ export function Cockpit({
 
               <section className="rounded-2xl border border-black/10 bg-white p-5 flex flex-col gap-3">
                 <h3 className="text-xs font-bold tracking-widest text-slate-400 uppercase">Résultat</h3>
-                <OutcomeGrid outcomes={outcomes} active={active} googleReady={googleReady} columns={3} onChoose={choose} />
+                <OutcomeGrid outcomes={outcomes} active={active} googleReady={googleReady} columns={3} singleRow={mode === "prospect" && outcomes.length <= 6} onChoose={choose} />
 
                 {active && (
                   <OutcomeForm

@@ -27,38 +27,49 @@ export type OutcomeDef = {
   /** Résultats de prospection, ou résultats propres à une étape de la pipeline (« ST_… », voir stagePlaybook). */
   key: OutcomeKey | `ST_${string}`;
   label: string;
-  /** Couleur du bouton : vert = réponse positive, bleu = message envoyé, gris = en attente, orange = à recontacter, rouge = refus. */
-  tone: "positive" | "neutral" | "info" | "waiting" | "warning" | "negative";
+  /** Couleur du bouton : vert = réponse positive, bleu = message envoyé, gris = en attente ou rappel, jaune = à refaire, rouge = refus, noir = coordonnée inutilisable (numéro, adresse, profil). */
+  tone: "positive" | "neutral" | "info" | "waiting" | "warning" | "negative" | "dark";
   input?: OutcomeInput;
   /** Ce que l'automatisation fera, affiché sous le bouton. */
   hint: string;
 };
 
+/**
+ * Résultats de prospection, dans l'ordre d'affichage (et des touches 1, 2, 3…) : le meilleur d'abord, puis du plus fréquent au plus définitif.
+ * Tout tient sur une seule ligne dans le cockpit.
+ */
 export const OUTCOMES: Record<Channel, OutcomeDef[]> = {
   CALL: [
-    { key: "NO_ANSWER", label: "Pas de réponse", tone: "warning", hint: "Relance planifiée" },
-    { key: "VOICEMAIL", label: "Messagerie", tone: "warning", hint: "Relance planifiée" },
-    { key: "GATEKEEPER", label: "Barrage standard", tone: "warning", hint: "Relance planifiée" },
-    { key: "CALLBACK", label: "Rappel demandé", tone: "neutral", input: "callback", hint: "Rappel à la date choisie" },
     { key: "INTERESTED", label: "Intéressé", tone: "positive", input: "demo", hint: "Démo planifiée" },
+    { key: "CALLBACK", label: "Rappel demandé", tone: "neutral", input: "callback", hint: "Rappel à la date choisie" },
+    { key: "NO_ANSWER", label: "Pas de réponse", tone: "warning", hint: "Relance planifiée" },
+    { key: "WRONG_NUMBER", label: "Mauvais numéro", tone: "dark", hint: "2e numéro ou contact suivant" },
     { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Perdu (contact arrêté si non décideur)" },
-    { key: "WRONG_NUMBER", label: "Mauvais numéro", tone: "negative", hint: "2e numéro ou contact suivant" },
   ],
   EMAIL: [
-    { key: "SENT", label: "Mail envoyé", tone: "neutral", hint: "Relance J+2, J+5, J+7" },
     { key: "INTERESTED", label: "Répondu, intéressé", tone: "positive", input: "demo", hint: "Démo planifiée" },
+    { key: "BOUNCED", label: "Adresse invalide", tone: "dark", hint: "2e email ou contact suivant" },
+    { key: "SENT", label: "Mail envoyé", tone: "info", hint: "Relance J+2, J+5, J+7" },
     { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Perdu (contact arrêté si non décideur)" },
-    { key: "BOUNCED", label: "Adresse invalide / mail rejeté", tone: "negative", hint: "2e email ou contact suivant" },
   ],
   LINKEDIN: [
-    { key: "INVITE_SENT", label: "À contacter quand demande acceptée", tone: "warning", hint: "Demande envoyée : message à J+2" },
-    { key: "SENT", label: "Message envoyé", tone: "info", hint: "Relance J+3, J+7" },
-    { key: "PENDING_ACCEPT", label: "En attente d'acceptation", tone: "waiting", hint: "Pas encore acceptée : on revérifie à J+2" },
     { key: "INTERESTED", label: "Répondu, intéressé", tone: "positive", input: "demo", hint: "Démo planifiée" },
+    { key: "NOT_FOUND", label: "Profil introuvable", tone: "dark", hint: "Contact suivant sur LinkedIn" },
+    { key: "SENT", label: "Message envoyé", tone: "info", hint: "Relance J+3, J+7" },
+    { key: "PENDING_ACCEPT", label: "En attente d'acceptation", tone: "waiting", hint: "Message à J+2, une fois la demande acceptée" },
     { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Perdu (contact arrêté si non décideur)" },
-    { key: "NOT_FOUND", label: "Profil introuvable", tone: "negative", hint: "Contact suivant sur LinkedIn" },
   ],
 };
+
+/**
+ * Anciens résultats retirés de l'écran (fusionnés dans « Pas de réponse » et « En attente d'acceptation ») : le serveur les comprend
+ * toujours, pour une page restée ouverte ou un historique existant.
+ */
+export const LEGACY_OUTCOMES: OutcomeDef[] = [
+  { key: "VOICEMAIL", label: "Messagerie", tone: "warning", hint: "Relance planifiée" },
+  { key: "GATEKEEPER", label: "Barrage standard", tone: "warning", hint: "Relance planifiée" },
+  { key: "INVITE_SENT", label: "En attente d'acceptation", tone: "waiting", hint: "Demande envoyée : message à J+2" },
+];
 
 /** Début de la consigne des tâches « Répondre » créées quand un prospect répond (détecté dans Gmail). */
 export const REPLY_NOTE_PREFIX = "↩ Réponse reçue";

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { fillTemplate, fillTemplateNodes, templateVarsFrom } from "@/lib/templateVars";
 import { gmailComposeUrl } from "@/lib/gmailCompose";
 import { GoogleMeetButton } from "@/components/SessionRunner";
+import { LinkedinIcon, MailIcon, PhoneIcon } from "@/components/ChannelIcons";
 import { CompanyFacts, ContactCard, OtherContacts, type CompanyFactsData, type ProspectContact } from "@/components/ProspectInfo";
 import { OutcomePicker } from "@/components/OutcomePicker";
 import { FAMILY_PATTERN, STAGE_GOALS, isStageStatus, playFor } from "@/lib/stagePlaybook";
@@ -19,34 +20,6 @@ function pickDefault(templates: TemplateData[], family: keyof typeof FAMILY_PATT
   if (own) return own.id;
   if (family === "FIRST") return templates[0]?.id ?? "";
   return templates.find((t) => FAMILY_PATTERN.FIRST.test(t.name) && !t.id.startsWith("builtin:"))?.id ?? templates.find((t) => !t.id.startsWith("builtin:"))?.id ?? "";
-}
-
-function PhoneIcon() {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5">
-      <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.362 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.338 1.85.573 2.81.7A2 2 0 0 1 22 16.92Z" />
-    </svg>
-  );
-}
-
-function MailIcon() {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5">
-      <rect x="2" y="4" width="20" height="16" rx="2" />
-      <path d="m22 6-10 7L2 6" />
-    </svg>
-  );
-}
-
-function LinkedinIcon() {
-  return (
-    <svg viewBox="0 0 24 24" fill="currentColor" className="h-5 w-5">
-      <rect x="2" y="2" width="20" height="20" rx="3" fill="none" stroke="currentColor" strokeWidth={2} />
-      <circle cx="7.2" cy="8" r="1.4" />
-      <rect x="6" y="10.5" width="2.4" height="7.5" />
-      <path d="M11.5 10.5h2.3v1.1c.5-.8 1.4-1.3 2.5-1.3 2 0 3.2 1.3 3.2 3.9v3.8h-2.4v-3.4c0-1.2-.5-2-1.6-2-.8 0-1.4.6-1.6 1.2-.1.2-.1.5-.1.8v3.4h-2.3v-7.5Z" />
-    </svg>
-  );
 }
 
 const buttonBase = "inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold text-white transition-colors shrink-0";

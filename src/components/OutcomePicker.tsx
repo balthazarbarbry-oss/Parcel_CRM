@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useState, useTransition, type RefObject } from "react";
-import { format } from "date-fns";
+import { useEffect, useState, useTransition, type RefObject } from "react";
+import { createPortal } from "react-dom";
+import { addDays, format, nextMonday } from "date-fns";
+import { fr } from "date-fns/locale";
 import { recordCompanyOutcome, recordStageOutcome, undoProspectAction } from "@/app/actions";
 import { OUTCOMES, type Channel, type OutcomeDef, type UndoToken } from "@/lib/outcomes";
 import { stageOutcomesFor } from "@/lib/stagePlaybook";
@@ -11,9 +13,10 @@ import type { PipelineStatus } from "@/generated/prisma";
 /**
  * Boutons de résultat dans le même style que les boutons de pertinence de la page « Tri » : aplats vifs, coins arrondis, geste en haut,
  * libellé en gras centré, petite indication dessous. Chaque famille a sa couleur et son geste :
- * jaune ↓ (à refaire plus tard), vert → (ça avance), rouge ✕ (refus), gris ↷ (en attente / à la date choisie), bleu → (envoyé).
+ * jaune ↓ (à refaire plus tard), vert → (ça avance), rouge ✕ (refus), gris ↷ (en attente / à la date choisie), bleu → (envoyé),
+ * noir ⊘ (numéro, adresse ou profil inutilisable).
  */
-type ToneStyle = { box: string; icon: "down" | "right" | "cross" | "curve" };
+type ToneStyle = { box: string; icon: "down" | "right" | "cross" | "curve" | "ban" };
 const TONE: Record<OutcomeDef["tone"], ToneStyle> = {
   warning: { box: "bg-yellow-400 text-slate-900 hover:bg-yellow-500", icon: "down" },
   positive: { box: "bg-emerald-500 text-white hover:bg-emerald-600", icon: "right" },
@@ -21,17 +24,20 @@ const TONE: Record<OutcomeDef["tone"], ToneStyle> = {
   waiting: { box: "bg-slate-500 text-white hover:bg-slate-600", icon: "curve" },
   neutral: { box: "bg-slate-500 text-white hover:bg-slate-600", icon: "curve" },
   info: { box: "bg-blue-600 text-white hover:bg-blue-700", icon: "right" },
+  dark: { box: "bg-slate-900 text-white hover:bg-black", icon: "ban" },
 };
 
 function ToneIcon({ kind }: { kind: ToneStyle["icon"] }) {
   const path =
-    kind === "down" ? "M12 4v15m0 0-6-6m6 6 6-6" : kind === "right" ? "M4 12h15m0 0-6-6m6 6-6 6" : kind === "cross" ? "M6 6l12 12M18 6 6 18" : "M4 18c0-7 4-10 10-10h5m0 0-4-4m4 4-4 4";
+    kind === "down" ? "M12 4v15m0 0-6-6m6 6 6-6" : kind === "right" ? "M4 12h15m0 0-6-6m6 6-6 6" : kind === "cross" ? "M6 6l12 12M18 6 6 18" : kind === "ban" ? "M5.6 5.6l12.8 12.8" : "M4 18c0-7 4-10 10-10h5m0 0-4-4m4 4-4 4";
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" className="h-[18px] w-[18px]" aria-hidden>
+      {kind === "ban" && <circle cx="12" cy="12" r="9" />}
       <path d={path} />
     </svg>
   );
 }
+
 const field = "rounded-md border border-black/15 bg-white px-3 py-2 text-sm";
 
 /** Boutons de résultat d'une action de prospection (mêmes réponses que le cockpit, propres à chaque canal). */
@@ -41,6 +47,7 @@ export function OutcomeGrid({
   googleReady,
   withKeys = true,
   columns = 2,
+  singleRow = false,
   onChoose,
 }: {
   outcomes: OutcomeDef[];
@@ -49,10 +56,15 @@ export function OutcomeGrid({
   withKeys?: boolean;
   /** Nombre de colonnes sur écran large (3 dans le cockpit, où la place ne manque pas). */
   columns?: 2 | 3;
+  /** Tous les résultats sur une seule ligne (écran large) : une colonne par résultat. */
+  singleRow?: boolean;
   onChoose: (def: OutcomeDef) => void;
 }) {
   return (
-    <div className={`grid grid-cols-2 gap-2 ${columns === 3 ? "sm:grid-cols-3" : ""}`}>
+    <div
+      className={`grid grid-cols-2 gap-2 ${singleRow ? "sm:[grid-template-columns:repeat(var(--cols),minmax(0,1fr))]" : columns === 3 ? "sm:grid-cols-3" : ""}`}
+      style={singleRow ? ({ "--cols": outcomes.length } as React.CSSProperties) : undefined}
+    >
       {outcomes.map((o, i) => {
         const t = TONE[o.tone];
         return (
@@ -66,12 +78,117 @@ export function OutcomeGrid({
           >
             <ToneIcon kind={t.icon} />
             <span className="leading-tight">{o.label}</span>
-            <span className="text-[11px] font-medium leading-tight opacity-80">{o.input === "demo" && googleReady ? "Démo + invitation Google Meet" : o.hint}</span>
+            <span className="line-clamp-3 text-[11px] font-medium leading-tight opacity-80" title={o.hint}>{o.input === "demo" && googleReady ? "Démo + invitation Google Meet" : o.hint}</span>
             {withKeys && <span className="text-[10px] font-medium opacity-70">touche {i + 1}</span>}
           </button>
         );
       })}
     </div>
+  );
+}
+
+/** Pop-up « Reprogrammer l'appel » : raccourcis de date et d'heure, date exacte, note. */
+function CallbackDialog({
+  def,
+  now,
+  note,
+  onNoteChange,
+  onSubmit,
+  onCancel,
+  formRef,
+}: {
+  def: OutcomeDef;
+  now: number;
+  note: string;
+  onNoteChange: (v: string) => void;
+  onSubmit: (form: FormData) => void;
+  onCancel: () => void;
+  formRef?: RefObject<HTMLFormElement | null>;
+}) {
+  const [date, setDate] = useState(() => format(addDays(new Date(now), 1), "yyyy-MM-dd"));
+  const [time, setTime] = useState("10:00");
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onCancel();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onCancel]);
+
+  const isCall = def.key === "CALLBACK";
+  const title = isCall ? "Reprogrammer l'appel" : def.key === "LATER" ? "Quand recontacter ?" : "Pour quelle date ?";
+  const day = (d: Date) => format(d, "yyyy-MM-dd");
+  const base = new Date(now);
+  const dayPresets: [string, string][] = [
+    ["Demain", day(addDays(base, 1))],
+    ["Dans 2 jours", day(addDays(base, 2))],
+    ["Lundi", day(nextMonday(base))],
+    ["Dans 1 semaine", day(addDays(base, 7))],
+  ];
+  const timePresets = ["09:00", "10:00", "11:00", "14:00", "16:00"];
+  const chosen = new Date(`${date}T${time || "10:00"}`);
+  const valid = !Number.isNaN(chosen.getTime());
+  const chip = (on: boolean) =>
+    `rounded-full border px-3 py-1 text-sm font-semibold transition-colors ${on ? "border-slate-700 bg-slate-700 text-white" : "border-black/15 bg-white text-slate-700 hover:bg-slate-50"}`;
+
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4 sm:p-8" onMouseDown={(e) => e.target === e.currentTarget && onCancel()}>
+      <form
+        ref={formRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        onSubmit={(e) => {
+          e.preventDefault();
+          onSubmit(new FormData(e.currentTarget));
+        }}
+        className="w-full max-w-md rounded-2xl bg-white shadow-2xl"
+      >
+        <div className="rounded-t-2xl border-b border-slate-200 bg-slate-100 px-6 py-4">
+          <h2 className="text-lg font-bold text-slate-900">{title}</h2>
+          <p className="text-sm text-slate-600">{isCall ? "L'appel sera dans ta file du jour choisi, et dans ton calendrier." : "La tâche sera dans ta file du jour choisi, et dans ton calendrier."}</p>
+        </div>
+        <div className="flex flex-col gap-4 px-6 py-5">
+          <div className="flex flex-wrap gap-1.5">
+            {dayPresets.map(([label, value]) => (
+              <button key={label} type="button" onClick={() => setDate(value)} className={chip(date === value)}>
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Jour</span>
+              <input type="date" name="date" required autoFocus value={date} onChange={(e) => setDate(e.target.value)} className={field} />
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Heure</span>
+              <input type="time" name="time" required value={time} onChange={(e) => setTime(e.target.value)} className={field} />
+            </label>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {timePresets.map((t) => (
+              <button key={t} type="button" onClick={() => setTime(t)} className={chip(time === t)}>
+                {t.replace(":00", " h")}
+              </button>
+            ))}
+          </div>
+          {valid && (
+            <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-800 first-letter:uppercase">
+              {format(chosen, "EEEE d MMMM", { locale: fr })} à {format(chosen, "HH:mm")}
+            </p>
+          )}
+          <textarea value={note} onChange={(e) => onNoteChange(e.target.value)} rows={2} placeholder="Note (optionnelle) : ce qu'il faut lui dire, l'interlocuteur…" className={field} />
+          <div className="flex items-center gap-3">
+            <button type="submit" className="rounded-md bg-slate-800 px-5 py-2 text-sm font-semibold text-white hover:bg-slate-900">
+              {isCall ? "Reprogrammer l'appel" : "Valider"} <span className="font-normal opacity-60">⌘↵</span>
+            </button>
+            <button type="button" onClick={onCancel} className="text-sm text-slate-600 hover:underline">
+              Annuler <span className="opacity-60">Échap</span>
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>,
+    document.body
   );
 }
 
@@ -101,9 +218,13 @@ export function OutcomeForm({
   formRef?: RefObject<HTMLFormElement | null>;
   withKeys?: boolean;
 }) {
-  const defaultDate = format(new Date(now + (def.input === "demo" ? 2 : 1) * 86400000), "yyyy-MM-dd");
+  const defaultDate = format(new Date(now + 2 * 86400000), "yyyy-MM-dd");
   const [agenda, setAgenda] = useState(true);
   const [invite, setInvite] = useState(true);
+  // Reprogrammer un appel (ou un rappel d'étape) se fait dans un pop-up : la date choisie place l'action dans la file de ce jour-là.
+  if (def.input === "callback") {
+    return <CallbackDialog def={def} now={now} note={note} onNoteChange={onNoteChange} onSubmit={onSubmit} onCancel={onCancel} formRef={formRef} />;
+  }
   return (
     <form
       ref={formRef}
@@ -114,27 +235,17 @@ export function OutcomeForm({
       className="rounded-xl border-2 border-blue-200 bg-blue-50 p-4 flex flex-col gap-3"
     >
       <p className="font-semibold text-blue-950">
-        {def.input === "demo"
-          ? "Planifier la démo"
-          : def.input === "callback"
-            ? def.key.startsWith("ST_")
-              ? "Pour quelle date ?"
-              : "Quand rappeler ?"
-            : def.key.startsWith("ST_")
-              ? "Pourquoi ?"
-              : "Pourquoi pas intéressé ?"}
+        {def.input === "demo" ? "Planifier la démo" : def.key.startsWith("ST_") ? "Pourquoi ?" : "Pourquoi pas intéressé ?"}
       </p>
-      {(def.input === "demo" || def.input === "callback") && (
+      {def.input === "demo" && (
         <div className="flex items-center gap-2 flex-wrap">
           <input type="date" name="date" required autoFocus defaultValue={defaultDate} className={field} />
           <input type="time" name="time" required defaultValue="10:00" className={field} />
-          {def.input === "demo" && (
-            <select name="minutes" defaultValue="30" className={field} aria-label="Durée">
-              <option value="30">30 min</option>
-              <option value="45">45 min</option>
-              <option value="60">1 h</option>
-            </select>
-          )}
+          <select name="minutes" defaultValue="30" className={field} aria-label="Durée">
+            <option value="30">30 min</option>
+            <option value="45">45 min</option>
+            <option value="60">1 h</option>
+          </select>
         </div>
       )}
       {def.input === "demo" && (
