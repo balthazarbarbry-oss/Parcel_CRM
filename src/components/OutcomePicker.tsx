@@ -9,62 +9,25 @@ import { stageOutcomesFor } from "@/lib/stagePlaybook";
 import type { PipelineStatus } from "@/generated/prisma";
 
 /**
- * Boutons de résultat aux couleurs vives, en relief, avec le geste de chaque famille :
- * jaune ↓ (à refaire plus tard), vert → (ça avance), rouge ✕ (refus), gris ↪ (en attente / à la date choisie), bleu → (envoyé).
+ * Boutons de résultat dans le même style que les boutons de pertinence de la page « Tri » : aplats vifs, coins arrondis, geste en haut,
+ * libellé en gras centré, petite indication dessous. Chaque famille a sa couleur et son geste :
+ * jaune ↓ (à refaire plus tard), vert → (ça avance), rouge ✕ (refus), gris ↷ (en attente / à la date choisie), bleu → (envoyé).
  */
-type ToneStyle = { box: string; icon: "down" | "right" | "cross" | "curve"; textShadow: string; chip: string; iconBg: string };
+type ToneStyle = { box: string; icon: "down" | "right" | "cross" | "curve" };
 const TONE: Record<OutcomeDef["tone"], ToneStyle> = {
-  warning: {
-    box: "border-yellow-600 bg-gradient-to-b from-yellow-200 to-yellow-400 text-yellow-950 hover:from-yellow-300 hover:to-yellow-400",
-    icon: "down",
-    textShadow: "0 1px 0 rgba(255,255,255,.65)",
-    chip: "bg-yellow-950/15 text-yellow-950",
-    iconBg: "bg-yellow-950/15",
-  },
-  positive: {
-    box: "border-emerald-800 bg-gradient-to-b from-emerald-400 to-emerald-600 text-white hover:from-emerald-500 hover:to-emerald-600",
-    icon: "right",
-    textShadow: "0 1px 2px rgba(0,0,0,.4)",
-    chip: "bg-black/20 text-white",
-    iconBg: "bg-black/20",
-  },
-  negative: {
-    box: "border-red-900 bg-gradient-to-b from-red-500 to-red-700 text-white hover:from-red-600 hover:to-red-700",
-    icon: "cross",
-    textShadow: "0 1px 2px rgba(0,0,0,.45)",
-    chip: "bg-black/20 text-white",
-    iconBg: "bg-black/20",
-  },
-  waiting: {
-    box: "border-slate-700 bg-gradient-to-b from-slate-400 to-slate-600 text-white hover:from-slate-500 hover:to-slate-600",
-    icon: "curve",
-    textShadow: "0 1px 2px rgba(0,0,0,.4)",
-    chip: "bg-black/20 text-white",
-    iconBg: "bg-black/20",
-  },
-  neutral: {
-    box: "border-slate-700 bg-gradient-to-b from-slate-400 to-slate-600 text-white hover:from-slate-500 hover:to-slate-600",
-    icon: "curve",
-    textShadow: "0 1px 2px rgba(0,0,0,.4)",
-    chip: "bg-black/20 text-white",
-    iconBg: "bg-black/20",
-  },
-  info: {
-    box: "border-blue-900 bg-gradient-to-b from-blue-500 to-blue-700 text-white hover:from-blue-600 hover:to-blue-700",
-    icon: "right",
-    textShadow: "0 1px 2px rgba(0,0,0,.4)",
-    chip: "bg-black/20 text-white",
-    iconBg: "bg-black/20",
-  },
+  warning: { box: "bg-yellow-400 text-slate-900 hover:bg-yellow-500", icon: "down" },
+  positive: { box: "bg-emerald-500 text-white hover:bg-emerald-600", icon: "right" },
+  negative: { box: "bg-red-500 text-white hover:bg-red-600", icon: "cross" },
+  waiting: { box: "bg-slate-500 text-white hover:bg-slate-600", icon: "curve" },
+  neutral: { box: "bg-slate-500 text-white hover:bg-slate-600", icon: "curve" },
+  info: { box: "bg-blue-600 text-white hover:bg-blue-700", icon: "right" },
 };
-
-const RELIEF = "inset 0 2px 0 rgba(255,255,255,.55), inset 0 -3px 0 rgba(0,0,0,.2), 0 3px 0 rgba(0,0,0,.28), 0 6px 10px -4px rgba(0,0,0,.35)";
 
 function ToneIcon({ kind }: { kind: ToneStyle["icon"] }) {
   const path =
     kind === "down" ? "M12 4v15m0 0-6-6m6 6 6-6" : kind === "right" ? "M4 12h15m0 0-6-6m6 6-6 6" : kind === "cross" ? "M6 6l12 12M18 6 6 18" : "M4 18c0-7 4-10 10-10h5m0 0-4-4m4 4-4 4";
   return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3.2} strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5" aria-hidden>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" className="h-[18px] w-[18px]" aria-hidden>
       <path d={path} />
     </svg>
   );
@@ -77,16 +40,19 @@ export function OutcomeGrid({
   active,
   googleReady,
   withKeys = true,
+  columns = 2,
   onChoose,
 }: {
   outcomes: OutcomeDef[];
   active: OutcomeDef | null;
   googleReady: boolean;
   withKeys?: boolean;
+  /** Nombre de colonnes sur écran large (3 dans le cockpit, où la place ne manque pas). */
+  columns?: 2 | 3;
   onChoose: (def: OutcomeDef) => void;
 }) {
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+    <div className={`grid grid-cols-2 gap-2 ${columns === 3 ? "sm:grid-cols-3" : ""}`}>
       {outcomes.map((o, i) => {
         const t = TONE[o.tone];
         return (
@@ -94,19 +60,14 @@ export function OutcomeGrid({
             key={o.key}
             type="button"
             onClick={() => onChoose(o)}
-            style={{ boxShadow: RELIEF }}
-            className={`flex items-center gap-3 rounded-xl border-2 px-3.5 py-3 text-left transition-all active:translate-y-0.5 ${t.box} ${
-              active?.key === o.key ? "ring-4 ring-offset-2 ring-blue-500" : ""
+            className={`flex flex-col items-center justify-center gap-0.5 rounded-xl px-3 py-3 text-center font-bold shadow-sm transition-colors ${t.box} ${
+              active?.key === o.key ? "ring-2 ring-offset-2 ring-blue-500" : ""
             }`}
           >
-            <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${t.iconBg}`}>
-              <ToneIcon kind={t.icon} />
-            </span>
-            <span className="flex min-w-0 flex-1 flex-col" style={{ textShadow: t.textShadow }}>
-              <span className="text-[15px] font-extrabold leading-tight tracking-tight">{o.label}</span>
-              <span className="text-xs font-semibold leading-tight opacity-90">{o.input === "demo" && googleReady ? "Démo + invitation Google Meet" : o.hint}</span>
-            </span>
-            {withKeys && <span className={`shrink-0 rounded-md px-1.5 py-0.5 text-xs font-bold tabular-nums ${t.chip}`}>{i + 1}</span>}
+            <ToneIcon kind={t.icon} />
+            <span className="leading-tight">{o.label}</span>
+            <span className="text-[11px] font-medium leading-tight opacity-80">{o.input === "demo" && googleReady ? "Démo + invitation Google Meet" : o.hint}</span>
+            {withKeys && <span className="text-[10px] font-medium opacity-70">touche {i + 1}</span>}
           </button>
         );
       })}

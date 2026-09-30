@@ -1257,7 +1257,7 @@ export function Cockpit({
 
               <section className="rounded-2xl border border-black/10 bg-white p-5 flex flex-col gap-3">
                 <h3 className="text-xs font-bold tracking-widest text-slate-400 uppercase">Résultat</h3>
-                <OutcomeGrid outcomes={outcomes} active={active} googleReady={googleReady} onChoose={choose} />
+                <OutcomeGrid outcomes={outcomes} active={active} googleReady={googleReady} columns={3} onChoose={choose} />
 
                 {active && (
                   <OutcomeForm

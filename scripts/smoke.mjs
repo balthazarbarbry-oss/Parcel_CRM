@@ -155,8 +155,8 @@ async function main() {
   if (positions.some((x) => x === -1)) fail(`résultats LinkedIn manquants (${positions.join(",")})`);
   else if (positions.some((x, i) => i > 0 && x < positions[i - 1])) fail(`ordre LinkedIn incorrect (${positions.join(",")})`);
   else ok("ordre : à contacter quand acceptée, message envoyé, en attente, répondu, refus, introuvable");
-  const vivid = ["from-blue-500", "from-slate-400", "from-emerald-400", "from-red-500", "from-yellow-200"];
-  if (vivid.every((c) => li.includes(c))) ok("résultats en couleurs vives : bleu / gris / vert / rouge / jaune");
+  const vivid = ["bg-blue-600 ", "bg-slate-500 ", "bg-emerald-500 ", "bg-red-500 ", "bg-yellow-400 "];
+  if (vivid.every((c) => li.includes(c))) ok("résultats dans le style du Tri : aplats bleu / gris / vert / rouge / jaune");
   else fail(`couleurs vives des résultats manquantes : ${vivid.filter((c) => !li.includes(c)).join(", ")}`);
   const flat0 = li.replace(/<!-- -->/g, "");
   check(flat0.includes("lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]") && flat0.includes('aria-label="Avancement de la file"'), "Prospecter : infos sur 2/5, script et résultats sur 3/5, barre d'avancement", "Prospecter : mise en page 2/5 - 3/5 ou barre d'avancement absente");
