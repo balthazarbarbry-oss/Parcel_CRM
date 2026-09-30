@@ -14,6 +14,7 @@ import { calendarEntryTypeLabels, companyRelevanceLabels, hasTime, pipelineStatu
 import type { Prisma } from "@/generated/prisma";
 import {
   FILTER_KEYS,
+  IN_PIPELINE,
   PAGE_SIZES,
   SORTS,
   buildWhere,
@@ -109,7 +110,7 @@ export default async function CompaniesPage({
     ? await Promise.all(
         pipelineStatusOrder.map((status) =>
           prisma.company.findMany({
-            where: { ...where, status },
+            where: { AND: [where, IN_PIPELINE, { status }] },
             orderBy: [{ relevance: { sort: "asc", nulls: "last" } }, { score: { sort: "desc", nulls: "last" } }, { updatedAt: "desc" }],
             take: PER_COLUMN,
             select: {
@@ -130,7 +131,7 @@ export default async function CompaniesPage({
         )
       )
     : [];
-  const pipelineTotals = view === "pipeline" ? await prisma.company.groupBy({ by: ["status"], _count: true, where }) : [];
+  const pipelineTotals = view === "pipeline" ? await prisma.company.groupBy({ by: ["status"], _count: true, where: { AND: [where, IN_PIPELINE] } }) : [];
   const pipelineTotalByStatus = Object.fromEntries(pipelineTotals.map((t) => [t.status, t._count]));
   const pipelineCards = pipelineColumns.flat().map((c) => ({
     id: c.id,
@@ -229,7 +230,8 @@ export default async function CompaniesPage({
   const filterLabels: Record<string, (v: string) => string> = {
     q: (v) => `Recherche : « ${v} »`,
     status: (v) => `Statut : ${pipelineStatusLabels[v as keyof typeof pipelineStatusLabels] ?? v}`,
-    relevance: (v) => `Pertinence : ${companyRelevanceLabels[v as keyof typeof companyRelevanceLabels] ?? v}`,
+    relevance: (v) => `Pertinence : ${v === "none" ? "non classifiée" : (companyRelevanceLabels[v as keyof typeof companyRelevanceLabels] ?? v)}`,
+    pipeline: () => "Dans la pipeline (hors « Peu »)",
     sector: (v) => `Secteur : ${v}`,
     tag: (v) => `Tag : ${v}`,
     phonePrefix: (v) => `Numéro : ${v === "06" || v === "07" || v === "06-07" ? "06 / 07" : v}`,

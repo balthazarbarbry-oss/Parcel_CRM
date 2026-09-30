@@ -11,6 +11,7 @@ import { Cockpit, type CockpitItem } from "@/components/Cockpit";
 import { companyRelevanceOrder } from "@/lib/labels";
 import { pickForChannel, sortContacts } from "@/lib/contactPlan";
 import type { Prisma } from "@/generated/prisma";
+import { ENTRY_IN_PIPELINE } from "@/lib/companyFilters";
 
 export const dynamic = "force-dynamic";
 
@@ -44,9 +45,11 @@ export default async function ProspecterPage({
     : who === "all"
       ? {}
       : { OR: [{ ownerId: user?.uid ?? "" }, { ownerId: null }] };
+  // Les entreprises de pertinence « Peu » sont hors pipeline : jamais dans la file de prospection.
   const due = {
     status: "PLANNED" as const,
     date: { lte: endOfDay(new Date()) },
+    AND: [ENTRY_IN_PIPELINE],
     ...ownerFilter,
     ...(session ? { companyId: { in: session.companyIds } } : {}),
   };

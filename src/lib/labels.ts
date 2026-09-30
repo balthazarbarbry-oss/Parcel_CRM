@@ -217,8 +217,11 @@ export const companyRelevanceColors: Record<CompanyRelevance, { bg: string; text
   EXTREMELY: { bg: "bg-emerald-500", text: "text-white" },
   VERY: { bg: "bg-lime-400", text: "text-slate-900" },
   MEDIUM: { bg: "bg-amber-400", text: "text-slate-900" },
-  LOW: { bg: "bg-slate-300", text: "text-slate-700" },
+  LOW: { bg: "bg-red-500", text: "text-white" },
 };
+
+/** Pas encore de critère de pertinence défini. */
+export const RELEVANCE_UNSET = { label: "Non classifié", bg: "bg-slate-400", text: "text-white" };
 
 export const companyCmsLabels: Record<CompanyCms, string> = {
   SHOPIFY: "Shopify",

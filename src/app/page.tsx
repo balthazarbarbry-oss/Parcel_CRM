@@ -21,6 +21,7 @@ import {
 } from "@/lib/labels";
 import type { PipelineStatus, Volet, TaskPriority } from "@/generated/prisma";
 import type { GoalRow } from "@/components/GoalBars";
+import { ENTRY_IN_PIPELINE, IN_PIPELINE } from "@/lib/companyFilters";
 
 export const dynamic = "force-dynamic";
 
@@ -133,9 +134,10 @@ export default async function Home() {
 
   await syncProspectingStatuses();
   const [companies, upcomingEntries, weekly, freeObjectives] = await Promise.all([
-    prisma.company.findMany({ select: { status: true, assignedToId: true } }),
+    // Les entreprises de pertinence « Peu » sont hors pipeline : elles ne comptent pas dans les chiffres.
+    prisma.company.findMany({ where: IN_PIPELINE, select: { status: true, assignedToId: true } }),
     prisma.calendarEntry.findMany({
-      where: { status: "PLANNED", date: { gte: startOfToday() } },
+      where: { status: "PLANNED", date: { gte: startOfToday() }, AND: [ENTRY_IN_PIPELINE] },
       orderBy: { date: "asc" },
       take: 24,
       include: { company: true, contact: true },
@@ -295,7 +297,7 @@ async function RestrictedDashboard({ userId, now }: { userId: string; now: Date 
   const [entries, tasks, weekly, freeObjectives] = await Promise.all([
     // Les dates de ses tâches de Management s'affichent sur la tâche elle-même (pas en double dans cette liste).
     prisma.calendarEntry.findMany({
-      where: { status: "PLANNED", ownerId: userId, assignedTaskId: null, date: { gte: startOfToday() } },
+      where: { status: "PLANNED", ownerId: userId, assignedTaskId: null, date: { gte: startOfToday() }, AND: [ENTRY_IN_PIPELINE] },
       orderBy: { date: "asc" },
       take: 30,
       include: { company: true, contact: true },

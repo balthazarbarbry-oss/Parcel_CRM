@@ -1,0 +1,167 @@
+import Link from "next/link";
+import { prisma } from "@/lib/prisma";
+import { phonesOf, sortContacts } from "@/lib/contactPlan";
+import { triCandidates, triTotals } from "@/lib/triQueue";
+import { type TriGap, type TriMode } from "@/lib/triQueueShared";
+import { TriSession, type TriItem } from "@/components/TriSession";
+import { FILTER_ACTIVE, companyCmsLabels, pipelineStatusChip, pipelineStatusLabels, pipelineStatusOrder } from "@/lib/labels";
+import type { PipelineStatus } from "@/generated/prisma";
+
+export const dynamic = "force-dynamic";
+
+const chipBase = "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-all duration-150";
+const sectionTitle = "text-[11px] font-bold uppercase tracking-wider text-slate-400";
+
+/**
+ * « Tri » : parcourir les fiches une par une, au geste, pour renseigner la pertinence ou compléter les contacts.
+ * Ouvert à tous les profils ; les filtres (secteur, statut) sont à gauche.
+ */
+export default async function TriPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+  const sp = await searchParams;
+  const mode: TriMode = sp.mode === "contacts" ? "contacts" : "relevance";
+  const gap: TriGap = sp.gap === "phone" || sp.gap === "email" ? sp.gap : "any";
+  const sector = sp.sector?.trim() || undefined;
+  const status = pipelineStatusOrder.includes(sp.status as PipelineStatus) ? sp.status : undefined;
+
+  const [{ ids, total, sectors, statuses }, totals] = await Promise.all([triCandidates({ mode, sector, status, gap }), triTotals()]);
+  const rows = ids.length
+    ? await prisma.company.findMany({ where: { id: { in: ids } }, include: { contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }] } } })
+    : [];
+  const byId = new Map(rows.map((c) => [c.id, c]));
+  const items: TriItem[] = ids
+    .map((id) => byId.get(id))
+    .filter((c): c is NonNullable<typeof c> => !!c)
+    .map((c) => ({
+      id: c.id,
+      name: c.name,
+      status: c.status,
+      relevance: c.relevance,
+      facts: {
+        companyWebsite: c.website,
+        companySector: c.sector,
+        companyCity: c.city,
+        companyScore: c.score,
+        companySize: c.size,
+        companyRevenue: c.revenue,
+        companyNotes: c.notes,
+        companyProductCount: c.productCount,
+        companyAvgPrice: c.avgPrice,
+        companyMonthlyVisits: c.monthlyVisits,
+        companyCms: c.cms ? companyCmsLabels[c.cms] : null,
+      },
+      contacts: sortContacts(c.contacts).map((k) => ({
+        id: k.id,
+        name: k.name,
+        role: k.role,
+        isDecisionMaker: k.isDecisionMaker,
+        phones: phonesOf(k),
+        emails: [k.email, k.email2].filter((m): m is string => !!m?.trim()),
+        linkedin: k.linkedin,
+      })),
+    }));
+
+  const href = (patch: Record<string, string | undefined>) => {
+    const next: Record<string, string | undefined> = { mode: mode === "contacts" ? "contacts" : undefined, gap: gap !== "any" ? gap : undefined, sector, status, ...patch };
+    const params = new URLSearchParams();
+    for (const [k, v] of Object.entries(next)) if (v) params.set(k, v);
+    return `/tri${params.toString() ? `?${params.toString()}` : ""}`;
+  };
+  const statusCount = Object.fromEntries(statuses.map((s) => [s.status, s.n]));
+  const statusTotal = statuses.reduce((sum, s) => sum + s.n, 0);
+  const active = (on: boolean, idle: string) => (on ? `${FILTER_ACTIVE} shadow-sm` : idle);
+
+  return (
+    <div className="mx-[calc(50%-50vw)] flex flex-col gap-6 px-6 lg:flex-row lg:items-start">
+      <aside className="flex w-full shrink-0 flex-col gap-6 rounded-2xl border border-black/10 bg-white p-5 shadow-sm lg:sticky lg:top-24 lg:max-h-[calc(100vh-7rem)] lg:w-72 lg:overflow-y-auto">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Tri</h1>
+          <p className="text-sm text-slate-500">Remplis les fiches une par une, en quelques gestes.</p>
+        </div>
+
+        <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1">
+          {(
+            [
+              ["relevance", "Pertinence", totals.relevance],
+              ["contacts", "Contacts", totals.contacts],
+            ] as const
+          ).map(([m, text, n]) => (
+            <Link
+              key={m}
+              href={href({ mode: m === "contacts" ? "contacts" : undefined, sector: undefined, status: undefined, gap: undefined })}
+              className={`rounded-lg px-2 py-2 text-center text-sm font-semibold transition-all ${mode === m ? "bg-amber-800 text-white shadow-sm" : "text-slate-600 hover:text-slate-900"}`}
+            >
+              {text}
+              <span className="ml-1.5 text-xs font-medium tabular-nums opacity-70">{n.toLocaleString("fr-FR")}</span>
+            </Link>
+          ))}
+        </div>
+        <p className="-mt-3 text-xs text-slate-500">
+          {mode === "relevance"
+            ? "Les entreprises qui n'ont pas encore de critère de pertinence."
+            : "Les entreprises (hors « Peu ») qui ont moins de 3 numéros et/ou moins de 3 emails."}
+        </p>
+
+        {mode === "contacts" && (
+          <div className="flex flex-col gap-2.5">
+            <span className={sectionTitle}>Ce qui manque</span>
+            <div className="flex flex-wrap gap-1.5">
+              {(
+                [
+                  ["any", "Numéros ou emails"],
+                  ["phone", "Numéros"],
+                  ["email", "Emails"],
+                ] as const
+              ).map(([g, text]) => (
+                <Link key={g} href={href({ gap: g === "any" ? undefined : g })} className={`${chipBase} ${active(gap === g, "border-black/10 bg-slate-50 text-slate-700 hover:bg-slate-100")}`}>
+                  {text}
+                </Link>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div className="flex flex-col gap-2.5">
+          <span className={sectionTitle}>Statut</span>
+          <div className="flex flex-wrap gap-1.5">
+            <Link href={href({ status: undefined })} className={`${chipBase} ${!status ? "border-slate-800 bg-slate-800 text-white" : "border-black/10 bg-slate-50 text-slate-600 hover:bg-slate-100"}`}>
+              Tous <span className="font-medium tabular-nums opacity-60">{statusTotal.toLocaleString("fr-FR")}</span>
+            </Link>
+            {pipelineStatusOrder
+              .filter((s) => (statusCount[s] ?? 0) > 0 || status === s)
+              .map((s) => (
+                <Link key={s} href={href({ status: status === s ? undefined : s })} className={`${chipBase} ${active(status === s, pipelineStatusChip[s])}`}>
+                  {pipelineStatusLabels[s]} <span className="font-medium tabular-nums opacity-60">{(statusCount[s] ?? 0).toLocaleString("fr-FR")}</span>
+                </Link>
+              ))}
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-2.5">
+          <span className={sectionTitle}>Secteur</span>
+          <div className="flex max-h-72 flex-col gap-1 overflow-y-auto pr-1">
+            <Link href={href({ sector: undefined })} className={`flex items-center justify-between rounded-lg px-3 py-1.5 text-sm ${!sector ? "bg-slate-800 font-semibold text-white" : "text-slate-600 hover:bg-slate-100"}`}>
+              Tous les secteurs
+            </Link>
+            {sectors.map((s) => (
+              <Link
+                key={s.sector}
+                href={href({ sector: sector?.toLowerCase() === s.sector.toLowerCase() ? undefined : s.sector })}
+                className={`flex items-center justify-between gap-2 rounded-lg px-3 py-1.5 text-sm ${
+                  sector?.toLowerCase() === s.sector.toLowerCase() ? `${FILTER_ACTIVE} font-semibold` : "text-slate-700 hover:bg-slate-100"
+                }`}
+              >
+                <span className="truncate">{s.sector}</span>
+                <span className="text-xs tabular-nums opacity-60">{s.n.toLocaleString("fr-FR")}</span>
+              </Link>
+            ))}
+            {sectors.length === 0 && <p className="px-3 text-xs text-slate-400">Aucun secteur renseigné.</p>}
+          </div>
+        </div>
+      </aside>
+
+      <main className="min-w-0 flex-1 pb-10">
+        <TriSession key={`${mode}|${gap}|${sector ?? ""}|${status ?? ""}`} mode={mode} items={items} total={total} />
+      </main>
+    </div>
+  );
+}

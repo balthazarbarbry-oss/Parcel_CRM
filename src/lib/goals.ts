@@ -2,6 +2,7 @@ import { endOfMonth, endOfWeek, startOfMonth, startOfWeek } from "date-fns";
 import { prisma } from "@/lib/prisma";
 import { pipelineStatusLabels, pipelineStatusOrder } from "@/lib/labels";
 import type { GoalPeriod, PipelineStatus, Volet } from "@/generated/prisma";
+import { ENTRY_IN_PIPELINE, IN_PIPELINE } from "@/lib/companyFilters";
 
 export const baseMetrics: Record<string, string> = {
   CALLS_DONE: "Appels réalisés",
@@ -36,21 +37,22 @@ export function periodRange(period: GoalPeriod, anchor: Date) {
     : { start: startOfMonth(anchor), end: endOfMonth(anchor) };
 }
 
+/** Les entreprises de pertinence « Peu » sont hors pipeline : elles ne comptent dans aucun objectif. */
 export async function metricValue(metric: string, start: Date, end: Date): Promise<number> {
   const range = { gte: start, lte: end };
   switch (metric) {
     case "CALLS_DONE":
-      return prisma.calendarEntry.count({ where: { type: { in: ["CALL", "DEMO"] }, status: "DONE", date: range } });
+      return prisma.calendarEntry.count({ where: { type: { in: ["CALL", "DEMO"] }, status: "DONE", date: range, AND: [ENTRY_IN_PIPELINE] } });
     case "ACTIONS_DONE":
-      return prisma.calendarEntry.count({ where: { status: "DONE", date: range } });
+      return prisma.calendarEntry.count({ where: { status: "DONE", date: range, AND: [ENTRY_IN_PIPELINE] } });
     case "EMAILS_SENT":
-      return prisma.interaction.count({ where: { type: "EMAIL", date: range } });
+      return prisma.interaction.count({ where: { type: "EMAIL", date: range, company: { is: IN_PIPELINE } } });
     case "COMPANIES_ADDED":
-      return prisma.company.count({ where: { createdAt: range } });
+      return prisma.company.count({ where: { createdAt: range, AND: [IN_PIPELINE] } });
     default:
       if (metric.startsWith("STATUS:")) {
         return prisma.statusChange.count({
-          where: { status: metric.slice(7) as PipelineStatus, createdAt: range },
+          where: { status: metric.slice(7) as PipelineStatus, createdAt: range, company: { is: IN_PIPELINE } },
         });
       }
       return 0;

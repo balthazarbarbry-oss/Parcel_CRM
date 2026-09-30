@@ -8,6 +8,7 @@ import { CommandPalette, PaletteButton } from "@/components/CommandPalette";
 import { prisma } from "@/lib/prisma";
 import { getGoogleAccount, hasGmailAccess } from "@/lib/google";
 import { REPLY_NOTE_PREFIX } from "@/lib/outcomes";
+import { ENTRY_IN_PIPELINE } from "@/lib/companyFilters";
 
 const navLinkClass = "rounded-md bg-white text-blue-950 font-semibold px-4 py-2 hover:bg-blue-50 transition-colors whitespace-nowrap";
 
@@ -62,7 +63,7 @@ export async function NavBar() {
       getGoogleAccount(session.uid, "MAIL"),
       // Réponses de prospects détectées dans Gmail et pas encore traitées.
       prisma.calendarEntry.count({
-        where: { status: "PLANNED", type: "EMAIL", notes: { startsWith: REPLY_NOTE_PREFIX }, OR: [{ ownerId: session.uid }, { ownerId: null }] },
+        where: { status: "PLANNED", type: "EMAIL", notes: { startsWith: REPLY_NOTE_PREFIX }, OR: [{ ownerId: session.uid }, { ownerId: null }], AND: [ENTRY_IN_PIPELINE] },
       }),
     ]);
   } catch (e) {
@@ -113,6 +114,13 @@ export async function NavBar() {
               </Link>
             )}
           </div>
+          <Link
+            href="/tri"
+            title="Trier les fiches : pertinence et contacts, une par une"
+            className="rounded-md bg-amber-800 text-white font-semibold px-3.5 py-1.5 text-[15px] hover:bg-amber-700 transition-colors"
+          >
+            Tri
+          </Link>
           <Link
             href={replyCount > 0 ? "/prospecter?canal=EMAIL" : "/prospecter"}
             title={replyCount > 0 ? `${replyCount} réponse(s) de prospects à traiter` : undefined}

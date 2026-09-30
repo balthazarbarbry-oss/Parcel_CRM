@@ -3,6 +3,7 @@ import { FilterSelect } from "@/components/FilterSelect";
 import { PHONE_MOBILE, type Filters } from "@/lib/companyFilters";
 import {
   FILTER_ACTIVE,
+  RELEVANCE_UNSET,
   companyRelevanceColors,
   companyRelevanceLabels,
   companyRelevanceOrder,
@@ -139,13 +140,35 @@ export function CompanyFilterPanel({
               key={r}
               href={filters.relevance === r ? hrefFor({ relevance: undefined }) : hrefFor({ relevance: r })}
               active={filters.relevance === r}
-              className="border-black/10 bg-slate-50 text-slate-700 hover:bg-slate-100"
+              className={
+                r === "LOW"
+                  ? "border-red-200 bg-red-50 text-red-700 hover:bg-red-100"
+                  : "border-black/10 bg-slate-50 text-slate-700 hover:bg-slate-100"
+              }
+              title={r === "LOW" ? "Hors pipeline : ni file de prospection, ni chiffres du tableau de bord" : undefined}
             >
               <span className={`h-2 w-2 rounded-full ${filters.relevance === r ? "bg-white" : companyRelevanceColors[r].bg}`} />
               {companyRelevanceLabels[r]} <Count n={relevanceCounts[r] ?? 0} />
             </Chip>
           ))}
+          <Chip
+            href={filters.relevance === "none" ? hrefFor({ relevance: undefined }) : hrefFor({ relevance: "none" })}
+            active={filters.relevance === "none"}
+            className="border-slate-300 bg-slate-100 text-slate-600 hover:bg-slate-200"
+            title="Pas encore de critère de pertinence défini"
+          >
+            <span className={`h-2 w-2 rounded-full ${filters.relevance === "none" ? "bg-white" : RELEVANCE_UNSET.bg}`} />
+            {RELEVANCE_UNSET.label} <Count n={relevanceCounts["none"] ?? 0} />
+          </Chip>
         </div>
+        <Chip
+          href={filters.pipeline === "1" ? hrefFor({ pipeline: undefined }) : hrefFor({ pipeline: "1" })}
+          active={filters.pipeline === "1"}
+          className="self-start border-dashed border-black/20 bg-white text-slate-600 hover:bg-slate-50"
+          title="Masque les entreprises de pertinence « Peu », considérées hors pipeline"
+        >
+          Dans la pipeline uniquement
+        </Chip>
       </div>
 
       <div className="flex flex-col gap-2.5">

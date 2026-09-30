@@ -225,6 +225,7 @@ export function QuickLaunch({
               </ContactCard>
               <OtherContacts channel={open} contacts={others} />
               <CompanyFacts data={{ ...company, companyLinkedin }} />
+              <OutcomePicker key={open} companyId={companyId} channel={open} email={contact?.email ?? null} googleReady={googleReady} status={status} />
             </div>
 
             <div className="flex flex-col gap-4">
@@ -304,8 +305,6 @@ export function QuickLaunch({
                   )}
                 </section>
               )}
-
-              <OutcomePicker key={open} companyId={companyId} channel={open} email={contact?.email ?? null} googleReady={googleReady} status={status} />
             </div>
           </div>
         </div>

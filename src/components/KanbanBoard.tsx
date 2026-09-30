@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useOptimistic, useState, useTransition } from "react";
 import { updateCompanyStatus } from "@/app/actions";
+import { StatusChangeDialog, needsStatusDialog } from "@/components/StatusChangeDialog";
 import {
   pipelineStatusLabels,
   pipelineStatusOrder,
@@ -31,6 +32,8 @@ export function KanbanBoard({
 }) {
   const [, startTransition] = useTransition();
   const [dragOver, setDragOver] = useState<PipelineStatus | null>(null);
+  // Déposer une entreprise en « Call de démo planifié » ou « Proposition à envoyer » ouvre un pop-up avant de changer son statut.
+  const [dialog, setDialog] = useState<{ id: string; name: string; status: PipelineStatus } | null>(null);
   const [items, moveItem] = useOptimistic(
     companies,
     (state, move: { id: string; status: PipelineStatus }) =>
@@ -41,6 +44,10 @@ export function KanbanBoard({
     setDragOver(null);
     const current = items.find((c) => c.id === id);
     if (!current || current.status === status) return;
+    if (needsStatusDialog(status)) {
+      setDialog({ id: current.id, name: current.name, status });
+      return;
+    }
     startTransition(async () => {
       moveItem({ id, status });
       await updateCompanyStatus(id, status);
@@ -72,15 +79,15 @@ export function KanbanBoard({
               <span className="text-xs text-slate-500 font-medium">{totals[status] ?? 0} entreprise(s)</span>
             </div>
             {cards.map((card) => (
-              <div
+              // Toute la carte est cliquable (elle reste déplaçable d'une colonne à l'autre).
+              <Link
                 key={card.id}
+                href={`/companies/${card.id}`}
                 draggable
                 onDragStart={(e) => e.dataTransfer.setData("text/plain", card.id)}
-                className="rounded-md border border-black/10 bg-white p-3 text-sm cursor-grab active:cursor-grabbing shadow-sm"
+                className="block rounded-md border border-black/10 bg-white p-3 text-sm cursor-pointer shadow-sm transition-all hover:border-blue-400 hover:shadow-md active:cursor-grabbing"
               >
-                <Link href={`/companies/${card.id}`} className="font-medium hover:underline">
-                  {card.name}
-                </Link>
+                <span className="font-medium">{card.name}</span>
                 <p className="text-xs text-slate-500 mt-0.5">
                   {[card.sector, card.city].filter(Boolean).join(" · ")}
                   {card.score != null && <span className="ml-1 font-medium text-slate-700">· {card.score}</span>}
@@ -90,7 +97,7 @@ export function KanbanBoard({
                     → {card.nextTask.label} · {card.nextTask.dateLabel}
                   </p>
                 )}
-              </div>
+              </Link>
             ))}
             {(totals[status] ?? 0) > cards.length && (
               <Link
@@ -103,6 +110,7 @@ export function KanbanBoard({
           </div>
         );
       })}
+      {dialog && <StatusChangeDialog companyId={dialog.id} companyName={dialog.name} status={dialog.status} onClose={() => setDialog(null)} />}
     </div>
   );
 }

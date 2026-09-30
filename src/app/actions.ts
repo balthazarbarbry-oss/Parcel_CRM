@@ -25,7 +25,7 @@ import { createMeetEvent, createMeetInvite, disconnectGoogleAccount, getGoogleAc
 import { GmailAuthError, getMessages, listMessageIds } from "@/lib/gmail";
 import { buildDirectory, classifyMessages, type MailEvent } from "@/lib/mailEvents";
 import { deleteProductTaskFile, isStorageConfigured, uploadProductTaskFile } from "@/lib/supabaseStorage";
-import { buildWhere, pickFilters, type BulkTarget } from "@/lib/companyFilters";
+import { IN_PIPELINE, buildWhere, pickFilters, type BulkTarget } from "@/lib/companyFilters";
 import { currentUser } from "@/lib/currentUser";
 import { FOLLOW_UP_DELAYS } from "@/lib/followUps";
 import { hashPassword } from "@/lib/auth";
@@ -223,6 +223,255 @@ export async function updateCompanyStatus(companyId: string, status: PipelineSta
   await settle();
 }
 
+// ---------- Page « Tri » : compléter les fiches une par une (sans recharger la page à chaque geste) ----------
+
+/** Résumé d'un contact renvoyé à la page Tri après un ajout. */
+export type TriContact = { id: string; name: string; role: string | null; isDecisionMaker: boolean; phones: string[]; emails: string[]; linkedin: string | null };
+
+const triContact = (c: { id: string; name: string; role: string | null; isDecisionMaker: boolean; phone: string | null; phone2: string | null; email: string | null; email2: string | null; linkedin: string | null }): TriContact => ({
+  id: c.id,
+  name: c.name,
+  role: c.role,
+  isDecisionMaker: c.isDecisionMaker,
+  phones: [c.phone, c.phone2].filter((p): p is string => !!p?.trim()),
+  emails: [c.email, c.email2].filter((m): m is string => !!m?.trim()),
+  linkedin: c.linkedin,
+});
+
+/** Critère de pertinence choisi depuis « Tri » (vide = retire le critère). Ouvert à tous les profils. */
+export async function triSetRelevance(companyId: string, relevance: string) {
+  if (!(await currentUser())) throw new Error("Non connecté");
+  const value = COMPANY_RELEVANCES.includes(relevance as CompanyRelevance) ? (relevance as CompanyRelevance) : null;
+  await prisma.company.update({ where: { id: companyId }, data: { relevance: value } });
+}
+
+/** Ajoute un contact depuis « Tri » : un nom, un numéro ou un email suffit. */
+export async function triAddContact(companyId: string, formData: FormData): Promise<TriContact> {
+  if (!(await currentUser())) throw new Error("Non connecté");
+  const text = (k: string) => String(formData.get(k) ?? "").trim();
+  const phone = text("phone");
+  const email = text("email");
+  const name = text("name");
+  if (!name && !phone && !email) throw new Error("Renseigne au moins un nom, un numéro ou un email");
+  if (phone && phone.replace(/\D/g, "").length < 6) throw new Error("Numéro de téléphone invalide");
+  if (email && !EMAIL_RE.test(email)) throw new Error("Adresse email invalide");
+  const linkedin = text("linkedin");
+  const existing = await prisma.contact.count({ where: { companyId } });
+  const created = await prisma.contact.create({
+    data: {
+      companyId,
+      name: name || "Contact",
+      role: text("role") || null,
+      phone: phone || null,
+      email: email || null,
+      linkedin: linkedin ? (/^https?:\/\//i.test(linkedin) ? linkedin : `https://${linkedin}`) : null,
+      isDecisionMaker: formData.get("isDecisionMaker") === "on",
+      isPrimary: existing === 0,
+    },
+  });
+  await syncProspectingStatuses({ companyId, force: true });
+  return triContact(created);
+}
+
+/** Ajoute un numéro, un email ou un profil LinkedIn à un contact existant depuis « Tri ». */
+export async function triSaveContactDetail(contactId: string, field: "phone" | "email" | "linkedin", value: string): Promise<TriContact> {
+  if (!(await currentUser())) throw new Error("Non connecté");
+  const companyId = await applyContactDetail(contactId, field, value);
+  await syncProspectingStatuses({ companyId, force: true });
+  const contact = await prisma.contact.findUniqueOrThrow({ where: { id: contactId } });
+  return triContact(contact);
+}
+
+// ---------- Changement de statut avec pop-up (démo planifiée, proposition à envoyer) ----------
+
+/** Statuts pour lesquels le changement de statut ouvre un pop-up (date, notes, actions à planifier). */
+const STATUS_DIALOG: PipelineStatus[] = ["DEMO_SCHEDULED", "PROPOSAL_TO_SEND"];
+
+/** Ce que le pop-up propose de choisir : contacts de l'entreprise (adresses d'envoi), équipe, et Google Agenda pour la visio. */
+export async function statusDialogData(companyId: string) {
+  const me = await currentUser();
+  if (!me) throw new Error("Non connecté");
+  const [company, users] = await Promise.all([
+    prisma.company.findUnique({ where: { id: companyId }, include: { contacts: true } }),
+    prisma.user.findMany({ orderBy: { createdAt: "asc" }, select: { id: true, displayName: true } }),
+  ]);
+  if (!company) throw new Error("Entreprise introuvable");
+  return {
+    contacts: sortContacts(company.contacts).map((c) => ({
+      id: c.id,
+      name: c.name,
+      role: c.role,
+      emails: [c.email, c.email2].filter((m): m is string => !!m?.trim()),
+    })),
+    users,
+    assignedToId: company.assignedToId,
+    meId: me.uid,
+    googleReady: await googleReady(me.uid),
+  };
+}
+
+/** Veille d'une date (heure fixée), en sautant le week-end : un mail de confirmation « la veille » d'une démo du lundi part le vendredi. */
+function workdayBefore(date: Date, hour: number) {
+  const d = new Date(date);
+  d.setDate(d.getDate() - 1);
+  if (d.getDay() === 0) d.setDate(d.getDate() - 2);
+  else if (d.getDay() === 6) d.setDate(d.getDate() - 1);
+  d.setHours(hour, 0, 0, 0);
+  return d;
+}
+
+function workdayAfter(date: Date, hour: number) {
+  const d = new Date(date);
+  d.setDate(d.getDate() + 1);
+  if (d.getDay() === 6) d.setDate(d.getDate() + 2);
+  else if (d.getDay() === 0) d.setDate(d.getDate() + 1);
+  d.setHours(hour, 0, 0, 0);
+  return d;
+}
+
+/**
+ * Passe une entreprise en « Call de démo planifié » ou « Proposition à envoyer » avec ce que le pop-up a recueilli :
+ * - démo : date, invitation Google Meet, notes, et les tâches de préparation cochées (confirmation, rappel, préparation, récap) ;
+ * - proposition : deadline (tâche « Envoyer la proposition »), adresse d'envoi, cadrage, responsable, et un call de cadrage optionnel.
+ */
+export async function changeStatusWithDetails(companyId: string, status: string, formData: FormData): Promise<{ summary: string[] }> {
+  if (!STATUS_DIALOG.includes(status as PipelineStatus)) throw new Error("Statut invalide");
+  const me = await currentUser();
+  if (!me) throw new Error("Non connecté");
+  const company = await prisma.company.findUnique({ where: { id: companyId }, include: { contacts: true } });
+  if (!company) throw new Error("Entreprise introuvable");
+
+  const asked = String(formData.get("assigneeId") ?? "");
+  const assigneeOk = asked ? Boolean(await prisma.user.findUnique({ where: { id: asked }, select: { id: true } })) : false;
+  const assignee = assigneeOk ? asked : (company.assignedToId ?? me.uid);
+  const lead = pickForChannel(company.contacts, "CALL") ?? sortContacts(company.contacts)[0] ?? null;
+  const undo: UndoToken = {
+    companyId,
+    since: new Date().toISOString(),
+    previousStatus: company.status,
+    previousFirstContactDate: company.firstContactDate?.toISOString() ?? null,
+    reopenIds: [],
+    cancelledIds: [],
+    createdEntryIds: [],
+    interactionIds: [],
+    statusChangeIds: [],
+    contactRestores: [],
+  };
+  const ctx: DemoContext = {
+    base: { companyId, contactId: lead?.id ?? null, ownerId: assignee, volet: "SALES" as Volet },
+    undo,
+    contact: lead,
+    entry: { companyId, company: { name: company.name } },
+  };
+  const summary: string[] = [];
+  const text = (key: string) => String(formData.get(key) ?? "").trim();
+  const addTask = async (type: CalendarEntryType, date: Date, notes: string, contactId: string | null = lead?.id ?? null) => {
+    await prisma.calendarEntry.create({ data: { companyId, contactId, ownerId: assignee, volet: "SALES", type, date, notes } });
+  };
+  const note = async (content: string) => {
+    await prisma.interaction.create({ data: { companyId, contactId: lead?.id ?? null, type: "NOTE", content, authorName: me.displayName } });
+  };
+
+  if (status === "DEMO_SCHEDULED") {
+    // Une seule démo prévue à la fois : la nouvelle remplace l'ancienne.
+    const olds = await prisma.calendarEntry.findMany({ where: { companyId, type: "DEMO", status: "PLANNED" } });
+    if (olds.length) {
+      await prisma.calendarEntry.updateMany({ where: { id: { in: olds.map((d) => d.id) } }, data: { status: "CANCELLED" } });
+      for (const d of olds) await removeEvent(d.ownerId, d.googleEventId, d.id);
+    }
+    const demo = await scheduleDemo(ctx, formData);
+    summary.push(...demo.text);
+    const at = dateFromForm(formData, 2, 10);
+    const future = (d: Date) => d.getTime() > Date.now() && d.getTime() < at.getTime() + 2 * 86400000;
+    if (formData.get("prepConfirm") === "on") {
+      const d = workdayBefore(at, 9);
+      if (future(d)) {
+        await addTask("EMAIL", d, "Envoyer le mail de confirmation de la démo");
+        summary.push(`mail de confirmation le ${dayLabel(d)}`);
+      }
+    }
+    if (formData.get("prepCall") === "on") {
+      const d = new Date(at);
+      d.setHours(9, 0, 0, 0);
+      if (future(d) && d.getTime() < at.getTime() - 30 * 60_000) {
+        await addTask("CALL", d, "Rappeler le prospect avant la démo");
+        summary.push(`appel de rappel le ${dayLabel(d)}`);
+      }
+    }
+    if (formData.get("prepReady") === "on") {
+      const d = workdayBefore(at, 16);
+      if (future(d)) {
+        await addTask("OTHER", d, "Préparer la démo");
+        summary.push(`préparation le ${dayLabel(d)}`);
+      }
+    }
+    if (formData.get("prepRecap") === "on") {
+      const d = workdayAfter(at, 9);
+      await addTask("EMAIL", d, "Envoyer le récap de la démo (et la proposition)");
+      summary.push(`récap le ${dayLabel(d)}`);
+    }
+    const notes = text("demoNotes");
+    await note(`Démo planifiée le ${dayLabel(at)} à ${format(at, "HH:mm")}${notes ? ` — ${notes}` : ""}`);
+  } else {
+    const deadline = dateFromForm(formData, 3, 9);
+    // Adresse d'envoi : celle d'un contact, ou une adresse saisie (rattachée au contact choisi, sinon à un nouveau contact).
+    const chosenId = text("sendContactId");
+    const typed = text("sendEmail");
+    const target = company.contacts.find((c) => c.id === chosenId) ?? lead;
+    let targetId = target?.id ?? null;
+    let email = target?.email ?? target?.email2 ?? null;
+    if (EMAIL_RE.test(typed)) {
+      // L'adresse choisie devient l'adresse principale du contact : c'est elle qu'utilisent le brouillon et les envois.
+      const same = (m: string | null | undefined) => m?.toLowerCase() === typed.toLowerCase();
+      const known = company.contacts.find((c) => same(c.email) || same(c.email2));
+      if (known) {
+        targetId = known.id;
+        if (!same(known.email)) {
+          await prisma.contact.update({ where: { id: known.id }, data: { email: typed, email2: known.email } });
+          summary.push(`${typed} devient l'adresse principale de ${known.name}`);
+        }
+      } else if (target && !target.email) await prisma.contact.update({ where: { id: target.id }, data: { email: typed } });
+      else if (target && !target.email2) await prisma.contact.update({ where: { id: target.id }, data: { email: typed, email2: target.email } });
+      else {
+        const created = await prisma.contact.create({ data: { companyId, name: "Contact", email: typed, isPrimary: company.contacts.length === 0 } });
+        targetId = created.id;
+        summary.push("nouveau contact créé pour cette adresse");
+      }
+      email = typed;
+    }
+    const framing = text("framing");
+    // La tâche « Envoyer la proposition » est unique : la deadline choisie remplace celle qui existait.
+    await prisma.calendarEntry.updateMany({
+      where: { companyId, status: "PLANNED", type: "EMAIL", notes: { startsWith: "Envoyer la proposition" } },
+      data: { status: "CANCELLED" },
+    });
+    await addTask(
+      "EMAIL",
+      deadline,
+      `Envoyer la proposition${email ? ` à ${email}` : ""}${framing ? `\nCadrage : ${framing}` : ""}`,
+      targetId
+    );
+    summary.push(`proposition à envoyer avant le ${dayLabel(deadline)}${email ? ` à ${email}` : ""}`);
+    if (formData.get("framingCall") === "on") {
+      const when = new FormData();
+      when.set("date", text("framingDate"));
+      when.set("time", text("framingTime"));
+      const callAt = dateFromForm(when, 1, 10);
+      await addTask("CALL", callAt, `Call de cadrage de la proposition${framing ? `\n${framing}` : ""}`, targetId);
+      summary.push(`call de cadrage le ${dayLabel(callAt)} à ${format(callAt, "HH:mm")}`);
+    }
+    if (assignee !== company.assignedToId) {
+      await prisma.company.update({ where: { id: companyId }, data: { assignedToId: assignee } });
+      summary.push("responsable mis à jour");
+    }
+    await note(`Proposition à envoyer avant le ${dayLabel(deadline)}${email ? ` (à ${email})` : ""}${framing ? ` — cadrage : ${framing}` : ""}`);
+  }
+
+  if (await setStatus(companyId, status as PipelineStatus)) summary.push(`statut « ${pipelineStatusLabels[status as PipelineStatus]} »`);
+  await settle(companyId);
+  return { summary };
+}
+
 const COMPANY_RELEVANCES: CompanyRelevance[] = ["EXTREMELY", "VERY", "MEDIUM", "LOW"];
 
 export async function updateCompanyRelevance(companyId: string, relevance: string) {
@@ -404,8 +653,8 @@ export async function updateContact(contactId: string, formData: FormData) {
   await settle();
 }
 
-/** Complète une coordonnée d'un contact (téléphone, email ou profil LinkedIn) depuis la fiche, sans toucher au reste du contact. */
-export async function saveContactDetail(contactId: string, field: "phone" | "email" | "linkedin", value: string) {
+/** Valide et applique une coordonnée à un contact (téléphone, email ou profil LinkedIn) sans toucher au reste du contact. */
+async function applyContactDetail(contactId: string, field: "phone" | "email" | "linkedin", value: string) {
   const v = String(value ?? "").trim();
   if (!v) throw new Error("Rien à enregistrer");
   const contact = await prisma.contact.findUnique({
@@ -431,7 +680,13 @@ export async function saveContactDetail(contactId: string, field: "phone" | "ema
     throw new Error("Champ inconnu");
   }
   await prisma.contact.update({ where: { id: contactId }, data });
-  await settle(contact.companyId);
+  return contact.companyId;
+}
+
+/** Complète une coordonnée d'un contact (téléphone, email ou profil LinkedIn) depuis la fiche, sans toucher au reste du contact. */
+export async function saveContactDetail(contactId: string, field: "phone" | "email" | "linkedin", value: string) {
+  const companyId = await applyContactDetail(contactId, field, value);
+  await settle(companyId);
 }
 
 /** Remet un contact arrêté dans la séquence : ses canaux sont réactivés et le moteur peut le relancer. */
@@ -1065,8 +1320,11 @@ async function continueSequence(ctx: CockpitContext, summary: string[]) {
   summary.push(...(await advanceSequence(ctx.entry.companyId, { ...ctx.base, authorName: ctx.me?.displayName, undo: ctx.undo })));
 }
 
+/** Ce dont la planification d'une démo a besoin (le contexte du cockpit convient, tout comme un changement de statut sans tâche). */
+type DemoContext = Pick<CockpitContext, "base" | "undo" | "contact"> & { entry: { companyId: string; company: { name: string } } };
+
 /** Met à jour (ou crée) l'email du contact si un nouvel email a été saisi. Renvoie l'email à utiliser. */
-async function captureEmail(ctx: CockpitContext, formData: FormData) {
+async function captureEmail(ctx: DemoContext, formData: FormData) {
   const raw = String(formData.get("email") ?? "").trim();
   if (!EMAIL_RE.test(raw)) return ctx.contact?.email ?? null;
   if (ctx.contact && ctx.contact.email !== raw) {
@@ -1083,10 +1341,11 @@ async function googleReady(userId: string | null) {
 }
 
 /** Planifie la démo et, si demandé, crée l'événement Google Calendar avec Google Meet et invite le prospect. */
-async function scheduleDemo(ctx: CockpitContext, formData: FormData) {
+async function scheduleDemo(ctx: DemoContext, formData: FormData) {
   const date = dateFromForm(formData, 2, 10);
   const minutes = Math.max(15, Math.min(120, Number(formData.get("minutes")) || 30));
-  const demo = await prisma.calendarEntry.create({ data: { ...ctx.base, type: "DEMO", date } });
+  const demoNotes = String(formData.get("demoNotes") ?? "").trim() || null;
+  const demo = await prisma.calendarEntry.create({ data: { ...ctx.base, type: "DEMO", date, notes: demoNotes } });
   ctx.undo.createdEntryIds.push(demo.id);
   const text = [`démo le ${dayLabel(date)} à ${format(date, "HH:mm")}`];
   const email = await captureEmail(ctx, formData);
@@ -1109,7 +1368,7 @@ async function scheduleDemo(ctx: CockpitContext, formData: FormData) {
         meetLink = r.meetLink;
         await prisma.calendarEntry.update({
           where: { id: demo.id },
-          data: { googleEventId: r.eventId, notes: r.meetLink ? `Lien Meet : ${r.meetLink}` : null },
+          data: { googleEventId: r.eventId, notes: [demoNotes, r.meetLink ? `Lien Meet : ${r.meetLink}` : null].filter(Boolean).join("\n") || null },
         });
         text.push(email ? `invitation Google Meet envoyée à ${email}` : "lien Meet créé (aucun email : partage-le au prospect)");
         return { text, meetLink };
@@ -1309,10 +1568,12 @@ async function processStageOutcome(
 
   await completeEntry(ctx, entry.id);
   const interactionType: InteractionType = channel === "CALL" ? "CALL" : channel === "EMAIL" && effect.sent ? "EMAIL" : "NOTE";
-  await logInteraction(ctx, interactionType, note ? `${def.label} — ${note}` : def.label, channel === "LINKEDIN" ? "LinkedIn" : null);
+  // L'historique garde l'étape de la pipeline : « Relance » seul ne dirait pas de quoi il s'agit.
+  const logged = `${def.label} [${pipelineStatusLabels[entry.company.status]}]`;
+  await logInteraction(ctx, interactionType, note ? `${logged} — ${note}` : logged, channel === "LINKEDIN" ? "LinkedIn" : null);
 
-  // Démo prévue : réalisée, ou remplacée par une nouvelle date.
-  if (effect.demo === "done" || effect.demo === "reschedule") {
+  // Démo prévue : réalisée, annulée, ou remplacée par une nouvelle date.
+  if (effect.demo === "done" || effect.demo === "reschedule" || effect.demo === "cancel") {
     const demos = await prisma.calendarEntry.findMany({ where: { companyId: entry.companyId, type: "DEMO", status: "PLANNED" } });
     if (demos.length) {
       const ids = demos.map((d) => d.id);
@@ -1324,6 +1585,7 @@ async function processStageOutcome(
         await prisma.calendarEntry.updateMany({ where: { id: { in: ids } }, data: { status: "CANCELLED" } });
         ctx.undo.cancelledIds.push(...ids);
         for (const d of demos) await removeEvent(d.ownerId, d.googleEventId, d.id);
+        if (effect.demo === "cancel") summary.push("démo annulée");
       }
     }
   }
@@ -1354,6 +1616,12 @@ async function processStageOutcome(
     const n = effect.next;
     if (n.relance && entry.followUpNumber >= MAX_STAGE_RELANCES) {
       summary.push(`${MAX_STAGE_RELANCES} relances faites : plus de relance prévue`);
+    } else if (
+      (n.unique || n.relance) &&
+      (await prisma.calendarEntry.count({ where: { companyId: entry.companyId, status: "PLANNED", type: n.type, notes: n.note } })) > 0
+    ) {
+      // Pas de doublon : une relance identique est déjà prévue.
+      summary.push(n.relance ? "une relance est déjà prévue" : "la tâche est déjà prévue");
     } else {
       const withDate = def.input === "callback";
       const date = withDate ? dateFromForm(formData, n.days, 10) : dayAt(n.days);
@@ -1383,8 +1651,10 @@ async function processStageOutcome(
  */
 export async function recordStageOutcome(companyId: string, channel: string, outcome: string, formData: FormData): Promise<ActionResult> {
   if (!isChannel(channel)) throw new Error("Canal invalide");
+  // Seule une tâche due (aujourd'hui ou en retard) est clôturée par le résultat : les tâches de préparation à venir (confirmation la veille,
+  // récap du lendemain…) restent prévues.
   const plannedAll = await prisma.calendarEntry.findMany({
-    where: { companyId, status: "PLANNED", type: { in: CHANNEL_TYPES[channel] } },
+    where: { companyId, status: "PLANNED", type: { in: CHANNEL_TYPES[channel] }, date: { lte: endOfDay(new Date()) } },
     orderBy: { date: "asc" },
   });
   const preferred = pickForChannel(await prisma.contact.findMany({ where: { companyId } }), channel);
@@ -1818,6 +2088,7 @@ const QUEUE_CRITERIA: Record<Channel, (userId: string) => { type: CalendarEntryT
     type: "EMAIL",
     where: {
       status: { in: PROSPECTING_STATUSES },
+      AND: [IN_PIPELINE],
       assignedToId: userId,
       calendarEntries: { none: { type: "EMAIL", status: { not: "CANCELLED" } } },
       interactions: { none: { type: "EMAIL" } },
@@ -1827,13 +2098,14 @@ const QUEUE_CRITERIA: Record<Channel, (userId: string) => { type: CalendarEntryT
     type: "LINKEDIN",
     where: {
       status: { in: PROSPECTING_STATUSES },
+      AND: [IN_PIPELINE],
       assignedToId: userId,
       calendarEntries: { none: { type: "LINKEDIN", status: { not: "CANCELLED" } } },
     },
   }),
   CALL: () => ({
     type: "CALL",
-    where: { status: "TO_CALL", calendarEntries: { none: { type: "CALL", status: { not: "CANCELLED" } } } },
+    where: { status: "TO_CALL", AND: [IN_PIPELINE], calendarEntries: { none: { type: "CALL", status: { not: "CANCELLED" } } } },
   }),
 };
 

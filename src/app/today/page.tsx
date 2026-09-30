@@ -20,6 +20,7 @@ import { AdminTaskBoard } from "@/components/AdminTaskBoard";
 import { isStorageConfigured } from "@/lib/supabaseStorage";
 import { adminTaskCategoryLabels, adminTaskCategoryOrder } from "@/lib/labels";
 import type { CalendarEntryType, Prisma, Volet } from "@/generated/prisma";
+import { ENTRY_IN_PIPELINE, IN_PIPELINE } from "@/lib/companyFilters";
 
 export const dynamic = "force-dynamic";
 
@@ -145,7 +146,8 @@ export default async function TodayPage({
     : who === "all"
       ? {}
       : { OR: [{ ownerId: who === "me" ? (user?.uid ?? "") : who }, { ownerId: null }] };
-  const scope: Prisma.CalendarEntryWhereInput = { ...ownerWhere, ...(volet === "all" ? {} : { volet }) };
+  // Les entreprises de pertinence « Peu » sont hors pipeline : leurs tâches n'apparaissent pas ici.
+  const scope: Prisma.CalendarEntryWhereInput = { ...ownerWhere, ...(volet === "all" ? {} : { volet }), AND: [ENTRY_IN_PIPELINE] };
   const dayStart = startOfDay(viewDay);
   const showAllOverdue = retard === "tout";
   const entryInclude = { company: true, contact: true, owner: { select: { displayName: true } } } as const;
@@ -182,6 +184,7 @@ export default async function TodayPage({
           where: {
             status: { in: PROSPECTING_STATUSES },
             assignedToId: user.uid,
+            AND: [IN_PIPELINE],
             calendarEntries: { none: { type: "EMAIL", status: { not: "CANCELLED" } } },
             interactions: { none: { type: "EMAIL" } },
           },
@@ -192,12 +195,13 @@ export default async function TodayPage({
           where: {
             status: { in: PROSPECTING_STATUSES },
             assignedToId: user.uid,
+            AND: [IN_PIPELINE],
             calendarEntries: { none: { type: "LINKEDIN", status: { not: "CANCELLED" } } },
           },
         })
       : 0,
     prisma.company.count({
-      where: { status: "TO_CALL", calendarEntries: { none: { type: "CALL", status: { not: "CANCELLED" } } } },
+      where: { status: "TO_CALL", AND: [IN_PIPELINE], calendarEntries: { none: { type: "CALL", status: { not: "CANCELLED" } } } },
     }),
   ]);
   const showOwner = who === "all";

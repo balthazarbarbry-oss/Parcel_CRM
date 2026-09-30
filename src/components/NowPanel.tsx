@@ -4,7 +4,8 @@ import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
 import { REPLY_NOTE_PREFIX, isReplyTask } from "@/lib/outcomes";
 import { LinkedText } from "@/components/LinkedText";
-import type { CalendarEntryType } from "@/generated/prisma";
+import type { CalendarEntryType, Prisma } from "@/generated/prisma";
+import { ENTRY_IN_PIPELINE } from "@/lib/companyFilters";
 
 const CHANNELS: { key: "CALL" | "EMAIL" | "LINKEDIN"; label: string; verb: string; types: CalendarEntryType[]; className: string }[] = [
   { key: "CALL", label: "Appels", verb: "Lancer les appels", types: ["CALL"], className: "bg-violet-600 hover:bg-violet-700" },
@@ -18,7 +19,11 @@ export async function NowPanel({ userId, restricted = false }: { userId: string;
   const start = startOfDay(now);
   const end = endOfDay(now);
   // Un profil restreint ne voit que ses propres tâches (pas celles sans responsable).
-  const mine = restricted ? { ownerId: userId } : { OR: [{ ownerId: userId }, { ownerId: null }] };
+  // Les entreprises de pertinence « Peu » sont hors pipeline : rien à faire pour elles.
+  const mine: Prisma.CalendarEntryWhereInput = {
+    AND: [ENTRY_IN_PIPELINE],
+    ...(restricted ? { ownerId: userId } : { OR: [{ ownerId: userId }, { ownerId: null }] }),
+  };
 
   const [demosAll, repliesAll, due] = await Promise.all([
     prisma.calendarEntry.findMany({

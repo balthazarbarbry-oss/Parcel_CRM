@@ -1,0 +1,454 @@
+"use client";
+
+import { useEffect, useRef, useState, useTransition } from "react";
+import Link from "next/link";
+import { triAddContact, triSaveContactDetail, triSetRelevance, type TriContact } from "@/app/actions";
+import { CompanyFacts, type CompanyFactsData } from "@/components/ProspectInfo";
+import { TRI_TARGET, type TriMode } from "@/lib/triQueueShared";
+import { cleanHref, formatPhone, shortUrl } from "@/lib/format";
+import { companyRelevanceColors, companyRelevanceLabels, pipelineStatusLabels, pipelineStatusSolid } from "@/lib/labels";
+import type { CompanyRelevance, PipelineStatus } from "@/generated/prisma";
+
+export type TriItem = {
+  id: string;
+  name: string;
+  status: PipelineStatus;
+  relevance: CompanyRelevance | null;
+  facts: CompanyFactsData;
+  contacts: TriContact[];
+};
+
+type Entry = { item: TriItem; kind: "relevance" | "seen" };
+type Dir = "up" | "right" | "down" | "left";
+
+const THRESHOLD = 110;
+const field = "rounded-md border border-black/15 bg-white px-3 py-2 text-sm w-full";
+
+/** Geste → critère de pertinence : ↑ Extrêmement, → Très, ↓ Moyennement, ← Peu. */
+const DIR_RELEVANCE: Record<Dir, CompanyRelevance> = { up: "EXTREMELY", right: "VERY", down: "MEDIUM", left: "LOW" };
+const RELEVANCE_ACTIONS: { relevance: CompanyRelevance; dir: Dir; arrow: string; key: string; className: string }[] = [
+  { relevance: "EXTREMELY", dir: "up", arrow: "↑", key: "1", className: "bg-emerald-500 text-white hover:bg-emerald-600" },
+  { relevance: "VERY", dir: "right", arrow: "→", key: "2", className: "bg-lime-400 text-slate-900 hover:bg-lime-500" },
+  { relevance: "MEDIUM", dir: "down", arrow: "↓", key: "3", className: "bg-amber-400 text-slate-900 hover:bg-amber-500" },
+  { relevance: "LOW", dir: "left", arrow: "←", key: "4", className: "bg-red-500 text-white hover:bg-red-600" },
+];
+
+function direction(dx: number, dy: number): Dir | null {
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < 30) return null;
+  return Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "right" : "left") : dy < 0 ? "up" : "down";
+}
+
+const isTyping = (el: EventTarget | null) => {
+  const t = el as HTMLElement | null;
+  return !!t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
+};
+
+function Counter({ label, n }: { label: string; n: number }) {
+  const ok = n >= TRI_TARGET;
+  return (
+    <span className={`rounded-full px-3 py-1 text-xs font-bold tabular-nums ${ok ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-900"}`}>
+      {label} {Math.min(n, 99)}/{TRI_TARGET}
+      {ok && " ✓"}
+    </span>
+  );
+}
+
+/** Ajout rapide d'un numéro, d'un email ou d'un profil LinkedIn à un contact déjà là. */
+function QuickField({ onSave, placeholder, label }: { onSave: (value: string) => Promise<void>; placeholder: string; label: string }) {
+  const [open, setOpen] = useState(false);
+  const [value, setValue] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  if (!open) {
+    return (
+      <button type="button" onClick={() => setOpen(true)} className="rounded-full border border-dashed border-black/25 px-2.5 py-0.5 text-xs font-medium text-slate-600 hover:bg-slate-50">
+        + {label}
+      </button>
+    );
+  }
+  return (
+    <form
+      className="flex items-center gap-1.5"
+      onSubmit={(e) => {
+        e.preventDefault();
+        setError(null);
+        startTransition(async () => {
+          try {
+            await onSave(value);
+            setValue("");
+            setOpen(false);
+          } catch (err) {
+            setError(err instanceof Error ? err.message : "Échec");
+          }
+        });
+      }}
+    >
+      <input autoFocus value={value} onChange={(e) => setValue(e.target.value)} placeholder={placeholder} aria-label={label} className="w-48 rounded-md border border-black/15 px-2 py-1 text-xs" />
+      <button disabled={pending || !value.trim()} className="rounded-md bg-blue-950 px-2.5 py-1 text-xs font-semibold text-white disabled:opacity-50">
+        {pending ? "…" : "OK"}
+      </button>
+      <button type="button" onClick={() => setOpen(false)} className="text-xs text-slate-500 hover:underline">
+        ✕
+      </button>
+      {error && <span className="text-xs text-red-600">{error}</span>}
+    </form>
+  );
+}
+
+/**
+ * Tri des fiches une par une, au geste : glisse la carte (ou touches / boutons) pour choisir la pertinence,
+ * ou complète les contacts. Chaque geste est enregistré tout de suite, sans recharger la page, et s'annule.
+ */
+export function TriSession({ mode, items, total }: { mode: TriMode; items: TriItem[]; total: number }) {
+  const [queue, setQueue] = useState<TriItem[]>(items);
+  const [history, setHistory] = useState<Entry[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [drag, setDrag] = useState({ x: 0, y: 0, active: false });
+  const [addError, setAddError] = useState<string | null>(null);
+  const [adding, startAdding] = useTransition();
+  const start = useRef<{ x: number; y: number } | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const [initial] = useState(items.length);
+
+  const current = queue[0] ?? null;
+  const done = initial - queue.length;
+  const dir = drag.active ? direction(drag.x, drag.y) : null;
+
+  function patchCurrent(id: string, fn: (contacts: TriContact[]) => TriContact[]) {
+    setQueue((q) => q.map((c) => (c.id === id ? { ...c, contacts: fn(c.contacts) } : c)));
+  }
+
+  function decide(relevance: CompanyRelevance) {
+    if (!current || mode !== "relevance") return;
+    const item = current;
+    setError(null);
+    setQueue((q) => q.filter((c) => c.id !== item.id));
+    setHistory((h) => [{ item, kind: "relevance" as const }, ...h]);
+    triSetRelevance(item.id, relevance).catch((e) => {
+      setError(e instanceof Error ? e.message : "Enregistrement impossible");
+      setQueue((q) => [item, ...q]);
+      setHistory((h) => h.filter((x) => x.item.id !== item.id));
+    });
+  }
+
+  function markSeen() {
+    if (!current || mode !== "contacts") return;
+    const item = current;
+    setQueue((q) => q.filter((c) => c.id !== item.id));
+    setHistory((h) => [{ item, kind: "seen" as const }, ...h]);
+  }
+
+  function pass() {
+    setQueue((q) => (q.length > 1 ? [...q.slice(1), q[0]] : q));
+  }
+
+  function undo() {
+    const last = history[0];
+    if (!last) return;
+    setHistory((h) => h.slice(1));
+    setQueue((q) => [last.item, ...q]);
+    if (last.kind === "relevance") triSetRelevance(last.item.id, last.item.relevance ?? "").catch((e) => setError(e instanceof Error ? e.message : "Annulation impossible"));
+  }
+
+  // Les raccourcis clavier voient toujours l'état courant sans se réinscrire à chaque geste.
+  const latest = useRef({ decide, markSeen, pass, undo, mode });
+  useEffect(() => {
+    latest.current = { decide, markSeen, pass, undo, mode };
+  });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (isTyping(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
+      const h = latest.current;
+      const k = e.key;
+      if (k === "z" || k === "Z" || k === "Backspace") return void (e.preventDefault(), h.undo());
+      if (k === "s" || k === "S" || k === " ") return void (e.preventDefault(), h.pass());
+      if (h.mode === "relevance") {
+        const byKey = RELEVANCE_ACTIONS.find((a) => a.key === k);
+        const byArrow = k.startsWith("Arrow") ? DIR_RELEVANCE[k.slice(5).toLowerCase() as Dir] : undefined;
+        const r = byKey?.relevance ?? byArrow;
+        if (r) return void (e.preventDefault(), h.decide(r));
+      } else {
+        if (k === "ArrowRight" || k === "n" || k === "N") return void (e.preventDefault(), h.markSeen());
+        if (k === "ArrowLeft") return void (e.preventDefault(), h.pass());
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  function onPointerDown(e: React.PointerEvent<HTMLDivElement>) {
+    if ((e.target as HTMLElement).closest("a, button, input, textarea, select, form")) return;
+    start.current = { x: e.clientX, y: e.clientY };
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Certains navigateurs refusent la capture : le glisser fonctionne quand même tant que le pointeur reste sur la carte.
+    }
+    setDrag({ x: 0, y: 0, active: true });
+  }
+  function onPointerMove(e: React.PointerEvent<HTMLDivElement>) {
+    const s = start.current;
+    if (!s) return;
+    setDrag({ x: e.clientX - s.x, y: e.clientY - s.y, active: true });
+  }
+  function onPointerUp() {
+    const s = start.current;
+    start.current = null;
+    const d = drag.active ? direction(drag.x, drag.y) : null;
+    const far = Math.max(Math.abs(drag.x), Math.abs(drag.y)) >= THRESHOLD;
+    setDrag({ x: 0, y: 0, active: false });
+    if (!s || !d || !far) return;
+    if (mode === "relevance") decide(DIR_RELEVANCE[d]);
+    else if (d === "right") markSeen();
+    else if (d === "left") pass();
+  }
+
+  if (!current) {
+    return (
+      <div className="mx-auto flex max-w-xl flex-col items-center gap-4 rounded-2xl border border-black/10 bg-white p-10 text-center shadow-sm">
+        <p className="text-4xl">🎉</p>
+        <h2 className="text-xl font-bold">{initial === 0 ? "Rien à trier avec ces filtres" : "Tri terminé"}</h2>
+        <p className="text-sm text-slate-600">
+          {initial === 0
+            ? mode === "relevance"
+              ? "Toutes les fiches de cette sélection ont déjà un critère de pertinence."
+              : "Toutes les fiches de cette sélection ont déjà au moins 3 numéros et 3 emails."
+            : total > initial
+              ? `${done} fiche(s) traitée(s). Il en reste ${total - initial} dans cette sélection : recharge pour charger la suite.`
+              : `${done} fiche(s) traitée(s).`}
+        </p>
+        <div className="flex flex-wrap justify-center gap-2">
+          {history.length > 0 && (
+            <button type="button" onClick={undo} className="rounded-md border border-black/15 px-4 py-2 text-sm font-medium hover:bg-slate-50">
+              ↶ Annuler la dernière
+            </button>
+          )}
+          <Link href={mode === "relevance" ? "/tri?mode=contacts" : "/tri"} className="rounded-md bg-amber-800 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-700">
+            {mode === "relevance" ? "Passer aux contacts" : "Passer à la pertinence"}
+          </Link>
+          {total > initial && (
+            <button type="button" onClick={() => window.location.reload()} className="rounded-md bg-blue-950 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-900">
+              Charger la suite
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  const phones = current.contacts.reduce((n, c) => n + c.phones.length, 0);
+  const emails = current.contacts.reduce((n, c) => n + c.emails.length, 0);
+  const solid = pipelineStatusSolid[current.status];
+  const dragging = drag.active && (drag.x !== 0 || drag.y !== 0);
+
+  const overlay: Record<Dir, { text: string; className: string }> =
+    mode === "relevance"
+      ? {
+          up: { text: "↑ Extrêmement", className: "bg-emerald-500 text-white" },
+          right: { text: "Très →", className: "bg-lime-400 text-slate-900" },
+          down: { text: "↓ Moyennement", className: "bg-amber-400 text-slate-900" },
+          left: { text: "← Peu (hors pipeline)", className: "bg-red-500 text-white" },
+        }
+      : {
+          up: { text: "", className: "" },
+          down: { text: "", className: "" },
+          right: { text: "Terminé →", className: "bg-emerald-500 text-white" },
+          left: { text: "← Passer", className: "bg-slate-500 text-white" },
+        };
+
+  return (
+    <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
+      <div className="flex items-center gap-3">
+        <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-200">
+          <div className="h-full rounded-full bg-amber-700 transition-all" style={{ width: `${initial ? (done / initial) * 100 : 0}%` }} />
+        </div>
+        <span className="text-sm font-medium tabular-nums text-slate-600">
+          {queue.length} restante{queue.length > 1 ? "s" : ""}
+          {total > initial ? ` · ${total} au total` : ""}
+        </span>
+      </div>
+
+      <div
+        className="relative"
+        style={{
+          transform: dragging ? `translate(${drag.x}px, ${drag.y}px) rotate(${drag.x / 25}deg)` : undefined,
+          transition: drag.active ? "none" : "transform 0.2s ease",
+        }}
+      >
+        {dir && overlay[dir].text && (
+          <span className={`pointer-events-none absolute left-1/2 top-4 z-10 -translate-x-1/2 rounded-full px-5 py-2 text-base font-bold shadow-lg ${overlay[dir].className}`}>
+            {overlay[dir].text}
+          </span>
+        )}
+        <div className="overflow-hidden rounded-2xl border border-black/10 bg-white shadow-md">
+          <div
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp}
+            onPointerCancel={onPointerUp}
+            className="touch-none cursor-grab select-none active:cursor-grabbing"
+          >
+            <div className="flex flex-col gap-2 border-b border-black/5 px-6 pb-4 pt-6">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${solid.bg} ${solid.text}`}>{pipelineStatusLabels[current.status]}</span>
+                {current.relevance && (
+                  <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${companyRelevanceColors[current.relevance].bg} ${companyRelevanceColors[current.relevance].text}`}>
+                    {companyRelevanceLabels[current.relevance]}
+                  </span>
+                )}
+              </div>
+              <h2 className="text-2xl font-bold tracking-tight text-slate-900">{current.name}</h2>
+              {current.facts.companyWebsite && (
+                <a href={cleanHref(current.facts.companyWebsite)} target="_blank" rel="noopener noreferrer" className="w-fit text-sm font-semibold text-blue-800 hover:underline">
+                  {shortUrl(current.facts.companyWebsite)} ↗
+                </a>
+              )}
+            </div>
+            <div className="p-4">
+              <CompanyFacts data={{ ...current.facts, companyWebsite: null }} title="À savoir" />
+            </div>
+          </div>
+
+          {mode === "contacts" && (
+            <div className="flex flex-col gap-4 border-t border-black/5 p-6">
+              <div className="flex flex-wrap items-center gap-2">
+                <Counter label="Numéros" n={phones} />
+                <Counter label="Emails" n={emails} />
+              </div>
+
+              {current.contacts.length > 0 ? (
+                <ul className="flex flex-col divide-y divide-black/5 rounded-xl border border-black/10">
+                  {current.contacts.map((c) => (
+                    <li key={c.id} className="flex flex-col gap-1.5 px-4 py-3 text-sm">
+                      <p className="font-semibold text-slate-900">
+                        {c.name}
+                        {c.role && <span className="font-normal text-slate-500"> · {c.role}</span>}
+                        {c.isDecisionMaker && <span className="ml-2 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">Décideur</span>}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-slate-700">
+                        {c.phones.map((p) => (
+                          <span key={p} className="tabular-nums">📞 {formatPhone(p)}</span>
+                        ))}
+                        {c.emails.map((m) => (
+                          <span key={m} className="break-all">✉ {m}</span>
+                        ))}
+                        {c.linkedin && (
+                          <a href={cleanHref(c.linkedin)} target="_blank" rel="noopener noreferrer" className="text-blue-800 hover:underline">
+                            in LinkedIn ↗
+                          </a>
+                        )}
+                        {c.phones.length < 2 && (
+                          <QuickField
+                            label="numéro"
+                            placeholder="06 12 34 56 78"
+                            onSave={async (v) => {
+                              const updated = await triSaveContactDetail(c.id, "phone", v);
+                              patchCurrent(current.id, (list) => list.map((x) => (x.id === c.id ? updated : x)));
+                            }}
+                          />
+                        )}
+                        {c.emails.length < 2 && (
+                          <QuickField
+                            label="email"
+                            placeholder="prenom@entreprise.fr"
+                            onSave={async (v) => {
+                              const updated = await triSaveContactDetail(c.id, "email", v);
+                              patchCurrent(current.id, (list) => list.map((x) => (x.id === c.id ? updated : x)));
+                            }}
+                          />
+                        )}
+                        {!c.linkedin && (
+                          <QuickField
+                            label="LinkedIn"
+                            placeholder="Lien du profil"
+                            onSave={async (v) => {
+                              const updated = await triSaveContactDetail(c.id, "linkedin", v);
+                              patchCurrent(current.id, (list) => list.map((x) => (x.id === c.id ? updated : x)));
+                            }}
+                          />
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900">Aucun contact enregistré pour cette entreprise.</p>
+              )}
+
+              <form
+                ref={formRef}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const form = e.currentTarget;
+                  const fd = new FormData(form);
+                  setAddError(null);
+                  startAdding(async () => {
+                    try {
+                      const created = await triAddContact(current.id, fd);
+                      patchCurrent(current.id, (list) => [...list, created]);
+                      form.reset();
+                    } catch (err) {
+                      setAddError(err instanceof Error ? err.message : "Ajout impossible");
+                    }
+                  });
+                }}
+                className="grid grid-cols-1 gap-2 rounded-xl border-2 border-blue-200 bg-blue-50 p-4 sm:grid-cols-2"
+              >
+                <p className="font-semibold text-blue-950 sm:col-span-2">Ajouter un contact</p>
+                <input name="name" placeholder="Nom" className={field} />
+                <input name="role" placeholder="Fonction" className={field} />
+                <input name="phone" placeholder="Téléphone" inputMode="tel" className={field} />
+                <input name="email" placeholder="Email" inputMode="email" className={field} />
+                <input name="linkedin" placeholder="Profil LinkedIn (https://…)" className={`${field} sm:col-span-2`} />
+                <label className="flex items-center gap-2 text-sm sm:col-span-2">
+                  <input type="checkbox" name="isDecisionMaker" /> Décideur
+                </label>
+                {addError && <p className="text-sm font-medium text-red-600 sm:col-span-2">{addError}</p>}
+                <button disabled={adding} className="rounded-md bg-blue-950 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-900 disabled:opacity-60 sm:col-span-2">
+                  {adding ? "Ajout…" : "Ajouter le contact"}
+                </button>
+              </form>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {error && <p className="rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">{error}</p>}
+
+      {mode === "relevance" ? (
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {RELEVANCE_ACTIONS.map((a) => (
+            <button key={a.relevance} type="button" onClick={() => decide(a.relevance)} className={`flex flex-col items-center gap-0.5 rounded-xl px-3 py-3 font-bold shadow-sm transition-colors ${a.className}`}>
+              <span className="text-lg leading-none">{a.arrow}</span>
+              <span>{companyRelevanceLabels[a.relevance]}</span>
+              <span className="text-[10px] font-medium opacity-70">touche {a.key}</span>
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 gap-2">
+          <button type="button" onClick={pass} className="rounded-xl border border-black/15 bg-white px-4 py-3 font-semibold text-slate-700 hover:bg-slate-50">
+            ← Passer
+          </button>
+          <button type="button" onClick={markSeen} className="rounded-xl bg-emerald-600 px-4 py-3 font-bold text-white hover:bg-emerald-700">
+            Terminé →
+          </button>
+        </div>
+      )}
+
+      <div className="flex items-center justify-between gap-3 text-sm text-slate-500">
+        <button type="button" onClick={undo} disabled={history.length === 0} className="rounded-md border border-black/15 bg-white px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40">
+          ↶ Annuler <span className="opacity-60">Z</span>
+        </button>
+        {mode === "relevance" && (
+          <button type="button" onClick={pass} className="rounded-md border border-black/15 bg-white px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50">
+            Passer <span className="opacity-60">S</span>
+          </button>
+        )}
+        <span className="hidden text-xs sm:inline">
+          {mode === "relevance" ? "Glisse la carte ou utilise les flèches et les touches 1 à 4" : "Glisse la carte vers la droite quand c'est bon, vers la gauche pour passer"}
+        </span>
+      </div>
+    </div>
+  );
+}

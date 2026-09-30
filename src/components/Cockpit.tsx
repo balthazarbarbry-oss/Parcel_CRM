@@ -38,6 +38,7 @@ import { CmsSelect } from "@/components/CmsSelect";
 import { fillTemplate, fillTemplateNodes, templateVarsFrom } from "@/lib/templateVars";
 import { gmailComposeUrl } from "@/lib/gmailCompose";
 import { shortUrl } from "@/lib/format";
+import type { StageOutcomeDef } from "@/lib/stagePlaybook";
 import {
   companyCmsLabels,
   interactionTypeLabels,
@@ -379,14 +380,15 @@ export function Cockpit({
   function confirmExpress(kind: ExpressKind | undefined = expressPending?.kind) {
     if (!kind || !current) return;
     setExpressPending(null);
-    // « Envoyé » a une clé propre à chaque étape de la pipeline (« ST_… » après la prospection).
+    // Après la prospection, « envoyé » est le premier résultat de l'étape qui compte un envoi (invitation, mail de bienvenue…).
     const pickOutcome = (...keys: string[]) => outcomes.find((o) => keys.includes(o.key));
+    const firstSent = () => outcomes.find((o) => (o as Partial<StageOutcomeDef>).effect?.sent);
     if (kind === "EMAIL" && channel === "EMAIL") {
-      const def = replyTask ? pickOutcome("REPLIED") : pickOutcome("SENT", "ST_SENT", "ST_PROPOSAL_SENT");
+      const def = replyTask ? pickOutcome("REPLIED") : (pickOutcome("SENT") ?? firstSent());
       return def ? submit(def) : runExpress(kind);
     }
     if (channel === "LINKEDIN" && (kind === "LINKEDIN" || kind === "LINKEDIN_INVITE")) {
-      const def = kind === "LINKEDIN" ? pickOutcome("SENT", "ST_SENT") : pickOutcome("INVITE_SENT");
+      const def = kind === "LINKEDIN" ? (pickOutcome("SENT") ?? firstSent()) : pickOutcome("INVITE_SENT");
       return def ? submit(def) : runExpress(kind);
     }
     runExpress(kind);
@@ -1085,47 +1087,6 @@ export function Cockpit({
                 <Stat label="Effectif" value={current.company.size} bottom />
                 <Stat label="Ville" value={current.company.city} bottom last />
               </dl>
-
-              <div className="flex flex-col gap-3">
-                <h3 className="text-xs font-bold tracking-widest text-slate-400 uppercase">Résultat</h3>
-                <OutcomeGrid outcomes={outcomes} active={active} googleReady={googleReady} onChoose={choose} />
-
-                {active && (
-                  <OutcomeForm
-                    key={`${current.id}-${active.key}`}
-                    def={active}
-                    now={now}
-                    email={email}
-                    googleReady={googleReady}
-                    note={note}
-                    onNoteChange={setNote}
-                    onSubmit={(fd) => submit(active, fd)}
-                    onCancel={() => setActive(null)}
-                    onMeetNow={(fd) => runExpress("MEET_NOW", fd)}
-                    formRef={formRef}
-                  />
-                )}
-
-                {active?.input !== "reason" && (
-                  <textarea
-                    id="cockpit-note"
-                    value={note}
-                    onChange={(e) => setNote(e.target.value)}
-                    rows={2}
-                    placeholder="Note (optionnelle) — ajoutée à l'historique avec le résultat"
-                    className="rounded-lg border border-black/15 px-3 py-2 text-sm"
-                  />
-                )}
-
-                <div className="flex items-center gap-2 text-sm">
-                  <button type="button" onClick={skip} disabled={queue.length < 2} className="rounded-md border border-black/15 px-3 py-1.5 hover:bg-slate-50 disabled:opacity-40">
-                    Passer <Kbd>S</Kbd>
-                  </button>
-                  <button type="button" onClick={postpone} className="rounded-md border border-black/15 px-3 py-1.5 hover:bg-slate-50">
-                    Reporter à demain <Kbd>D</Kbd>
-                  </button>
-                </div>
-              </div>
             </section>
 
             <aside className="flex flex-col gap-4">
@@ -1231,6 +1192,47 @@ export function Cockpit({
                 )}
               </section>
               )}
+
+              <section className="rounded-2xl border border-black/10 bg-white p-5 flex flex-col gap-3">
+                <h3 className="text-xs font-bold tracking-widest text-slate-400 uppercase">Résultat</h3>
+                <OutcomeGrid outcomes={outcomes} active={active} googleReady={googleReady} onChoose={choose} />
+
+                {active && (
+                  <OutcomeForm
+                    key={`${current.id}-${active.key}`}
+                    def={active}
+                    now={now}
+                    email={email}
+                    googleReady={googleReady}
+                    note={note}
+                    onNoteChange={setNote}
+                    onSubmit={(fd) => submit(active, fd)}
+                    onCancel={() => setActive(null)}
+                    onMeetNow={(fd) => runExpress("MEET_NOW", fd)}
+                    formRef={formRef}
+                  />
+                )}
+
+                {active?.input !== "reason" && (
+                  <textarea
+                    id="cockpit-note"
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                    rows={2}
+                    placeholder="Note (optionnelle) — ajoutée à l'historique avec le résultat"
+                    className="rounded-lg border border-black/15 px-3 py-2 text-sm"
+                  />
+                )}
+
+                <div className="flex items-center gap-2 text-sm">
+                  <button type="button" onClick={skip} disabled={queue.length < 2} className="rounded-md border border-black/15 px-3 py-1.5 hover:bg-slate-50 disabled:opacity-40">
+                    Passer <Kbd>S</Kbd>
+                  </button>
+                  <button type="button" onClick={postpone} className="rounded-md border border-black/15 px-3 py-1.5 hover:bg-slate-50">
+                    Reporter à demain <Kbd>D</Kbd>
+                  </button>
+                </div>
+              </section>
 
               <section className="rounded-2xl border border-black/10 bg-white p-5 flex flex-col gap-3">
                 <h3 className="font-semibold">Historique</h3>

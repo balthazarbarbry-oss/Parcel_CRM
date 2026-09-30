@@ -17,6 +17,7 @@ export const FILTER_KEYS = [
   "assignedTo",
   "tag",
   "relevance",
+  "pipeline",
 ] as const;
 
 export type FilterKey = (typeof FILTER_KEYS)[number];
@@ -62,6 +63,15 @@ export function phonePrefixes(value: string): string[] {
   if (value === "06" || value === "07" || value === PHONE_MOBILE) return ["06", "07"];
   return value.split("-").filter(Boolean);
 }
+
+/**
+ * Les entreprises de pertinence « Peu » sont hors de la pipeline : ni file de prospection, ni chiffres du tableau de bord, ni colonnes du pipeline.
+ * (Sans critère de pertinence, une entreprise reste dans la pipeline.)
+ */
+export const IN_PIPELINE: Prisma.CompanyWhereInput = { OR: [{ relevance: null }, { relevance: { not: "LOW" } }] };
+
+/** Même règle pour une tâche du calendrier : les tâches sans entreprise (management…) ne sont jamais écartées. */
+export const ENTRY_IN_PIPELINE: Prisma.CalendarEntryWhereInput = { OR: [{ companyId: null }, { company: { is: IN_PIPELINE } }] };
 
 export function buildWhere(f: Filters): Prisma.CompanyWhereInput {
   const and: Prisma.CompanyWhereInput[] = [];
@@ -121,9 +131,11 @@ export function buildWhere(f: Filters): Prisma.CompanyWhereInput {
   if (f.assignedTo === "unassigned") and.push({ assignedToId: null });
   else if (f.assignedTo) and.push({ assignedToId: f.assignedTo });
   if (f.tag) and.push({ tags: { has: f.tag } });
-  if (f.relevance && companyRelevanceOrder.includes(f.relevance as CompanyRelevance)) {
+  if (f.relevance === "none") and.push({ relevance: null });
+  else if (f.relevance && companyRelevanceOrder.includes(f.relevance as CompanyRelevance)) {
     and.push({ relevance: f.relevance as CompanyRelevance });
   }
+  if (f.pipeline === "1") and.push(IN_PIPELINE);
 
   return and.length ? { AND: and } : {};
 }

@@ -9,6 +9,7 @@ import { SessionRunner } from "@/components/SessionRunner";
 import { voletOrder } from "@/lib/labels";
 import { withCompany } from "@/lib/entries";
 import type { Prisma, TemplateChannel, Volet } from "@/generated/prisma";
+import { ENTRY_IN_PIPELINE } from "@/lib/companyFilters";
 
 export const dynamic = "force-dynamic";
 
@@ -49,7 +50,7 @@ export default async function SessionPage({
 
   const [recent, templates] = await Promise.all([
     prisma.calendarEntry.findMany({
-      where: { status: "PLANNED", type: { in: def.types }, date: { lte: endOfDay(viewDay) }, ...ownerWhere, ...(volet === "all" ? {} : { volet }) },
+      where: { status: "PLANNED", type: { in: def.types }, date: { lte: endOfDay(viewDay) }, AND: [ENTRY_IN_PIPELINE], ...ownerWhere, ...(volet === "all" ? {} : { volet }) },
       orderBy: [{ date: "desc" }, { createdAt: "desc" }],
       take: 300,
       include: { company: true, contact: true },

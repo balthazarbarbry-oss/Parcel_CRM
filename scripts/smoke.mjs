@@ -492,6 +492,54 @@ async function main() {
   check(JSON.stringify(relanceFound) === JSON.stringify(["Appel", "Relance mail", "Message"]), "prospection : « Relance mail » dès qu'un premier mail est parti (les autres canaux restent en premier contact)", `relance : ${JSON.stringify(relanceFound)}`);
   await prisma.company.deleteMany({ where: { name: { startsWith: "SmokeStage" } } });
 
+  console.log("Pertinence « Peu » hors pipeline, filtre « Non classifié », pipeline cliquable, page Tri");
+  const flatHtml = (html) => html.replace(/<!-- -->/g, "");
+  const relPanel = flatHtml((await get("/companies", admin)).html);
+  check(/bg-red-500"[^>]*><\/span>Peu/.test(relPanel), "filtre de pertinence : « Peu » en rouge", "filtre : « Peu » pas en rouge");
+  check(/bg-slate-400"[^>]*><\/span>Non classifié/.test(relPanel) && relPanel.includes("Dans la pipeline uniquement"), "filtre de pertinence : « Non classifié » en gris et « Dans la pipeline uniquement »", "filtre : « Non classifié » absent");
+  const unrated = await prisma.company.count({ where: { relevance: null } });
+  const unratedPage = await get("/companies?relevance=none", admin);
+  check(resultCount(unratedPage.html) === unrated, `filtre « Non classifié » : ${unrated} entreprise(s) sans critère de pertinence`, `filtre « Non classifié » : ${resultCount(unratedPage.html)} au lieu de ${unrated}`);
+
+  await prisma.company.deleteMany({ where: { name: { startsWith: "SmokePeu" } } });
+  const meUser = await prisma.user.findUniqueOrThrow({ where: { name: "balthazar" } });
+  const peuCompany = (name, relevance) =>
+    prisma.company.create({
+      data: {
+        name, status: "TO_CALL", relevance, assignedToId: meUser.id,
+        contacts: { create: [{ name: "Test Peu", phone: "01 66 66 66 66", isPrimary: true }] },
+        calendarEntries: { create: [{ type: "CALL", status: "PLANNED", date: new Date(Date.now() - 3600_000), ownerId: meUser.id }] },
+      },
+      include: { calendarEntries: true },
+    });
+  const peu = await peuCompany("SmokePeu Faible", "LOW");
+  const peuOk = await peuCompany("SmokePeu Correcte", "MEDIUM");
+  const queue = async (c) => flatHtml((await get(`/prospecter?canal=CALL&who=all&focus=${c.calendarEntries[0].id}`, admin)).html);
+  check((await queue(peuOk)).includes("SmokePeu Correcte") && !(await queue(peu)).includes("SmokePeu Faible"), "« Peu » : absente de la file de prospection (la pertinence normale y est)", "« Peu » : présente dans la file de prospection");
+  const today = flatHtml((await get("/today?who=all", admin)).html);
+  check(today.includes("SmokePeu Correcte") && !today.includes("SmokePeu Faible"), "« Peu » : absente de la page Aujourd'hui", "« Peu » : présente dans Aujourd'hui");
+  const tile = (html) => Number(flatHtml(html).match(/>(\d+)<\/span><span[^>]*>À appeler(?: \(moi\))?</)?.[1] ?? NaN);
+  const withMedium = tile((await get("/", admin)).html);
+  await prisma.company.update({ where: { id: peuOk.id }, data: { relevance: "LOW" } });
+  const withLow = tile((await get("/", admin)).html);
+  check(withMedium - withLow === 1, "« Peu » : sortie des chiffres du tableau de bord", `tableau de bord : ${withMedium} puis ${withLow} après passage en « Peu »`);
+  const list = await get("/companies?q=SmokePeu", admin);
+  const kanban = await get("/companies?view=pipeline&q=SmokePeu", admin);
+  check(list.html.includes("SmokePeu Faible") && !kanban.html.includes("SmokePeu Faible"), "« Peu » : toujours dans la liste des entreprises, hors du pipeline", "« Peu » : liste / pipeline incorrects");
+  await prisma.company.deleteMany({ where: { name: { startsWith: "SmokePeu" } } });
+
+  const kanbanAll = flatHtml((await get("/companies?view=pipeline", admin)).html);
+  check(/<a[^>]*draggable="true"[^>]*href="\/companies\/[^"]+"/.test(kanbanAll) || /<a[^>]*href="\/companies\/[^"]+"[^>]*draggable="true"/.test(kanbanAll), "pipeline : toute la carte de l'entreprise est un lien vers la fiche", "pipeline : les cartes ne sont pas des liens");
+
+  const nav = flatHtml((await get("/", admin)).html);
+  const triLink = nav.match(/<a[^>]*href="\/tri"[^>]*>Tri</)?.[0] ?? "";
+  check(triLink.includes("bg-amber-800"), "barre du haut : bouton marron « Tri » à gauche de Prospecter", "barre du haut : bouton « Tri » absent");
+  const triCount = Number(flatHtml((await get("/tri", admin)).html).match(/Pertinence<span[^>]*>([\d\s  ]+)</)?.[1]?.replace(/[\s  ]/g, ""));
+  check(triCount === unrated, `Tri : ${unrated} fiche(s) sans critère de pertinence à trier`, `Tri : compteur ${triCount} au lieu de ${unrated}`);
+  await page("/tri?mode=contacts&gap=phone", admin, ["Ce qui manque", "Numéros"]);
+  await page("/tri", restricted, ["Tri", "Pertinence", "Contacts"]);
+  await page("/tri?mode=contacts&status=TO_CALL", restricted, ["Ce qui manque"]);
+
   console.log("Filtres Entreprises : nouveau panneau");
   const panel = await page("/companies?status=TO_CALL&relevance=EXTREMELY", admin, ["Filtres", "Tout effacer", "Filtres actifs", "Statut : À appeler", "Pertinence : Extrêmement", "Pertinence Parcel", "Premier numéro de téléphone", "Adresse email", "Assigné à"]);
   check(/À appeler[\s\S]{0,120}tabular-nums/.test(panel.replace(/<!-- -->/g, "")), "filtres : effectifs affichés sur les pastilles de statut", "filtres : effectifs absents");
