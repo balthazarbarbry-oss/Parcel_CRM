@@ -18,7 +18,6 @@ import {
   updateContact,
   addCompanyTag,
   removeCompanyTag,
-  logProspectionAction,
   resumeContact,
 } from "@/app/actions";
 import { canFollowUp } from "@/lib/followUps";
@@ -29,7 +28,7 @@ import { StatusSelect } from "@/components/StatusSelect";
 import { RelevanceSelect } from "@/components/RelevanceSelect";
 import { CmsSelect } from "@/components/CmsSelect";
 import { AssigneeSelect } from "@/components/AssigneeSelect";
-import { EmailComposer } from "@/components/EmailComposer";
+import { CompanyInfoSection } from "@/components/CompanyInfoSection";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { QuickLaunch } from "@/components/QuickLaunch";
 import { phonesOf, pickForChannel, sortContacts } from "@/lib/contactPlan";
@@ -47,9 +46,7 @@ import {
   interactionTypeLabels,
   pipelineStatusColors,
   pipelineStatusLabels,
-  pipelineStatusOrder,
 } from "@/lib/labels";
-import { isSmtpConfigured } from "@/lib/mail";
 
 export const dynamic = "force-dynamic";
 
@@ -277,57 +274,55 @@ export default async function CompanyDetailPage({
           </Section>
 
           <Section title="Informations">
-            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 text-sm">
-              <Info label="Raison sociale" value={company.legalName} />
-              <Info label="SIREN" value={company.siren && (sirenUrl ? <a className={link} href={sirenUrl} target="_blank" rel="noopener noreferrer">{company.siren}</a> : company.siren)} />
-              <Info label="NAF" value={company.naf} />
-              <Info label="Effectif" value={company.size} />
-              <Info label="Chiffre d'affaires" value={revenue} />
-              <Info label="Département" value={company.department} />
-              <Info
-                label="Adresse"
-                value={
-                  (company.address || company.city) &&
-                  (mapsUrl ? <a className={link} href={mapsUrl} target="_blank" rel="noopener noreferrer">{company.address ?? company.city}</a> : company.address ?? company.city)
-                }
-              />
-              <Info label="Site web" value={company.website && <a className={link} href={company.website} target="_blank" rel="noopener noreferrer">{company.website.replace(/^https?:\/\//, "")}</a>} />
-              <Info label="LinkedIn" value={company.linkedin && <a className={link} href={company.linkedin} target="_blank" rel="noopener noreferrer">{company.linkedin.replace(/^https?:\/\/(www\.)?/, "")}</a>} />
-              <Info label="Instagram" value={company.instagram && <a className={link} href={company.instagram} target="_blank" rel="noopener noreferrer">{company.instagram.replace(/^https?:\/\/(www\.)?/, "")}</a>} />
-              <Info label="Facebook" value={company.facebook && <a className={link} href={company.facebook} target="_blank" rel="noopener noreferrer">{company.facebook.replace(/^https?:\/\/(www\.)?/, "")}</a>} />
-            </dl>
-            {company.notes && <p className="text-sm text-slate-700 whitespace-pre-wrap mt-4 pt-4 border-t border-black/10">{company.notes}</p>}
-
-            <details className="mt-4 group" open>
-              <summary className="list-none">
-                <span className="inline-flex items-center gap-2 rounded-md border border-blue-300 bg-blue-50 text-blue-900 text-sm font-semibold px-4 py-2 cursor-pointer hover:bg-blue-100 transition-colors">
-                  ✎ Modifier toutes les informations de l&apos;entreprise
-                </span>
-              </summary>
-              <form action={updateCompany.bind(null, company.id)} className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-3">
-                <input name="name" required defaultValue={company.name} placeholder="Nom" className={input} />
-                <input name="legalName" defaultValue={company.legalName ?? ""} placeholder="Raison sociale" className={input} />
-                <input name="sector" defaultValue={company.sector ?? ""} placeholder="Secteur" className={input} />
-                <input name="website" defaultValue={company.website ?? ""} placeholder="Site web" className={input} />
-                <input name="siren" defaultValue={company.siren ?? ""} placeholder="SIREN" className={input} />
-                <input name="naf" defaultValue={company.naf ?? ""} placeholder="Code NAF" className={input} />
-                <input name="size" defaultValue={company.size ?? ""} placeholder="Effectif" className={input} />
-                <input name="score" type="number" min={0} max={100} defaultValue={company.score ?? ""} placeholder="Score" className={input} />
-                <input name="revenue" defaultValue={company.revenue ?? ""} placeholder="CA (€)" className={input} />
-                <input name="revenueYear" defaultValue={company.revenueYear ?? ""} placeholder="Année du CA" className={input} />
-                <input name="productCount" type="number" min={0} defaultValue={company.productCount ?? ""} placeholder="Nombre de produits" className={input} />
-                <input name="avgPrice" defaultValue={company.avgPrice ?? ""} placeholder="Prix moyen (€)" className={input} />
-                <input name="monthlyVisits" type="number" min={0} defaultValue={company.monthlyVisits ?? ""} placeholder="Visites / mois" className={input} />
-                <input name="address" defaultValue={company.address ?? ""} placeholder="Adresse" className={`${input} sm:col-span-2`} />
-                <input name="postalCode" defaultValue={company.postalCode ?? ""} placeholder="Code postal" className={input} />
-                <input name="city" defaultValue={company.city ?? ""} placeholder="Ville" className={input} />
-                <input name="linkedin" defaultValue={company.linkedin ?? ""} placeholder="LinkedIn" className={input} />
-                <input name="instagram" defaultValue={company.instagram ?? ""} placeholder="Instagram" className={input} />
-                <input name="facebook" defaultValue={company.facebook ?? ""} placeholder="Facebook" className={input} />
-                <textarea name="notes" rows={3} defaultValue={company.notes ?? ""} placeholder="Notes générales" className={`${input} sm:col-span-2`} />
-                <button className={`${primaryBtn} self-start`}>Enregistrer</button>
-              </form>
-            </details>
+            <CompanyInfoSection
+              initial={{
+                name: company.name,
+                legalName: company.legalName ?? "",
+                siren: company.siren ?? "",
+                naf: company.naf ?? "",
+                sector: company.sector ?? "",
+                size: company.size ?? "",
+                website: company.website ?? "",
+                linkedin: company.linkedin ?? "",
+                instagram: company.instagram ?? "",
+                facebook: company.facebook ?? "",
+                address: company.address ?? "",
+                postalCode: company.postalCode ?? "",
+                city: company.city ?? "",
+                revenue: company.revenue != null ? String(company.revenue) : "",
+                revenueYear: company.revenueYear ?? "",
+                productCount: company.productCount != null ? String(company.productCount) : "",
+                avgPrice: company.avgPrice != null ? String(company.avgPrice) : "",
+                monthlyVisits: company.monthlyVisits != null ? String(company.monthlyVisits) : "",
+                score: company.score != null ? String(company.score) : "",
+                notes: company.notes ?? "",
+              }}
+              save={updateCompany.bind(null, company.id)}
+              view={
+                <>
+                  <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 text-sm">
+                    <Info label="Raison sociale" value={company.legalName} />
+                    <Info label="SIREN" value={company.siren && (sirenUrl ? <a className={link} href={sirenUrl} target="_blank" rel="noopener noreferrer">{company.siren}</a> : company.siren)} />
+                    <Info label="NAF" value={company.naf} />
+                    <Info label="Effectif" value={company.size} />
+                    <Info label="Chiffre d'affaires" value={revenue} />
+                    <Info label="Département" value={company.department} />
+                    <Info
+                      label="Adresse"
+                      value={
+                        (company.address || company.city) &&
+                        (mapsUrl ? <a className={link} href={mapsUrl} target="_blank" rel="noopener noreferrer">{company.address ?? company.city}</a> : company.address ?? company.city)
+                      }
+                    />
+                    <Info label="Site web" value={company.website && <a className={link} href={company.website} target="_blank" rel="noopener noreferrer">{company.website.replace(/^https?:\/\//, "")}</a>} />
+                    <Info label="LinkedIn" value={company.linkedin && <a className={link} href={company.linkedin} target="_blank" rel="noopener noreferrer">{company.linkedin.replace(/^https?:\/\/(www\.)?/, "")}</a>} />
+                    <Info label="Instagram" value={company.instagram && <a className={link} href={company.instagram} target="_blank" rel="noopener noreferrer">{company.instagram.replace(/^https?:\/\/(www\.)?/, "")}</a>} />
+                    <Info label="Facebook" value={company.facebook && <a className={link} href={company.facebook} target="_blank" rel="noopener noreferrer">{company.facebook.replace(/^https?:\/\/(www\.)?/, "")}</a>} />
+                  </dl>
+                  {company.notes && <p className="text-sm text-slate-700 whitespace-pre-wrap pt-4 border-t border-black/10">{company.notes}</p>}
+                </>
+              }
+            />
           </Section>
 
           <Section title={`Contacts (${company.contacts.length})`}>
@@ -524,45 +519,6 @@ export default async function CompanyDetailPage({
         </div>
 
         <div className="flex flex-col gap-6">
-          <div className="rounded-lg border-2 border-emerald-300 bg-emerald-50 p-5 flex flex-col gap-3">
-            <h2 className="font-bold text-base text-emerald-900">✓ Action réalisée</h2>
-            <form action={logProspectionAction.bind(null, company.id)} className="flex flex-col gap-2">
-              <textarea
-                name="result"
-                rows={3}
-                placeholder="Résultat / réponse du prospect…"
-                className="rounded-md border border-emerald-300 bg-white px-3 py-2 text-sm"
-              />
-              <select name="status" defaultValue="" className="rounded-md border border-emerald-300 bg-white px-3 py-2 text-sm">
-                <option value="">Statut inchangé</option>
-                {pipelineStatusOrder.map((s) => (
-                  <option key={s} value={s}>{pipelineStatusLabels[s]}</option>
-                ))}
-              </select>
-              {users.length > 0 && (
-                <select name="assignedToId" defaultValue={company.assignedToId ?? ""} className="rounded-md border border-emerald-300 bg-white px-3 py-2 text-sm">
-                  <option value="">Non assigné</option>
-                  {users.map((u) => (
-                    <option key={u.id} value={u.id}>{u.displayName}</option>
-                  ))}
-                </select>
-              )}
-              <button className="self-start rounded-md bg-emerald-600 text-white text-sm font-semibold px-4 py-2 hover:bg-emerald-700">
-                Enregistrer
-              </button>
-            </form>
-          </div>
-
-          <Section title="Envoyer un email">
-            <EmailComposer
-              companyId={company.id}
-              companyName={company.name}
-              contacts={company.contacts.map((c) => ({ id: c.id, name: c.name, email: c.email }))}
-              templates={templates.map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body }))}
-              smtpReady={isSmtpConfigured()}
-            />
-          </Section>
-
           <Section title="Historique des statuts">
             <ol className="flex flex-col gap-2 text-sm">
               {company.statusChanges.map((c) => (

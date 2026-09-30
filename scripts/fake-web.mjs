@@ -1,0 +1,101 @@
+// Faux web pour tester le remplissage automatique de la création de fiche SANS jamais toucher un vrai service :
+//  - 54331 : faux annuaire des entreprises (/search) + faux site Shopify (260 produits)
+//  - 54332 : faux site WooCommerce (57 produits)
+//  - 54333 : faux site PrestaShop (30 produits dans le plan de site)
+// Le CRM de test (scripts/dev-test.sh) pointe dessus via ENTREPRISES_API_BASE et ALLOW_PRIVATE_FETCH_PORTS.
+import http from "node:http";
+
+export const FAKE_WEB_PORTS = { shopify: 54331, woo: 54332, presta: 54333 };
+
+const social = `
+  <a href="https://www.linkedin.com/company/casambu/">LinkedIn</a>
+  <a href="https://www.instagram.com/casambu.officiel/">Instagram</a>
+  <a href="https://www.facebook.com/casambu">Facebook</a>
+  <a href="https://www.facebook.com/sharer/sharer.php?u=x">Partager</a>
+  <a href="https://www.linkedin.com/in/quelquun/">Profil perso</a>`;
+
+const registry = {
+  results: [
+    {
+      siren: "900315151",
+      nom_complet: "CASAMBU",
+      nom_raison_sociale: "CASAMBU",
+      activite_principale: "47.64Z",
+      tranche_effectif_salarie: "01",
+      categorie_entreprise: "PME",
+      siege: { numero_voie: "12", type_voie: "RUE", libelle_voie: "DE LA PAIX", code_postal: "75002", libelle_commune: "PARIS", activite_principale: "47.64Z" },
+      dirigeants: [
+        { nom: "SOCIETE HOLDING", type_dirigeant: "personne morale", denomination: "HOLDING PEEL", qualite: "Président" },
+        { nom: "PEEL", prenoms: "ORIANA, MARIE", qualite: "Gérant", type_dirigeant: "personne physique" },
+      ],
+      finances: { 2022: { ca: 98000 }, 2023: { ca: 152000 } },
+    },
+  ],
+};
+
+function shopify(req, res) {
+  const url = new URL(req.url, "http://x");
+  if (url.pathname === "/search") {
+    const q = url.searchParams.get("q");
+    res.writeHead(200, { "content-type": "application/json" });
+    return res.end(JSON.stringify(q === "900315151" ? registry : { results: [] }));
+  }
+  if (url.pathname === "/products.json") {
+    const page = Number(url.searchParams.get("page") ?? 1);
+    const products = page === 1 ? Array.from({ length: 250 }, (_, i) => ({ id: i, variants: [{ price: "20.00" }] })) : page === 2 ? Array.from({ length: 10 }, (_, i) => ({ id: 1000 + i, variants: [{ price: "40.00" }] })) : [];
+    res.writeHead(200, { "content-type": "application/json" });
+    return res.end(JSON.stringify({ products }));
+  }
+  res.writeHead(200, { "content-type": "text/html" });
+  res.end(`<html><head><title>Accueil – Casambu</title><meta property="og:site_name" content="Casambu"><script src="https://cdn.shopify.com/s/files/x.js"></script></head><body>${social}</body></html>`);
+}
+
+function woo(req, res) {
+  const url = new URL(req.url, "http://x");
+  if (url.pathname === "/wp-json/wc/store/v1/products") {
+    res.writeHead(200, { "content-type": "application/json", "x-wp-total": "57" });
+    return res.end(JSON.stringify(Array.from({ length: 57 }, (_, i) => ({ id: i, prices: { price: "2500", currency_minor_unit: 2 } }))));
+  }
+  res.writeHead(200, { "content-type": "text/html" });
+  res.end(`<html><head><title>Boutique Woo | Ma Marque Woo</title><link rel="stylesheet" href="/wp-content/plugins/woocommerce/assets/css/x.css"></head><body>${social}</body></html>`);
+}
+
+function presta(port) {
+  return (req, res) => {
+    const url = new URL(req.url, "http://x");
+    const base = `http://localhost:${port}`;
+    if (url.pathname === "/sitemap.xml") {
+      res.writeHead(200, { "content-type": "application/xml" });
+      return res.end(`<?xml version="1.0"?><sitemapindex><sitemap><loc>${base}/sitemap_pages.xml</loc></sitemap><sitemap><loc>${base}/sitemap_products_1.xml</loc></sitemap></sitemapindex>`);
+    }
+    if (url.pathname === "/sitemap_products_1.xml") {
+      res.writeHead(200, { "content-type": "application/xml" });
+      return res.end(`<?xml version="1.0"?><urlset>${Array.from({ length: 30 }, (_, i) => `<url><loc>${base}/p/${i + 1}</loc></url>`).join("")}</urlset>`);
+    }
+    if (url.pathname === "/sitemap_pages.xml") {
+      res.writeHead(200, { "content-type": "application/xml" });
+      return res.end(`<?xml version="1.0"?><urlset><url><loc>${base}/cgv</loc></url></urlset>`);
+    }
+    const p = url.pathname.match(/^\/p\/(\d+)$/);
+    if (p) {
+      res.writeHead(200, { "content-type": "text/html" });
+      return res.end(`<html><head><script type="application/ld+json">{"@context":"https://schema.org","@type":"Product","name":"Produit ${p[1]}","offers":{"@type":"Offer","price":"${10 + Number(p[1])}.00","priceCurrency":"EUR"}}</script></head></html>`);
+    }
+    res.writeHead(200, { "content-type": "text/html" });
+    res.end(`<html><head><title>Ma Boutique</title><meta name="generator" content="PrestaShop"></head><body></body></html>`);
+  };
+}
+
+export function startFakeWeb() {
+  const servers = [
+    http.createServer(shopify).listen(FAKE_WEB_PORTS.shopify),
+    http.createServer(woo).listen(FAKE_WEB_PORTS.woo),
+    http.createServer(presta(FAKE_WEB_PORTS.presta)).listen(FAKE_WEB_PORTS.presta),
+  ];
+  return { close: () => servers.forEach((s) => s.close()) };
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  startFakeWeb();
+  console.log(`Faux web sur les ports ${Object.values(FAKE_WEB_PORTS).join(", ")}`);
+}

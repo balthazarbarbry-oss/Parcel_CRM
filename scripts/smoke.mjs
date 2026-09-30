@@ -3,6 +3,7 @@
 // Prérequis : node scripts/testdb.mjs + scripts/dev-test.sh en cours d'exécution.
 
 import { FAKE_GMAIL_PORT, createFakeGmail } from "./fake-gmail.mjs";
+import { FAKE_WEB_PORTS, startFakeWeb } from "./fake-web.mjs";
 
 const BASE = process.env.SMOKE_BASE ?? "http://localhost:3100";
 const SECRET = process.env.SESSION_SECRET_TEST ?? "local-test-secret-not-for-production";
@@ -115,7 +116,7 @@ async function main() {
   const legacy06 = await page("/companies?phonePrefix=06", admin);
   const legacy07 = await page("/companies?phonePrefix=07", admin);
   check(resultCount(mobiles) === resultCount(legacy06) && resultCount(mobiles) === resultCount(legacy07) && resultCount(mobiles) < total, `06 et 07 regroupés (${resultCount(mobiles)} résultats, anciens liens identiques)`, `regroupement 06/07 : ${resultCount(mobiles)} / ${resultCount(legacy06)} / ${resultCount(legacy07)}`);
-  check(mobiles.includes("06 / 07 — Mobiles") && !mobiles.includes("07 — Mobile<"), "filtre : une seule entrée « 06 / 07 — Mobiles »", "filtre : entrées 06 / 07 séparées");
+  check(mobiles.includes("06 / 07") && !/>\s*07\s*</.test(mobiles.replace(/<!-- -->/g, "")), "filtre : une seule pastille « 06 / 07 »", "filtre : pastilles 06 / 07 séparées");
   const combo = await page(`/companies?sector=${encodeURIComponent(sector)}&phonePrefix=06`, admin);
   ok(`combinaison secteur + préfixe → ${resultCount(combo)}`);
   await page(`/companies?view=pipeline&relevance=EXTREMELY&sector=${encodeURIComponent(sector)}`, admin, ["Pipeline"]);
@@ -408,6 +409,56 @@ async function main() {
   check(otherUser.status === 200 && !otherUser.html.includes("SmokeSess Alpha") && !otherUser.html.includes("Session sur"), "la session d'un utilisateur n'est pas visible par un autre", "la session fuit vers un autre utilisateur");
   await prisma.company.deleteMany({ where: { name: { startsWith: "SmokeSess" } } });
   await prisma.setting.deleteMany({ where: { key: { startsWith: "prospectSession:" } } });
+
+  console.log("Création de fiche : remplissage automatique et tous les champs");
+  await page("/companies/new", admin, ["Remplissage automatique", "Lien Pappers ou SIREN", "Informations de l&#x27;entreprise", "Premier contact", "Raison sociale", "Code NAF", "Nombre de produits", "Prix moyen", "Visites par mois", "Facebook", "Pertinence Parcel", "CMS e-commerce"]);
+  let fakeWeb = null;
+  const webUp = await fetch(`http://localhost:${FAKE_WEB_PORTS.shopify}/search?q=0`).then(() => true).catch(() => false);
+  if (!webUp) fakeWeb = startFakeWeb();
+  const lookup = (body, cookie = admin) => fetch(`${BASE}/api/company-lookup`, { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json());
+  await prisma.company.deleteMany({ where: { name: { startsWith: "SmokeLookup" } } });
+  const byPappers = await lookup({ pappers: "https://www.pappers.fr/entreprise/casambu-900315151" });
+  check(byPappers.ok && byPappers.company.siren === "900315151" && byPappers.company.name === "Casambu" && byPappers.company.postalCode === "75002" && byPappers.company.revenue === "152000" && byPappers.company.revenueYear === "2023" && byPappers.company.size.startsWith("1-2"), "lien Pappers : SIREN lu, identité, adresse, effectif et chiffre d'affaires remplis", `Pappers : ${JSON.stringify(byPappers).slice(0, 200)}`);
+  check(byPappers.people?.[0]?.name === "Oriana Peel" && byPappers.people[0].role === "Gérant", "lien Pappers : le dirigeant (personne physique) devient le premier contact", `Pappers : dirigeants ${JSON.stringify(byPappers.people)}`);
+  const bare = await lookup({ pappers: "900 315 151" });
+  check(bare.ok && bare.company.siren === "900315151", "SIREN collé tel quel accepté", "SIREN nu refusé");
+  const badLink = await lookup({ pappers: "https://www.pappers.fr/recherche?q=casambu" });
+  check(!badLink.ok && badLink.errors.length === 1, "lien Pappers non reconnu : message clair", `lien invalide : ${JSON.stringify(badLink.errors)}`);
+  const shop = await lookup({ website: `http://localhost:${FAKE_WEB_PORTS.shopify}` });
+  check(shop.ok && shop.site.cms === "SHOPIFY" && shop.site.productCount === 260 && Math.abs(shop.site.avgPrice - 20.77) < 0.01, "site Shopify : CMS détecté, 260 produits, prix moyen calculé sur tout le catalogue (2 pages)", `Shopify : ${JSON.stringify(shop.site)}`);
+  check(shop.company.linkedin?.includes("linkedin.com/company/casambu") && shop.company.instagram?.includes("instagram.com/casambu") && shop.company.facebook?.includes("facebook.com/casambu") && !shop.company.facebook.includes("sharer"), "site : réseaux sociaux trouvés (liens de partage et profils personnels ignorés)", `réseaux : ${JSON.stringify(shop.company)}`);
+  const woo = await lookup({ website: `localhost:${FAKE_WEB_PORTS.woo}/une/page` });
+  check(woo.ok && woo.site.cms === "WOOCOMMERCE" && woo.site.productCount === 57 && woo.site.avgPrice === 25 && woo.company.website === `http://localhost:${FAKE_WEB_PORTS.woo}`, "site WooCommerce : 57 produits, prix moyen 25 €, adresse ramenée à l'accueil", `Woo : ${JSON.stringify(woo.site)} ${woo.company?.website}`);
+  const presta = await lookup({ website: `http://localhost:${FAKE_WEB_PORTS.presta}` });
+  check(presta.ok && presta.site.cms === "PRESTASHOP" && presta.site.productCount === 30 && presta.site.avgPrice === 24.5, "site PrestaShop : 30 produits d'après le plan de site, prix moyen sur un échantillon", `Presta : ${JSON.stringify(presta.site)}`);
+  const internal = await lookup({ website: "http://127.0.0.1:3100/" });
+  check(!internal.ok && internal.errors.join().includes("non autorisée"), "adresse interne refusée (protection contre les appels vers le réseau interne)", `SSRF : ${JSON.stringify(internal.errors)}`);
+  const meta = await lookup({ website: "http://169.254.169.254/latest/meta-data/" });
+  check(!meta.ok, "adresse de métadonnées cloud refusée", "SSRF : métadonnées accessibles");
+  const down = await lookup({ website: "http://localhost:54335" });
+  check(!down.ok && down.errors.join().includes("injoignable"), "site injoignable : message clair, aucun plantage", `injoignable : ${JSON.stringify(down.errors)}`);
+  const dupBase = await prisma.company.create({ data: { name: "SmokeLookup Existante", siren: "900315151", website: `http://localhost:${FAKE_WEB_PORTS.presta}` } });
+  const dup = await lookup({ pappers: "900315151", website: `http://localhost:${FAKE_WEB_PORTS.presta}` });
+  check(dup.existing?.some((e) => e.id === dupBase.id), "doublon signalé (même SIREN ou même site) avant la création", `doublon : ${JSON.stringify(dup.existing)}`);
+  await prisma.company.deleteMany({ where: { name: { startsWith: "SmokeLookup" } } });
+  const anonLookup = await fetch(`${BASE}/api/company-lookup`, { method: "POST", redirect: "manual", body: "{}" });
+  check([307, 302, 401].includes(anonLookup.status), "remplissage automatique réservé aux utilisateurs connectés", `lookup anonyme : ${anonLookup.status}`);
+  if (fakeWeb) fakeWeb.close();
+
+  console.log("Fiche entreprise : boutons, blocs retirés, informations verrouillées");
+  const ficheCompany = await prisma.company.findFirstOrThrow({ orderBy: { createdAt: "asc" } });
+  const fiche = await get(`/companies/${ficheCompany.id}`, admin);
+  const flat = fiche.html.replace(/<!-- -->/g, "");
+  check(/>Appel</.test(flat) && /aria-label="Envoyer un mail"[^>]*>[\s\S]{0,400}>Mail</.test(flat) && />Message</.test(flat), "fiche : boutons « Appel », « Mail », « Message » (avec icônes)", "fiche : libellés des boutons incorrects");
+  check(!flat.includes("Action réalisée") && !flat.includes("Envoyer un email"), "fiche : blocs « Action réalisée » et « Envoyer un email » supprimés", "fiche : anciens blocs encore présents");
+  check(flat.includes("Modifier les informations") && flat.includes("Informations verrouillées") && !flat.includes('name="legalName"') && !flat.includes('name="siren"'), "fiche : informations verrouillées (aucun champ modifiable) avec le bouton « Modifier les informations »", "fiche : informations modifiables sans verrou");
+
+  console.log("Filtres Entreprises : nouveau panneau");
+  const panel = await page("/companies?status=TO_CALL&relevance=EXTREMELY", admin, ["Filtres", "Tout effacer", "Filtres actifs", "Statut : À appeler", "Pertinence : Extrêmement", "Pertinence Parcel", "Premier numéro de téléphone", "Adresse email", "Assigné à"]);
+  check(/À appeler[\s\S]{0,120}tabular-nums/.test(panel.replace(/<!-- -->/g, "")), "filtres : effectifs affichés sur les pastilles de statut", "filtres : effectifs absents");
+  await page("/companies?view=pipeline&status=TO_CALL&phonePrefix=06-07&email=yes", admin, ["Pipeline", "Filtres actifs"]);
+  const cleared = await get("/companies", admin);
+  check(!cleared.html.includes("Filtres actifs"), "sans filtre : pas de barre de filtres actifs", "filtres actifs affichés sans filtre");
 
   console.log("Profil restreint");
   await page("/", restricted, ["Suivi", "À faire maintenant"]);

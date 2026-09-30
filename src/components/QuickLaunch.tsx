@@ -117,9 +117,9 @@ export function QuickLaunch({
   });
 
   const buttons: { key: Channel; label: string; pillLabel: string; className: string; icon: React.ReactNode }[] = [
-    { key: "CALL", label: "Lancer un cold call", pillLabel: "Appeler", className: "bg-violet-500 hover:bg-violet-600", icon: <PhoneIcon /> },
-    { key: "EMAIL", label: "Envoyer un mail", pillLabel: "Envoyer Mail", className: "bg-red-500 hover:bg-red-600", icon: <MailIcon /> },
-    { key: "LINKEDIN", label: "Envoyer un message LinkedIn", pillLabel: "Envoyer message", className: "bg-blue-950 hover:bg-blue-900", icon: <LinkedinIcon /> },
+    { key: "CALL", label: "Lancer un cold call", pillLabel: "Appel", className: "bg-violet-500 hover:bg-violet-600", icon: <PhoneIcon /> },
+    { key: "EMAIL", label: "Envoyer un mail", pillLabel: "Mail", className: "bg-red-500 hover:bg-red-600", icon: <MailIcon /> },
+    { key: "LINKEDIN", label: "Envoyer un message LinkedIn", pillLabel: "Message", className: "bg-blue-950 hover:bg-blue-900", icon: <LinkedinIcon /> },
   ];
 
   // Chaque canal cible le meilleur contact de l'entreprise (décideur, donnée disponible), pas forcément le contact principal.

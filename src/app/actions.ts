@@ -19,7 +19,6 @@ import {
   type ExpressKind,
   type UndoToken,
 } from "@/lib/outcomes";
-import { sendMail } from "@/lib/mail";
 import { parseCsv } from "@/lib/csv";
 import { hasTime } from "@/lib/labels";
 import { createMeetEvent, createMeetInvite, disconnectGoogleAccount, getGoogleAccount, hasGmailAccess, isGoogleConfigured, pushEntry, removeEvent } from "@/lib/google";
@@ -121,66 +120,93 @@ async function settle(companyId?: string) {
 
 // ---------- Entreprises ----------
 
-export async function createCompany(formData: FormData) {
-  const name = String(formData.get("name") ?? "").trim();
-  if (!name) throw new Error("Le nom de l'entreprise est obligatoire");
-
-  const company = await prisma.company.create({
-    data: {
-      name,
-      website: emptyToNull(formData.get("website")),
-      sector: emptyToNull(formData.get("sector")),
-      size: emptyToNull(formData.get("size")),
-      notes: emptyToNull(formData.get("notes")),
-      status: (formData.get("status") as PipelineStatus) || "TO_CONTACT",
-    },
-  });
-
-  await prisma.statusChange.create({ data: { companyId: company.id, status: company.status } });
-  refreshAll();
-  redirect(`/companies/${company.id}`);
-}
-
-export async function updateCompany(companyId: string, formData: FormData) {
-  const name = String(formData.get("name") ?? "").trim();
-  if (!name) throw new Error("Le nom de l'entreprise est obligatoire");
-
-  const revenueRaw = String(formData.get("revenue") ?? "").replace(/[\s\u202f\u00a0]/g, "").replace(",", ".");
-  const avgPriceRaw = String(formData.get("avgPrice") ?? "").replace(/[\s\u202f\u00a0]/g, "").replace(",", ".");
-  const productCountRaw = String(formData.get("productCount") ?? "").trim();
-  const monthlyVisitsRaw = String(formData.get("monthlyVisits") ?? "").trim();
-  const scoreRaw = String(formData.get("score") ?? "").trim();
+/** Champs d'une fiche entreprise lus dans un formulaire (création et modification) : nombres nettoyés, département déduit du code postal. */
+function companyFieldsFromForm(formData: FormData) {
+  const num = (key: string) => {
+    const raw = String(formData.get(key) ?? "").replace(/[\s\u202f\u00a0]/g, "").replace(",", ".");
+    return raw && Number.isFinite(Number(raw)) ? Number(raw) : null;
+  };
+  const int = (key: string) => {
+    const n = num(key);
+    return n == null ? null : Math.round(n);
+  };
   const postalCode = emptyToNull(formData.get("postalCode"));
   const department = postalCode
     ? /^9[78]/.test(postalCode) ? postalCode.slice(0, 3) : postalCode.slice(0, 2)
     : emptyToNull(formData.get("department"));
+  const website = emptyToNull(formData.get("website"));
+  return {
+    name: String(formData.get("name") ?? "").trim(),
+    legalName: emptyToNull(formData.get("legalName")),
+    // « casambu.com » sans http n'était pas cliquable : on complète.
+    website: website && !/^https?:\/\//i.test(website) ? `https://${website}` : website,
+    sector: emptyToNull(formData.get("sector")),
+    size: emptyToNull(formData.get("size")),
+    city: emptyToNull(formData.get("city")),
+    score: int("score"),
+    siren: emptyToNull(formData.get("siren")),
+    naf: emptyToNull(formData.get("naf")),
+    revenue: num("revenue"),
+    revenueYear: emptyToNull(formData.get("revenueYear")),
+    productCount: int("productCount"),
+    avgPrice: num("avgPrice"),
+    monthlyVisits: int("monthlyVisits"),
+    address: emptyToNull(formData.get("address")),
+    postalCode,
+    department,
+    linkedin: emptyToNull(formData.get("linkedin")),
+    instagram: emptyToNull(formData.get("instagram")),
+    facebook: emptyToNull(formData.get("facebook")),
+    notes: emptyToNull(formData.get("notes")),
+  };
+}
 
-  await prisma.company.update({
-    where: { id: companyId },
+export async function createCompany(formData: FormData) {
+  const fields = companyFieldsFromForm(formData);
+  if (!fields.name) throw new Error("Le nom de l'entreprise est obligatoire");
+
+  const statusRaw = String(formData.get("status") ?? "");
+  const status = STATUSES.includes(statusRaw as PipelineStatus) ? (statusRaw as PipelineStatus) : "TO_CONTACT";
+  const relevanceRaw = String(formData.get("relevance") ?? "");
+  const cmsRaw = String(formData.get("cms") ?? "");
+  const assignedToId = emptyToNull(formData.get("assignedToId"));
+  const tags = Array.from(new Set(String(formData.get("tags") ?? "").split(/[,;\n]/).map((t) => t.trim()).filter(Boolean)));
+
+  const contactName = String(formData.get("contactName") ?? "").trim();
+  const contact = contactName
+    ? {
+        name: contactName,
+        role: emptyToNull(formData.get("contactRole")),
+        email: emptyToNull(formData.get("contactEmail")),
+        phone: emptyToNull(formData.get("contactPhone")),
+        phone2: emptyToNull(formData.get("contactPhone2")),
+        linkedin: emptyToNull(formData.get("contactLinkedin")),
+        isDecisionMaker: formData.get("contactDecisionMaker") === "on",
+        isPrimary: true,
+      }
+    : null;
+
+  const company = await prisma.company.create({
     data: {
-      name,
-      legalName: emptyToNull(formData.get("legalName")),
-      website: emptyToNull(formData.get("website")),
-      sector: emptyToNull(formData.get("sector")),
-      size: emptyToNull(formData.get("size")),
-      city: emptyToNull(formData.get("city")),
-      score: scoreRaw && Number.isFinite(Number(scoreRaw)) ? Math.round(Number(scoreRaw)) : null,
-      siren: emptyToNull(formData.get("siren")),
-      naf: emptyToNull(formData.get("naf")),
-      revenue: revenueRaw && Number.isFinite(Number(revenueRaw)) ? Number(revenueRaw) : null,
-      revenueYear: emptyToNull(formData.get("revenueYear")),
-      productCount: productCountRaw && Number.isFinite(Number(productCountRaw)) ? Math.round(Number(productCountRaw)) : null,
-      avgPrice: avgPriceRaw && Number.isFinite(Number(avgPriceRaw)) ? Number(avgPriceRaw) : null,
-      monthlyVisits: monthlyVisitsRaw && Number.isFinite(Number(monthlyVisitsRaw)) ? Math.round(Number(monthlyVisitsRaw)) : null,
-      address: emptyToNull(formData.get("address")),
-      postalCode,
-      department,
-      linkedin: emptyToNull(formData.get("linkedin")),
-      instagram: emptyToNull(formData.get("instagram")),
-      facebook: emptyToNull(formData.get("facebook")),
-      notes: emptyToNull(formData.get("notes")),
+      ...fields,
+      status,
+      tags,
+      relevance: COMPANY_RELEVANCES.includes(relevanceRaw as CompanyRelevance) ? (relevanceRaw as CompanyRelevance) : null,
+      cms: COMPANY_CMS_OPTIONS.includes(cmsRaw as CompanyCms) ? (cmsRaw as CompanyCms) : null,
+      assignedToId: assignedToId && (await prisma.user.findUnique({ where: { id: assignedToId }, select: { id: true } })) ? assignedToId : null,
+      ...(contact ? { contacts: { create: [contact] } } : {}),
     },
   });
+
+  await prisma.statusChange.create({ data: { companyId: company.id, status: company.status } });
+  await settle(company.id); // un numéro de téléphone renseigné passe la fiche en « À appeler »
+  redirect(`/companies/${company.id}`);
+}
+
+export async function updateCompany(companyId: string, formData: FormData) {
+  const fields = companyFieldsFromForm(formData);
+  if (!fields.name) throw new Error("Le nom de l'entreprise est obligatoire");
+  await prisma.company.update({ where: { id: companyId }, data: fields });
   refreshAll();
 }
 
@@ -280,25 +306,6 @@ async function setStatus(companyId: string, status: PipelineStatus): Promise<str
   });
   const change = await prisma.statusChange.create({ data: { companyId, status } });
   return change.id;
-}
-
-export async function logProspectionAction(companyId: string, formData: FormData) {
-  const result = String(formData.get("result") ?? "").trim();
-  const newStatus = String(formData.get("status") ?? "");
-  const assignedToId = emptyToNull(formData.get("assignedToId"));
-  const user = await currentUser();
-
-  if (result) {
-    await prisma.interaction.create({
-      data: { type: "NOTE", content: result, companyId, authorName: user?.displayName },
-    });
-  }
-  if (newStatus && STATUSES.includes(newStatus as PipelineStatus)) {
-    await setStatus(companyId, newStatus as PipelineStatus);
-  }
-  await prisma.company.update({ where: { id: companyId }, data: { assignedToId } });
-
-  await settle();
 }
 
 // ---------- Contacts ----------
@@ -450,48 +457,6 @@ export async function deleteInteraction(interactionId: string) {
 }
 
 // ---------- Emails ----------
-
-export async function sendEmailToContact(companyId: string, formData: FormData) {
-  const contactId = String(formData.get("contactId") ?? "");
-  const to = String(formData.get("to") ?? "").trim();
-  const subject = String(formData.get("subject") ?? "").trim();
-  const text = String(formData.get("text") ?? "").trim();
-  const followUpDays = Number(formData.get("followUpDays") ?? 0);
-
-  if (!to || !subject || !text) {
-    throw new Error("Destinataire, objet et message sont obligatoires");
-  }
-
-  await sendMail({ to, subject, text });
-  const user = await currentUser();
-
-  await prisma.interaction.create({
-    data: {
-      type: "EMAIL",
-      subject,
-      content: text,
-      companyId,
-      contactId: contactId || undefined,
-      authorName: user?.displayName,
-    },
-  });
-
-  if (followUpDays > 0) {
-    const date = addDays(new Date(), followUpDays);
-    date.setHours(9, 0, 0, 0);
-    await prisma.calendarEntry.create({
-      data: {
-        companyId,
-        contactId: contactId || undefined,
-        date,
-        type: "FOLLOW_UP",
-        notes: `Relance de l'email « ${subject} »`,
-      },
-    });
-  }
-
-  refreshAll();
-}
 
 export async function createEmailTemplate(formData: FormData) {
   const name = String(formData.get("name") ?? "").trim();
