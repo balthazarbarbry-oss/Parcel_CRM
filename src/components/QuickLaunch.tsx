@@ -244,6 +244,32 @@ export function QuickLaunch({
           <div className="flex flex-col gap-3">
             {open === "EMAIL" && (
               <div className="rounded-lg border-2 border-red-200 bg-red-50/40 p-3 flex flex-col gap-3">
+                {list.length > 0 && (
+                  <label className="flex items-center gap-2 text-xs">
+                    <span className="text-slate-600">Modèle</span>
+                    <select
+                      value={templateId}
+                      onChange={(e) => setTemplateIds((ids) => ({ ...ids, [open]: e.target.value }))}
+                      className="border border-black/15 rounded-md px-2 py-1 text-xs bg-white"
+                    >
+                      {list.map((t) => (
+                        <option key={t.id} value={t.id}>{t.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {template ? (
+                  <>
+                    <InfoField label="Objet">{fillTemplateNodes(template.subject, vars)}</InfoField>
+                    <div className="rounded-lg border border-black/10 bg-white p-3">
+                      <p className="text-[11px] font-bold uppercase tracking-wide mb-1.5 text-slate-400">Message</p>
+                      <p className="text-slate-800 whitespace-pre-wrap leading-relaxed">{fillTemplateNodes(template.body, vars)}</p>
+                    </div>
+                  </>
+                ) : (
+                  <p className="text-sm text-slate-500">Aucun modèle de mail : crée-en un dans Gestion.</p>
+                )}
+
                 {contact?.email ? (
                   mailDrafts ? (
                     <button
@@ -271,38 +297,13 @@ export function QuickLaunch({
                 )}
                 {draftState.text && <p className={`text-xs ${draftState.ok ? "text-emerald-700" : "text-amber-700"}`}>{draftState.text}</p>}
 
-                {list.length > 0 && (
-                  <label className="flex items-center gap-2 text-xs">
-                    <span className="text-slate-600">Modèle</span>
-                    <select
-                      value={templateId}
-                      onChange={(e) => setTemplateIds((ids) => ({ ...ids, [open]: e.target.value }))}
-                      className="border border-black/15 rounded-md px-2 py-1 text-xs bg-white"
-                    >
-                      {list.map((t) => (
-                        <option key={t.id} value={t.id}>{t.name}</option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-                {template ? (
-                  <>
-                    <InfoField label="Objet">{fillTemplateNodes(template.subject, vars)}</InfoField>
-                    <div className="rounded-lg border border-black/10 bg-white p-3">
-                      <p className="text-[11px] font-bold uppercase tracking-wide mb-1.5 text-slate-400">Message</p>
-                      <p className="text-slate-800 whitespace-pre-wrap leading-relaxed">{fillTemplateNodes(template.body, vars)}</p>
-                    </div>
-                    {contact?.email && (
-                      <a
-                        href={`mailto:${contact.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`}
-                        className="text-blue-800 hover:underline text-xs self-start"
-                      >
-                        Ou l&apos;ouvrir dans mon client mail →
-                      </a>
-                    )}
-                  </>
-                ) : (
-                  <p className="text-sm text-slate-500">Aucun modèle de mail : crée-en un dans Gestion.</p>
+                {template && contact?.email && (
+                  <a
+                    href={`mailto:${contact.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`}
+                    className="text-blue-800 hover:underline text-xs self-start"
+                  >
+                    Ou l&apos;ouvrir dans mon client mail →
+                  </a>
                 )}
               </div>
             )}

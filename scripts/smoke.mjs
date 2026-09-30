@@ -243,10 +243,12 @@ async function main() {
   // Onglet Mails : grand bouton « Envoyer mail », avec l'objet et le message en dessous
   const mailEntry = (await entriesOf()).find((e) => e.type === "EMAIL");
   const mailTab = await get(`/prospecter?canal=EMAIL&focus=${mailEntry.id}`, admin);
-  const posButton = mailTab.html.indexOf("Envoyer mail");
-  const posSubject = mailTab.html.indexOf("Objet :", posButton);
+  const posSubject = mailTab.html.indexOf("Objet :");
   const posBody = mailTab.html.indexOf("Bonjour", posSubject);
-  check(posButton !== -1 && posSubject > posButton && posBody > posSubject, "onglet Mails : bouton « Envoyer mail », puis l'objet, puis le message en dessous", `onglet Mails : ordre incorrect (${posButton}/${posSubject}/${posBody})`);
+  const posButton = mailTab.html.indexOf("Envoyer mail", posBody);
+  const posHistory = mailTab.html.indexOf("Historique", posSubject);
+  check(posSubject !== -1 && posBody > posSubject && posButton > posBody, "onglet Mails : l'objet, puis le message, puis le bouton « Envoyer mail » en dessous", `onglet Mails : ordre incorrect (${posSubject}/${posBody}/${posButton})`);
+  check(posButton !== -1 && posHistory > posButton, "onglet Mails : le bloc du mail est à droite, au-dessus de l'historique", `onglet Mails : bloc après l'historique (${posButton}/${posHistory})`);
 
   // 1. Brouillon pré-rempli (rien n'est envoyé)
   const d1 = await post("/api/mail/draft", { companyId: gco.id, contactId: lea.id });

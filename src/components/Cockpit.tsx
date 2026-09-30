@@ -1070,72 +1070,6 @@ export function Cockpit({
                 )}
               </div>
 
-              {channel === "EMAIL" && (
-                <div className="rounded-xl border-2 border-red-200 bg-red-50/40 p-4 flex flex-col gap-3">
-                  <button
-                    type="button"
-                    onClick={() => launch("EMAIL")}
-                    disabled={pending}
-                    className="flex items-center justify-between gap-3 rounded-xl bg-red-600 text-white px-5 py-3.5 text-left hover:bg-red-700 disabled:opacity-70 transition-colors"
-                  >
-                    <span className="flex flex-col">
-                      <span className="text-lg font-bold">{pending ? "Création du brouillon…" : replyTask ? "Répondre par mail" : "Envoyer mail"}</span>
-                      <span className="text-xs font-normal text-red-100">
-                        {hrefs.mail
-                          ? mailDrafts
-                            ? "Crée le brouillon Gmail pré-rempli : tu n'as plus qu'à cliquer sur « Envoyer » dans Gmail"
-                            : "Ouvre Gmail avec le mail pré-rempli"
-                          : "Ajoute d'abord l'email du contact (touche E)"}
-                      </span>
-                    </span>
-                    <Kbd dark>M</Kbd>
-                  </button>
-
-                  {replyTask ? (
-                    <p className="text-sm text-slate-700">
-                      Le brouillon sera une réponse dans le fil de discussion de {current.contact?.name ?? "ce contact"} : formule d&apos;appel et signature, à toi d&apos;écrire le reste.
-                    </p>
-                  ) : template ? (
-                    <div className="flex flex-col gap-2">
-                      <div className="flex items-center justify-between gap-3">
-                        <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">Mail qui sera dans le brouillon</span>
-                        {channelTemplates.length > 1 && (
-                          <select
-                            value={templateId}
-                            onChange={(e) => setTemplateChoice(e.target.value)}
-                            className="rounded-md border border-black/15 bg-white px-2 py-1 text-sm max-w-[55%]"
-                            aria-label="Modèle"
-                          >
-                            {channelTemplates.map((t) => (
-                              <option key={t.id} value={t.id}>{t.name}</option>
-                            ))}
-                          </select>
-                        )}
-                      </div>
-                      <p className="text-sm">
-                        <span className="text-slate-500">Objet : </span>
-                        <span className="font-semibold">{fillTemplateNodes(template.subject, vars)}</span>
-                      </p>
-                      <div className="rounded-xl bg-white border border-black/10 p-4 text-[15px] leading-relaxed whitespace-pre-wrap text-slate-800">
-                        {fillTemplateNodes(template.body, vars)}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => flash("body", fillTemplate(template.body, vars))}
-                        className="self-start rounded-md border border-black/15 bg-white px-3 py-1.5 text-sm hover:bg-slate-50"
-                      >
-                        {copied === "body" ? "Message copié" : "Copier le message"}
-                      </button>
-                    </div>
-                  ) : (
-                    <p className="text-sm text-slate-500">
-                      Aucun modèle de mail.{" "}
-                      <Link href="/gestion#modeles" className="text-blue-800 hover:underline">Créer un modèle</Link>
-                    </p>
-                  )}
-                </div>
-              )}
-
               <dl className="grid grid-cols-3 rounded-xl border border-black/10 overflow-hidden">
                 <Stat label="Produits" value={current.company.productCount?.toLocaleString("fr-FR")} />
                 <Stat label="Prix moyen" value={current.company.avgPrice != null ? euros(current.company.avgPrice) : null} />
@@ -1188,6 +1122,72 @@ export function Cockpit({
             </section>
 
             <aside className="flex flex-col gap-4">
+              {channel === "EMAIL" && (
+                <section className="rounded-2xl border-2 border-red-200 bg-red-50/40 p-5 flex flex-col gap-3">
+                  {replyTask ? (
+                    <p className="text-sm text-slate-700">
+                      Le brouillon sera une réponse dans le fil de discussion de {current.contact?.name ?? "ce contact"} : formule d&apos;appel et signature, à toi d&apos;écrire le reste.
+                    </p>
+                  ) : template ? (
+                    <div className="flex flex-col gap-2">
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">Mail qui sera dans le brouillon</span>
+                        {channelTemplates.length > 1 && (
+                          <select
+                            value={templateId}
+                            onChange={(e) => setTemplateChoice(e.target.value)}
+                            className="rounded-md border border-black/15 bg-white px-2 py-1 text-sm max-w-[55%]"
+                            aria-label="Modèle"
+                          >
+                            {channelTemplates.map((t) => (
+                              <option key={t.id} value={t.id}>{t.name}</option>
+                            ))}
+                          </select>
+                        )}
+                      </div>
+                      <p className="text-sm">
+                        <span className="text-slate-500">Objet : </span>
+                        <span className="font-semibold">{fillTemplateNodes(template.subject, vars)}</span>
+                      </p>
+                      <div className="rounded-xl bg-white border border-black/10 p-4 text-[15px] leading-relaxed whitespace-pre-wrap text-slate-800">
+                        {fillTemplateNodes(template.body, vars)}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => flash("body", fillTemplate(template.body, vars))}
+                        className="self-start rounded-md border border-black/15 bg-white px-3 py-1.5 text-sm hover:bg-slate-50"
+                      >
+                        {copied === "body" ? "Message copié" : "Copier le message"}
+                      </button>
+                    </div>
+                  ) : (
+                    <p className="text-sm text-slate-500">
+                      Aucun modèle de mail.{" "}
+                      <Link href="/gestion#modeles" className="text-blue-800 hover:underline">Créer un modèle</Link>
+                    </p>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => launch("EMAIL")}
+                    disabled={pending}
+                    className="flex items-center justify-between gap-3 rounded-xl bg-red-600 text-white px-5 py-3.5 text-left hover:bg-red-700 disabled:opacity-70 transition-colors"
+                  >
+                    <span className="flex flex-col">
+                      <span className="text-lg font-bold">{pending ? "Création du brouillon…" : replyTask ? "Répondre par mail" : "Envoyer mail"}</span>
+                      <span className="text-xs font-normal text-red-100">
+                        {hrefs.mail
+                          ? mailDrafts
+                            ? "Crée le brouillon Gmail pré-rempli : tu n'as plus qu'à cliquer sur « Envoyer » dans Gmail"
+                            : "Ouvre Gmail avec le mail pré-rempli"
+                          : "Ajoute d'abord l'email du contact (touche E)"}
+                      </span>
+                    </span>
+                    <Kbd dark>M</Kbd>
+                  </button>
+                </section>
+              )}
+
               {channel !== "EMAIL" && (
               <section className="rounded-2xl border border-black/10 bg-white p-5 flex flex-col gap-3">
                 <div className="flex items-center justify-between gap-3">
