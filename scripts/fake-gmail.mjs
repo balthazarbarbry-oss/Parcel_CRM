@@ -9,11 +9,17 @@ export const FAKE_GMAIL_PORT = 54330;
 export function createFakeGmail() {
   let seq = 1;
   const run = Date.now().toString(36); // ids uniques d'un lancement à l'autre (le CRM retient les messages déjà traités)
-  const state = { messages: new Map(), drafts: new Map(), events: [], account: "balthazar@example.test" };
+  const SIGNATURE =
+    '<div dir="ltr"><table><tbody><tr><td><img src="https://ci3.googleusercontent.com/mail-sig/FAKE" width="120" alt="Parcel"></td>' +
+    '<td style="border-left:1px solid #333;padding-left:12px"><b style="font-size:18px">Balthazar Barbry</b><br><b>Co-fondateur</b><br>3 rue Lulli, 75002 Paris<br>' +
+    '<a href="https://www.linkedin.com/in/balthazar">LinkedIn</a><br><a href="https://parcel.com">Parcel.com</a></td></tr></tbody></table></div>';
+  const state = { messages: new Map(), drafts: new Map(), events: [], account: "balthazar@example.test", signature: SIGNATURE };
   const reset = () => {
     state.messages.clear();
     state.drafts.clear();
     state.events.length = 0;
+    state.signature = SIGNATURE;
+    state.signatureFail = false;
     seq = 1;
   };
   const headerList = (h) => Object.entries(h).map(([name, value]) => ({ name, value }));
@@ -25,8 +31,22 @@ export function createFakeGmail() {
       const i = line.indexOf(":");
       if (i > 0) headers[line.slice(0, i).trim().toLowerCase()] = line.slice(i + 1).trim();
     }
-    const body = Buffer.from(rest.join("\r\n\r\n").replace(/\r\n/g, ""), "base64").toString("utf8");
-    return { headers, body };
+    const content = rest.join("\r\n\r\n");
+    const b64 = (v) => Buffer.from(v.replace(/\r\n/g, ""), "base64").toString("utf8");
+    // Brouillon en deux versions (texte + HTML) : la partie texte reste « body », la partie HTML est gardée à part.
+    const boundary = headers["content-type"]?.match(/boundary="?([^";]+)"?/)?.[1];
+    if (boundary) {
+      const out = { headers, body: "", html: "" };
+      for (const part of content.split(`--${boundary}`)) {
+        const [pHead, ...pRest] = part.replace(/^\r\n/, "").split("\r\n\r\n");
+        if (!pRest.length) continue;
+        const kind = pHead.match(/Content-Type:\s*([^;\r\n]+)/i)?.[1]?.trim();
+        if (kind === "text/plain") out.body = b64(pRest.join("\r\n\r\n"));
+        if (kind === "text/html") out.html = b64(pRest.join("\r\n\r\n"));
+      }
+      return out;
+    }
+    return { headers, body: b64(content), html: "" };
   };
   const decodeWord = (v) =>
     (v ?? "").replace(/=\?UTF-8\?B\?([^?]+)\?=(\s*)/gi, (_m, b) => Buffer.from(b, "base64").toString("utf8"));
@@ -93,6 +113,11 @@ export function createFakeGmail() {
         state.drafts.delete(draft.id);
         return json(msg);
       }
+      if (path === "/__control/signature") {
+        state.signature = body.default ? SIGNATURE : (body.html ?? "");
+        state.signatureFail = Boolean(body.fail);
+        return json({ ok: true });
+      }
       if (path === "/__control/calendar-events") return json(state.events);
       if (path === "/__control/drafts") return json([...state.drafts.values()]);
       if (path === "/__control/state") return json({ messages: [...state.messages.values()], drafts: [...state.drafts.values()] });
@@ -103,9 +128,17 @@ export function createFakeGmail() {
 
     if (path === "/gmail/v1/users/me/profile") return json({ emailAddress: state.account });
 
+    // Signature configurée dans Gmail (Paramètres › Signature) : HTML avec image hébergée, comme chez Google.
+    if (path === "/gmail/v1/users/me/settings/sendAs" && state.signatureFail) {
+      return json({ error: { code: 403, message: "Request had insufficient authentication scopes.", errors: [{ reason: "insufficientPermissions" }] } }, 403);
+    }
+    if (path === "/gmail/v1/users/me/settings/sendAs") {
+      return json({ sendAs: [{ sendAsEmail: state.account, displayName: "Balthazar Barbry", isPrimary: true, isDefault: true, ...(state.signature ? { signature: state.signature } : {}) }] });
+    }
+
     if (path === "/gmail/v1/users/me/drafts" && req.method === "POST") {
       const { message } = JSON.parse(raw);
-      const { headers, body } = parseRaw(decodeRaw(message.raw));
+      const { headers, body, html } = parseRaw(decodeRaw(message.raw));
       const id = `d${run}${String(seq++).padStart(4, "0")}`;
       const msg = addMessage({
         labelIds: ["DRAFT"],
@@ -113,7 +146,7 @@ export function createFakeGmail() {
         headers: { To: headers.to, Subject: decodeWord(headers.subject), ...(headers["in-reply-to"] ? { "In-Reply-To": headers["in-reply-to"], References: headers.references } : {}) },
         snippet: body.slice(0, 100),
       });
-      const draft = { id, message: { id: msg.id, threadId: msg.threadId }, decoded: { headers: { ...headers, subject: decodeWord(headers.subject) }, body } };
+      const draft = { id, message: { id: msg.id, threadId: msg.threadId }, decoded: { headers: { ...headers, subject: decodeWord(headers.subject) }, body, html } };
       state.drafts.set(id, draft);
       return json({ id, message: draft.message });
     }

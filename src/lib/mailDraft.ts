@@ -1,7 +1,8 @@
 import { prisma } from "@/lib/prisma";
 import { currentUser } from "@/lib/currentUser";
 import { getGoogleAccount, hasGmailAccess } from "@/lib/google";
-import { GmailAuthError, createDraft, draftUrl, findLastSentTo } from "@/lib/gmail";
+import { GmailAuthError, createDraft, draftUrl, findLastSentTo, getSignature } from "@/lib/gmail";
+import { htmlToText, htmlWithSignature, stripTrailingSignature } from "@/lib/mailHtml";
 import { gmailComposeUrl } from "@/lib/gmailCompose";
 import { pickForChannel } from "@/lib/contactPlan";
 import { fillTemplate, templateVarsFrom, unresolvedTokens } from "@/lib/templateVars";
@@ -21,6 +22,8 @@ export type DraftResult =
       missing: string[];
       /** Relance placée dans le fil de discussion du premier mail. */
       threaded: boolean;
+      /** La signature Gmail de l'utilisateur (image et mise en forme comprises) a été ajoutée au brouillon. */
+      signature: boolean;
       /** Pourquoi on a dû se rabattre sur la fenêtre de rédaction. */
       warning?: string;
     }
@@ -69,6 +72,11 @@ export async function createMailDraft(input: {
     : found;
   if (!template) return { ok: false, error: "Aucun modèle de mail : crée-en un dans Gestion." };
 
+  const account = await getGoogleAccount(user.uid, "MAIL");
+  // L'API Gmail n'ajoute pas la signature toute seule : on la récupère (Gmail › Paramètres) pour la mettre dans le brouillon, image et mise en forme comprises.
+  const sig = account && hasGmailAccess(account) ? await getSignature(user.uid, account.email) : { html: null as string | null };
+  const signatureHtml = sig.html;
+
   const vars = templateVarsFrom({
     contactName: contact.name,
     contactRole: contact.role,
@@ -84,10 +92,10 @@ export async function createMailDraft(input: {
     custom: await getMyVars(user.uid),
   });
   let subject = fillTemplate(template.subject, vars);
-  const body = fillTemplate(template.body, vars);
+  // Avec la signature Gmail, la formule « [Signature] » de fin de modèle est retirée : la vraie signature la remplace.
+  const body = fillTemplate(signatureHtml ? stripTrailingSignature(template.body) : template.body, vars);
   const missing = unresolvedTokens(`${subject}\n${body}`);
 
-  const account = await getGoogleAccount(user.uid, "MAIL");
   const compose = (warning?: string): DraftResult => ({
     ok: true,
     mode: "compose",
@@ -96,6 +104,7 @@ export async function createMailDraft(input: {
     subject,
     missing,
     threaded: false,
+    signature: false,
     warning,
   });
   if (!account || !hasGmailAccess(account)) {
@@ -112,12 +121,24 @@ export async function createMailDraft(input: {
     const draft = await createDraft(user.uid, {
       to,
       subject,
-      body,
+      body: signatureHtml ? `${body}\n\n-- \n${htmlToText(signatureHtml)}` : body,
+      html: signatureHtml ? htmlWithSignature(body, signatureHtml) : null,
       threadId: thread?.threadId,
       inReplyTo: thread?.messageId,
       references: thread?.references,
     });
-    return { ok: true, mode: "draft", url: draftUrl(account.email, draft.messageId), to, subject, missing, threaded: !!thread };
+    return {
+      ok: true,
+      mode: "draft",
+      url: draftUrl(account.email, draft.messageId),
+      to,
+      subject,
+      missing,
+      threaded: !!thread,
+      signature: !!signatureHtml,
+      // La signature n'a pas pu être lue : le brouillon est créé sans elle, et on dit pourquoi (droits Gmail à renouveler, par exemple).
+      warning: sig.error ? `Signature Gmail non récupérée (${sig.error}) : le brouillon est sans signature. Reconnecte ton compte Gmail (page Calendrier) si cela continue.` : undefined,
+    };
   } catch (e) {
     if (e instanceof GmailAuthError) return compose(`Gmail : ${e.message}. Reconnecte ton compte (page Calendrier).`);
     console.error("Création du brouillon Gmail impossible", e);

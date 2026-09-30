@@ -269,12 +269,29 @@ async function main() {
   check(posSubject !== -1 && posBody > posSubject && posButton > posBody, "onglet Mails : l'objet, puis le message, puis le bouton « Envoyer mail » en dessous", `onglet Mails : ordre incorrect (${posSubject}/${posBody}/${posButton})`);
   check(posButton !== -1 && posHistory > posButton, "onglet Mails : le bloc du mail est à droite, au-dessus de l'historique", `onglet Mails : bloc après l'historique (${posButton}/${posHistory})`);
 
+  // 0. Sans signature dans Gmail : brouillon en texte simple, comme avant (le nom du modèle reste)
+  await control("signature", { html: "" });
+  const d0 = await post("/api/mail/draft", { companyId: gco.id, contactId: lea.id });
+  const draftsNoSig = await fetch(`${fakeUrl}/__control/drafts`).then((r) => r.json());
+  check(d0.ok && d0.signature === false && draftsNoSig[0]?.decoded.html === "" && draftsNoSig[0].decoded.body.trim().endsWith("Balthazar"), "sans signature Gmail : brouillon en texte simple, comme avant", `sans signature : ${JSON.stringify(d0)} / ${JSON.stringify(draftsNoSig[0]?.decoded.html)}`);
+  await control("reset");
+  // Gmail refuse de donner la signature (droits insuffisants) : le brouillon est créé quand même, avec l'explication
+  await control("signature", { fail: true });
+  const dFail = await post("/api/mail/draft", { companyId: gco.id, contactId: lea.id });
+  check(dFail.ok && dFail.mode === "draft" && dFail.signature === false && /Signature Gmail non récupérée/.test(dFail.warning ?? ""), "signature illisible : brouillon créé quand même, avec l'explication", `signature illisible : ${JSON.stringify(dFail)}`);
+  await control("reset");
+
   // 1. Brouillon pré-rempli (rien n'est envoyé)
   const d1 = await post("/api/mail/draft", { companyId: gco.id, contactId: lea.id });
   check(d1.ok && d1.mode === "draft" && d1.to === "lea@smokegmail.test", `brouillon créé pour ${d1.to}`, `brouillon KO : ${JSON.stringify(d1)}`);
   const drafts1 = await fetch(`${fakeUrl}/__control/drafts`).then((r) => r.json());
   check(drafts1.length === 1 && drafts1[0].decoded.body.includes("Bonjour Léa"), "brouillon : destinataire, objet et prénom remplis", "brouillon : contenu incorrect");
   check(!drafts1[0]?.decoded.headers["in-reply-to"], "premier mail : pas de fil de discussion", "premier mail : fil inattendu");
+  const sigHtml = drafts1[0]?.decoded.html ?? "";
+  check(d1.signature === true && /multipart\/alternative/.test(drafts1[0].decoded.headers["content-type"] ?? ""), "brouillon en deux versions (texte + HTML) avec la signature Gmail", `brouillon sans signature : ${JSON.stringify(d1)}`);
+  check(sigHtml.includes('<img src="https://ci3.googleusercontent.com/mail-sig/FAKE"') && sigHtml.includes("border-left:1px solid #333") && sigHtml.includes("Balthazar Barbry") && sigHtml.includes('class="gmail_signature"') && sigHtml.includes("Bonjour Léa"), "signature : image, mise en forme et texte conservés dans le brouillon", "signature : image ou mise en forme perdues");
+  const plain1 = drafts1[0].decoded.body.replace(/\r\n/g, "\n");
+  check(plain1.includes("[Lien Calendly]\n\n-- \nBalthazar Barbry") && !/Balthazar\s*\n\n-- /.test(plain1), "signature : la formule « [Signature] » du modèle est remplacée (pas de nom en double)", `signature : nom en double ? ${JSON.stringify(plain1.slice(-160))}`);
   check(d1.missing?.includes("[Lien Calendly]"), "marqueur non rempli signalé ([Lien Calendly])", `marqueurs manquants non signalés : ${JSON.stringify(d1.missing)}`);
 
   // 2. Envoi du brouillon détecté : tâche terminée + relance planifiée

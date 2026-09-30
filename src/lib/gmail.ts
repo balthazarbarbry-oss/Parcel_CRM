@@ -51,31 +51,65 @@ export function encodeHeader(value: string): string {
   return words.map((w) => `=?UTF-8?B?${Buffer.from(w, "utf8").toString("base64")}?=`).join("\r\n ");
 }
 
-/** Message complet (RFC 822) prêt à être enregistré comme brouillon : destinataire, objet, corps, et fil de discussion pour une relance. */
-export function buildRawMessage(m: { to: string; subject: string; body: string; inReplyTo?: string | null; references?: string | null }) {
-  const headers = [
-    `To: ${m.to.replace(/[\r\n]+/g, " ")}`,
-    `Subject: ${encodeHeader(m.subject)}`,
-    "MIME-Version: 1.0",
-    'Content-Type: text/plain; charset="UTF-8"',
-    "Content-Transfer-Encoding: base64",
-  ];
+/**
+ * Message complet (RFC 822) prêt à être enregistré comme brouillon : destinataire, objet, corps, et fil de discussion pour une relance.
+ * Avec `html` (message + signature Gmail), le mail a deux versions (texte et HTML) : l'HTML garde la mise en forme et l'image de la signature.
+ */
+export function buildRawMessage(m: { to: string; subject: string; body: string; html?: string | null; inReplyTo?: string | null; references?: string | null }) {
+  const headers = [`To: ${m.to.replace(/[\r\n]+/g, " ")}`, `Subject: ${encodeHeader(m.subject)}`, "MIME-Version: 1.0"];
   if (m.inReplyTo) headers.push(`In-Reply-To: ${m.inReplyTo}`);
   if (m.references || m.inReplyTo) headers.push(`References: ${[m.references, m.inReplyTo].filter(Boolean).join(" ")}`);
-  const body = Buffer.from(m.body.replace(/\r?\n/g, "\r\n"), "utf8").toString("base64").replace(/(.{76})/g, "$1\r\n");
-  return b64url(Buffer.from(`${headers.join("\r\n")}\r\n\r\n${body}`, "utf8"));
+  const encode = (text: string) => Buffer.from(text.replace(/\r?\n/g, "\r\n"), "utf8").toString("base64").replace(/(.{76})/g, "$1\r\n");
+
+  if (!m.html) {
+    headers.push('Content-Type: text/plain; charset="UTF-8"', "Content-Transfer-Encoding: base64");
+    return b64url(Buffer.from(`${headers.join("\r\n")}\r\n\r\n${encode(m.body)}`, "utf8"));
+  }
+  const boundary = `crm-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  headers.push(`Content-Type: multipart/alternative; boundary="${boundary}"`);
+  const part = (type: string, content: string) => `--${boundary}\r\nContent-Type: ${type}; charset="UTF-8"\r\nContent-Transfer-Encoding: base64\r\n\r\n${encode(content)}\r\n`;
+  return b64url(Buffer.from(`${headers.join("\r\n")}\r\n\r\n${part("text/plain", m.body)}${part("text/html", m.html)}--${boundary}--\r\n`, "utf8"));
 }
 
 /** Crée un brouillon dans le compte Gmail connecté (rien n'est envoyé). */
 export async function createDraft(
   userId: string,
-  m: { to: string; subject: string; body: string; threadId?: string | null; inReplyTo?: string | null; references?: string | null }
+  m: { to: string; subject: string; body: string; html?: string | null; threadId?: string | null; inReplyTo?: string | null; references?: string | null }
 ) {
   const res = await gmail<{ id: string; message: { id: string; threadId: string } }>(userId, "/users/me/drafts", {
     method: "POST",
     body: JSON.stringify({ message: { raw: buildRawMessage(m), ...(m.threadId ? { threadId: m.threadId } : {}) } }),
   });
   return { draftId: res.id, messageId: res.message.id, threadId: res.message.threadId };
+}
+
+// ---------- Signature ----------
+
+const signatureCache = new Map<string, { at: number; html: string | null; error?: string }>();
+
+/**
+ * Signature HTML de l'utilisateur (Gmail › Paramètres › Signature), pour la mettre dans les brouillons créés depuis le CRM :
+ * l'API Gmail ne l'ajoute pas toute seule (seule la fenêtre de rédaction de Gmail le fait).
+ * Ne bloque jamais un brouillon : sans signature, ou si Gmail ne la donne pas, `html` est null (avec `error` dans le second cas).
+ */
+export async function getSignature(userId: string, accountEmail?: string | null): Promise<{ html: string | null; error?: string }> {
+  const cached = signatureCache.get(userId);
+  const ttl = Number(process.env.SIGNATURE_CACHE_MS ?? (cached?.html ? 10 * 60_000 : 60_000));
+  if (cached && Date.now() - cached.at < ttl) return { html: cached.html, error: cached.error };
+  let html: string | null = null;
+  let error: string | undefined;
+  try {
+    const res = await gmail<{ sendAs?: { sendAsEmail: string; isPrimary?: boolean; isDefault?: boolean; signature?: string }[] }>(userId, "/users/me/settings/sendAs");
+    const list = res.sendAs ?? [];
+    const own = list.find((a) => accountEmail && a.sendAsEmail.toLowerCase() === accountEmail.toLowerCase());
+    const chosen = own ?? list.find((a) => a.isDefault) ?? list.find((a) => a.isPrimary) ?? list[0];
+    html = chosen?.signature?.trim() || null;
+  } catch (e) {
+    error = e instanceof Error ? e.message : "erreur Gmail";
+    console.error("Signature Gmail indisponible", error);
+  }
+  signatureCache.set(userId, { at: Date.now(), html, error });
+  return { html, error };
 }
 
 /** Lien qui ouvre le brouillon directement dans Gmail (fenêtre de rédaction, dans le bon compte). */

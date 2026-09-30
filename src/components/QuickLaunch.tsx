@@ -94,12 +94,13 @@ export function QuickLaunch({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ companyId, contactId: contactId ?? null, templateId, thread }),
       });
-      const r = (await res.json()) as { ok: boolean; error?: string; url?: string; mode?: string; missing?: string[]; threaded?: boolean; warning?: string };
+      const r = (await res.json()) as { ok: boolean; error?: string; url?: string; mode?: string; missing?: string[]; threaded?: boolean; warning?: string; signature?: boolean };
       if (!r.ok || !r.url) throw new Error(r.error ?? "Brouillon impossible");
       if (popup) popup.location.href = r.url;
       else window.open(r.url, "_blank");
       const parts = [
         r.mode === "draft" ? (r.threaded ? "Brouillon créé dans le fil du mail précédent" : "Brouillon Gmail créé, tout est pré-rempli") : "Mail ouvert dans Gmail",
+        r.signature ? "signature Gmail ajoutée" : null,
         r.missing?.length ? `à compléter : ${r.missing.join(", ")}` : null,
         r.warning ?? null,
       ].filter(Boolean);
@@ -244,7 +245,7 @@ export function QuickLaunch({
                         className="flex flex-col items-start rounded-lg bg-red-600 px-4 py-3 text-left text-white transition-colors hover:bg-red-700 disabled:opacity-70"
                       >
                         <span className="text-base font-bold">{draftState.pending ? "Création du brouillon…" : play.send}</span>
-                        <span className="text-xs font-normal text-red-100">Crée le brouillon Gmail pré-rempli : tu n&apos;as plus qu&apos;à cliquer sur « Envoyer » dans Gmail</span>
+                        <span className="text-xs font-normal text-red-100">Crée le brouillon Gmail pré-rempli, avec ta signature Gmail : tu n&apos;as plus qu&apos;à cliquer sur « Envoyer »</span>
                       </button>
                     ) : (
                       <a

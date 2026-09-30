@@ -10,6 +10,8 @@ export GOOGLE_MAIL_CLIENT_ID="" GOOGLE_MAIL_CLIENT_SECRET=""
 export GOOGLE_CLIENT_ID="fake-client" GOOGLE_CLIENT_SECRET="fake-secret" GOOGLE_API_BASE="http://localhost:54330/calendar/events"
 export SUPABASE_URL="" SUPABASE_SERVICE_ROLE_KEY=""
 # Gmail fictif (node scripts/fake-gmail.mjs) : brouillons et lecture de boîte sans jamais toucher un vrai compte.
+# Signature Gmail relue à chaque brouillon (pas de cache) pour pouvoir la changer pendant les tests.
+export SIGNATURE_CACHE_MS=0
 export GMAIL_API_BASE="http://localhost:54330/gmail/v1" GOOGLE_TOKEN_URL="http://localhost:54330/token"
 # Faux annuaire des entreprises et faux sites e-commerce (node scripts/fake-web.mjs) : remplissage automatique de la création de fiche sans réseau réel.
 export ENTREPRISES_API_BASE="http://localhost:54331" ALLOW_PRIVATE_FETCH_PORTS="54331,54332,54333,54335"
