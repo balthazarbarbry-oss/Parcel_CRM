@@ -2,6 +2,8 @@ import { createMailDraft } from "@/lib/mailDraft";
 import { currentUser } from "@/lib/currentUser";
 
 export const dynamic = "force-dynamic";
+// La première lecture de la boîte (quelques jours de mails) peut prendre quelques secondes.
+export const maxDuration = 30;
 
 /** Crée un brouillon Gmail pré-rempli pour une entreprise (rien n'est envoyé). */
 export async function POST(request: Request) {

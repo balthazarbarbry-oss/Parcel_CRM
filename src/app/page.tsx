@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { syncProspectingStatuses } from "@/lib/statusSync";
 import { goalsWithProgress } from "@/lib/goals";
 import { GoalBars } from "@/components/GoalBars";
+import { NowPanel } from "@/components/NowPanel";
 import { VoletBadge } from "@/components/VoletBadge";
 import { currentUser } from "@/lib/currentUser";
 import { completeAssignedTask, createCrmSuggestion } from "@/app/actions";
@@ -149,6 +150,8 @@ export default async function Home() {
           + Nouvelle entreprise
         </Link>
       </div>
+
+      {user && <NowPanel userId={user.uid} />}
 
       <section className="rounded-lg border border-black/10 bg-white p-5">
         <h2 className="font-medium mb-4">Parcours de prospection</h2>
@@ -298,6 +301,8 @@ async function RestrictedDashboard({ userId, now }: { userId: string; now: Date 
   return (
     <div className="flex flex-col gap-8">
       <h1 className="text-2xl font-semibold tracking-tight">Tableau de bord</h1>
+
+      <NowPanel userId={userId} />
 
       <section className="rounded-lg border border-black/10 bg-white">
         <div className="px-5 py-4 border-b border-black/10 flex items-center justify-between">

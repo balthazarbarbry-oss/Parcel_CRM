@@ -1,13 +1,9 @@
 import { endOfDay } from "date-fns";
-import { Prisma } from "@/generated/prisma";
 import type { PipelineStatus } from "@/generated/prisma";
 import { prisma } from "@/lib/prisma";
 
 /** Statuts d'une entreprise en cours de prospection : c'est là que le statut se calcule automatiquement. */
 export const PROSPECTING_STATUSES: PipelineStatus[] = ["TO_CONTACT", "TO_CALL"];
-
-/** Ce qui compte comme une action de prospection (les démos, visites… n'en font pas partie). */
-const PROSPECTING_TYPES = Prisma.sql`('CALL', 'EMAIL', 'LINKEDIN', 'FOLLOW_UP')`;
 
 let lastGlobalRun = 0;
 
@@ -25,33 +21,27 @@ export async function syncProspectingStatuses(opts: { companyId?: string; force?
   if (!opts.companyId && !opts.force && now - lastGlobalRun < 20_000) return;
   if (!opts.companyId) lastGlobalRun = now;
 
+  // Requêtes SQL fixes, paramétrées (aucune valeur n'est collée dans le texte) : $1 = fin de journée, $2 = entreprise visée (ou NULL pour toutes).
   // Les dates du calendrier sont stockées en UTC sans fuseau : on compare avec la même représentation.
-  const endToday = Prisma.sql`${endOfDay(new Date()).toISOString()}::timestamp`;
-  const scope = opts.companyId ? Prisma.sql`AND c."id" = ${opts.companyId}` : Prisma.empty;
-
-  const hasPhone = Prisma.sql`EXISTS (
+  const end = endOfDay(new Date()).toISOString();
+  const scope = `AND ($2::text IS NULL OR c."id" = $2)`;
+  const types = `('CALL', 'EMAIL', 'LINKEDIN', 'FOLLOW_UP')`;
+  const planned = (cmp: "<=" | ">") =>
+    `EXISTS (SELECT 1 FROM "CalendarEntry" e WHERE e."companyId" = c."id" AND e."status" = 'PLANNED' AND e."type" IN ${types} AND e."date" ${cmp} $1::timestamp)`;
+  const hasPhone = `EXISTS (
     SELECT 1 FROM "Contact" k
     WHERE k."companyId" = c."id" AND (COALESCE(BTRIM(k."phone"), '') <> '' OR COALESCE(BTRIM(k."phone2"), '') <> '')
   )`;
-  const plannedDue = Prisma.sql`EXISTS (
-    SELECT 1 FROM "CalendarEntry" e
-    WHERE e."companyId" = c."id" AND e."status" = 'PLANNED' AND e."type" IN ${PROSPECTING_TYPES} AND e."date" <= ${endToday}
-  )`;
-  const plannedLater = Prisma.sql`EXISTS (
-    SELECT 1 FROM "CalendarEntry" e
-    WHERE e."companyId" = c."id" AND e."status" = 'PLANNED' AND e."type" IN ${PROSPECTING_TYPES} AND e."date" > ${endToday}
-  )`;
-  const alreadyContacted = Prisma.sql`EXISTS (
-    SELECT 1 FROM "CalendarEntry" e
-    WHERE e."companyId" = c."id" AND e."status" = 'DONE' AND e."type" IN ${PROSPECTING_TYPES}
-  )`;
+  const alreadyContacted = `EXISTS (SELECT 1 FROM "CalendarEntry" e WHERE e."companyId" = c."id" AND e."status" = 'DONE' AND e."type" IN ${types})`;
+  const run = (sql: string) => prisma.$executeRawUnsafe(sql, end, opts.companyId ?? null);
 
   try {
-    await prisma.$executeRaw`UPDATE "Company" c SET "status" = 'TO_CALL' WHERE c."status" = 'TO_CONTACT' AND ${hasPhone} ${scope}`;
-    await prisma.$executeRaw`UPDATE "Company" c SET "status" = 'TO_CALL' WHERE c."status" = 'ON_HOLD' AND ${plannedDue} AND ${hasPhone} ${scope}`;
-    await prisma.$executeRaw`UPDATE "Company" c SET "status" = 'TO_CONTACT' WHERE c."status" = 'ON_HOLD' AND ${plannedDue} ${scope}`;
-    await prisma.$executeRaw`UPDATE "Company" c SET "status" = 'ON_HOLD'
-      WHERE c."status" IN ('TO_CONTACT', 'TO_CALL') AND ${plannedLater} AND NOT ${plannedDue} AND ${alreadyContacted} ${scope}`;
+    await run(`UPDATE "Company" c SET "status" = 'TO_CALL' WHERE c."status" = 'TO_CONTACT' AND $1::timestamp IS NOT NULL AND ${hasPhone} ${scope}`);
+    await run(`UPDATE "Company" c SET "status" = 'TO_CALL' WHERE c."status" = 'ON_HOLD' AND ${planned("<=")} AND ${hasPhone} ${scope}`);
+    await run(`UPDATE "Company" c SET "status" = 'TO_CONTACT' WHERE c."status" = 'ON_HOLD' AND ${planned("<=")} ${scope}`);
+    await run(
+      `UPDATE "Company" c SET "status" = 'ON_HOLD' WHERE c."status" IN ('TO_CONTACT', 'TO_CALL') AND ${planned(">")} AND NOT ${planned("<=")} AND ${alreadyContacted} ${scope}`
+    );
   } catch (error) {
     // Ne jamais casser une page à cause de cette mise à jour automatique : elle sera retentée au prochain chargement.
     console.error("Synchronisation des statuts de prospection impossible", error);

@@ -4,6 +4,7 @@ import { logout } from "@/app/auth-actions";
 import { SESSION_COOKIE, verifySessionToken } from "@/lib/session";
 import { LastCompaniesLink } from "@/components/CompaniesListMemory";
 import { MailboxSyncer } from "@/components/MailboxSyncer";
+import { CommandPalette, PaletteButton } from "@/components/CommandPalette";
 import { prisma } from "@/lib/prisma";
 import { getGoogleAccount, hasGmailAccess } from "@/lib/google";
 import { REPLY_NOTE_PREFIX } from "@/lib/outcomes";
@@ -81,6 +82,7 @@ export async function NavBar() {
             )
           )}
           <div className="flex items-center gap-1.5 ml-3">
+            <PaletteButton />
             <Link
               href="/calendar"
               title="Calendrier"
@@ -125,6 +127,7 @@ export async function NavBar() {
         </div>
       </div>
       {hasGmailAccess(mailAccount) && <MailboxSyncer />}
+      <CommandPalette isAdmin={isAdmin} />
     </header>
   );
 }

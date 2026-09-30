@@ -1,0 +1,134 @@
+import Link from "next/link";
+import { endOfDay, format, startOfDay } from "date-fns";
+import { fr } from "date-fns/locale";
+import { prisma } from "@/lib/prisma";
+import { REPLY_NOTE_PREFIX, isReplyTask } from "@/lib/outcomes";
+import { LinkedText } from "@/components/LinkedText";
+import type { CalendarEntryType } from "@/generated/prisma";
+
+const CHANNELS: { key: "CALL" | "EMAIL" | "LINKEDIN"; label: string; verb: string; types: CalendarEntryType[]; className: string }[] = [
+  { key: "CALL", label: "Appels", verb: "Lancer les appels", types: ["CALL"], className: "bg-violet-600 hover:bg-violet-700" },
+  { key: "EMAIL", label: "Mails", verb: "Lancer les mails", types: ["EMAIL", "FOLLOW_UP"], className: "bg-red-600 hover:bg-red-700" },
+  { key: "LINKEDIN", label: "LinkedIn", verb: "Lancer LinkedIn", types: ["LINKEDIN"], className: "bg-blue-950 hover:bg-blue-900" },
+];
+
+/** « Quoi faire maintenant » : démos du jour, réponses de prospects à traiter, puis la prospection due (relances en retard comprises). */
+export async function NowPanel({ userId }: { userId: string }) {
+  const now = new Date();
+  const start = startOfDay(now);
+  const end = endOfDay(now);
+  const mine = { OR: [{ ownerId: userId }, { ownerId: null }] };
+
+  const [demos, replies, due] = await Promise.all([
+    prisma.calendarEntry.findMany({
+      where: { status: "PLANNED", type: "DEMO", date: { gte: start, lte: end }, ...mine },
+      orderBy: { date: "asc" },
+      include: { company: { select: { id: true, name: true } }, contact: { select: { name: true } } },
+    }),
+    prisma.calendarEntry.findMany({
+      where: { status: "PLANNED", type: "EMAIL", notes: { startsWith: REPLY_NOTE_PREFIX }, ...mine },
+      orderBy: { date: "asc" },
+      take: 8,
+      include: { company: { select: { id: true, name: true } }, contact: { select: { name: true } } },
+    }),
+    prisma.calendarEntry.findMany({
+      where: { status: "PLANNED", type: { in: ["CALL", "EMAIL", "FOLLOW_UP", "LINKEDIN"] }, date: { lte: end }, ...mine },
+      select: { type: true, date: true, notes: true },
+    }),
+  ]);
+
+  const perChannel = CHANNELS.map((c) => {
+    const rows = due.filter((d) => c.types.includes(d.type) && !isReplyTask(d.notes));
+    return { ...c, total: rows.length, late: rows.filter((d) => d.date < start).length };
+  });
+  const nothing = demos.length === 0 && replies.length === 0 && perChannel.every((c) => c.total === 0);
+  const day = format(now, "EEEE d MMMM", { locale: fr });
+
+  return (
+    <section className="rounded-lg border-2 border-violet-200 bg-violet-50/40 p-5 flex flex-col gap-4">
+      <div className="flex items-baseline justify-between flex-wrap gap-2">
+        <h2 className="font-semibold text-lg">À faire maintenant</h2>
+        <span className="text-sm text-slate-500 capitalize">{day}</span>
+      </div>
+
+      {demos.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500">Démos du jour</h3>
+          <ul className="flex flex-col gap-2">
+            {demos.map((d) => (
+              <li key={d.id} className="rounded-lg border border-blue-200 bg-white px-4 py-2.5 flex items-center justify-between gap-3 flex-wrap">
+                <div className="flex items-center gap-3 flex-wrap">
+                  <span className="font-mono text-sm font-bold text-blue-950">{format(d.date, "HH:mm")}</span>
+                  <Link href={`/companies/${d.company.id}`} className="font-semibold hover:underline">
+                    {d.company.name}
+                  </Link>
+                  {d.contact && <span className="text-sm text-slate-500">— {d.contact.name}</span>}
+                  {d.notes && <LinkedText text={d.notes} className="text-sm text-slate-600" />}
+                </div>
+                <Link href={`/companies/${d.company.id}`} className="rounded-md border border-black/15 px-3 py-1.5 text-sm font-medium hover:bg-slate-50">
+                  Préparer la démo
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {replies.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <h3 className="text-xs font-bold uppercase tracking-wide text-emerald-700">Réponses à traiter ({replies.length})</h3>
+          <ul className="flex flex-col gap-2">
+            {replies.map((r) => (
+              <li key={r.id} className="rounded-lg border border-emerald-300 bg-white px-4 py-2.5 flex items-center justify-between gap-3 flex-wrap">
+                <div className="flex items-center gap-3 flex-wrap min-w-0">
+                  <Link href={`/companies/${r.company.id}`} className="font-semibold hover:underline">
+                    {r.company.name}
+                  </Link>
+                  <span className="text-sm text-slate-600 truncate">{(r.notes ?? "").replace(REPLY_NOTE_PREFIX, "").replace(/^ de /, "")}</span>
+                </div>
+                <Link
+                  href={`/prospecter?canal=EMAIL&focus=${r.id}`}
+                  className="rounded-md bg-emerald-600 text-white px-3 py-1.5 text-sm font-semibold hover:bg-emerald-700"
+                >
+                  Répondre →
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <div className="flex flex-col gap-2">
+        <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500">Prospection du jour</h3>
+        {nothing ? (
+          <p className="text-sm text-slate-600">
+            Rien d&apos;urgent : tout est traité.{" "}
+            <Link href="/prospecter" className="text-blue-800 underline">
+              Remplir ma file
+            </Link>{" "}
+            pour continuer à prospecter.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {perChannel.map((c) => (
+              <Link
+                key={c.key}
+                href={`/prospecter?canal=${c.key}`}
+                className={`rounded-lg px-4 py-3 text-white flex items-center justify-between gap-3 transition-colors ${c.className} ${c.total === 0 ? "opacity-50" : ""}`}
+              >
+                <span className="flex flex-col">
+                  <span className="text-2xl font-bold leading-none">{c.total}</span>
+                  <span className="text-sm font-medium">
+                    {c.label}
+                    {c.late > 0 && <span className="ml-1.5 rounded-full bg-white/25 px-1.5 py-0.5 text-[11px] font-bold">{c.late} en retard</span>}
+                  </span>
+                </span>
+                <span className="text-sm font-semibold">{c.total > 0 ? `${c.verb} →` : "Rien à faire"}</span>
+              </Link>
+            ))}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
