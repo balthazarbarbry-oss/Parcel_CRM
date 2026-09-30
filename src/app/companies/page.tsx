@@ -204,6 +204,9 @@ export default async function CompaniesPage({
     contactRole: c.contacts[0]?.role ?? null,
     contactCount: c._count.contacts,
     assignedToName: c.assignedTo?.displayName ?? null,
+    assignedToId: c.assignedToId,
+    website: c.website,
+    linkedin: c.linkedin,
     cms: c.cms,
     relevance: c.relevance,
   }));
@@ -270,6 +273,11 @@ export default async function CompaniesPage({
           <Link href="/companies/duplicates" className="rounded-md border border-black/15 px-4 py-2 hover:bg-slate-50">
             Doublons
           </Link>
+          {!restricted && (
+            <Link href="/companies/secteurs" className="rounded-md border border-black/15 px-4 py-2 hover:bg-slate-50">
+              Secteurs
+            </Link>
+          )}
           <a href="/api/export" className="rounded-md border border-black/15 px-4 py-2 hover:bg-slate-50">
             Exporter CSV
           </a>

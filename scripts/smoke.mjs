@@ -540,6 +540,23 @@ async function main() {
   await page("/tri", restricted, ["Tri", "Pertinence", "Contacts"]);
   await page("/tri?mode=contacts&status=TO_CALL", restricted, ["Ce qui manque"]);
 
+  console.log("Liste des entreprises : site, initiales, menus de pertinence et de statut ; secteurs standardisés");
+  const listHtml = flatHtml((await get("/companies", admin)).html);
+  check(/href="https?:\/\/[^"]+"[^>]*>www\.[a-z0-9.-]+\.[a-z]{2,}</.test(listHtml), "liste : site affiché sous la forme www.exemple.fr", "liste : colonne du site absente");
+  check(/aria-label="Assigné à Balthazar"[^>]*>B</.test(listHtml), "liste : « B » pour Balthazar (initiale à la place du nom)", "liste : initiale du responsable absente");
+  check(/<select[^>]*aria-label="Pertinence"/.test(listHtml) && /<select[^>]*aria-label="Statut"/.test(listHtml), "liste : menus déroulants pour changer la pertinence et le statut", "liste : menus déroulants absents");
+  check(/Ouvrir dans Chrome/.test(listHtml) === false, "liste : le bloc « Ouvrir dans Chrome » n'apparaît que sur sélection", "liste : bloc affiché sans sélection");
+  const newForm = flatHtml((await get("/companies/new", admin)).html);
+  const sectorMenu = newForm.match(/<select[^>]*name="sector"[^>]*>([\s\S]*?)<\/select>/)?.[1] ?? "";
+  check(sectorMenu.includes("Sport &amp; outdoor") && sectorMenu.includes("Mode &amp; accessoires") && !/<input[^>]*name="sector"/.test(newForm), "création : le secteur est un menu déroulant standardisé", "création : menu déroulant des secteurs absent");
+  await page("/companies/secteurs", admin, ["Secteurs", "Liste des secteurs"]);
+  const secteursAlexis = await get("/companies/secteurs", restricted);
+  check(secteursAlexis.status === 307 || secteursAlexis.status === 303, "page Secteurs réservée aux administrateurs", `Secteurs : ${secteursAlexis.status} pour Alexis`);
+  const sectorRows = await prisma.company.groupBy({ by: ["sector"], where: { sector: { not: null } } });
+  const norm = (x) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const duplicates = Object.values(sectorRows.reduce((acc, r) => ((acc[norm(r.sector)] ??= []).push(r.sector), acc), {})).filter((v) => v.length > 1);
+  check(duplicates.length === 0, "secteurs : aucun doublon (casse, accents, « & »)", `secteurs en double : ${JSON.stringify(duplicates)}`);
+
   console.log("Filtres Entreprises : nouveau panneau");
   const panel = await page("/companies?status=TO_CALL&relevance=EXTREMELY", admin, ["Filtres", "Tout effacer", "Filtres actifs", "Statut : À appeler", "Pertinence : Extrêmement", "Pertinence Parcel", "Premier numéro de téléphone", "Adresse email", "Assigné à"]);
   check(/À appeler[\s\S]{0,120}tabular-nums/.test(panel.replace(/<!-- -->/g, "")), "filtres : effectifs affichés sur les pastilles de statut", "filtres : effectifs absents");

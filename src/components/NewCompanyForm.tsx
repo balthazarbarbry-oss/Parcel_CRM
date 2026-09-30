@@ -18,7 +18,7 @@ const card = "rounded-xl border border-black/10 bg-white p-5 sm:p-6 flex flex-co
 const euros = (n: number) => `${n.toLocaleString("fr-FR", { maximumFractionDigits: 2 })} €`;
 
 /** Création d'une fiche : remplissage automatique (lien Pappers, site web) puis tous les champs modifiables à la main. */
-export function NewCompanyForm({ users, meId }: { users: { id: string; displayName: string }[]; meId: string | null }) {
+export function NewCompanyForm({ users, meId, sectors }: { users: { id: string; displayName: string }[]; meId: string | null; sectors: string[] }) {
   const [values, setValues] = useState<CompanyValues>(emptyCompanyValues());
   const [auto, setAuto] = useState<Set<string>>(new Set());
   const valuesRef = useRef(values);
@@ -235,7 +235,7 @@ export function NewCompanyForm({ users, meId }: { users: { id: string; displayNa
 
       <section className={card}>
         <h2 className="font-semibold">Informations de l&apos;entreprise</h2>
-        <CompanyFields values={values} onChange={onManualChange} auto={auto} hidden={["website"]} />
+        <CompanyFields values={values} onChange={onManualChange} auto={auto} hidden={["website"]} sectors={sectors} />
       </section>
 
       <section className={card}>

@@ -1,15 +1,16 @@
 import { prisma } from "@/lib/prisma";
 import { currentUser } from "@/lib/currentUser";
 import { NewCompanyForm } from "@/components/NewCompanyForm";
+import { getSectorOptions } from "@/lib/sectorSettings";
 
 export const dynamic = "force-dynamic";
 
 export default async function NewCompanyPage() {
-  const [user, users] = await Promise.all([currentUser(), prisma.user.findMany({ orderBy: { createdAt: "asc" } })]);
+  const [user, users, sectors] = await Promise.all([currentUser(), prisma.user.findMany({ orderBy: { createdAt: "asc" } }), getSectorOptions()]);
   return (
     <div className="flex flex-col gap-6 max-w-4xl">
       <h1 className="text-2xl font-semibold tracking-tight">Nouvelle entreprise</h1>
-      <NewCompanyForm users={users.map((u) => ({ id: u.id, displayName: u.displayName }))} meId={user?.uid ?? null} />
+      <NewCompanyForm users={users.map((u) => ({ id: u.id, displayName: u.displayName }))} meId={user?.uid ?? null} sectors={sectors} />
     </div>
   );
 }

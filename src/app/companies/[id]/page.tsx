@@ -40,6 +40,7 @@ import { googleCalendarUrl } from "@/lib/gcal";
 import { currentUser } from "@/lib/currentUser";
 import { getGoogleAccount, hasGmailAccess, isGoogleConfigured } from "@/lib/google";
 import { getMyVars } from "@/lib/myVars";
+import { getSectorOptions } from "@/lib/sectorSettings";
 import {
   calendarEntryTypeColors,
   companyCmsLabels,
@@ -302,6 +303,7 @@ export default async function CompanyDetailPage({
 
           <Section title="Informations">
             <CompanyInfoSection
+              sectors={await getSectorOptions()}
               initial={{
                 name: company.name,
                 legalName: company.legalName ?? "",

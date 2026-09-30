@@ -3,16 +3,17 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
-import { bulkAssignOwner, bulkDelete, bulkPlanTasks, bulkUpdateStatus, startProspectSession } from "@/app/actions";
+import { bulkAssignOwner, bulkDelete, bulkPlanTasks, bulkUpdateStatus, companyLinks, startProspectSession } from "@/app/actions";
+import { RelevanceSelect } from "@/components/RelevanceSelect";
+import { StatusSelect } from "@/components/StatusSelect";
+import { cleanHref, wwwHost } from "@/lib/format";
+import { MAX_TABS, buildLinks, chromeCommand, isChromeBrowser, type OpenKind, type OpenLink } from "@/lib/openLinks";
 import {
   calendarEntryTypeLabels,
   companyCmsColors,
   companyCmsLabels,
-  companyRelevanceColors,
-  companyRelevanceLabels,
   pipelineStatusLabels,
   pipelineStatusOrder,
-  pipelineStatusSolid,
 } from "@/lib/labels";
 import type { CalendarEntryType, CompanyCms, CompanyRelevance, PipelineStatus } from "@/generated/prisma";
 
@@ -29,6 +30,9 @@ export type Row = {
   contactRole: string | null;
   contactCount: number;
   assignedToName: string | null;
+  assignedToId: string | null;
+  website: string | null;
+  linkedin: string | null;
   tags: string[];
   cms: CompanyCms | null;
   relevance: CompanyRelevance | null;
@@ -47,6 +51,22 @@ function formatRevenue(n: number | null) {
   if (n >= 1e3) return `${Math.round(n / 1e3)} k€`;
   return `${n} €`;
 }
+
+/** Couleur de la pastille d'un responsable, propre à chaque membre de l'équipe (dans l'ordre de leur création). */
+const ASSIGNEE_COLORS = ["bg-blue-900 text-white", "bg-violet-600 text-white", "bg-emerald-600 text-white", "bg-amber-600 text-white", "bg-rose-600 text-white", "bg-cyan-700 text-white"];
+
+type OpenJob = {
+  kind: OpenKind;
+  /** Tous les liens de la sélection. */
+  all: OpenLink[];
+  opened: number;
+  blocked: OpenLink[];
+  rest: OpenLink[];
+  missing: number;
+  fallback: number;
+  /** Navigateur autre que Chrome : rien n'est ouvert, on propose la commande pour Chrome. */
+  nonChrome: boolean;
+};
 
 export function CompaniesTable({
   rows,
@@ -76,6 +96,8 @@ export function CompaniesTable({
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const [job, setJob] = useState<OpenJob | null>(null);
+  const [copied, setCopied] = useState(false);
 
   const pageIds = useMemo(() => rows.map((r) => r.id), [rows]);
   const allOnPage = pageIds.length > 0 && pageIds.every((id) => selected.has(id));
@@ -100,6 +122,65 @@ export function CompaniesTable({
   function reset() {
     setSelected(new Set());
     setAllResults(false);
+  }
+
+  /** Ouvre un lot d'onglets : ceux que le navigateur bloque (pop-ups) sont gardés pour être rouverts après autorisation. */
+  function openBatch(base: OpenJob, list: OpenLink[]) {
+    const batch = list.slice(0, MAX_TABS);
+    const rest = list.slice(MAX_TABS);
+    const blocked: OpenLink[] = [];
+    let opened = 0;
+    for (const l of batch) {
+      const w = window.open(l.url, "_blank");
+      if (w) {
+        opened++;
+        try {
+          w.opener = null;
+        } catch {
+          // sans importance
+        }
+      } else blocked.push(l);
+    }
+    setJob({ ...base, opened: base.opened + opened, blocked, rest, nonChrome: false });
+  }
+
+  /**
+   * Ouvre les pages web des entreprises cochées dans des onglets : leur site, ou leur page LinkedIn (session de recherche de numéros).
+   * Sur Chrome, tout s'ouvre ; sur un autre navigateur (Safari), on propose la commande qui ouvre tout dans Chrome.
+   */
+  function openLinks(kind: OpenKind) {
+    setMessage(null);
+    setError(null);
+    setCopied(false);
+    setJob(null);
+    const start = (links: OpenLink[], missing: number) => {
+      if (links.length === 0) return setError(kind === "website" ? "Aucune des fiches sélectionnées n'a de site web." : "Aucune fiche à ouvrir.");
+      const base: OpenJob = { kind, all: links, opened: 0, blocked: [], rest: [], missing, fallback: links.filter((l) => l.fallback).length, nonChrome: false };
+      if (!isChromeBrowser(navigator.userAgent)) return setJob({ ...base, rest: links, nonChrome: true });
+      openBatch(base, links);
+    };
+    const local = !allResults && [...selected].every((id) => rows.some((r) => r.id === id));
+    if (local) {
+      // Sélection visible à l'écran : tout se fait pendant le clic (les navigateurs n'aiment pas les onglets ouverts après coup).
+      const { links, missing } = buildLinks(rows.filter((r) => selected.has(r.id)).map((r) => ({ id: r.id, name: r.name, website: r.website, linkedin: r.linkedin })), kind);
+      start(links, missing);
+      return;
+    }
+    startTransition(async () => {
+      try {
+        const r = await companyLinks(target(), kind);
+        start(r.links, r.missing);
+      } catch {
+        setError("Échec : récupération des liens");
+      }
+    });
+  }
+
+  function copyChromeCommand(links: OpenLink[]) {
+    navigator.clipboard
+      .writeText(chromeCommand(links.map((l) => l.url)))
+      .then(() => setCopied(true))
+      .catch(() => setError("Impossible de copier : autorise l'accès au presse-papiers."));
   }
 
   /** Ouvre le cockpit sur les entreprises cochées (une tâche du canal est créée ou reprise pour chacune). */
@@ -174,6 +255,81 @@ export function CompaniesTable({
               </span>
             </div>
           )}
+
+          <div className="flex flex-col gap-2 rounded-lg border-2 border-emerald-300 bg-emerald-50 px-3 py-2.5">
+            <div className="flex items-center gap-3 flex-wrap">
+              <span className="font-semibold text-emerald-950">Ouvrir dans Chrome</span>
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => openLinks("website")}
+                className="rounded-md bg-emerald-700 text-white text-sm font-semibold px-3.5 py-1.5 hover:bg-emerald-800 disabled:opacity-60"
+              >
+                Les sites web
+              </button>
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => openLinks("linkedin")}
+                className="rounded-md bg-blue-950 text-white text-sm font-semibold px-3.5 py-1.5 hover:bg-blue-900 disabled:opacity-60"
+              >
+                Scraping téléphone · pages LinkedIn
+              </button>
+              <span className="text-xs text-slate-600">Un onglet par entreprise ({MAX_TABS} maximum à la fois).</span>
+            </div>
+
+            {job && (
+              <div className="flex flex-col gap-2 text-sm">
+                {job.nonChrome ? (
+                  <>
+                    <p className="text-emerald-950">
+                      Tu n&apos;es pas sur Chrome : les {job.all.length} onglets s&apos;ouvriraient dans ce navigateur. Pour les ouvrir dans <strong>Chrome</strong>, copie la commande et
+                      colle-la dans le Terminal (ou ouvre le CRM dans Chrome).
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <button type="button" onClick={() => copyChromeCommand(job.all)} className="rounded-md bg-emerald-700 px-3.5 py-1.5 font-semibold text-white hover:bg-emerald-800">
+                        {copied ? "Commande copiée ✓" : "Copier la commande pour Chrome"}
+                      </button>
+                      <button type="button" onClick={() => openBatch({ ...job, nonChrome: false }, job.all)} className="rounded-md border border-black/15 bg-white px-3.5 py-1.5 font-medium hover:bg-slate-50">
+                        Ouvrir quand même ici
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-emerald-950">
+                      <strong>{job.opened}</strong> onglet{job.opened > 1 ? "s" : ""} ouvert{job.opened > 1 ? "s" : ""} sur {job.all.length}
+                      {job.missing > 0 && ` · ${job.missing} fiche(s) sans site web ignorée(s)`}
+                      {job.fallback > 0 && ` · ${job.fallback} sans page LinkedIn : recherche LinkedIn ouverte à la place`}.
+                    </p>
+                    {job.blocked.length > 0 && (
+                      <div className="flex flex-col gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-amber-950">
+                        <p>
+                          Chrome a bloqué <strong>{job.blocked.length}</strong> onglet{job.blocked.length > 1 ? "s" : ""}. Clique sur l&apos;icône « pop-up bloquée » à droite de la barre d&apos;adresse,
+                          choisis « Toujours autoriser les pop-ups », puis rouvre les onglets bloqués.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => openBatch({ ...job, opened: job.opened }, [...job.blocked, ...job.rest])}
+                          className="self-start rounded-md bg-amber-600 px-3.5 py-1.5 font-semibold text-white hover:bg-amber-700"
+                        >
+                          Rouvrir les onglets bloqués
+                        </button>
+                      </div>
+                    )}
+                    {job.blocked.length === 0 && job.rest.length > 0 && (
+                      <button type="button" onClick={() => openBatch(job, job.rest)} className="self-start rounded-md bg-emerald-700 px-3.5 py-1.5 font-semibold text-white hover:bg-emerald-800">
+                        {job.rest.length === 1 ? "Ouvrir le dernier onglet" : `Ouvrir les ${Math.min(job.rest.length, MAX_TABS)} suivants (${job.rest.length} restants)`}
+                      </button>
+                    )}
+                    <button type="button" onClick={() => copyChromeCommand(job.all)} className="self-start text-xs text-slate-600 underline">
+                      {copied ? "Commande copiée ✓" : "Copier la commande Terminal pour Chrome"}
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
 
           <div className="flex flex-wrap gap-x-6 gap-y-3 items-end">
             <div className="flex items-center gap-2">
@@ -281,6 +437,7 @@ export function CompaniesTable({
                 </th>
                 {columns.slice(0, 1).map((c) => <Th key={c.key} c={c} />)}
                 <th className="px-3 py-3 font-medium">Contact principal</th>
+                <th className="px-3 py-3 font-medium">Site</th>
                 <th className="px-3 py-3 font-medium">Assigné</th>
                 {columns.slice(1).map((c) => <Th key={c.key} c={c} />)}
               </tr>
@@ -297,23 +454,17 @@ export function CompaniesTable({
                   </td>
                   <td className="px-3 py-3">
                     <Link href={`/companies/${r.id}`} className="font-medium hover:underline" onClick={(e) => e.stopPropagation()}>{r.name}</Link>
-                    {(r.cms || r.relevance || r.tags.length > 0) && (
-                      <div className="flex flex-wrap gap-1 mt-1">
-                        {r.relevance && (
-                          <span className={`rounded-full text-[10px] font-bold px-2 py-0.5 ${companyRelevanceColors[r.relevance].bg} ${companyRelevanceColors[r.relevance].text}`}>
-                            {companyRelevanceLabels[r.relevance]}
-                          </span>
-                        )}
-                        {r.cms && (
-                          <span className={`rounded-full text-[10px] font-bold px-2 py-0.5 ${companyCmsColors[r.cms].bg} ${companyCmsColors[r.cms].text}`}>
-                            {companyCmsLabels[r.cms]}
-                          </span>
-                        )}
-                        {r.tags.map((tag) => (
-                          <span key={tag} className="rounded-full bg-slate-100 text-slate-600 text-[10px] px-2 py-0.5">{tag}</span>
-                        ))}
-                      </div>
-                    )}
+                    <div className="flex flex-wrap items-center gap-1 mt-1" onClick={stop}>
+                      <RelevanceSelect companyId={r.id} relevance={r.relevance} table />
+                      {r.cms && (
+                        <span className={`rounded-full text-[10px] font-bold px-2 py-0.5 ${companyCmsColors[r.cms].bg} ${companyCmsColors[r.cms].text}`}>
+                          {companyCmsLabels[r.cms]}
+                        </span>
+                      )}
+                      {r.tags.map((tag) => (
+                        <span key={tag} className="rounded-full bg-slate-100 text-slate-600 text-[10px] px-2 py-0.5">{tag}</span>
+                      ))}
+                    </div>
                   </td>
                   <td className="px-3 py-3 text-slate-600">
                     {r.contactName ? (
@@ -324,25 +475,41 @@ export function CompaniesTable({
                       </>
                     ) : "—"}
                   </td>
-                  <td className="px-3 py-3 text-slate-600">
+                  <td className="px-3 py-3 text-slate-600 whitespace-nowrap">
+                    {r.website ? (
+                      <a
+                        href={cleanHref(r.website)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={stop}
+                        className="text-blue-800 hover:underline"
+                      >
+                        {wwwHost(r.website)}
+                      </a>
+                    ) : (
+                      "—"
+                    )}
+                  </td>
+                  <td className="px-3 py-3">
                     {r.assignedToName ? (
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2 py-1 text-xs text-slate-700">
-                        <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-slate-300 text-slate-700 text-[9px] font-semibold">
-                          {r.assignedToName.charAt(0).toUpperCase()}
-                        </span>
-                        {r.assignedToName}
+                      <span
+                        title={r.assignedToName}
+                        aria-label={`Assigné à ${r.assignedToName}`}
+                        className={`inline-flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold ${ASSIGNEE_COLORS[Math.max(0, users.findIndex((u) => u.id === r.assignedToId)) % ASSIGNEE_COLORS.length]}`}
+                      >
+                        {r.assignedToName.charAt(0).toUpperCase()}
                       </span>
-                    ) : "—"}
+                    ) : (
+                      <span className="text-slate-400">—</span>
+                    )}
                   </td>
                   <td className="px-3 py-3 text-slate-600">{r.sector ?? "—"}</td>
                   <td className="px-3 py-3 text-slate-600">
                     {r.city ?? "—"}
                   </td>
                   <td className="px-3 py-3 text-slate-600">{formatRevenue(r.revenue)}</td>
-                  <td className="px-3 py-3">
-                    <span className={`inline-block rounded-full px-3 py-1.5 text-xs font-bold whitespace-nowrap shadow-sm ${pipelineStatusSolid[r.status].bg} ${pipelineStatusSolid[r.status].text}`}>
-                      {pipelineStatusLabels[r.status]}
-                    </span>
+                  <td className="px-3 py-3" onClick={stop}>
+                    <StatusSelect companyId={r.id} status={r.status} companyName={r.name} compact />
                   </td>
                 </tr>
               ))}
@@ -353,6 +520,9 @@ export function CompaniesTable({
     </div>
   );
 }
+
+/** Empêche un clic sur un menu ou un lien de la ligne d'ouvrir la fiche (et les fenêtres ouvertes depuis la ligne aussi). */
+const stop = (e: React.SyntheticEvent) => e.stopPropagation();
 
 function Th({ c }: { c: Column }) {
   return (

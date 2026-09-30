@@ -10,10 +10,13 @@ export function StatusSelect({
   companyId,
   status,
   companyName = "Cette entreprise",
+  compact = false,
 }: {
   companyId: string;
   status: PipelineStatus;
   companyName?: string;
+  /** Version des listes : pastille plus petite. */
+  compact?: boolean;
 }) {
   const [isPending, startTransition] = useTransition();
   // Passer en « Call de démo planifié » ou « Proposition à envoyer » ouvre un pop-up avant de changer le statut.
@@ -35,7 +38,8 @@ export function StatusSelect({
             updateCompanyStatus(companyId, next);
           });
         }}
-        className={`rounded-full px-4 py-1.5 text-sm font-semibold border-none disabled:opacity-60 cursor-pointer ${colors.bg} ${colors.text}`}
+        aria-label="Statut"
+        className={`rounded-full ${compact ? "px-3 py-1.5 text-xs font-bold shadow-sm" : "px-4 py-1.5 text-sm font-semibold"} border-none disabled:opacity-60 cursor-pointer ${colors.bg} ${colors.text}`}
       >
         {pipelineStatusOrder.map((s) => (
           <option key={s} value={s} className="bg-white text-slate-900">

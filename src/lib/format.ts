@@ -32,3 +32,12 @@ export const euros = (n: number) => `${Math.round(n).toLocaleString("fr-FR")} �
 
 export const shortRevenue = (n: number) =>
   n >= 1e6 ? `${(n / 1e6).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} M€` : n >= 1e3 ? `${Math.round(n / 1e3)} k€` : euros(n);
+
+/** Adresse d'un site sous la forme « www.exemple.fr » (sans protocole, chemin ni paramètres de suivi). */
+export function wwwHost(u: string): string {
+  try {
+    return `www.${new URL(cleanHref(u)).hostname.replace(/^www\./i, "")}`;
+  } catch {
+    return shortUrl(u);
+  }
+}

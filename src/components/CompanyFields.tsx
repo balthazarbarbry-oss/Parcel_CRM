@@ -61,6 +61,39 @@ function Field({
   );
 }
 
+/** Secteur : menu déroulant de la liste standard (pas de saisie libre, donc pas de doublons). Une valeur ancienne hors liste reste visible, à standardiser. */
+function SectorField({
+  values,
+  onChange,
+  auto,
+  options,
+}: {
+  values: CompanyValues;
+  onChange: (key: CompanyFieldKey, value: string) => void;
+  auto?: Set<string>;
+  options: string[];
+}) {
+  const value = values.sector;
+  const filledByAuto = auto?.has("sector") && value !== "";
+  return (
+    <label className="flex flex-col gap-1 text-xs">
+      <span className="font-medium text-slate-600 flex items-center gap-1.5">
+        Secteur
+        {filledByAuto && <span className="rounded-full bg-violet-100 text-violet-700 px-1.5 py-px text-[10px] font-semibold">auto</span>}
+      </span>
+      <select name="sector" value={value} onChange={(e) => onChange("sector", e.target.value)} className={`${inputClass} ${filledByAuto ? autoClass : ""}`}>
+        <option value="">— Choisir un secteur —</option>
+        {options.map((o) => (
+          <option key={o} value={o}>
+            {o}
+          </option>
+        ))}
+        {value && !options.includes(value) && <option value={value}>{value} (à standardiser)</option>}
+      </select>
+    </label>
+  );
+}
+
 function Group({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <fieldset className="flex flex-col gap-3">
@@ -75,12 +108,15 @@ export function CompanyFields({
   onChange,
   auto,
   hidden = [],
+  sectors,
 }: {
   values: CompanyValues;
   onChange: (key: CompanyFieldKey, value: string) => void;
   auto?: Set<string>;
   /** Champs affichés ailleurs dans la page (ex. le site web dans le bloc de remplissage automatique). */
   hidden?: CompanyFieldKey[];
+  /** Liste des secteurs standardisés : le secteur devient un menu déroulant (sinon, champ libre). */
+  sectors?: string[];
 }) {
   const f = { values, onChange, auto };
   const show = (k: CompanyFieldKey) => !hidden.includes(k);
@@ -91,7 +127,7 @@ export function CompanyFields({
         <Field label="Raison sociale" name="legalName" {...f} />
         <Field label="SIREN" name="siren" inputMode="numeric" placeholder="9 chiffres" {...f} />
         <Field label="Code NAF" name="naf" placeholder="ex. 47.91B" {...f} />
-        <Field label="Secteur" name="sector" placeholder="ex. Mode, Sport & outdoor" {...f} />
+        {sectors ? <SectorField values={values} onChange={onChange} auto={auto} options={sectors} /> : <Field label="Secteur" name="sector" placeholder="ex. Mode, Sport & outdoor" {...f} />}
         <Field label="Effectif" name="size" placeholder="ex. 10-19 · PME" {...f} />
       </Group>
       <Group title="Site et réseaux">

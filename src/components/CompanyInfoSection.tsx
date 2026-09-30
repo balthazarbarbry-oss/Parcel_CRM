@@ -11,8 +11,11 @@ export function CompanyInfoSection({
   initial,
   view,
   save,
+  sectors,
 }: {
   initial: CompanyValues;
+  /** Liste des secteurs standardisés (menu déroulant). */
+  sectors?: string[];
   /** Affichage verrouillé (liens, valeurs), rendu côté serveur. */
   view: ReactNode;
   save: (formData: FormData) => Promise<void>;
@@ -61,7 +64,7 @@ export function CompanyInfoSection({
       <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-3 py-2 flex items-center gap-1.5">
         <span aria-hidden>✎</span> Modification en cours : rien n&apos;est enregistré tant que tu n&apos;as pas cliqué sur « Enregistrer ».
       </p>
-      <CompanyFields values={values} onChange={(k: CompanyFieldKey, v: string) => setValues((s) => ({ ...s, [k]: v }))} />
+      <CompanyFields values={values} sectors={sectors} onChange={(k: CompanyFieldKey, v: string) => setValues((s) => ({ ...s, [k]: v }))} />
       {error && <p className="text-sm text-red-600">{error}</p>}
       <div className="flex items-center gap-3">
         <button className="rounded-md bg-blue-950 text-white text-sm font-semibold px-5 py-2 hover:bg-blue-900 transition-colors">Enregistrer</button>

@@ -35,6 +35,9 @@ import { PROSPECTING_STATUSES, syncProspectingStatuses } from "@/lib/statusSync"
 import { getMyVars, setMyVars } from "@/lib/myVars";
 import { saveProspectSession } from "@/lib/prospectSession";
 import { MAX_STAGE_RELANCES, stageOutcomesFor } from "@/lib/stagePlaybook";
+import { getSectorExtras, setSectorExtras } from "@/lib/sectorSettings";
+import { buildLinks, type OpenLink } from "@/lib/openLinks";
+import { exactSector, standardizeSector } from "@/lib/sectors";
 import type {
   Prisma,
   GoalPeriod,
@@ -165,6 +168,7 @@ function companyFieldsFromForm(formData: FormData) {
 export async function createCompany(formData: FormData) {
   const fields = companyFieldsFromForm(formData);
   if (!fields.name) throw new Error("Le nom de l'entreprise est obligatoire");
+  fields.sector = standardizeSector(fields.sector, await getSectorExtras());
 
   const statusRaw = String(formData.get("status") ?? "");
   const status = STATUSES.includes(statusRaw as PipelineStatus) ? (statusRaw as PipelineStatus) : "TO_CONTACT";
@@ -207,6 +211,9 @@ export async function createCompany(formData: FormData) {
 export async function updateCompany(companyId: string, formData: FormData) {
   const fields = companyFieldsFromForm(formData);
   if (!fields.name) throw new Error("Le nom de l'entreprise est obligatoire");
+  // Un secteur déjà en base et inchangé reste tel quel (jamais réécrit à l'insu de l'utilisateur) ; un nouveau secteur est standardisé.
+  const current = await prisma.company.findUnique({ where: { id: companyId }, select: { sector: true } });
+  if (fields.sector !== (current?.sector ?? null)) fields.sector = standardizeSector(fields.sector, await getSectorExtras());
   await prisma.company.update({ where: { id: companyId }, data: fields });
   refreshAll();
 }
@@ -485,6 +492,51 @@ const COMPANY_CMS_OPTIONS: CompanyCms[] = ["SHOPIFY", "PRESTASHOP", "WOOCOMMERCE
 export async function updateCompanyCms(companyId: string, cms: string) {
   const value = COMPANY_CMS_OPTIONS.includes(cms as CompanyCms) ? (cms as CompanyCms) : null;
   await prisma.company.update({ where: { id: companyId }, data: { cms: value } });
+  refreshAll();
+}
+
+// ---------- Secteurs standardisés ----------
+
+/**
+ * Applique la standardisation des secteurs : chaque ancien intitulé devient le secteur choisi (toutes les fiches concernées).
+ * `mapping` : ancien secteur (exact) → nouveau secteur. Les entrées vides ou identiques sont ignorées.
+ */
+export async function applySectorMapping(mapping: Record<string, string>): Promise<{ companies: number; sectors: number }> {
+  await requireAdmin();
+  const extras = await getSectorExtras();
+  let companies = 0;
+  let sectors = 0;
+  for (const [from, rawTo] of Object.entries(mapping)) {
+    const to = rawTo.trim();
+    if (!from || !to || from === to) continue;
+    // Seul un secteur de la liste (ou un secteur ajouté) est accepté comme destination : c'est tout l'intérêt de la standardisation.
+    if (!exactSector(to, extras)) throw new Error(`« ${to} » n'est pas un secteur de la liste`);
+    const target = exactSector(to, extras)!;
+    const r = await prisma.company.updateMany({ where: { sector: from }, data: { sector: target } });
+    if (r.count) {
+      companies += r.count;
+      sectors++;
+    }
+  }
+  refreshAll();
+  return { companies, sectors };
+}
+
+/** Ajoute un secteur à la liste (en plus de la liste standard). */
+export async function addSectorOption(name: string) {
+  await requireAdmin();
+  const clean = name.trim().replace(/\s+/g, " ").slice(0, 60);
+  if (!clean) throw new Error("Donne un nom de secteur");
+  const extras = await getSectorExtras();
+  if (exactSector(clean, extras)) throw new Error("Ce secteur existe déjà");
+  await setSectorExtras([...extras, clean]);
+  refreshAll();
+}
+
+/** Retire un secteur ajouté à la main (les fiches qui l'utilisent gardent leur valeur, à standardiser ensuite). */
+export async function removeSectorOption(name: string) {
+  await requireAdmin();
+  await setSectorExtras((await getSectorExtras()).filter((e) => e !== name));
   refreshAll();
 }
 
@@ -2195,6 +2247,7 @@ export async function importCompaniesCsv(formData: FormData) {
   let imported = 0;
   let skipped = 0;
 
+  const sectorExtras = await getSectorExtras();
   for (const row of rows) {
     const name = row.name?.trim();
     if (!name) continue;
@@ -2216,7 +2269,7 @@ export async function importCompaniesCsv(formData: FormData) {
     const company = await prisma.company.create({
       data: {
         name,
-        sector: row.sector?.trim() || null,
+        sector: standardizeSector(row.sector, sectorExtras),
         website: row.website?.trim() || null,
         size: row.size?.trim() || null,
         city: row.city?.trim() || null,
@@ -2636,6 +2689,27 @@ async function resolveTarget(target: BulkTarget): Promise<string[]> {
     take: 10000,
   });
   return rows.map((r) => r.id);
+}
+
+/**
+ * Pages web à ouvrir pour des entreprises choisies (sélection sur une page, ou tous les résultats d'un filtre) :
+ * leur site web, ou leur page LinkedIn (la recherche LinkedIn quand aucune page n'est enregistrée). Les plus pertinentes d'abord.
+ */
+export async function companyLinks(target: BulkTarget, kind: string): Promise<{ links: OpenLink[]; missing: number; total: number }> {
+  if (!(await currentUser())) throw new Error("Non connecté");
+  if (kind !== "website" && kind !== "linkedin") throw new Error("Type de lien invalide");
+  const ids = await resolveTarget(target);
+  const rows = await prisma.company.findMany({
+    where: { id: { in: ids.slice(0, 2000) } },
+    select: { id: true, name: true, website: true, linkedin: true, relevance: true },
+  });
+  const rank = (r: string | null) => {
+    const i = COMPANY_RELEVANCES.indexOf(r as CompanyRelevance);
+    return i === -1 ? COMPANY_RELEVANCES.length : i;
+  };
+  rows.sort((a, b) => rank(a.relevance) - rank(b.relevance) || a.name.localeCompare(b.name, "fr"));
+  const { links, missing } = buildLinks(rows, kind);
+  return { links: links.slice(0, 300), missing, total: rows.length };
 }
 
 /** Entreprises traitées au maximum dans une session (au-delà, la file du cockpit devient ingérable). */

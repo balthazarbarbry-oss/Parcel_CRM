@@ -25,17 +25,18 @@ const SIZES: Record<string, string> = {
   "31": "200-249", "32": "250-499", "41": "500-999", "42": "1 000-1 999", "51": "2 000-4 999", "52": "5 000-9 999", "53": "10 000+",
 };
 
-/** Secteurs courants du CRM déduits du code NAF du commerce de détail (suggestion, à corriger si besoin). */
+/** Secteurs standard du CRM déduits du code NAF du commerce de détail (suggestion, à corriger si besoin). */
 const NAF_SECTORS: [RegExp, string][] = [
-  [/^47\.7[12]/, "Mode"],
+  [/^47\.7[12]/, "Mode & accessoires"],
+  [/^47\.77/, "Bijoux & montres"],
   [/^47\.64/, "Sport & outdoor"],
   [/^47\.5[39]/, "Maison & déco"],
   [/^47\.52/, "Bricolage & jardin"],
-  [/^47\.75/, "Beauté"],
-  [/^47\.4/, "High-tech"],
-  [/^47\.(2|11)/, "Alimentation"],
-  [/^47\.6[1235]/, "Culture & loisirs"],
-  [/^47\.74/, "Santé"],
+  [/^47\.75/, "Beauté & cosmétique"],
+  [/^47\.4/, "High-tech & électronique"],
+  [/^47\.(2|11)/, "Alimentation & boissons"],
+  [/^47\.6[1235]/, "Culture, jeux & loisirs"],
+  [/^47\.74/, "Santé & bien-être"],
 ];
 
 /** Met en forme un nom écrit tout en majuscules (« CASAMBU » → « Casambu »). */
