@@ -1,6 +1,5 @@
 import { endOfDay, format, startOfDay } from "date-fns";
 import { prisma } from "@/lib/prisma";
-import { syncProspectingStatuses } from "@/lib/statusSync";
 import { currentUser } from "@/lib/currentUser";
 import { getGoogleAccount, hasGmailAccess, isGoogleConfigured } from "@/lib/google";
 import { getMyVars } from "@/lib/myVars";
@@ -8,7 +7,7 @@ import { withCompany } from "@/lib/entries";
 import { loadProspectSession } from "@/lib/prospectSession";
 import { CHANNEL_ENTRY_TYPES, isChannel, isReplyTask, type Channel } from "@/lib/outcomes";
 import { Cockpit, type CockpitItem } from "@/components/Cockpit";
-import { companyRelevanceOrder } from "@/lib/labels";
+import { companyRelevanceOrder, reachOf, statusKey } from "@/lib/labels";
 import { pickForChannel, sortContacts } from "@/lib/contactPlan";
 import type { Prisma } from "@/generated/prisma";
 import { ENTRY_IN_PIPELINE } from "@/lib/companyFilters";
@@ -40,8 +39,6 @@ export async function CockpitPage({
   const channel: Channel = isChannel(sp.canal) ? sp.canal : "CALL";
   const user = await currentUser();
   const restricted = user?.role === "RESTRICTED";
-  // Mise à jour automatique des statuts (écriture) : inutile, et source de contention, pour un profil qui ne fait que consulter.
-  if (!restricted) await syncProspectingStatuses();
   // Session lancée depuis la liste des entreprises : la file se limite à ce lot.
   const session = mode === "prospect" ? await loadProspectSession(sp.session, user?.uid) : null;
   // Suivre : toute l'équipe par défaut (pas de choix « ma file / équipe » sur cette page).
@@ -135,6 +132,7 @@ export async function CockpitPage({
           linkedin: e.company.linkedin,
           instagram: e.company.instagram,
           status: e.company.status,
+          statusKey: statusKey(e.company, reachOf(all)),
           relevance: e.company.relevance,
           cms: e.company.cms,
           competitors: competitorsOf(e.company.tags),

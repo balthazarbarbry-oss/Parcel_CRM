@@ -9,14 +9,20 @@ import {
   companyRelevanceOrder,
   ARCHIVED,
   ARCHIVED_HINT,
-  ARCHIVED_LABEL,
-  archivedChip,
-  pipelineStatusChip,
-  pipelineStatusLabels,
-  pipelineStatusOrder,
+  FILTER_STATUS_ORDER,
+  filterStatusChip,
+  filterStatusLabel,
+  type FilterStatus,
 } from "@/lib/labels";
 
 type Href = (patch: Record<string, string | undefined>) => string;
+
+const STATUS_HINTS: Partial<Record<FilterStatus, string>> = {
+  NONE: "Prospects d'avant le call de démo sans email ni numéro utilisable",
+  TO_CONTACT: "Prospects d'avant le call de démo qui ont au moins un email (ils peuvent aussi être à appeler)",
+  TO_CALL: "Prospects d'avant le call de démo qui ont au moins un numéro (ils peuvent aussi être à contacter)",
+  [ARCHIVED]: ARCHIVED_HINT,
+};
 
 const sectionTitle = "text-[11px] font-bold uppercase tracking-wider text-slate-400";
 const chipBase = "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-all duration-150";
@@ -128,19 +134,17 @@ export function CompanyFilterPanel({
           <Chip href={hrefFor({ status: undefined })} active={false} className={!filters.status ? "bg-slate-800 text-white border-slate-800" : "border-black/10 bg-slate-50 text-slate-600 hover:bg-slate-100"}>
             Tous <Count n={total} />
           </Chip>
-          {pipelineStatusOrder.map((s) => (
-            <Chip key={s} href={filters.status === s ? hrefFor({ status: undefined }) : hrefFor({ status: s })} active={filters.status === s} className={pipelineStatusChip[s]}>
-              {pipelineStatusLabels[s]} <Count n={statusCounts[s] ?? 0} />
+          {FILTER_STATUS_ORDER.map((s) => (
+            <Chip
+              key={s}
+              href={filters.status === s ? hrefFor({ status: undefined }) : hrefFor({ status: s })}
+              active={filters.status === s}
+              className={filterStatusChip(s)}
+              title={STATUS_HINTS[s]}
+            >
+              {filterStatusLabel(s)} <Count n={statusCounts[s] ?? 0} />
             </Chip>
           ))}
-          <Chip
-            href={filters.status === ARCHIVED ? hrefFor({ status: undefined }) : hrefFor({ status: ARCHIVED })}
-            active={filters.status === ARCHIVED}
-            className={archivedChip}
-            title={ARCHIVED_HINT}
-          >
-            {ARCHIVED_LABEL} <Count n={statusCounts[ARCHIVED] ?? 0} />
-          </Chip>
         </div>
       </div>
 

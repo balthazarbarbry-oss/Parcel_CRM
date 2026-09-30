@@ -44,11 +44,10 @@ import { localDay } from "@/lib/dates";
 import { LinkedinIcon, MailIcon, PhoneIcon, SmsIcon, VideoIcon, WhatsappIcon } from "@/components/ChannelIcons";
 import {
   companyCmsLabels,
-  displayStatus,
   interactionTypeLabels,
-  statusLabel,
-  statusSolid,
+  type StatusKey,
 } from "@/lib/labels";
+import { StatusPill } from "@/components/StatusPill";
 import type { CalendarEntryType, CompanyCms, CompanyRelevance, InteractionType, PipelineStatus } from "@/generated/prisma";
 
 export type CockpitContact = {
@@ -87,6 +86,8 @@ export type CockpitItem = {
     linkedin: string | null;
     instagram: string | null;
     status: PipelineStatus;
+    /** Statut affiché : calculé pour un prospect (à contacter, à appeler, les deux, sans statut). */
+    statusKey: StatusKey;
     relevance: CompanyRelevance | null;
     cms: CompanyCms | null;
     /** Concurrents déjà en place (Ask Dialog, iAdvize…). */
@@ -895,9 +896,7 @@ export function Cockpit({
               </div>
 
               <div className="flex flex-wrap gap-1.5">
-                <span className={`${pill} ${statusSolid(displayStatus(current.company)).bg} ${statusSolid(displayStatus(current.company)).text}`}>
-                  {statusLabel(displayStatus(current.company))}
-                </span>
+                <StatusPill k={current.company.statusKey} compact />
                 {current.company.sector && <span className={`${pill} bg-blue-50 text-blue-900`}>{current.company.sector}</span>}
                 <CmsSelect key={`cms-${current.company.id}`} companyId={current.company.id} cms={current.company.cms} compact />
                 {current.company.score != null && <span className={`${pill} bg-slate-100 text-slate-700`}>Score {current.company.score}</span>}

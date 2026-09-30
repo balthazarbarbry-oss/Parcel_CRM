@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { currentUser } from "@/lib/currentUser";
 import { phonesOf, pickForChannel } from "@/lib/contactPlan";
-import { displayStatus } from "@/lib/labels";
+import { reachOf, statusKey } from "@/lib/labels";
 
 export const dynamic = "force-dynamic";
 
@@ -84,8 +84,8 @@ export async function GET(request: Request) {
         name: c.name,
         city: c.city,
         sector: c.sector,
-        // « ARCHIVED » pour une entreprise de pertinence « Peu » (hors pipeline).
-        status: displayStatus(c),
+        // Statut affiché : calculé pour un prospect (à contacter, à appeler, les deux ou sans statut), « ARCHIVED » pour une pertinence « Peu ».
+        status: statusKey(c, reachOf(c.contacts)),
         phone: call ? (phonesOf(call)[0] ?? null) : null,
         callName: call?.name ?? null,
         email: mail ? (mail.email ?? mail.email2) : null,

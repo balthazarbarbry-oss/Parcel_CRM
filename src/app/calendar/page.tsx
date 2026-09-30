@@ -25,7 +25,7 @@ import { buildDays } from "@/lib/calendarData";
 import { getGoogleAccount, googleConfig, hasGmailAccess, isGoogleConfigured, listConnectedAccounts, syncGoogle } from "@/lib/google";
 import { currentUser } from "@/lib/currentUser";
 import { getIcsToken } from "@/lib/settings";
-import { calendarEntryTypeLabels, pipelineStatusLabels, pipelineStatusOrder } from "@/lib/labels";
+import { calendarEntryTypeLabels, STAGE_STATUSES, pipelineStatusLabels } from "@/lib/labels";
 
 export const dynamic = "force-dynamic";
 
@@ -338,7 +338,9 @@ export default async function CalendarPage({
           <div className="flex flex-wrap gap-3 items-end">
             <Field label="Entreprises au statut">
               <select name="status" className={input} defaultValue="TO_CONTACT">
-                {pipelineStatusOrder.map((st) => (
+                <option value="TO_CONTACT">À contacter (prospects avec un email)</option>
+                <option value="TO_CALL">À appeler (prospects avec un numéro)</option>
+                {STAGE_STATUSES.map((st) => (
                   <option key={st} value={st}>{pipelineStatusLabels[st]}</option>
                 ))}
               </select>

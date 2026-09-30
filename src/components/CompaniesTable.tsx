@@ -14,8 +14,9 @@ import {
   calendarEntryTypeLabels,
   companyCmsColors,
   companyCmsLabels,
+  STAGE_STATUSES,
   pipelineStatusLabels,
-  pipelineStatusOrder,
+  statusName,
 } from "@/lib/labels";
 import type { CalendarEntryType, CompanyCms, CompanyRelevance, PipelineStatus } from "@/generated/prisma";
 
@@ -38,6 +39,9 @@ export type Row = {
   tags: string[];
   cms: CompanyCms | null;
   relevance: CompanyRelevance | null;
+  /** Le prospect a au moins un email / un numéro utilisable (donne sa pastille : à contacter, à appeler, les deux, sans statut). */
+  reachContact: boolean;
+  reachCall: boolean;
 };
 
 export type UserOption = { id: string; displayName: string };
@@ -91,7 +95,7 @@ export function CompaniesTable({
   const router = useRouter();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [allResults, setAllResults] = useState(false);
-  const [status, setStatus] = useState<PipelineStatus>("TO_CALL");
+  const [status, setStatus] = useState<PipelineStatus>("TO_CONTACT");
   const [assignee, setAssignee] = useState<string>(users[0]?.id ?? "");
   const [taskType, setTaskType] = useState<CalendarEntryType>("CALL");
   const planRef = useRef<HTMLDivElement>(null);
@@ -361,7 +365,8 @@ export function CompaniesTable({
           <div className="flex flex-wrap gap-x-6 gap-y-3 items-end">
             <div className="flex items-center gap-2">
               <select className={input} value={status} onChange={(e) => setStatus(e.target.value as PipelineStatus)}>
-                {pipelineStatusOrder.map((s) => (
+                <option value="TO_CONTACT">Prospect</option>
+                {STAGE_STATUSES.map((s) => (
                   <option key={s} value={s}>{pipelineStatusLabels[s]}</option>
                 ))}
               </select>
@@ -371,7 +376,7 @@ export function CompaniesTable({
                 onClick={() =>
                   run("changement de statut", async () => {
                     const r = await bulkUpdateStatus(target(), status);
-                    return `${r.changed} fiche(s) passée(s) en « ${pipelineStatusLabels[status]} ».`;
+                    return `${r.changed} fiche(s) passée(s) en « ${statusName(status)} ».`;
                   })
                 }
               >
@@ -543,7 +548,7 @@ export function CompaniesTable({
                   </td>
                   <td className="px-3 py-3 text-slate-600">{formatRevenue(r.revenue)}</td>
                   <td className="px-3 py-3" onClick={stop}>
-                    <StatusSelect companyId={r.id} status={r.status} companyName={r.name} compact archived={r.relevance === "LOW"} />
+                    <StatusSelect companyId={r.id} status={r.status} companyName={r.name} compact archived={r.relevance === "LOW"} contact={r.reachContact} call={r.reachCall} />
                   </td>
                 </tr>
               ))}

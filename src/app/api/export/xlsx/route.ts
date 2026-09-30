@@ -1,6 +1,6 @@
 import ExcelJS from "exceljs";
 import { prisma } from "@/lib/prisma";
-import { pipelineStatusLabels } from "@/lib/labels";
+import { reachOf, statusKey, statusLabel } from "@/lib/labels";
 
 export const dynamic = "force-dynamic";
 
@@ -31,7 +31,7 @@ const columns = [
 export async function GET() {
   const companies = await prisma.company.findMany({
     orderBy: { name: "asc" },
-    include: { contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }], take: 1 } },
+    include: { contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }] } },
   });
 
   const workbook = new ExcelJS.Workbook();
@@ -57,7 +57,8 @@ export async function GET() {
       postalCode: c.postalCode ?? "",
       linkedin: c.linkedin ?? "",
       tags: c.tags.join(", "),
-      status: pipelineStatusLabels[c.status],
+      // Statut affiché : calculé pour un prospect (à contacter, à appeler, les deux ou sans statut), « Archivée » pour une pertinence « Peu ».
+      status: statusLabel(statusKey(c, reachOf(c.contacts))),
       notes: c.notes ?? "",
       contactName: contact?.name ?? "",
       contactEmail: contact?.email ?? "",

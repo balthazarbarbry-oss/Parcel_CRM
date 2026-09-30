@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { displayStatus } from "@/lib/labels";
+import { reachOf, statusKey } from "@/lib/labels";
 
 export const dynamic = "force-dynamic";
 
@@ -30,9 +30,11 @@ export async function GET(request: Request) {
       score: true,
       status: true,
       relevance: true,
-      contacts: { select: { id: true, name: true }, orderBy: { createdAt: "asc" } },
+      contacts: { select: { id: true, name: true, email: true, email2: true, phone: true, phone2: true, stoppedChannels: true }, orderBy: { createdAt: "asc" } },
     },
   });
-  // « ARCHIVED » pour une entreprise de pertinence « Peu » (hors pipeline).
-  return Response.json(companies.map(({ relevance, ...c }) => ({ ...c, status: displayStatus({ status: c.status, relevance }) })));
+  // Statut affiché : calculé pour un prospect, « ARCHIVED » pour une pertinence « Peu » (on ne renvoie pas les coordonnées).
+  return Response.json(
+    companies.map(({ relevance, contacts, ...c }) => ({ ...c, contacts: contacts.map((k) => ({ id: k.id, name: k.name })), status: statusKey({ status: c.status, relevance }, reachOf(contacts)) }))
+  );
 }

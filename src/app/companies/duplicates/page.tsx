@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { mergeCompanies } from "@/app/actions";
-import { pipelineStatusColors, pipelineStatusLabels } from "@/lib/labels";
+import { isProspectStatus, pipelineStatusColors, statusName } from "@/lib/labels";
 import { normalizeName as norm, domainOf } from "@/lib/dedupe";
 
 export const dynamic = "force-dynamic";
@@ -115,8 +115,8 @@ export default async function DuplicatesPage({
                     {r._count.contacts} contact(s) · {r._count.interactions} note(s) · {r._count.calendarEntries} tâche(s)
                   </td>
                   <td className="px-2 py-2 pr-4 text-right">
-                    <span className={`inline-block rounded-full border px-2 py-0.5 text-xs whitespace-nowrap ${pipelineStatusColors[r.status]}`}>
-                      {pipelineStatusLabels[r.status]}
+                    <span className={`inline-block rounded-full border px-2 py-0.5 text-xs whitespace-nowrap ${isProspectStatus(r.status) ? "bg-slate-100 text-slate-700 border-slate-300" : pipelineStatusColors[r.status]}`}>
+                      {statusName(r.status)}
                     </span>
                   </td>
                 </tr>

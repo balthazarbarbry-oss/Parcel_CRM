@@ -21,18 +21,17 @@ import {
   type UndoToken,
 } from "@/lib/outcomes";
 import { parseCsv } from "@/lib/csv";
-import { hasTime, pipelineStatusLabels } from "@/lib/labels";
+import { ARCHIVED, hasTime, isFilterStatus, statusName } from "@/lib/labels";
 import { createMeetEvent, createMeetInvite, disconnectGoogleAccount, getGoogleAccount, hasGmailAccess, isGoogleConfigured, pushEntry, removeEvent } from "@/lib/google";
 import { GmailAuthError, getMessages, listMessageIds } from "@/lib/gmail";
 import { buildDirectory, classifyMessages, type MailEvent } from "@/lib/mailEvents";
 import { deleteProductTaskFile, isStorageConfigured, uploadProductTaskFile } from "@/lib/supabaseStorage";
-import { IN_PIPELINE, buildWhere, pickFilters, type BulkTarget } from "@/lib/companyFilters";
+import { buildWhere, pickFilters, queueWhere, statusWhere, type BulkTarget } from "@/lib/companyFilters";
 import { currentUser } from "@/lib/currentUser";
 import { FOLLOW_UP_DELAYS } from "@/lib/followUps";
 import { hashPassword } from "@/lib/auth";
 import { domainOf, normalizeName } from "@/lib/dedupe";
 import { SEQUENCE_CHANNELS, eligibleFor, hasRealName, maxActiveContacts, pickForChannel, sortContacts } from "@/lib/contactPlan";
-import { PROSPECTING_STATUSES, syncProspectingStatuses } from "@/lib/statusSync";
 import { getMyVars, setMyVars } from "@/lib/myVars";
 import { saveProspectSession } from "@/lib/prospectSession";
 import { MAX_STAGE_RELANCES, stageOutcomesFor } from "@/lib/stagePlaybook";
@@ -120,9 +119,8 @@ function refreshAll() {
   revalidatePath("/", "layout");
 }
 
-/** Recalcule les statuts de prospection (À appeler / En attente) touchés par l'action, puis rafraîchit les pages. */
-async function settle(companyId?: string) {
-  await syncProspectingStatuses({ companyId, force: true });
+/** Rafraîchit les pages après une action (le statut d'un prospect se calcule à l'affichage : rien à recalculer). */
+async function settle() {
   refreshAll();
 }
 
@@ -208,7 +206,7 @@ export async function createCompany(formData: FormData) {
   });
 
   await prisma.statusChange.create({ data: { companyId: company.id, status: company.status } });
-  await settle(company.id); // un numéro de téléphone renseigné passe la fiche en « À appeler »
+  await settle();
   redirect(`/companies/${company.id}`);
 }
 
@@ -237,9 +235,9 @@ export async function updateCompanyStatus(companyId: string, status: PipelineSta
 // ---------- Page « Tri » : compléter les fiches une par une (sans recharger la page à chaque geste) ----------
 
 /** Résumé d'un contact renvoyé à la page Tri après un ajout. */
-export type TriContact = { id: string; name: string; role: string | null; isDecisionMaker: boolean; phones: string[]; emails: string[]; linkedin: string | null };
+export type TriContact = { id: string; name: string; role: string | null; isDecisionMaker: boolean; phones: string[]; emails: string[]; linkedin: string | null; /** Canaux arrêtés pour ce contact (leurs coordonnées ne comptent plus). */ stopped: string[] };
 
-const triContact = (c: { id: string; name: string; role: string | null; isDecisionMaker: boolean; phone: string | null; phone2: string | null; email: string | null; email2: string | null; linkedin: string | null }): TriContact => ({
+const triContact = (c: { id: string; name: string; role: string | null; isDecisionMaker: boolean; phone: string | null; phone2: string | null; email: string | null; email2: string | null; linkedin: string | null; stoppedChannels: string[] }): TriContact => ({
   id: c.id,
   name: c.name,
   role: c.role,
@@ -247,6 +245,7 @@ const triContact = (c: { id: string; name: string; role: string | null; isDecisi
   phones: [c.phone, c.phone2].filter((p): p is string => !!p?.trim()),
   emails: [c.email, c.email2].filter((m): m is string => !!m?.trim()),
   linkedin: c.linkedin,
+  stopped: c.stoppedChannels,
 });
 
 /** Critère de pertinence choisi depuis « Tri » (vide = retire le critère). Ouvert à tous les profils. */
@@ -280,15 +279,13 @@ export async function triAddContact(companyId: string, formData: FormData): Prom
       isPrimary: existing === 0,
     },
   });
-  await syncProspectingStatuses({ companyId, force: true });
   return triContact(created);
 }
 
 /** Ajoute un numéro, un email ou un profil LinkedIn à un contact existant depuis « Tri ». */
 export async function triSaveContactDetail(contactId: string, field: "phone" | "email" | "linkedin", value: string): Promise<TriContact> {
   if (!(await currentUser())) throw new Error("Non connecté");
-  const companyId = await applyContactDetail(contactId, field, value);
-  await syncProspectingStatuses({ companyId, force: true });
+  await applyContactDetail(contactId, field, value);
   const contact = await prisma.contact.findUniqueOrThrow({ where: { id: contactId } });
   return triContact(contact);
 }
@@ -514,8 +511,8 @@ export async function changeStatusWithDetails(companyId: string, status: string,
     await note(`Proposition à envoyer avant le ${dayLabel(deadline)}${email ? ` (à ${email})` : ""}${framing ? ` — cadrage : ${framing}` : ""}`);
   }
 
-  if (await setStatus(companyId, status as PipelineStatus)) summary.push(`statut « ${pipelineStatusLabels[status as PipelineStatus]} »`);
-  await settle(companyId);
+  if (await setStatus(companyId, status as PipelineStatus)) summary.push(`statut « ${statusName(status as PipelineStatus)} »`);
+  await settle();
   return { summary };
 }
 
@@ -671,7 +668,7 @@ export async function createContact(companyId: string, formData: FormData) {
       companyId,
     },
   });
-  await settle(companyId);
+  await settle();
 }
 
 /**
@@ -711,7 +708,7 @@ export async function addProspectContact(entryId: string, formData: FormData) {
       await advanceSequence(entry.companyId, { ownerId: entry.ownerId ?? me?.uid ?? null, volet: entry.volet, authorName: me?.displayName });
     }
   }
-  await settle(entry.companyId);
+  await settle();
   return { id: contact.id, name: contact.name };
 }
 
@@ -777,8 +774,8 @@ async function applyContactDetail(contactId: string, field: "phone" | "email" | 
 
 /** Complète une coordonnée d'un contact (téléphone, email ou profil LinkedIn) depuis la fiche, sans toucher au reste du contact. */
 export async function saveContactDetail(contactId: string, field: "phone" | "email" | "linkedin", value: string) {
-  const companyId = await applyContactDetail(contactId, field, value);
-  await settle(companyId);
+  await applyContactDetail(contactId, field, value);
+  await settle();
 }
 
 /** Remet un contact arrêté dans la séquence : ses canaux sont réactivés et le moteur peut le relancer. */
@@ -786,7 +783,7 @@ export async function resumeContact(contactId: string) {
   const contact = await prisma.contact.update({ where: { id: contactId }, data: { stoppedChannels: [] }, select: { companyId: true } });
   const company = await prisma.company.findUnique({ where: { id: contact.companyId }, select: { assignedToId: true } });
   await advanceSequence(contact.companyId, { ownerId: company?.assignedToId ?? (await currentUser())?.uid ?? null, volet: "SALES" });
-  await settle(contact.companyId);
+  await settle();
 }
 
 /** Cible une autre personne de l'entreprise pour une tâche de prospection (depuis le cockpit). */
@@ -926,18 +923,19 @@ export async function createGoogleMeetInvite(companyName: string, attendeeEmail:
 export async function planWeek(formData: FormData) {
   await blockIfRestricted();
   const weekStart = String(formData.get("weekStart") ?? "");
-  const status = String(formData.get("status") ?? "TO_CONTACT") as PipelineStatus;
+  const status = String(formData.get("status") ?? "TO_CONTACT");
   const count = Math.min(500, Math.max(1, Math.floor(Number(formData.get("count") ?? 25))));
   const perDay = Math.max(1, Number(formData.get("perDay") ?? 5));
   const startTime = String(formData.get("startTime") ?? "09:00");
   const slotMinutes = Math.max(5, Number(formData.get("slotMinutes") ?? 30));
   const type = (formData.get("type") as CalendarEntryType) || "CALL";
-  if (!weekStart || !STATUSES.includes(status)) {
+  if (!weekStart || !isFilterStatus(status) || status === ARCHIVED) {
     throw new Error("Semaine ou statut invalide");
   }
 
+  // « À contacter » = prospects avec un email, « À appeler » = prospects avec un numéro ; les archivées ne sont jamais planifiées.
   const companies = await prisma.company.findMany({
-    where: { status, AND: [IN_PIPELINE], calendarEntries: { none: { type, status: "PLANNED" } } },
+    where: { AND: [statusWhere(status)], calendarEntries: { none: { type, status: "PLANNED" } } },
     orderBy: [{ score: "desc" }, { name: "asc" }],
     take: count,
     select: { id: true },
@@ -1309,12 +1307,6 @@ async function trackStatus(ctx: CockpitContext, status: PipelineStatus) {
   return Boolean(id);
 }
 
-async function promoteFromToContact(ctx: CockpitContext, summary: string[]) {
-  // Seules les entreprises qu'on peut appeler passent en « À appeler » ; les autres restent « À contacter ».
-  const callable = ctx.contacts.some((c) => c.phone || c.phone2);
-  if (ctx.entry.company.status === "TO_CONTACT" && callable && (await trackStatus(ctx, "TO_CALL"))) summary.push("statut « À appeler »");
-}
-
 async function completeEntry(ctx: CockpitContext, entryId: string) {
   await prisma.calendarEntry.update({ where: { id: entryId }, data: { status: "DONE", completedAt: new Date() } });
   ctx.undo.reopenIds.push(entryId);
@@ -1563,7 +1555,6 @@ async function processOutcome(
     case "GATEKEEPER":
     case "SENT":
       summary.push(await scheduleFollowUp(ctx, entry, channel, "relance"));
-      await promoteFromToContact(ctx, summary);
       await continueSequence(ctx, summary);
       break;
     case "INVITE_SENT":
@@ -1573,7 +1564,6 @@ async function processOutcome(
       if (firstRequest) {
         const date = await scheduleLinkedinMessage(ctx);
         summary.push(`message LinkedIn à envoyer le ${dayLabel(date)}, une fois la demande acceptée`);
-        await promoteFromToContact(ctx, summary);
         await continueSequence(ctx, summary);
         break;
       }
@@ -1630,7 +1620,6 @@ async function processOutcome(
       });
       ctx.undo.createdEntryIds.push(created.id);
       summary.push(`rappel le ${dayLabel(date)} à ${format(date, "HH:mm")}`);
-      await promoteFromToContact(ctx, summary);
       await continueSequence(ctx, summary);
       break;
     }
@@ -1680,7 +1669,7 @@ async function processOutcome(
       await continueSequence(ctx, summary);
   }
 
-  await settle(entry.companyId);
+  await settle();
   return { summary: `${def.label} : ${summary.join(", ")}`, undo: ctx.undo, meetLink };
 }
 
@@ -1711,7 +1700,7 @@ async function processStageOutcome(
   await completeEntry(ctx, entry.id);
   const interactionType: InteractionType = channel === "CALL" ? "CALL" : channel === "EMAIL" && effect.sent ? "EMAIL" : "NOTE";
   // L'historique garde l'étape de la pipeline : « Relance » seul ne dirait pas de quoi il s'agit.
-  const logged = `${def.label} [${pipelineStatusLabels[entry.company.status]}]`;
+  const logged = `${def.label} [${statusName(entry.company.status)}]`;
   await logInteraction(ctx, interactionType, note ? `${logged} — ${note}` : logged, channel === "LINKEDIN" ? "LinkedIn" : null);
 
   // Démo prévue : réalisée, annulée, ou remplacée par une nouvelle date.
@@ -1737,7 +1726,7 @@ async function processStageOutcome(
     summary.push(...demo.text);
   }
 
-  if (effect.status && (await trackStatus(ctx, effect.status))) summary.push(`statut « ${pipelineStatusLabels[effect.status]} »`);
+  if (effect.status && (await trackStatus(ctx, effect.status))) summary.push(`statut « ${statusName(effect.status)} »`);
 
   // Affaire tranchée : plus de relance ni de démo à faire.
   if (effect.closing) {
@@ -1783,7 +1772,7 @@ async function processStageOutcome(
     }
   }
 
-  await settle(entry.companyId);
+  await settle();
   return { summary: `${def.label} : ${summary.join(", ") || "noté sur la fiche"}`, undo: ctx.undo, meetLink };
 }
 
@@ -1891,7 +1880,6 @@ export async function logExpressAction(entryId: string, kind: string, formData: 
       } else {
         summary.push(await scheduleFollowUp(ctx, { followUpNumber: 0, type: channel }, channel, `relance ${CHANNEL_WORD[channel]}`));
       }
-      await promoteFromToContact(ctx, summary);
       await continueSequence(ctx, summary);
       break;
     }
@@ -1905,7 +1893,6 @@ export async function logExpressAction(entryId: string, kind: string, formData: 
       if (planned) await completeEntry(ctx, planned.id);
       const date = await scheduleLinkedinMessage(ctx);
       summary.push(`message à envoyer le ${dayLabel(date)}, une fois la demande acceptée`);
-      await promoteFromToContact(ctx, summary);
       await continueSequence(ctx, summary);
       break;
     }
@@ -1934,7 +1921,7 @@ export async function logExpressAction(entryId: string, kind: string, formData: 
       throw new Error("Action inconnue");
   }
 
-  await settle(ctx.entry.companyId);
+  await settle();
   return { summary: `${label} : ${summary.join(", ")}`, undo: ctx.undo, meetLink };
 }
 
@@ -2224,7 +2211,7 @@ export async function undoProspectAction(token: UndoToken) {
       },
     });
   }
-  await settle(companyId);
+  await settle();
 }
 
 /** Reporte une tâche du cockpit au lendemain (même heure). */
@@ -2234,35 +2221,12 @@ export async function postponeEntryToTomorrow(entryId: string, tomorrow?: string
   return moveEntries([entryId], day);
 }
 
-const QUEUE_CRITERIA: Record<Channel, (userId: string) => { type: CalendarEntryType; where: Prisma.CompanyWhereInput }> = {
-  EMAIL: (userId) => ({
-    type: "EMAIL",
-    where: {
-      status: { in: PROSPECTING_STATUSES },
-      AND: [IN_PIPELINE],
-      assignedToId: userId,
-      calendarEntries: { none: { type: "EMAIL", status: { not: "CANCELLED" } } },
-      interactions: { none: { type: "EMAIL" } },
-    },
-  }),
-  LINKEDIN: (userId) => ({
-    type: "LINKEDIN",
-    where: {
-      status: { in: PROSPECTING_STATUSES },
-      AND: [IN_PIPELINE],
-      assignedToId: userId,
-      calendarEntries: { none: { type: "LINKEDIN", status: { not: "CANCELLED" } } },
-    },
-  }),
-  CALL: () => ({
-    type: "CALL",
-    where: { status: "TO_CALL", AND: [IN_PIPELINE], calendarEntries: { none: { type: "CALL", status: { not: "CANCELLED" } } } },
-  }),
-};
+const QUEUE_TYPE: Record<Channel, CalendarEntryType> = { EMAIL: "EMAIL", LINKEDIN: "LINKEDIN", CALL: "CALL" };
 
 async function enqueueCandidates(channel: Channel, userId: string, count: number, date: Date) {
   if (count <= 0) return 0;
-  const { type, where } = QUEUE_CRITERIA[channel](userId);
+  const type = QUEUE_TYPE[channel];
+  const where = queueWhere(channel, userId);
   const candidates = await prisma.company.findMany({
     where,
     orderBy: [{ relevance: { sort: "asc", nulls: "last" } }, { score: { sort: "desc", nulls: "last" } }, { name: "asc" }],
@@ -2982,14 +2946,14 @@ export async function setCompanyAssignee(companyId: string, userId: string | nul
 /** Répartit au hasard, le plus équitablement possible, les fiches "À contacter" entre tous les comptes. */
 export async function splitToContact(formData: FormData) {
   const resetAll = formData.get("resetAll") === "on";
-  const status = String(formData.get("status") ?? "TO_CONTACT") as PipelineStatus;
-  if (!STATUSES.includes(status)) throw new Error("Statut invalide");
+  const status = String(formData.get("status") ?? "TO_CONTACT");
+  if (!isFilterStatus(status) || status === ARCHIVED) throw new Error("Statut invalide");
 
   const users = await prisma.user.findMany({ orderBy: { createdAt: "asc" } });
   if (users.length < 2) throw new Error("Il faut au moins deux comptes pour répartir");
 
   const companies = await prisma.company.findMany({
-    where: { status, AND: [IN_PIPELINE], ...(resetAll ? {} : { assignedToId: null }) },
+    where: { AND: [statusWhere(status)], ...(resetAll ? {} : { assignedToId: null }) },
     select: { id: true },
   });
 

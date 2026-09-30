@@ -4,15 +4,8 @@ import Link from "next/link";
 import { useOptimistic, useState, useTransition } from "react";
 import { updateCompanyStatus } from "@/app/actions";
 import { StatusChangeDialog, needsStatusDialog } from "@/components/StatusChangeDialog";
-import {
-  ARCHIVED_HINT,
-  ARCHIVED_LABEL,
-  archivedSolid,
-  pipelineStatusLabels,
-  pipelineStatusOrder,
-  pipelineStatusSolid,
-} from "@/lib/labels";
-import type { PipelineStatus } from "@/generated/prisma";
+import { StatusPill } from "@/components/StatusPill";
+import { ARCHIVED, ARCHIVED_HINT, STAGE_STATUSES, type FilterStatus, type StageStatus } from "@/lib/labels";
 
 type Card = {
   id: string;
@@ -20,40 +13,51 @@ type Card = {
   sector: string | null;
   city: string | null;
   score: number | null;
-  status: PipelineStatus;
   nextTask: { label: string; dateLabel: string } | null;
 };
 
+export type KanbanColumn = { key: FilterStatus; total: number; cards: Card[] };
+
+const isStage = (key: FilterStatus): key is StageStatus => (STAGE_STATUSES as string[]).includes(key);
+
+/**
+ * Pipeline : les colonnes des prospects (sans statut, à contacter, à appeler) sont calculées d'après les coordonnées ;
+ * on glisse une carte vers une étape (Call de démo planifié…) ou « Perdu ». Une entreprise à contacter ET à appeler figure dans les deux colonnes.
+ */
 export function KanbanBoard({
-  companies,
+  columns,
   archived = [],
   archivedTotal = 0,
-  totals,
   perColumn,
 }: {
-  companies: Card[];
+  columns: KanbanColumn[];
   /** Catégorie « Archivée » (pertinence « Peu ») : une colonne en lecture seule, hors du glisser-déposer. */
   archived?: Card[];
   archivedTotal?: number;
-  totals: Record<string, number>;
   perColumn: number;
 }) {
   const [, startTransition] = useTransition();
-  const [dragOver, setDragOver] = useState<PipelineStatus | null>(null);
+  const [dragOver, setDragOver] = useState<FilterStatus | null>(null);
   // Déposer une entreprise en « Call de démo planifié » ou « Proposition à envoyer » ouvre un pop-up avant de changer son statut.
-  const [dialog, setDialog] = useState<{ id: string; name: string; status: PipelineStatus } | null>(null);
-  const [items, moveItem] = useOptimistic(
-    companies,
-    (state, move: { id: string; status: PipelineStatus }) =>
-      state.map((c) => (c.id === move.id ? { ...c, status: move.status } : c))
-  );
+  const [dialog, setDialog] = useState<{ id: string; name: string; status: StageStatus } | null>(null);
+  const [items, moveItem] = useOptimistic(columns, (state, move: { id: string; status: StageStatus }) => {
+    const card = state.flatMap((c) => c.cards).find((c) => c.id === move.id);
+    if (!card) return state;
+    return state.map((col) => {
+      const had = col.cards.some((c) => c.id === move.id);
+      if (col.key === move.status) return had ? col : { ...col, total: col.total + 1, cards: [card, ...col.cards] };
+      return had ? { ...col, total: Math.max(0, col.total - 1), cards: col.cards.filter((c) => c.id !== move.id) } : col;
+    });
+  });
 
-  function drop(status: PipelineStatus, id: string) {
+  function drop(status: StageStatus, id: string) {
     setDragOver(null);
-    const current = items.find((c) => c.id === id);
-    if (!current || current.status === status) return;
+    const current = items.find((col) => col.key === status)?.cards.find((c) => c.id === id);
+    if (current) return;
+    const card = items.flatMap((col) => col.cards).find((c) => c.id === id);
+    if (!card) return;
     if (needsStatusDialog(status)) {
-      setDialog({ id: current.id, name: current.name, status });
+      setDialog({ id: card.id, name: card.name, status });
       return;
     }
     startTransition(async () => {
@@ -64,30 +68,31 @@ export function KanbanBoard({
 
   return (
     <div className="flex gap-4 overflow-x-auto pb-4">
-      {pipelineStatusOrder.map((status) => {
-        const cards = items.filter((c) => c.status === status);
-        const solid = pipelineStatusSolid[status];
+      {items.map(({ key, total, cards }) => {
+        const droppable = isStage(key);
         return (
           <div
-            key={status}
-            onDragOver={(e) => {
-              e.preventDefault();
-              setDragOver(status);
-            }}
-            onDragLeave={() => setDragOver(null)}
-            onDrop={(e) => drop(status, e.dataTransfer.getData("text/plain"))}
+            key={key}
+            onDragOver={
+              droppable
+                ? (e) => {
+                    e.preventDefault();
+                    setDragOver(key);
+                  }
+                : undefined
+            }
+            onDragLeave={droppable ? () => setDragOver(null) : undefined}
+            onDrop={droppable ? (e) => drop(key, e.dataTransfer.getData("text/plain")) : undefined}
             className={`w-72 shrink-0 rounded-lg border p-3 flex flex-col gap-2 min-h-[240px] transition-colors ${
-              dragOver === status ? "bg-blue-50 border-blue-400" : "bg-slate-50 border-black/10"
+              dragOver === key ? "bg-blue-50 border-blue-400" : "bg-slate-50 border-black/10"
             }`}
           >
             <div className="flex flex-col items-center gap-1 pb-2">
-              <span className={`inline-flex items-center justify-center rounded-full px-4 py-2 text-sm font-bold text-center shadow-sm ${solid.bg} ${solid.text}`}>
-                {pipelineStatusLabels[status]}
-              </span>
-              <span className="text-xs text-slate-500 font-medium">{totals[status] ?? 0} entreprise(s)</span>
+              <StatusPill k={key} className="text-center" />
+              <span className="text-xs text-slate-500 font-medium">{total} entreprise(s)</span>
             </div>
             {cards.map((card) => (
-              // Toute la carte est cliquable (elle reste déplaçable d'une colonne à l'autre).
+              // Toute la carte est cliquable (elle reste déplaçable vers une étape).
               <Link
                 key={card.id}
                 href={`/companies/${card.id}`}
@@ -107,12 +112,9 @@ export function KanbanBoard({
                 )}
               </Link>
             ))}
-            {(totals[status] ?? 0) > cards.length && (
-              <Link
-                href={`/companies?status=${status}`}
-                className="text-xs text-center text-slate-500 hover:text-slate-900 underline pt-1"
-              >
-                + {(totals[status] ?? 0) - Math.min(cards.length, perColumn)} autres — voir la liste
+            {total > cards.length && (
+              <Link href={`/companies?status=${key}`} className="text-xs text-center text-slate-500 hover:text-slate-900 underline pt-1">
+                + {total - Math.min(cards.length, perColumn)} autres — voir la liste
               </Link>
             )}
           </div>
@@ -121,7 +123,7 @@ export function KanbanBoard({
       {(archived.length > 0 || archivedTotal > 0) && (
         <div className="w-72 shrink-0 rounded-lg border border-dashed border-slate-300 bg-slate-50/60 p-3 flex flex-col gap-2 min-h-[240px]" title={ARCHIVED_HINT}>
           <div className="flex flex-col items-center gap-1 pb-2">
-            <span className={`inline-flex items-center justify-center rounded-full px-4 py-2 text-sm font-bold text-center shadow-sm ${archivedSolid.bg} ${archivedSolid.text}`}>{ARCHIVED_LABEL}</span>
+            <StatusPill k={ARCHIVED} />
             <span className="text-xs text-slate-500 font-medium">{archivedTotal} entreprise(s) · hors pipeline</span>
           </div>
           {archived.map((card) => (

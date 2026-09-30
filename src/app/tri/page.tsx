@@ -6,8 +6,7 @@ import { type TriGap, type TriMode } from "@/lib/triQueueShared";
 import { TriSession, type TriItem } from "@/components/TriSession";
 import { competitorsOf } from "@/lib/competitors";
 import { getCompetitorOptions } from "@/lib/competitorSettings";
-import { FILTER_ACTIVE, companyCmsLabels, pipelineStatusChip, pipelineStatusLabels, pipelineStatusOrder } from "@/lib/labels";
-import type { PipelineStatus } from "@/generated/prisma";
+import { ARCHIVED, FILTER_ACTIVE, FILTER_STATUS_ORDER, companyCmsLabels, filterStatusChip, filterStatusLabel, isFilterStatus } from "@/lib/labels";
 
 export const dynamic = "force-dynamic";
 
@@ -23,9 +22,9 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
   const mode: TriMode = sp.mode === "contacts" ? "contacts" : "relevance";
   const gap: TriGap = sp.gap === "phone" || sp.gap === "email" ? sp.gap : "any";
   const sector = sp.sector?.trim() || undefined;
-  const status = pipelineStatusOrder.includes(sp.status as PipelineStatus) ? sp.status : undefined;
+  const status = isFilterStatus(sp.status) && sp.status !== ARCHIVED ? sp.status : undefined;
 
-  const [{ ids, total, sectors, statuses }, totals, competitorOptions] = await Promise.all([triCandidates({ mode, sector, status, gap }), triTotals(), getCompetitorOptions()]);
+  const [{ ids, total, sectors, statuses, all }, totals, competitorOptions] = await Promise.all([triCandidates({ mode, sector, status, gap }), triTotals(), getCompetitorOptions()]);
   const rows = ids.length
     ? await prisma.company.findMany({ where: { id: { in: ids } }, include: { contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }] } } })
     : [];
@@ -60,6 +59,7 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
         phones: phonesOf(k),
         emails: [k.email, k.email2].filter((m): m is string => !!m?.trim()),
         linkedin: k.linkedin,
+        stopped: k.stoppedChannels,
       })),
     }));
 
@@ -70,7 +70,7 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
     return `/tri${params.toString() ? `?${params.toString()}` : ""}`;
   };
   const statusCount = Object.fromEntries(statuses.map((s) => [s.status, s.n]));
-  const statusTotal = statuses.reduce((sum, s) => sum + s.n, 0);
+  const statusTotal = all;
   const active = (on: boolean, idle: string) => (on ? `${FILTER_ACTIVE} shadow-sm` : idle);
 
   return (
@@ -129,11 +129,11 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
             <Link href={href({ status: undefined })} className={`${chipBase} ${!status ? "border-slate-800 bg-slate-800 text-white" : "border-black/10 bg-slate-50 text-slate-600 hover:bg-slate-100"}`}>
               Tous <span className="font-medium tabular-nums opacity-60">{statusTotal.toLocaleString("fr-FR")}</span>
             </Link>
-            {pipelineStatusOrder
+            {FILTER_STATUS_ORDER.filter((s) => s !== ARCHIVED)
               .filter((s) => (statusCount[s] ?? 0) > 0 || status === s)
               .map((s) => (
-                <Link key={s} href={href({ status: status === s ? undefined : s })} className={`${chipBase} ${active(status === s, pipelineStatusChip[s])}`}>
-                  {pipelineStatusLabels[s]} <span className="font-medium tabular-nums opacity-60">{(statusCount[s] ?? 0).toLocaleString("fr-FR")}</span>
+                <Link key={s} href={href({ status: status === s ? undefined : s })} className={`${chipBase} ${active(status === s, filterStatusChip(s))}`}>
+                  {filterStatusLabel(s)} <span className="font-medium tabular-nums opacity-60">{(statusCount[s] ?? 0).toLocaleString("fr-FR")}</span>
                 </Link>
               ))}
           </div>

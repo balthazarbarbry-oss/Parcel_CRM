@@ -1,6 +1,6 @@
 import { endOfMonth, endOfWeek, startOfMonth, startOfWeek } from "date-fns";
 import { prisma } from "@/lib/prisma";
-import { pipelineStatusLabels, pipelineStatusOrder } from "@/lib/labels";
+import { STAGE_STATUSES, pipelineStatusLabels } from "@/lib/labels";
 import type { GoalPeriod, PipelineStatus, Volet } from "@/generated/prisma";
 import { ENTRY_IN_PIPELINE, IN_PIPELINE } from "@/lib/companyFilters";
 
@@ -12,7 +12,8 @@ export const baseMetrics: Record<string, string> = {
 };
 
 export function metricOptions() {
-  const statuses = pipelineStatusOrder.map((s) => ({
+  // Les prospects n'ont plus de statut à choisir (calculé d'après email et numéro) : seules les étapes se comptent en « passages ».
+  const statuses = STAGE_STATUSES.map((s) => ({
     value: `STATUS:${s}`,
     label: `Passages en « ${pipelineStatusLabels[s]} »`,
   }));

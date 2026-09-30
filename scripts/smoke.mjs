@@ -177,7 +177,7 @@ async function main() {
   check(!flat0.includes("démo + Meet"), "Prospecter : légende grise des raccourcis retirée", "Prospecter : légende des raccourcis encore affichée");
   check(flat0.indexOf("Script") !== -1 && flat0.indexOf("Résultat") > flat0.indexOf("Message") - 1, "Prospecter : les résultats viennent après le message", "Prospecter : ordre message / résultats incorrect");
 
-  console.log("Statuts de prospection automatiques (À appeler / En attente)");
+  console.log("Statut d'un prospect calculé d'après ses coordonnées (jamais écrit en base)");
   const owner = await prisma.user.findUniqueOrThrow({ where: { name: "balthazar" } });
   const owner0 = owner;
   const dayAt = (offset) => {
@@ -199,22 +199,27 @@ async function main() {
     return c;
   };
   await prisma.company.deleteMany({ where: { name: { startsWith: "[SMOKE]" } } });
-  const cases = [
-    { name: "[SMOKE] téléphone", status: "TO_CONTACT", phone: "01 02 03 04 05", entries: [], expect: "TO_CALL" },
-    { name: "[SMOKE] sans téléphone", status: "TO_CONTACT", phone: "  ", entries: [], expect: "TO_CONTACT" },
-    { name: "[SMOKE] contacté, relance dans 2 jours", status: "TO_CALL", phone: "01 02 03 04 05", entries: [["CALL", -1, "DONE"], ["EMAIL", 2]], expect: "ON_HOLD" },
-    { name: "[SMOKE] jamais contacté, appel dans 3 jours", status: "TO_CALL", phone: "01 02 03 04 05", entries: [["CALL", 3]], expect: "TO_CALL" },
-    { name: "[SMOKE] relance due aujourd'hui", status: "ON_HOLD", phone: "01 02 03 04 05", entries: [["EMAIL", -2, "DONE"], ["LINKEDIN", 0]], expect: "TO_CALL" },
-    { name: "[SMOKE] relance en retard", status: "TO_CALL", phone: "01 02 03 04 05", entries: [["EMAIL", -3, "DONE"], ["EMAIL", -1]], expect: "TO_CALL" },
-    { name: "[SMOKE] déjà signé", status: "WON", phone: "01 02 03 04 05", entries: [["CALL", -3, "DONE"], ["CALL", 4]], expect: "WON" },
+  const mkStatus = (name, status, relevance, contact, extra = {}) =>
+    prisma.company.create({ data: { name, status, relevance, contacts: { create: [{ name: "Test Smoke", isPrimary: true, ...contact, ...extra }] } } });
+  const derived = [
+    { name: "[SMOKE] tel seul", status: "TO_CONTACT", contact: { phone: "01 02 03 04 05" }, expect: "TO_CALL" },
+    { name: "[SMOKE] mail seul", status: "TO_CALL", contact: { email: "smoke@example.test" }, expect: "TO_CONTACT" },
+    { name: "[SMOKE] mail et tel", status: "ON_HOLD", contact: { email: "smoke@example.test", phone: "01 02 03 04 05" }, expect: "BOTH" },
+    { name: "[SMOKE] linkedin seul", status: "TO_CALL", contact: { linkedin: "https://linkedin.com/in/smoke" }, expect: "NONE" },
+    { name: "[SMOKE] mail arrete", status: "TO_CONTACT", contact: { email: "smoke@example.test", phone: "01 02 03 04 05" }, extra: { stoppedChannels: ["EMAIL"] }, expect: "TO_CALL" },
+    { name: "[SMOKE] demo sans contact", status: "DEMO_SCHEDULED", contact: {}, expect: "DEMO_SCHEDULED" },
+    { name: "[SMOKE] perdue", status: "LOST", contact: { phone: "01 02 03 04 05" }, expect: "LOST" },
+    { name: "[SMOKE] peu", status: "TO_CALL", relevance: "LOW", contact: { phone: "01 02 03 04 05" }, expect: "ARCHIVED" },
   ];
-  for (const t of cases) {
-    const c = await mkCompany(t.name, t.status, t.phone, t.entries);
-    await page(`/companies/${c.id}`, admin);
-    const now = (await prisma.company.findUniqueOrThrow({ where: { id: c.id } })).status;
-    if (now === t.expect) ok(`${t.name} → ${now}`);
-    else fail(`${t.name} : ${now} au lieu de ${t.expect}`);
-  }
+  for (const t of derived) await mkStatus(t.name, t.status, t.relevance ?? null, t.contact, t.extra);
+  const found = await fetch(`${BASE}/api/search?q=${encodeURIComponent("[SMOKE]")}`, { headers: { cookie: admin } }).then((r) => r.json());
+  const keys = Object.fromEntries((found.companies ?? []).map((c) => [c.name, c.status]));
+  for (const t of derived) check(keys[t.name] === t.expect, `${t.name} → ${t.expect}`, `${t.name} : ${keys[t.name]} au lieu de ${t.expect}`);
+  // Aucune écriture : les statuts enregistrés sont restés tels quels après le passage des pages.
+  await page("/companies?q=%5BSMOKE%5D", admin);
+  await page("/", admin);
+  const stored = Object.fromEntries((await prisma.company.findMany({ where: { name: { startsWith: "[SMOKE]" } }, select: { name: true, status: true } })).map((c) => [c.name, c.status]));
+  check(derived.every((t) => stored[t.name] === t.status), "aucun statut de prospect réécrit en base (le statut se calcule à l'affichage)", `statuts réécrits : ${JSON.stringify(stored)}`);
   await prisma.company.deleteMany({ where: { name: { startsWith: "[SMOKE]" } } });
 
   console.log("Gmail (faux serveur : brouillons, réponses, mails envoyés, mails rejetés)");
@@ -554,7 +559,7 @@ async function main() {
   check((await queue(peuOk)).includes("SmokePeu Correcte") && !(await queue(peu)).includes("SmokePeu Faible"), "« Peu » : absente de la file de prospection (la pertinence normale y est)", "« Peu » : présente dans la file de prospection");
   const today = flatHtml((await get("/today?who=all", admin)).html);
   check(today.includes("SmokePeu Correcte") && !today.includes("SmokePeu Faible"), "« Peu » : absente de la page Aujourd'hui", "« Peu » : présente dans Aujourd'hui");
-  const tile = (html) => Number(flatHtml(html).match(/>(\d+)<\/span><span[^>]*>À appeler(?: \(moi\))?</)?.[1] ?? NaN);
+  const tile = (html) => Number(flatHtml(html).match(/>(\d+)<\/span><span[^>]*>À appeler(?: \((?:moi|équipe)\))?</)?.[1] ?? NaN);
   const withMedium = tile((await get("/", admin)).html);
   await prisma.company.update({ where: { id: peuOk.id }, data: { relevance: "LOW" } });
   const withLow = tile((await get("/", admin)).html);
@@ -566,16 +571,17 @@ async function main() {
   check(archivedColumn.includes("SmokePeu Faible") && archivedColumn.includes("hors pipeline"), "pipeline : colonne « Archivée » (lecture seule) avec les entreprises « Peu »", "pipeline : colonne « Archivée » absente");
   await prisma.company.deleteMany({ where: { name: { startsWith: "SmokePeu" } } });
 
-  console.log("Catégorie « Archivée » (pertinence « Peu ») et chiffres À contacter / À appeler = prospects d'avant le call de démo avec un email / un numéro");
-  const poolTile = (html, label) => Number(flatHtml(html).match(new RegExp(`>(\\d+)</span><span[^>]*>${label}(?: \\(moi\\))?<`))?.[1] ?? NaN);
+  console.log("Statut des prospects calculé (à contacter = email, à appeler = numéro, les deux, sans statut) et catégorie « Archivée »");
+  const poolTile = (html, label) => Number(flatHtml(html).match(new RegExp(`>(\\d+)</span><span[^>]*>${label}(?: \\((?:moi|équipe)\\))?<`))?.[1] ?? NaN);
   const poolCounts = async () => {
     const { html } = await get("/", admin);
-    return { contact: poolTile(html, "À contacter"), call: poolTile(html, "À appeler"), archived: poolTile(html, "Archivées"), proposal: poolTile(html, "Proposition") };
+    return { contact: poolTile(html, "À contacter"), call: poolTile(html, "À appeler"), archivedTile: flatHtml(html).includes(">Archivées<") };
   };
   await prisma.company.deleteMany({ where: { name: { startsWith: "SmokePool" } } });
   const poolBefore = await poolCounts();
-  const mkPool = (name, status, relevance, contact) =>
-    prisma.company.create({ data: { name, status, relevance, assignedToId: meUser.id, contacts: { create: [{ name: "Test Pool", isPrimary: true, ...contact }] } } });
+  check(!poolBefore.archivedTile, "frise de Suivi : plus de tuile « Archivées »", "frise : la tuile « Archivées » est encore là");
+  const mkPool = (name, status, relevance, contact, extra = {}) =>
+    prisma.company.create({ data: { name, status, relevance, assignedToId: meUser.id, contacts: { create: [{ name: "Test Pool", isPrimary: true, ...contact, ...extra }] } } });
   await mkPool("SmokePool A mail seul", "TO_CONTACT", null, { email: "a@smoke-pool.test" });
   await mkPool("SmokePool B tel seul en attente", "ON_HOLD", "VERY", { phone: "01 55 55 55 01" });
   await mkPool("SmokePool C demo", "DEMO_SCHEDULED", null, { email: "c@smoke-pool.test", phone: "01 55 55 55 02" });
@@ -584,28 +590,47 @@ async function main() {
   await mkPool("SmokePool F linkedin seul", "TO_CALL", null, { linkedin: "https://linkedin.com/in/smoke-pool" });
   await mkPool("SmokePool G mail et tel", "TO_CALL", "MEDIUM", { email: "g@smoke-pool.test", phone: "01 55 55 55 05" });
   await mkPool("SmokePool H mail vide", "TO_CONTACT", null, { email: "", phone: "01 55 55 55 06" });
+  await mkPool("SmokePool I mail arrete", "TO_CONTACT", null, { email: "i@smoke-pool.test", phone: "01 55 55 55 07" }, { stoppedChannels: ["EMAIL"] });
   const poolAfter = await poolCounts();
-  check(poolAfter.contact - poolBefore.contact === 2, "À contacter (moi) : +2 (mail seul, mail et tel) ; pas la démo, la perdue, l'archivée, ni celle sans email", `À contacter : ${poolBefore.contact} → ${poolAfter.contact}`);
-  check(poolAfter.call - poolBefore.call === 3, "À appeler : +3 (tel seul en attente, mail et tel, tel avec mail vide) ; pas la démo, la perdue, l'archivée, ni celle sans numéro", `À appeler : ${poolBefore.call} → ${poolAfter.call}`);
-  check(poolAfter.archived - poolBefore.archived === 1, "Archivées : +1 (« Peu »), jamais comptée dans À contacter / À appeler", `Archivées : ${poolBefore.archived} → ${poolAfter.archived}`);
-  const poolNames = (html) => [...flatHtml(html).matchAll(/SmokePool ([A-H])/g)].map((m) => m[1]);
+  check(poolAfter.contact - poolBefore.contact === 2, "À contacter (moi) : +2 (mail seul, mail et tel) ; ni la démo, la perdue, l'archivée, l'adresse vide ni le canal arrêté", `À contacter : ${poolBefore.contact} → ${poolAfter.contact}`);
+  check(poolAfter.call - poolBefore.call === 4, "À appeler (équipe) : +4 (tel seul en attente, mail et tel, mail vide, mail arrêté) ; ni la démo, la perdue, l'archivée, ni celle sans numéro", `À appeler : ${poolBefore.call} → ${poolAfter.call}`);
+  const dash = flatHtml((await get("/", admin)).html);
+  check(dash.includes("À contacter (moi)") && dash.includes("À appeler (équipe)"), "frise : « À contacter (moi) » et « À appeler (équipe) »", "frise : libellés du périmètre absents");
+  const poolNames = (html) => [...flatHtml(html).matchAll(/SmokePool ([A-I])/g)].map((m) => m[1]);
   const poolList = async (q) => [...new Set(poolNames((await get(`/companies?q=SmokePool&${q}`, admin)).html))].sort().join("");
-  check((await poolList("pool=contact")) === "AG", "liste « À contacter » (?pool=contact) : A et G", `pool=contact : ${await poolList("pool=contact")}`);
-  check((await poolList("pool=call")) === "BGH", "liste « À appeler » (?pool=call) : B, G et H", `pool=call : ${await poolList("pool=call")}`);
-  check((await poolList("status=ARCHIVED")) === "E", "statut « Archivée » : uniquement l'entreprise « Peu »", `status=ARCHIVED : ${await poolList("status=ARCHIVED")}`);
-  check(!(await poolList("status=TO_CALL")).includes("E") && (await poolList("status=TO_CALL")).includes("G"), "statut « À appeler » : l'archivée n'y est plus", `status=TO_CALL : ${await poolList("status=TO_CALL")}`);
+  check((await poolList("status=TO_CONTACT")) === "AG", "liste « À contacter » : A et G", `status=TO_CONTACT : ${await poolList("status=TO_CONTACT")}`);
+  check((await poolList("status=TO_CALL")) === "BGHI", "liste « À appeler » : B, G, H et I", `status=TO_CALL : ${await poolList("status=TO_CALL")}`);
+  check((await poolList("status=NONE")) === "F", "liste « Sans statut » : F (aucun email ni numéro)", `status=NONE : ${await poolList("status=NONE")}`);
+  check((await poolList("status=ARCHIVED")) === "E", "liste « Archivée » : uniquement l'entreprise « Peu »", `status=ARCHIVED : ${await poolList("status=ARCHIVED")}`);
+  check((await poolList("status=DEMO_SCHEDULED")) === "C", "liste « Call de démo planifié » : C (statut enregistré)", `status=DEMO_SCHEDULED : ${await poolList("status=DEMO_SCHEDULED")}`);
   const poolPanel = flatHtml((await get("/companies?q=SmokePool", admin)).html);
-  check(/Archivée[^<]*<span[^>]*tabular-nums[^>]*>1</.test(poolPanel.replace(/<!-- -->/g, "")), "filtres : pastille « Archivée » avec son effectif", "filtres : pastille « Archivée » absente");
-  const poolRowE = flatHtml((await get("/companies?q=SmokePool+E", admin)).html);
-  check(poolRowE.includes("Statut : archivée") && poolRowE.includes("Archivée"), "liste : statut « Archivée » à la place de « À appeler »", "liste : statut « Archivée » absent");
-  const poolSearchE = await fetch(`${BASE}/api/search?q=${encodeURIComponent("SmokePool E")}`, { headers: { cookie: admin } }).then((r) => r.json());
-  check(poolSearchE.companies?.[0]?.status === "ARCHIVED", "recherche : l'entreprise « Peu » est marquée « Archivée »", `recherche : ${JSON.stringify(poolSearchE.companies?.[0]?.status)}`);
-  const poolCoE = await prisma.company.findFirstOrThrow({ where: { name: { startsWith: "SmokePool E" } } });
-  const poolFiche = flatHtml((await get(`/companies/${poolCoE.id}`, admin)).html);
-  check(poolFiche.includes("Statut : archivée"), "fiche : « Archivée » à la place du choix de statut", "fiche : « Archivée » absent");
-  await prisma.company.update({ where: { id: poolCoE.id }, data: { relevance: "MEDIUM" } });
+  check(/Sans statut[^<]*<span[^>]*tabular-nums[^>]*>1</.test(poolPanel) && /Archivée[^<]*<span[^>]*tabular-nums[^>]*>1</.test(poolPanel) && !poolPanel.includes("En attente"), "filtres : pastilles « Sans statut » et « Archivée » avec leur effectif, plus de « En attente »", "filtres : pastilles de statut incorrectes");
+  const rowOf = async (letter) => {
+    const co = await prisma.company.findFirstOrThrow({ where: { name: { startsWith: `SmokePool ${letter}` } } });
+    return { co, html: flatHtml((await get(`/companies?q=${encodeURIComponent(co.name)}`, admin)).html) };
+  };
+  const rowG = await rowOf("G");
+  check(/bg-red-500 text-white">Contacter<\/span><span[^>]*bg-violet-500 text-white">Appeler</.test(rowG.html), "liste : pastille coupée en deux (rouge « Contacter », violette « Appeler ») pour un prospect avec email et numéro", "liste : pastille coupée en deux absente");
+  const rowF = await rowOf("F");
+  check(rowF.html.includes(">Sans statut<"), "liste : « Sans statut » quand il n'y a ni email ni numéro", "liste : « Sans statut » absent");
+  const rowE = await rowOf("E");
+  check(rowE.html.includes("Statut : archivée") && rowE.html.includes("Archivée"), "liste : « Archivée » à la place du statut", "liste : « Archivée » absent");
+  const rowA = await rowOf("A");
+  check(/bg-red-500[^"]*"[^>]*>À contacter</.test(rowA.html) && !/>Appeler</.test(rowA.html), "liste : prospect avec un email seul = « À contacter » (rouge)", "liste : pastille « À contacter » incorrecte");
+  check(/<select[^>]*aria-label="Statut"[^>]*>[\s\S]*?Prospect \(selon email et numéro\)[\s\S]*?Call de démo planifié[\s\S]*?Perdu/.test(rowA.html) && !/<option[^>]*>(À contacter|À appeler|En attente)</.test(rowA.html), "menu de statut : Prospect, les étapes et Perdu (plus de choix À contacter / À appeler / En attente)", "menu de statut : options incorrectes");
+  const searchOf = async (q) => fetch(`${BASE}/api/search?q=${encodeURIComponent(q)}`, { headers: { cookie: admin } }).then((r) => r.json());
+  check((await searchOf("SmokePool E")).companies?.[0]?.status === "ARCHIVED" && (await searchOf("SmokePool G")).companies?.[0]?.status === "BOTH" && (await searchOf("SmokePool F")).companies?.[0]?.status === "NONE", "recherche : Archivée, les deux, sans statut", "recherche : statuts incorrects");
+  const ficheE = flatHtml((await get(`/companies/${rowE.co.id}`, admin)).html);
+  const ficheG = flatHtml((await get(`/companies/${rowG.co.id}`, admin)).html);
+  check(ficheE.includes("Statut : archivée") && ficheG.includes(">Contacter<") && ficheG.includes(">Appeler<") && ficheG.includes("Suivi de prospection"), "fiche : « Archivée », pastille coupée en deux, bloc « Suivi de prospection » pour un prospect", "fiche : statut incorrect");
+  const kanbanPool = flatHtml((await get("/companies?view=pipeline&q=SmokePool", admin)).html);
+  const gAnchors = kanbanPool.split(`href="/companies/${rowG.co.id}"`).length - 1;
+  check(gAnchors >= 2 && kanbanPool.includes(">Sans statut<") && kanbanPool.includes("hors pipeline"), "pipeline : une entreprise à contacter et à appeler figure dans les deux colonnes, colonnes « Sans statut » et « Archivée »", `pipeline : G dans ${gAnchors} colonne(s)`);
+  const triNone = flatHtml((await get("/tri?status=NONE", admin)).html);
+  check(triNone.includes("SmokePool F") && !triNone.includes("SmokePool A ") && triNone.includes("Sans statut"), "Tri : filtre « Sans statut » (les entreprises sans email ni numéro)", "Tri : filtre « Sans statut » incorrect");
+  await prisma.company.update({ where: { id: rowE.co.id }, data: { relevance: "MEDIUM" } });
   const poolRestored = await poolCounts();
-  check(poolRestored.archived === poolBefore.archived && poolRestored.call - poolAfter.call === 1 && poolRestored.contact - poolAfter.contact === 1, "pertinence « Peu » retirée : le statut d'origine revient (À appeler, À contacter)", `retour : ${JSON.stringify(poolRestored)} après ${JSON.stringify(poolAfter)}`);
+  check(poolRestored.contact - poolAfter.contact === 1 && poolRestored.call - poolAfter.call === 1, "pertinence « Peu » retirée : l'entreprise revient dans À contacter et À appeler", `retour : ${JSON.stringify(poolRestored)} après ${JSON.stringify(poolAfter)}`);
   await prisma.company.deleteMany({ where: { name: { startsWith: "SmokePool" } } });
 
   const kanbanAll = flatHtml((await get("/companies?view=pipeline", admin)).html);

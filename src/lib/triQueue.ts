@@ -22,33 +22,54 @@ function base(mode: TriMode, gap: TriGap) {
 }
 
 const bySector = (n: number) => `AND ($${n}::text IS NULL OR LOWER(c."sector") = LOWER($${n}))`;
-const byStatus = (n: number) => `AND ($${n}::text IS NULL OR c."status"::text = $${n})`;
+
+// Statut affiché (voir labels.ts) : un prospect est à contacter s'il a un email utilisable, à appeler s'il a un numéro utilisable (les deux possible), sinon sans statut.
+const reach = (channel: string, a: string, b: string) =>
+  `EXISTS (SELECT 1 FROM "Contact" k WHERE k."companyId" = c."id" AND NOT ('${channel}' = ANY(k."stoppedChannels")) AND (COALESCE(BTRIM(k."${a}"), '') <> '' OR COALESCE(BTRIM(k."${b}"), '') <> ''))`;
+const HAS_EMAIL = reach("EMAIL", "email", "email2");
+const HAS_PHONE = reach("CALL", "phone", "phone2");
+const PROSPECT = `c."status" IN ('TO_CONTACT', 'TO_CALL', 'ON_HOLD')`;
+const STATUS_SQL: Record<string, string> = {
+  NONE: `${PROSPECT} AND NOT ${HAS_EMAIL} AND NOT ${HAS_PHONE}`,
+  TO_CONTACT: `${PROSPECT} AND ${HAS_EMAIL}`,
+  TO_CALL: `${PROSPECT} AND ${HAS_PHONE}`,
+  DEMO_SCHEDULED: `c."status" = 'DEMO_SCHEDULED'`,
+  PROPOSAL_TO_SEND: `c."status" = 'PROPOSAL_TO_SEND'`,
+  NEGOTIATION_CALL: `c."status" = 'NEGOTIATION_CALL'`,
+  WON: `c."status" = 'WON'`,
+  DEPLOYMENT: `c."status" = 'DEPLOYMENT'`,
+  LOST: `c."status" = 'LOST'`,
+};
+/** Le statut vient d'une liste fixe (jamais collé tel quel dans la requête). */
+const byStatus = (status?: string) => (status && STATUS_SQL[status] ? `AND (${STATUS_SQL[status]})` : "");
 
 export async function triCandidates(f: TriFilters, limit = 200) {
   const where = base(f.mode, f.gap);
   const sector = f.sector ?? null;
-  const status = f.status ?? null;
-  const [rows, sectors, statuses] = await Promise.all([
+  const status = byStatus(f.status);
+  const [rows, sectors, statuses, all] = await Promise.all([
     prisma.$queryRawUnsafe<{ id: string; total: number }[]>(
-      `SELECT c."id", COUNT(*) OVER()::int AS total FROM "Company" c WHERE ${where} ${bySector(1)} ${byStatus(2)}
+      `SELECT c."id", COUNT(*) OVER()::int AS total FROM "Company" c WHERE ${where} ${bySector(1)} ${status}
        ORDER BY CASE c."relevance" WHEN 'EXTREMELY' THEN 0 WHEN 'VERY' THEN 1 WHEN 'MEDIUM' THEN 2 ELSE 3 END,
          (SELECT COUNT(*) FROM "Contact" k WHERE k."companyId" = c."id") ASC, c."score" DESC NULLS LAST, c."name" ASC
        LIMIT ${Math.max(1, Math.floor(limit))}`,
-      sector,
-      status
+      sector
     ),
     // Effectifs affichés à gauche : chaque groupe est compté avec l'autre filtre appliqué (sauf le sien).
     prisma.$queryRawUnsafe<{ sector: string; n: number }[]>(
-      `SELECT c."sector" AS sector, COUNT(*)::int AS n FROM "Company" c WHERE ${where} AND c."sector" IS NOT NULL ${byStatus(1)}
-       GROUP BY c."sector" ORDER BY n DESC, c."sector" ASC LIMIT 80`,
-      status
+      `SELECT c."sector" AS sector, COUNT(*)::int AS n FROM "Company" c WHERE ${where} AND c."sector" IS NOT NULL ${status}
+       GROUP BY c."sector" ORDER BY n DESC, c."sector" ASC LIMIT 80`
     ),
     prisma.$queryRawUnsafe<{ status: string; n: number }[]>(
-      `SELECT c."status"::text AS status, COUNT(*)::int AS n FROM "Company" c WHERE ${where} ${bySector(1)} GROUP BY c."status"`,
+      `SELECT 'NONE' AS status, COUNT(*)::int AS n FROM "Company" c WHERE ${where} ${bySector(1)} AND (${STATUS_SQL.NONE})
+       UNION ALL SELECT 'TO_CONTACT', COUNT(*)::int FROM "Company" c WHERE ${where} ${bySector(1)} AND (${STATUS_SQL.TO_CONTACT})
+       UNION ALL SELECT 'TO_CALL', COUNT(*)::int FROM "Company" c WHERE ${where} ${bySector(1)} AND (${STATUS_SQL.TO_CALL})
+       UNION ALL SELECT c."status"::text, COUNT(*)::int FROM "Company" c WHERE ${where} ${bySector(1)} AND NOT (${PROSPECT}) GROUP BY c."status"`,
       sector
     ),
+    prisma.$queryRawUnsafe<{ n: number }[]>(`SELECT COUNT(*)::int AS n FROM "Company" c WHERE ${where} ${bySector(1)}`, sector),
   ]);
-  return { ids: rows.map((r) => r.id), total: rows[0]?.total ?? 0, sectors, statuses };
+  return { ids: rows.map((r) => r.id), total: rows[0]?.total ?? 0, sectors, statuses, all: all[0]?.n ?? 0 };
 }
 
 /** Nombre de fiches à trier dans chaque mode (pastilles de l'écran). */

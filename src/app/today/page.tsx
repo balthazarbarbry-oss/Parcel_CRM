@@ -2,7 +2,6 @@ import Link from "next/link";
 import { addDays, endOfDay, format, isSameDay, startOfDay, subDays } from "date-fns";
 import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
-import { PROSPECTING_STATUSES, syncProspectingStatuses } from "@/lib/statusSync";
 import { deleteCalendarEntry, generateDailyQueue, markNoResponse, updateCalendarEntryStatus } from "@/app/actions";
 import { googleCalendarUrl } from "@/lib/gcal";
 import { SessionCalendarLink } from "@/components/SessionCalendarLink";
@@ -21,7 +20,7 @@ import { AdminTaskBoard } from "@/components/AdminTaskBoard";
 import { isStorageConfigured } from "@/lib/supabaseStorage";
 import { adminTaskCategoryLabels, adminTaskCategoryOrder } from "@/lib/labels";
 import type { CalendarEntryType, Prisma, Volet } from "@/generated/prisma";
-import { ENTRY_IN_PIPELINE, IN_PIPELINE } from "@/lib/companyFilters";
+import { ENTRY_IN_PIPELINE, queueWhere } from "@/lib/companyFilters";
 
 export const dynamic = "force-dynamic";
 
@@ -154,8 +153,6 @@ export default async function TodayPage({
   const showAllOverdue = retard === "tout";
   const entryInclude = { company: true, contact: true, owner: { select: { displayName: true } } } as const;
 
-  // Mise à jour automatique des statuts (écriture) : inutile, et source de contention, pour un profil qui ne fait que consulter.
-  if (!restricted) await syncProspectingStatuses();
   const [todayEntries, overdueTotal, overdueRecent, recentDone] = await Promise.all([
     prisma.calendarEntry.findMany({
       where: { status: "PLANNED", date: { gte: dayStart, lte: endOfDay(viewDay) }, ...scope },
@@ -181,30 +178,9 @@ export default async function TodayPage({
   const [emailBacklog, linkedinBacklog, callBacklog] = restricted
     ? [0, 0, 0]
     : await Promise.all([
-    user
-      ? prisma.company.count({
-          where: {
-            status: { in: PROSPECTING_STATUSES },
-            assignedToId: user.uid,
-            AND: [IN_PIPELINE],
-            calendarEntries: { none: { type: "EMAIL", status: { not: "CANCELLED" } } },
-            interactions: { none: { type: "EMAIL" } },
-          },
-        })
-      : 0,
-    user
-      ? prisma.company.count({
-          where: {
-            status: { in: PROSPECTING_STATUSES },
-            assignedToId: user.uid,
-            AND: [IN_PIPELINE],
-            calendarEntries: { none: { type: "LINKEDIN", status: { not: "CANCELLED" } } },
-          },
-        })
-      : 0,
-    prisma.company.count({
-      where: { status: "TO_CALL", AND: [IN_PIPELINE], calendarEntries: { none: { type: "CALL", status: { not: "CANCELLED" } } } },
-    }),
+    user ? prisma.company.count({ where: queueWhere("EMAIL", user.uid) }) : 0,
+    user ? prisma.company.count({ where: queueWhere("LINKEDIN", user.uid) }) : 0,
+    prisma.company.count({ where: queueWhere("CALL", user?.uid ?? "") }),
   ]);
   const showOwner = who === "all";
 

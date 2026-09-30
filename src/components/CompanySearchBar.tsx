@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { statusLabel, statusSolid, type StatusOrArchived } from "@/lib/labels";
+import { StatusPill } from "@/components/StatusPill";
+import type { StatusKey } from "@/lib/labels";
 
-type Result = { id: string; name: string; city: string | null; sector: string | null; score: number | null; status: StatusOrArchived };
+type Result = { id: string; name: string; city: string | null; sector: string | null; score: number | null; status: StatusKey };
 
 export function CompanySearchBar({
   defaultValue,
@@ -81,11 +82,7 @@ export function CompanySearchBar({
                       <span className="text-slate-500"> · {[r.sector, r.city].filter(Boolean).join(" · ")}</span>
                     )}
                   </span>
-                  <span
-                    className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${statusSolid(r.status).bg} ${statusSolid(r.status).text}`}
-                  >
-                    {statusLabel(r.status)}
-                  </span>
+                  <StatusPill k={r.status} tiny className="shrink-0" />
                 </Link>
               </li>
             ))}

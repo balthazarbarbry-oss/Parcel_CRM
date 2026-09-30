@@ -2,7 +2,6 @@ import { notFound } from "next/navigation";
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
-import { syncProspectingStatuses } from "@/lib/statusSync";
 import {
   createCalendarEntry,
   createContact,
@@ -51,8 +50,10 @@ import {
   calendarEntryTypeLabels,
   hasTime,
   interactionTypeLabels,
+  isProspectStatus,
   pipelineStatusColors,
   pipelineStatusLabels,
+  reachOf,
 } from "@/lib/labels";
 
 export const dynamic = "force-dynamic";
@@ -67,7 +68,6 @@ export default async function CompanyDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  await syncProspectingStatuses({ companyId: id });
 
   const [company, templates, linkedinTemplates, callTemplates, users, user] = await Promise.all([
     prisma.company.findUnique({
@@ -91,6 +91,7 @@ export default async function CompanyDetailPage({
   ]);
 
   if (!company) notFound();
+  const reach = reachOf(company.contacts);
 
   const [mailAccount, calendarAccount] = await Promise.all([
     user ? getGoogleAccount(user.uid, "MAIL") : null,
@@ -185,7 +186,7 @@ export default async function CompanyDetailPage({
                 users={users.map((u) => ({ id: u.id, displayName: u.displayName }))}
               />
             )}
-            <StatusSelect companyId={company.id} status={company.status} companyName={company.name} archived={company.relevance === "LOW"} />
+            <StatusSelect companyId={company.id} status={company.status} companyName={company.name} archived={company.relevance === "LOW"} contact={reach.contact} call={reach.call} />
             <RelevanceSelect companyId={company.id} relevance={company.relevance} />
             <CmsSelect companyId={company.id} cms={company.cms} />
             <ConfirmButton
@@ -256,7 +257,7 @@ export default async function CompanyDetailPage({
           <a href="#taches" className={`ml-auto underline font-medium ${next ? "" : "text-blue-800"}`}>Planifier une action</a>
         </div>
 
-        {company.status === "TO_CONTACT" && (
+        {isProspectStatus(company.status) && (
           <div className="mt-3 rounded-lg border-2 border-amber-300 bg-amber-50 px-5 py-4 text-sm shadow-sm">
             <p className="font-bold text-base text-amber-900 mb-2.5">
               Suivi de prospection · {totalAttempts === 0 ? "jamais contactée" : `${totalAttempts} tentative(s)`}

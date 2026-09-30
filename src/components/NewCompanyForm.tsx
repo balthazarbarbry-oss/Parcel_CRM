@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRef, useState } from "react";
 import { createCompany } from "@/app/actions";
 import { CompanyFields, emptyCompanyValues, type CompanyFieldKey, type CompanyValues } from "@/components/CompanyFields";
-import { companyCmsLabels, companyCmsOrder, companyRelevanceLabels, companyRelevanceOrder, pipelineStatusLabels, pipelineStatusOrder } from "@/lib/labels";
+import { companyCmsLabels, companyCmsOrder, companyRelevanceLabels, companyRelevanceOrder, STAGE_STATUSES, pipelineStatusLabels } from "@/lib/labels";
 import type { LookupResponse } from "@/app/api/company-lookup/route";
 import type { CompanyCms } from "@/generated/prisma";
 
@@ -295,7 +295,8 @@ export function NewCompanyForm({ users, meId, sectors }: { users: { id: string; 
           <label className={label}>
             <span className={labelText}>Statut initial</span>
             <select name="status" defaultValue="TO_CONTACT" className={input}>
-              {pipelineStatusOrder.map((s) => (
+              <option value="TO_CONTACT">Prospect (à contacter / à appeler selon email et numéro)</option>
+              {STAGE_STATUSES.map((s) => (
                 <option key={s} value={s}>{pipelineStatusLabels[s]}</option>
               ))}
             </select>

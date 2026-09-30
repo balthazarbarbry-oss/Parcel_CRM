@@ -2,14 +2,15 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { statusLabel, statusSolid, type StatusOrArchived } from "@/lib/labels";
+import { StatusPill } from "@/components/StatusPill";
+import type { StatusKey } from "@/lib/labels";
 import type { SearchCompany, SearchContact } from "@/app/api/search/route";
 
 type ActionKey = "open" | "call" | "mail" | "linkedin";
 type Action = { key: ActionKey; label: string; run: () => void };
 type Row =
   | { id: string; kind: "command"; title: string; hint?: string; run: () => void }
-  | { id: string; kind: "company" | "contact"; title: string; sub: string; status?: StatusOrArchived; actions: Action[] };
+  | { id: string; kind: "company" | "contact"; title: string; sub: string; status?: StatusKey; actions: Action[] };
 
 const OPEN_EVENT = "cmdk:open";
 
@@ -189,7 +190,7 @@ export function CommandPalette({ isAdmin }: { isAdmin: boolean }) {
         if (c.phone) actions.push({ key: "call", label: `Appeler ${c.phone}`, run: () => { close(); window.location.assign(`tel:${c.phone!.replace(/\s/g, "")}`); } });
         if (c.email) actions.push({ key: "mail", label: "Mail", run: () => draftMail(c.id) });
         actions.push({ key: "linkedin", label: "LinkedIn", run: () => { close(); window.open(c.linkedin ?? linkedinSearch(c.name), "_blank", "noopener,noreferrer"); } });
-        out.push({ id: `co:${c.id}`, kind: "company", title: c.name, sub: [c.city, c.sector].filter(Boolean).join(" · "), status: c.status as StatusOrArchived, actions });
+        out.push({ id: `co:${c.id}`, kind: "company", title: c.name, sub: [c.city, c.sector].filter(Boolean).join(" · "), status: c.status as StatusKey, actions });
       }
       for (const k of data.contacts) {
         const actions: Action[] = [{ key: "open", label: "Fiche", run: () => go(`/companies/${k.companyId}`) }];
@@ -289,9 +290,7 @@ export function CommandPalette({ isAdmin }: { isAdmin: boolean }) {
                       <p className="font-semibold truncate">{row.title}</p>
                       <p className="text-xs text-slate-500 truncate flex items-center gap-1.5">
                         {row.status && (
-                          <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${statusSolid(row.status).bg} ${statusSolid(row.status).text}`}>
-                            {statusLabel(row.status)}
-                          </span>
+                          <StatusPill k={row.status} tiny className="shrink-0" />
                         )}
                         <span className="truncate">{row.sub}</span>
                       </p>

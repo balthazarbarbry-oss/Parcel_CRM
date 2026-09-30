@@ -2,7 +2,6 @@ import Link from "next/link";
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
-import { syncProspectingStatuses } from "@/lib/statusSync";
 import { goalsWithProgress } from "@/lib/goals";
 import { GoalBars } from "@/components/GoalBars";
 import { NowPanel } from "@/components/NowPanel";
@@ -21,7 +20,7 @@ import {
 } from "@/lib/labels";
 import type { PipelineStatus, Volet, TaskPriority } from "@/generated/prisma";
 import type { GoalRow } from "@/components/GoalBars";
-import { ARCHIVED_WHERE, ENTRY_IN_PIPELINE, IN_PIPELINE, POOLS } from "@/lib/companyFilters";
+import { ENTRY_IN_PIPELINE, IN_PIPELINE, POOLS } from "@/lib/companyFilters";
 
 export const dynamic = "force-dynamic";
 
@@ -37,11 +36,11 @@ const circleColors: Partial<Record<PipelineStatus, string>> = {
   WON: "bg-emerald-100 border-emerald-300 text-emerald-700",
 };
 
-const leftTiles: { status: PipelineStatus | "ARCHIVED"; label: string; className: string; title?: string }[] = [
-  { status: "TO_CONTACT", label: "À contacter", className: "bg-red-500 text-white hover:bg-red-600", title: "Prospects d'avant le call de démo qui ont au moins un email" },
-  { status: "TO_CALL", label: "À appeler", className: "bg-violet-500 text-white hover:bg-violet-600", title: "Prospects d'avant le call de démo qui ont au moins un numéro de téléphone" },
+/** « À contacter » = mes prospects avec un email (les mails se répartissent par responsable) ; « À appeler » = ceux de toute l'équipe avec un numéro (une seule file d'appels). */
+const leftTiles: { status: PipelineStatus; label: string; className: string; title?: string }[] = [
+  { status: "TO_CONTACT", label: "À contacter (moi)", className: "bg-red-500 text-white hover:bg-red-600", title: "Mes prospects d'avant le call de démo qui ont au moins un email" },
+  { status: "TO_CALL", label: "À appeler (équipe)", className: "bg-violet-500 text-white hover:bg-violet-600", title: "Prospects de l'équipe d'avant le call de démo qui ont au moins un numéro de téléphone" },
   { status: "PROPOSAL_TO_SEND", label: "Proposition", className: "bg-sky-400 text-white hover:bg-sky-500" },
-  { status: "ARCHIVED", label: "Archivées", className: "bg-slate-400 text-white hover:bg-slate-500", title: "Pertinence « Peu » : hors pipeline, non comptées ailleurs" },
 ];
 
 /** Nom de la tâche : lien vers l'entreprise, ou simple titre pour une tâche sans entreprise (ex. Management). */
@@ -136,14 +135,12 @@ export default async function Home() {
     return <RestrictedDashboard userId={user.uid} now={now} />;
   }
 
-  await syncProspectingStatuses();
-  const [statusGroups, toContactMine, toCallAll, archivedCount, upcomingEntries, weekly, freeObjectives] = await Promise.all([
-    // Les entreprises de pertinence « Peu » sont hors pipeline : elles ne comptent pas dans les chiffres (elles ont leur catégorie « Archivées »).
+  const [statusGroups, toContactMine, toCallAll, upcomingEntries, weekly, freeObjectives] = await Promise.all([
+    // Les entreprises de pertinence « Peu » (archivées) sont hors pipeline : elles ne comptent pas dans les chiffres.
     prisma.company.groupBy({ by: ["status"], _count: true, where: IN_PIPELINE }),
     // « À contacter » / « À appeler » : les prospects d'avant le call de démo qui ont au moins un email / un numéro (« À contacter » = les miens).
-    user ? prisma.company.count({ where: { AND: [POOLS.contact, { assignedToId: user.uid }] } }) : Promise.resolve(0),
-    prisma.company.count({ where: POOLS.call }),
-    prisma.company.count({ where: ARCHIVED_WHERE }),
+    user ? prisma.company.count({ where: { AND: [POOLS.TO_CONTACT, { assignedToId: user.uid }] } }) : Promise.resolve(0),
+    prisma.company.count({ where: POOLS.TO_CALL }),
     prisma.calendarEntry.findMany({
       where: { status: "PLANNED", date: { gte: startOfToday() }, AND: [ENTRY_IN_PIPELINE] },
       orderBy: { date: "asc" },
@@ -155,16 +152,9 @@ export default async function Home() {
   ]);
 
   const byStatus = Object.fromEntries(statusGroups.map((g) => [g.status, g._count])) as Partial<Record<PipelineStatus, number>>;
-  const displayCount = (s: PipelineStatus | "ARCHIVED") =>
-    s === "ARCHIVED" ? archivedCount : s === "TO_CONTACT" ? toContactMine : s === "TO_CALL" ? toCallAll : (byStatus[s] ?? 0);
-  const hrefFor = (s: PipelineStatus | "ARCHIVED") =>
-    s === "ARCHIVED"
-      ? "/companies?status=ARCHIVED"
-      : s === "TO_CONTACT"
-        ? `/companies?pool=contact${user ? `&assignedTo=${user.uid}` : ""}`
-        : s === "TO_CALL"
-          ? "/companies?pool=call"
-          : `/companies?status=${s}`;
+  const displayCount = (s: PipelineStatus) => (s === "TO_CONTACT" ? toContactMine : s === "TO_CALL" ? toCallAll : (byStatus[s] ?? 0));
+  const hrefFor = (s: PipelineStatus) =>
+    s === "TO_CONTACT" ? `/companies?status=TO_CONTACT${user ? `&assignedTo=${user.uid}` : ""}` : `/companies?status=${s}`;
 
   return (
     <div className="flex flex-col gap-8">
@@ -183,11 +173,11 @@ export default async function Home() {
       <section className="rounded-lg border border-black/10 bg-white p-5">
         <h2 className="font-medium">Parcours de prospection</h2>
         <p className="mb-4 mt-1 text-xs text-slate-500">
-          Tout prospect d&apos;avant le call de démo est <strong>à contacter</strong> (au moins un email) et <strong>à appeler</strong> (au moins un numéro) : il compte dans chaque
-          chiffre dont il remplit la condition. Les entreprises de pertinence « Peu » sont <strong>archivées</strong> : hors pipeline, elles ne comptent nulle part ailleurs.
+          Un prospect d&apos;avant le call de démo est <strong>à contacter</strong> dès qu&apos;il a un email et <strong>à appeler</strong> dès qu&apos;il a un numéro : il peut être
+          les deux. Sans email ni numéro, il n&apos;a pas encore de statut. Les entreprises de pertinence « Peu » sont hors pipeline.
         </p>
         <div className="flex flex-col gap-6">
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="grid grid-cols-3 gap-3">
             {leftTiles.map((t) => (
               <Tile
                 key={t.status}
@@ -195,7 +185,7 @@ export default async function Home() {
                 count={displayCount(t.status)}
                 className={t.className}
                 title={t.title}
-                label={t.status === "TO_CONTACT" ? `${t.label} (moi)` : t.label}
+                label={t.label}
               />
             ))}
           </div>
@@ -218,7 +208,7 @@ export default async function Home() {
                       {displayCount(status)}
                     </span>
                     <span className="text-sm text-center font-medium text-slate-700 max-w-[120px] leading-tight">
-                      {status === "TO_CONTACT" ? `${pipelineStatusLabels[status]} (moi)` : pipelineStatusLabels[status]}
+                      {leftTiles.find((t) => t.status === status)?.label ?? pipelineStatusLabels[status]}
                     </span>
                   </Link>
                 </li>

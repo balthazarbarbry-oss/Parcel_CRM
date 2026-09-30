@@ -3,15 +3,25 @@
 import { useState, useTransition } from "react";
 import { updateCompanyStatus } from "@/app/actions";
 import { StatusChangeDialog, needsStatusDialog } from "@/components/StatusChangeDialog";
-import { ARCHIVED_HINT, ARCHIVED_LABEL, archivedSolid, pipelineStatusLabels, pipelineStatusOrder, pipelineStatusSolid } from "@/lib/labels";
+import { StatusPill } from "@/components/StatusPill";
+import { ARCHIVED, ARCHIVED_HINT, STAGE_STATUSES, isProspectStatus, pipelineStatusLabels, statusKey } from "@/lib/labels";
 import type { PipelineStatus } from "@/generated/prisma";
 
+/** Valeur du menu pour « prospect » (statut enregistré : À contacter). */
+const PROSPECT = "TO_CONTACT";
+
+/**
+ * Statut d'une entreprise : la pastille (calculée pour un prospect : à contacter, à appeler ou les deux, sinon sans statut) ouvre un menu
+ * pour la faire passer à une étape (Call de démo planifié…), à « Perdu », ou la remettre en « Prospect ».
+ */
 export function StatusSelect({
   companyId,
   status,
   companyName = "Cette entreprise",
   compact = false,
   archived = false,
+  contact = false,
+  call = false,
 }: {
   companyId: string;
   status: PipelineStatus;
@@ -20,48 +30,54 @@ export function StatusSelect({
   compact?: boolean;
   /** Entreprise de pertinence « Peu » : catégorie « Archivée », le statut ne se change plus tant qu'elle est hors pipeline. */
   archived?: boolean;
+  /** Le prospect a au moins un email / un numéro utilisable (sert à calculer sa pastille). */
+  contact?: boolean;
+  call?: boolean;
 }) {
   const [isPending, startTransition] = useTransition();
   // Passer en « Call de démo planifié » ou « Proposition à envoyer » ouvre un pop-up avant de changer le statut.
   const [dialog, setDialog] = useState<PipelineStatus | null>(null);
-  const colors = pipelineStatusSolid[status];
 
   if (archived) {
     return (
-      <span
-        title={ARCHIVED_HINT}
-        aria-label="Statut : archivée"
-        className={`inline-block rounded-full ${compact ? "px-3 py-1.5 text-xs font-bold shadow-sm" : "px-4 py-1.5 text-sm font-semibold"} cursor-help ${archivedSolid.bg} ${archivedSolid.text}`}
-      >
-        {ARCHIVED_LABEL}
+      <span title={ARCHIVED_HINT} aria-label="Statut : archivée" className="cursor-help">
+        <StatusPill k={ARCHIVED} compact={compact} />
       </span>
     );
   }
 
+  const key = statusKey({ status, relevance: null }, { contact, call });
+  const value = isProspectStatus(status) ? PROSPECT : status;
+
   return (
     <>
-      <select
-        value={status}
-        disabled={isPending}
-        onChange={(e) => {
-          const next = e.target.value as PipelineStatus;
-          if (needsStatusDialog(next)) {
-            setDialog(next);
-            return;
-          }
-          startTransition(() => {
-            updateCompanyStatus(companyId, next);
-          });
-        }}
-        aria-label="Statut"
-        className={`rounded-full ${compact ? "px-3 py-1.5 text-xs font-bold shadow-sm" : "px-4 py-1.5 text-sm font-semibold"} border-none disabled:opacity-60 cursor-pointer ${colors.bg} ${colors.text}`}
-      >
-        {pipelineStatusOrder.map((s) => (
-          <option key={s} value={s} className="bg-white text-slate-900">
-            {pipelineStatusLabels[s]}
-          </option>
-        ))}
-      </select>
+      <span className={`relative inline-flex rounded-full focus-within:ring-2 focus-within:ring-blue-500 ${isPending ? "opacity-60" : ""}`}>
+        <StatusPill k={key} compact={compact} />
+        <select
+          value={value}
+          disabled={isPending}
+          onChange={(e) => {
+            const next = e.target.value as PipelineStatus;
+            if (needsStatusDialog(next)) {
+              setDialog(next);
+              return;
+            }
+            startTransition(() => {
+              updateCompanyStatus(companyId, next);
+            });
+          }}
+          aria-label="Statut"
+          title="Changer le statut"
+          className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+        >
+          <option value={PROSPECT}>Prospect (selon email et numéro)</option>
+          {STAGE_STATUSES.map((s) => (
+            <option key={s} value={s}>
+              {pipelineStatusLabels[s]}
+            </option>
+          ))}
+        </select>
+      </span>
       {dialog && <StatusChangeDialog companyId={companyId} companyName={companyName} status={dialog} onClose={() => setDialog(null)} />}
     </>
   );

@@ -26,16 +26,52 @@ export const pipelineStatusLabels: Record<PipelineStatus, string> = {
 };
 
 /**
+ * Statut d'un prospect (avant le call de démo) : il ne se choisit plus, il se déduit des coordonnées de ses contacts.
+ * - au moins un email → « À contacter » ; au moins un numéro → « À appeler » ; les deux → les deux (pastille coupée en deux) ;
+ * - ni email ni numéro → « Sans statut ».
+ * En base, tous les prospects gardent un statut « prospect » (À contacter / À appeler / En attente, sans distinction) ;
+ * seules les étapes à partir du call de démo, « Perdu » et la catégorie « Archivée » sont de vrais statuts.
+ */
+export const PRE_DEMO_STATUSES: PipelineStatus[] = ["TO_CONTACT", "TO_CALL", "ON_HOLD"];
+export const isProspectStatus = (status: PipelineStatus) => PRE_DEMO_STATUSES.includes(status);
+
+/** Étapes à partir du call de démo, et « Perdu » : les statuts qui se choisissent. */
+export type StageStatus = Exclude<PipelineStatus, "TO_CONTACT" | "TO_CALL" | "ON_HOLD">;
+export const STAGE_STATUSES: StageStatus[] = ["DEMO_SCHEDULED", "PROPOSAL_TO_SEND", "NEGOTIATION_CALL", "WON", "DEPLOYMENT", "LOST"];
+
+/**
  * Catégorie « Archivée » : les entreprises de pertinence « Peu » (hors pipeline). Ce n'est pas un statut enregistré : le statut d'origine
  * est conservé, et l'entreprise y revient dès que sa pertinence change.
  */
 export const ARCHIVED = "ARCHIVED" as const;
-export type StatusOrArchived = PipelineStatus | typeof ARCHIVED;
 export const ARCHIVED_LABEL = "Archivée";
 export const ARCHIVED_HINT = "Pertinence « Peu » : hors pipeline (ni prospection, ni suivi, ni chiffres). Change la pertinence pour la remettre en jeu.";
 
-/** Ce qu'on affiche comme statut : « Archivée » pour une entreprise de pertinence « Peu », sinon son statut. */
-export const displayStatus = (c: { status: PipelineStatus; relevance: CompanyRelevance | null }): StatusOrArchived => (c.relevance === "LOW" ? ARCHIVED : c.status);
+/** Ce qu'on affiche comme statut : « BOTH » = prospect à contacter ET à appeler, « NONE » = prospect sans email ni numéro. */
+export type StatusKey = "NONE" | "TO_CONTACT" | "TO_CALL" | "BOTH" | typeof ARCHIVED | StageStatus;
+/** Valeurs du filtre de statut (une entreprise à contacter et à appeler répond aux deux). */
+export type FilterStatus = Exclude<StatusKey, "BOTH">;
+export const FILTER_STATUS_ORDER: FilterStatus[] = ["NONE", "TO_CONTACT", "TO_CALL", ...STAGE_STATUSES, ARCHIVED];
+export const isFilterStatus = (v: unknown): v is FilterStatus => (FILTER_STATUS_ORDER as unknown[]).includes(v);
+
+type Reachable = { email?: string | null; email2?: string | null; phone?: string | null; phone2?: string | null; stoppedChannels?: string[] };
+/** Un email / un numéro compte tant que le canal n'est pas arrêté pour ce contact (« pas intéressé », non décideur…). */
+export function reachOf(contacts: Reachable[]) {
+  const usable = (c: Reachable, channel: string, a?: string | null, b?: string | null) => !c.stoppedChannels?.includes(channel) && !!(a?.trim() || b?.trim());
+  return {
+    contact: contacts.some((c) => usable(c, "EMAIL", c.email, c.email2)),
+    call: contacts.some((c) => usable(c, "CALL", c.phone, c.phone2)),
+  };
+}
+
+export function statusKey(c: { status: PipelineStatus; relevance: CompanyRelevance | null }, reach: { contact: boolean; call: boolean }): StatusKey {
+  if (c.relevance === "LOW") return ARCHIVED;
+  if (!isProspectStatus(c.status)) return c.status as StageStatus;
+  return reach.contact && reach.call ? "BOTH" : reach.contact ? "TO_CONTACT" : reach.call ? "TO_CALL" : "NONE";
+}
+
+/** Nom d'un statut enregistré dans un message (« statut « Prospect » ») : les trois statuts de prospect n'en font qu'un. */
+export const statusName = (status: PipelineStatus) => (isProspectStatus(status) ? "Prospect" : pipelineStatusLabels[status]);
 
 export const pipelineStatusOrder: PipelineStatus[] = [
   "TO_CONTACT",
@@ -89,9 +125,17 @@ export const pipelineStatusChip: Record<PipelineStatus, string> = {
 
 export const archivedSolid = { bg: "bg-slate-200 ring-1 ring-slate-400", text: "text-slate-700" };
 export const archivedChip = "bg-slate-50 text-slate-600 border-slate-300 border-dashed hover:bg-slate-100";
+export const noStatusSolid = { bg: "bg-white ring-1 ring-slate-300", text: "text-slate-500" };
+export const noStatusChip = "bg-white text-slate-500 border-slate-300 hover:bg-slate-50";
 
-export const statusLabel = (s: StatusOrArchived) => (s === ARCHIVED ? ARCHIVED_LABEL : pipelineStatusLabels[s]);
-export const statusSolid = (s: StatusOrArchived) => (s === ARCHIVED ? archivedSolid : pipelineStatusSolid[s]);
+/** Libellé d'un statut affiché (« À contacter et à appeler » pour une entreprise qui a un email et un numéro). */
+export const statusLabel = (k: StatusKey) =>
+  k === ARCHIVED ? ARCHIVED_LABEL : k === "NONE" ? "Sans statut" : k === "BOTH" ? "À contacter et à appeler" : pipelineStatusLabels[k];
+export const statusSolid = (k: StatusKey) =>
+  k === ARCHIVED ? archivedSolid : k === "NONE" ? noStatusSolid : k === "BOTH" ? pipelineStatusSolid.TO_CONTACT : pipelineStatusSolid[k];
+/** Libellé d'une pastille de filtre. */
+export const filterStatusLabel = (k: FilterStatus) => statusLabel(k);
+export const filterStatusChip = (k: FilterStatus) => (k === ARCHIVED ? archivedChip : k === "NONE" ? noStatusChip : pipelineStatusChip[k]);
 
 /** Un filtre activé est toujours en vert foncé, pour voir d'un coup d'œil ce qui restreint la liste. */
 export const FILTER_ACTIVE = "bg-emerald-800 text-white border-emerald-800 hover:bg-emerald-900";

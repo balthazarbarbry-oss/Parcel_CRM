@@ -7,7 +7,8 @@ import { CompetitorDialog } from "@/components/CompetitorDialog";
 import { CompanyFacts, type CompanyFactsData } from "@/components/ProspectInfo";
 import { TRI_TARGET, type TriMode } from "@/lib/triQueueShared";
 import { cleanHref, formatPhone, shortUrl } from "@/lib/format";
-import { companyRelevanceColors, companyRelevanceLabels, pipelineStatusLabels, pipelineStatusSolid } from "@/lib/labels";
+import { StatusPill } from "@/components/StatusPill";
+import { companyRelevanceColors, companyRelevanceLabels, reachOf, statusKey } from "@/lib/labels";
 import type { CompanyRelevance, PipelineStatus } from "@/generated/prisma";
 
 export type TriItem = {
@@ -268,7 +269,11 @@ export function TriSession({ mode, items, total, competitorOptions }: { mode: Tr
 
   const phones = current.contacts.reduce((n, c) => n + c.phones.length, 0);
   const emails = current.contacts.reduce((n, c) => n + c.emails.length, 0);
-  const solid = pipelineStatusSolid[current.status];
+  // Statut affiché : calculé d'après les coordonnées (il change dès qu'on ajoute un email ou un numéro).
+  const statusOf = statusKey(
+    { status: current.status, relevance: current.relevance },
+    reachOf(current.contacts.map((c) => ({ email: c.emails[0], email2: c.emails[1], phone: c.phones[0], phone2: c.phones[1], stoppedChannels: c.stopped })))
+  );
   const dragging = drag.active && (drag.x !== 0 || drag.y !== 0);
 
   const overlay: Record<Dir, { text: string; className: string }> =
@@ -320,7 +325,7 @@ export function TriSession({ mode, items, total, competitorOptions }: { mode: Tr
           >
             <div className="flex flex-col gap-2 border-b border-black/5 px-6 pb-4 pt-6">
               <div className="flex flex-wrap items-center gap-2">
-                <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${solid.bg} ${solid.text}`}>{pipelineStatusLabels[current.status]}</span>
+                <StatusPill k={statusOf} compact />
                 {current.relevance && (
                   <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${companyRelevanceColors[current.relevance].bg} ${companyRelevanceColors[current.relevance].text}`}>
                     {companyRelevanceLabels[current.relevance]}
