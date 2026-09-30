@@ -3,8 +3,10 @@
 import Link from "next/link";
 import { useEffect, useState, useTransition, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { addDays, format, nextMonday } from "date-fns";
+import { format } from "date-fns";
 import { fr } from "date-fns/locale";
+import { DateField, DatePresetChips } from "@/components/DateFields";
+import { localDay } from "@/lib/dates";
 import { recordCompanyOutcome, recordStageOutcome, undoProspectAction } from "@/app/actions";
 import { OUTCOMES, type Channel, type OutcomeDef, type UndoToken } from "@/lib/outcomes";
 import { stageOutcomesFor } from "@/lib/stagePlaybook";
@@ -90,7 +92,6 @@ export function OutcomeGrid({
 /** Pop-up « Reprogrammer l'appel » : raccourcis de date et d'heure, date exacte, note. */
 function CallbackDialog({
   def,
-  now,
   note,
   onNoteChange,
   onSubmit,
@@ -98,15 +99,16 @@ function CallbackDialog({
   formRef,
 }: {
   def: OutcomeDef;
-  now: number;
   note: string;
   onNoteChange: (v: string) => void;
   onSubmit: (form: FormData) => void;
   onCancel: () => void;
   formRef?: RefObject<HTMLFormElement | null>;
 }) {
-  const [date, setDate] = useState(() => format(addDays(new Date(now), 1), "yyyy-MM-dd"));
+  // Les dates sont celles d'aujourd'hui au moment où le pop-up s'ouvre (pas celles du chargement de la page).
+  const [date, setDate] = useState(() => localDay(1));
   const [time, setTime] = useState("10:00");
+  const [preset, setPreset] = useState<string | null>("tomorrow");
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onCancel();
     window.addEventListener("keydown", onKey);
@@ -115,14 +117,6 @@ function CallbackDialog({
 
   const isCall = def.key === "CALLBACK";
   const title = isCall ? "Reprogrammer l'appel" : def.key === "LATER" ? "Quand recontacter ?" : "Pour quelle date ?";
-  const day = (d: Date) => format(d, "yyyy-MM-dd");
-  const base = new Date(now);
-  const dayPresets: [string, string][] = [
-    ["Demain", day(addDays(base, 1))],
-    ["Dans 2 jours", day(addDays(base, 2))],
-    ["Lundi", day(nextMonday(base))],
-    ["Dans 1 semaine", day(addDays(base, 7))],
-  ];
   const timePresets = ["09:00", "10:00", "11:00", "14:00", "16:00"];
   const chosen = new Date(`${date}T${time || "10:00"}`);
   const valid = !Number.isNaN(chosen.getTime());
@@ -147,17 +141,28 @@ function CallbackDialog({
           <p className="text-sm text-slate-600">{isCall ? "L'appel sera dans ta file du jour choisi, et dans ton calendrier." : "La tâche sera dans ta file du jour choisi, et dans ton calendrier."}</p>
         </div>
         <div className="flex flex-col gap-4 px-6 py-5">
-          <div className="flex flex-wrap gap-1.5">
-            {dayPresets.map(([label, value]) => (
-              <button key={label} type="button" onClick={() => setDate(value)} className={chip(date === value)}>
-                {label}
-              </button>
-            ))}
-          </div>
+          <DatePresetChips
+            active={preset}
+            onPick={(day, key) => {
+              setDate(day);
+              setPreset(key);
+            }}
+          />
           <div className="grid grid-cols-2 gap-3">
             <label className="flex flex-col gap-1 text-sm">
               <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Jour</span>
-              <input type="date" name="date" required autoFocus value={date} onChange={(e) => setDate(e.target.value)} className={field} />
+              <input
+                type="date"
+                name="date"
+                required
+                autoFocus
+                value={date}
+                onChange={(e) => {
+                  setDate(e.target.value);
+                  setPreset(null);
+                }}
+                className={field}
+              />
             </label>
             <label className="flex flex-col gap-1 text-sm">
               <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Heure</span>
@@ -195,7 +200,6 @@ function CallbackDialog({
 /** Formulaire complémentaire d'un résultat : date de démo (+ invitation Meet), date de rappel ou raison du refus. */
 export function OutcomeForm({
   def,
-  now,
   email,
   googleReady,
   note,
@@ -207,7 +211,6 @@ export function OutcomeForm({
   withKeys = true,
 }: {
   def: OutcomeDef;
-  now: number;
   email: string | null;
   googleReady: boolean;
   note: string;
@@ -218,12 +221,11 @@ export function OutcomeForm({
   formRef?: RefObject<HTMLFormElement | null>;
   withKeys?: boolean;
 }) {
-  const defaultDate = format(new Date(now + 2 * 86400000), "yyyy-MM-dd");
   const [agenda, setAgenda] = useState(true);
   const [invite, setInvite] = useState(true);
   // Reprogrammer un appel (ou un rappel d'étape) se fait dans un pop-up : la date choisie place l'action dans la file de ce jour-là.
   if (def.input === "callback") {
-    return <CallbackDialog def={def} now={now} note={note} onNoteChange={onNoteChange} onSubmit={onSubmit} onCancel={onCancel} formRef={formRef} />;
+    return <CallbackDialog def={def} note={note} onNoteChange={onNoteChange} onSubmit={onSubmit} onCancel={onCancel} formRef={formRef} />;
   }
   return (
     <form
@@ -239,7 +241,7 @@ export function OutcomeForm({
       </p>
       {def.input === "demo" && (
         <div className="flex items-center gap-2 flex-wrap">
-          <input type="date" name="date" required autoFocus defaultValue={defaultDate} className={field} />
+          <DateField name="date" required autoFocus offsetDays={2} className={field} />
           <input type="time" name="time" required defaultValue="10:00" className={field} />
           <select name="minutes" defaultValue="30" className={field} aria-label="Durée">
             <option value="30">30 min</option>
@@ -309,11 +311,14 @@ export function OutcomePicker({
   email,
   googleReady,
   status,
+  contactId,
 }: {
   companyId: string;
   channel: Channel;
   email: string | null;
   googleReady: boolean;
+  /** Contact ciblé (choisi dans la fiche) : le résultat, les relances et l'historique le concernent lui. */
+  contactId?: string | null;
   /** Étape de la pipeline : après la prospection, les résultats proposés (et leurs effets) sont ceux de l'étape. */
   status?: PipelineStatus;
 }) {
@@ -322,13 +327,13 @@ export function OutcomePicker({
   const record = stageDefs.length ? recordStageOutcome : recordCompanyOutcome;
   const [active, setActive] = useState<OutcomeDef | null>(null);
   const [note, setNote] = useState("");
-  const [now] = useState(() => Date.now());
   const [result, setResult] = useState<{ ok: boolean; text: string; undo?: UndoToken; meetLink?: string | null } | null>(null);
   const [pending, startTransition] = useTransition();
 
   function submit(def: OutcomeDef, form?: FormData) {
     const fd = form ?? new FormData();
     fd.set("note", note);
+    if (contactId) fd.set("contactId", contactId);
     setActive(null);
     setResult(null);
     startTransition(async () => {
@@ -369,7 +374,6 @@ export function OutcomePicker({
       {active && (
         <OutcomeForm
           def={active}
-          now={now}
           email={email}
           googleReady={googleReady}
           note={note}

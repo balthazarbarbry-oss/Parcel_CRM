@@ -6,7 +6,7 @@
 export const COMPETITOR_PREFIX = "concurrent:";
 
 /** Concurrents proposés par défaut ; on en ajoute d'autres depuis le pop-up. */
-export const DEFAULT_COMPETITORS = ["Ask Dialog", "iAdvize", "Tidio", "Gorgias", "Zendesk", "Intercom", "Crisp", "Shopify Inbox", "Autre concurrent"];
+export const DEFAULT_COMPETITORS = ["Ask Dialog", "iAdvize", "Zip Chat", "Doofinder", "Tidio", "Gorgias", "Zendesk", "Intercom", "Crisp", "Shopify Inbox", "Autre concurrent"];
 
 export const isCompetitorTag = (tag: string) => tag.startsWith(COMPETITOR_PREFIX);
 export const competitorTag = (name: string) => `${COMPETITOR_PREFIX}${name.trim()}`;

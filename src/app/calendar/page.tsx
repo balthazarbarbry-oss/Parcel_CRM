@@ -146,8 +146,6 @@ export default async function CalendarPage({
           <AddActionForm
             users={users.map((u) => ({ id: u.id, displayName: u.displayName }))}
             defaultOwnerId={user?.uid}
-            today={format(new Date(), "yyyy-MM-dd")}
-            nowTime={format(new Date(), "HH:mm")}
             typeOptions={typeOptions}
           />
         </section>

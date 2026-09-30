@@ -101,17 +101,25 @@ function CopyRow({ value, children, big }: { value: string; children: ReactNode;
 }
 
 /** La personne à contacter sur ce canal : identité lisible, coordonnées en grand avec copie en un clic, ajout rapide de ce qui manque. */
+const missingFor = (channel: Channel, c: ProspectContact) =>
+  channel === "LINKEDIN" ? (c.linkedin ? "" : " — pas de profil") : channel === "CALL" ? (c.phones.length ? "" : " — pas de numéro") : c.emails.length ? "" : " — pas d'email";
+
 export function ContactCard({
   channel,
   contact,
   companyName,
   companyLinkedin,
+  options,
+  onChoose,
   children,
 }: {
   channel: Channel;
   contact: ProspectContact | null;
   companyName: string;
   companyLinkedin: string | null;
+  /** Tous les contacts de l'entreprise : avec `onChoose`, on choisit à qui s'adresse l'action (message, invitation, appel, mail). */
+  options?: ProspectContact[];
+  onChoose?: (contactId: string) => void;
   children?: ReactNode;
 }) {
   const theme = THEME[channel];
@@ -122,6 +130,28 @@ export function ContactCard({
     <section className="overflow-hidden rounded-xl border border-black/10 bg-white">
       <h3 className={`border-b px-4 py-2 text-[11px] font-bold uppercase tracking-wide ${theme.bar}`}>{theme.title}</h3>
       <div className="flex flex-col gap-3 p-4">
+        {options && options.length > 1 && onChoose && (
+          <label className="flex flex-col gap-1 text-xs">
+            <span className="font-bold uppercase tracking-wide text-slate-500">
+              {channel === "LINKEDIN" ? "Envoyer à (message ou invitation)" : channel === "CALL" ? "Appeler" : "Écrire à"}
+            </span>
+            <select
+              value={contact?.id ?? ""}
+              onChange={(e) => onChoose(e.target.value)}
+              aria-label="Contact ciblé"
+              className="rounded-lg border-2 border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-900"
+            >
+              {options.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {displayName(o)}
+                  {o.role ? ` · ${o.role}` : ""}
+                  {o.isDecisionMaker ? " (décideur)" : ""}
+                  {missingFor(channel, o)}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         {contact ? (
           <div className="flex items-center gap-3">
             <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-sm font-bold text-white ${theme.avatar}`}>
@@ -232,7 +262,7 @@ export function ContactCard({
 }
 
 /** Les autres personnes de l'entreprise, avec la coordonnée utile sur ce canal (un numéro quand on appelle, un email quand on écrit…). */
-export function OtherContacts({ channel, contacts }: { channel: Channel; contacts: ProspectContact[] }) {
+export function OtherContacts({ channel, contacts, onPick }: { channel: Channel; contacts: ProspectContact[]; onPick?: (contactId: string) => void }) {
   if (contacts.length === 0) return null;
   return (
     <section className="rounded-xl border border-black/10 bg-white">
@@ -249,6 +279,11 @@ export function OtherContacts({ channel, contacts }: { channel: Channel; contact
                 </span>
                 {c.role && <span className="block truncate text-xs text-slate-500">{c.role}</span>}
               </span>
+              {onPick && (
+                <button type="button" onClick={() => onPick(c.id)} className="shrink-0 rounded-md border border-black/15 bg-white px-2 py-0.5 text-xs font-medium hover:bg-slate-100">
+                  Cibler
+                </button>
+              )}
               {value ? (
                 <span className="flex shrink-0 items-center gap-2">
                   {channel === "LINKEDIN" ? (
@@ -286,6 +321,8 @@ export type CompanyFactsData = {
   companyAvgPrice?: number | null;
   companyMonthlyVisits?: number | null;
   companyCms?: string | null;
+  /** Concurrents déjà en place chez l'entreprise (Ask Dialog, iAdvize…). */
+  companyCompetitors?: string[];
 };
 
 /** L'entreprise en un coup d'œil : liens, chiffres clés avec leur intitulé, notes. Seules les informations connues sont affichées. */
@@ -300,7 +337,8 @@ export function CompanyFacts({ data, title = "L'entreprise" }: { data: CompanyFa
   if (data.companyMonthlyVisits != null) facts.push(["Visites / mois", `~${data.companyMonthlyVisits.toLocaleString("fr-FR")}`]);
   if (data.companyCms) facts.push(["CMS", data.companyCms]);
   const hasLinks = !!data.companyWebsite;
-  if (!facts.length && !hasLinks && !data.companyNotes && data.companyScore == null) return null;
+  const competitors = data.companyCompetitors ?? [];
+  if (!facts.length && !hasLinks && !data.companyNotes && data.companyScore == null && competitors.length === 0) return null;
 
   return (
     <section className="overflow-hidden rounded-xl border border-black/10 bg-white">
@@ -308,6 +346,16 @@ export function CompanyFacts({ data, title = "L'entreprise" }: { data: CompanyFa
         <h3 className="text-[11px] font-bold uppercase tracking-wide text-slate-500">{title}</h3>
         {data.companyScore != null && <span className="rounded-full bg-blue-100 px-2 py-0.5 text-xs font-bold text-blue-900">Score {data.companyScore}</span>}
       </div>
+      {competitors.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 px-4 pt-3">
+          <span className="text-[11px] font-bold uppercase tracking-wide text-amber-900">Concurrent en place</span>
+          {competitors.map((c) => (
+            <span key={c} className="rounded-full bg-amber-900 px-2.5 py-0.5 text-xs font-bold text-white">
+              {c}
+            </span>
+          ))}
+        </div>
+      )}
       {data.companyWebsite && (
         <div className="px-4 pt-3">
           <a

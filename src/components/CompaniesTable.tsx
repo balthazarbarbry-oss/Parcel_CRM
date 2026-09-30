@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import { bulkAssignOwner, bulkDelete, bulkPlanTasks, bulkUpdateStatus, companyLinks, startProspectSession } from "@/app/actions";
 import { RelevanceSelect } from "@/components/RelevanceSelect";
+import { DateField } from "@/components/DateFields";
 import { StatusSelect } from "@/components/StatusSelect";
 import { cleanHref, wwwHost } from "@/lib/format";
 import { isCompetitorTag, tagLabel } from "@/lib/competitors";
@@ -93,7 +94,7 @@ export function CompaniesTable({
   const [status, setStatus] = useState<PipelineStatus>("TO_CALL");
   const [assignee, setAssignee] = useState<string>(users[0]?.id ?? "");
   const [taskType, setTaskType] = useState<CalendarEntryType>("CALL");
-  const [taskDate, setTaskDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const planRef = useRef<HTMLDivElement>(null);
   const [perDay, setPerDay] = useState(25);
   const [skipWeekends, setSkipWeekends] = useState(true);
   const [message, setMessage] = useState<string | null>(null);
@@ -402,13 +403,13 @@ export function CompaniesTable({
               </div>
             )}
 
-            <div className="flex items-center gap-2 flex-wrap">
+            <div ref={planRef} className="flex items-start gap-2 flex-wrap">
               <select className={input} value={taskType} onChange={(e) => setTaskType(e.target.value as CalendarEntryType)}>
                 {Object.entries(calendarEntryTypeLabels).map(([v, l]) => (
                   <option key={v} value={v}>{l}</option>
                 ))}
               </select>
-              <input type="date" className={input} value={taskDate} onChange={(e) => setTaskDate(e.target.value)} />
+              <DateField name="taskDate" required className={input} />
               <label className="flex items-center gap-1 text-xs">
                 <input type="number" min={1} className={`${input} w-16`} value={perDay} onChange={(e) => setPerDay(Number(e.target.value))} />
                 / jour
@@ -419,13 +420,15 @@ export function CompaniesTable({
               </label>
               <button
                 className={btn}
-                disabled={pending || !taskDate}
-                onClick={() =>
+                disabled={pending}
+                onClick={() => {
+                  const taskDate = planRef.current?.querySelector<HTMLInputElement>('input[name="taskDate"]')?.value ?? "";
+                  if (!taskDate) return setError("Choisis la date de départ de la planification.");
                   run("planification", async () => {
                     const r = await bulkPlanTasks(target(), { type: taskType, date: taskDate, perDay, skipWeekends });
                     return `${r.created} tâche(s) planifiée(s) sur ${r.days} jour(s).`;
-                  })
-                }
+                  });
+                }}
               >
                 Planifier
               </button>

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { createCalendarEntry } from "@/app/actions";
 import { CompanyPicker } from "@/components/CompanyPicker";
+import { DateField, TimeField } from "@/components/DateFields";
 import { voletLabels, voletOrder } from "@/lib/labels";
 import type { Volet } from "@/generated/prisma";
 
@@ -20,14 +21,10 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 export function AddActionForm({
   users,
   defaultOwnerId,
-  today,
-  nowTime,
   typeOptions,
 }: {
   users: { id: string; displayName: string }[];
   defaultOwnerId?: string;
-  today: string;
-  nowTime: string;
   typeOptions: [string, string][];
 }) {
   const [volet, setVolet] = useState<Volet>("SALES");
@@ -44,10 +41,10 @@ export function AddActionForm({
         </select>
       </Field>
       <Field label="Date">
-        <input type="date" name="date" required defaultValue={today} className={darkInput} />
+        <DateField name="date" required dark className={darkInput} />
       </Field>
       <Field label="Heure">
-        <input type="time" name="time" defaultValue={nowTime} className={darkInput} />
+        <TimeField name="time" className={darkInput} />
       </Field>
       <Field label="Volet">
         <select name="volet" className={darkInput} value={volet} onChange={(e) => setVolet(e.target.value as Volet)}>

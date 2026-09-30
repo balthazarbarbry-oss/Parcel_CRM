@@ -1,7 +1,7 @@
 "use client";
 
+import { DateField } from "@/components/DateFields";
 import { useState, useTransition } from "react";
-import { format } from "date-fns";
 import { completeCallOutcome, logCallOutcome } from "@/app/actions";
 
 const iconBtn =
@@ -35,12 +35,6 @@ export function CallOutcomeButtons(props: Props) {
 
   if (mode === "answered" || mode === "notInterested") {
     const answered = mode === "answered";
-    const defaultDate = (() => {
-      const d = new Date();
-      d.setDate(d.getDate() + 2);
-      return format(d, "yyyy-MM-dd");
-    })();
-
     return (
       <form
         action={(formData: FormData) =>
@@ -62,10 +56,12 @@ export function CallOutcomeButtons(props: Props) {
           className="rounded border border-black/15 px-2 py-1 text-xs bg-white"
         />
         {answered && (
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-col gap-1.5">
             <span className="text-slate-500 shrink-0">Call de démo</span>
-            <input type="date" name="date" required defaultValue={defaultDate} className="rounded border border-black/15 px-2 py-1 text-xs bg-white flex-1" />
-            <input type="time" name="time" required defaultValue="10:00" className="rounded border border-black/15 px-2 py-1 text-xs bg-white w-24" />
+            <div className="flex items-start gap-1.5">
+              <DateField name="date" required offsetDays={2} className="rounded border border-black/15 px-2 py-1 text-xs bg-white" />
+              <input type="time" name="time" required defaultValue="10:00" className="rounded border border-black/15 px-2 py-1 text-xs bg-white w-24" />
+            </div>
           </div>
         )}
         <div className="flex items-center gap-2">

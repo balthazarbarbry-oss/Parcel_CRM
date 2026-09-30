@@ -40,6 +40,7 @@ import { gmailComposeUrl } from "@/lib/gmailCompose";
 import { shortUrl } from "@/lib/format";
 import { FAMILY_PATTERN, isStageStatus, playFor, type StageOutcomeDef } from "@/lib/stagePlaybook";
 import { TemplateEditDialog } from "@/components/TemplateEditDialog";
+import { localDay } from "@/lib/dates";
 import { LinkedinIcon, MailIcon, PhoneIcon, SmsIcon, VideoIcon, WhatsappIcon } from "@/components/ChannelIcons";
 import {
   companyCmsLabels,
@@ -87,6 +88,8 @@ export type CockpitItem = {
     status: PipelineStatus;
     relevance: CompanyRelevance | null;
     cms: CompanyCms | null;
+    /** Concurrents déjà en place (Ask Dialog, iAdvize…). */
+    competitors: string[];
     notes: string | null;
   };
   contact: CockpitContact | null;
@@ -165,7 +168,13 @@ export function Cockpit({
   session,
   basePath = "/prospecter",
   mode = "prospect",
+  day = null,
+  owner = null,
 }: {
+  /** Jour choisi depuis « Aujourd'hui » (yyyy-MM-dd) quand ce n'est pas aujourd'hui : la file va jusqu'à ce jour. */
+  day?: string | null;
+  /** File d'un collègue précis (id), quand « Aujourd'hui » était filtré sur lui. */
+  owner?: string | null;
   /** Page d'où le cockpit est servi (« Prospecter » ou « Suivre ») et ce qu'il traite : prospects, ou clients en suivi (démo et après). */
   basePath?: string;
   mode?: "prospect" | "follow";
@@ -465,7 +474,7 @@ export function Cockpit({
     resetForNext();
     startTransition(async () => {
       try {
-        await postponeEntryToTomorrow(id);
+        await postponeEntryToTomorrow(id, localDay(1));
         setToast({ ok: true, text: `${company.name} — reporté à demain` });
       } catch (e) {
         setDoneIds((s) => {
@@ -632,7 +641,8 @@ export function Cockpit({
 
   const elapsed = Math.floor((now - startedAt) / 1000);
   const timer = `${String(Math.floor(elapsed / 60)).padStart(2, "0")}:${String(elapsed % 60).padStart(2, "0")}`;
-  const tabHref = (c: Channel, w = who) => `${basePath}?canal=${c}${w === "all" ? "&who=all" : ""}${session ? `&session=${session.id}` : ""}`;
+  const tabHref = (c: Channel, w = who) =>
+    `${basePath}?canal=${c}${w === "all" ? "&who=all" : ""}${owner ? `&owner=${owner}` : ""}${day ? `&jour=${day}` : ""}${session ? `&session=${session.id}` : ""}`;
 
   const channelFirst = channel === "EMAIL" ? "M" : channel === "LINKEDIN" ? "L" : "C";
   const express = (
@@ -691,6 +701,14 @@ export function Cockpit({
             )}
           </div>
           <div className="flex items-center gap-4 text-sm text-slate-500">
+            {day && (
+              <span className="flex items-center gap-2 rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1 text-amber-950">
+                Tâches jusqu&apos;au <strong className="capitalize">{format(new Date(`${day}T00:00`), "EEEE d MMMM", { locale: fr })}</strong>
+                <Link href={`${basePath}?canal=${channel}`} className="font-semibold underline">
+                  Aujourd&apos;hui
+                </Link>
+              </span>
+            )}
             {channel === "CALL" && (
               <label className="flex items-center gap-1.5 cursor-pointer" title="Compose automatiquement le numéro du prospect suivant">
                 <input type="checkbox" checked={autoDial} onChange={(e) => writeAutoDial(e.target.checked)} />
@@ -882,6 +900,11 @@ export function Cockpit({
                 {current.company.sector && <span className={`${pill} bg-blue-50 text-blue-900`}>{current.company.sector}</span>}
                 <CmsSelect key={`cms-${current.company.id}`} companyId={current.company.id} cms={current.company.cms} compact />
                 {current.company.score != null && <span className={`${pill} bg-slate-100 text-slate-700`}>Score {current.company.score}</span>}
+                {current.company.competitors.map((c) => (
+                  <span key={c} className={`${pill} bg-amber-900 text-white`} title="Concurrent déjà en place chez cette entreprise">
+                    Concurrent : {c}
+                  </span>
+                ))}
               </div>
 
               {current.notes && (
@@ -1031,6 +1054,8 @@ export function Cockpit({
                               <span className="font-medium">{o.name}</span>
                               {o.role && <span className="text-slate-500"> · {o.role}</span>}
                               {o.isDecisionMaker && <span className={`${pill} bg-amber-100 text-amber-800 ml-1.5`}>Décideur</span>}
+                              {channel === "LINKEDIN" && <span className={`text-xs ml-1.5 ${o.linkedin ? "text-blue-700" : "text-slate-400"}`}>{o.linkedin ? "profil LinkedIn" : "pas de profil"}</span>}
+                              {channel === "CALL" && !o.phone && !o.phone2 && <span className="text-xs text-slate-400 ml-1.5">pas de numéro</span>}
                               {o.stopped && <span className="text-xs text-slate-400 ml-1.5">arrêté</span>}
                             </span>
                             <button type="button" onClick={() => switchContact(o.id, o.name)} className="shrink-0 rounded-md border border-black/15 bg-white px-2 py-0.5 text-xs font-medium hover:bg-slate-100">
@@ -1264,7 +1289,6 @@ export function Cockpit({
                   <OutcomeForm
                     key={`${current.id}-${active.key}`}
                     def={active}
-                    now={now}
                     email={email}
                     googleReady={googleReady}
                     note={note}

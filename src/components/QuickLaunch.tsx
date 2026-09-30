@@ -73,6 +73,8 @@ export function QuickLaunch({
   canEditTemplates?: boolean;
 }) {
   const [editingTemplate, setEditingTemplate] = useState(false);
+  // Contact ciblé par canal (message ou invitation LinkedIn, appel, mail) : par défaut le meilleur contact du canal, sinon celui qu'on choisit.
+  const [targeted, setTargeted] = useState<Partial<Record<Channel, string>>>({});
   const [open, setOpen] = useState<Channel | null>(null);
   const [draftState, setDraftState] = useState<{ pending: boolean; text: string | null; ok: boolean }>({ pending: false, text: null, ok: true });
   // Modèle choisi à la main, par canal et par type d'action (l'action change avec l'étape : le choix ne doit pas la suivre).
@@ -119,7 +121,8 @@ export function QuickLaunch({
 
   const play = open ? plays[open] : null;
   // Chaque canal cible le meilleur contact de l'entreprise (décideur, donnée disponible), pas forcément le contact principal.
-  const contact = (open && contactsByChannel?.[open]) || defaultContact;
+  const chosenContact = open ? contacts.find((c) => c.id === targeted[open]) : undefined;
+  const contact = chosenContact ?? (open && contactsByChannel?.[open]) ?? defaultContact;
   const others = contacts.filter((c) => c.id !== contact?.id);
   // Ses modèles, plus les modèles par défaut de l'action en cours (jamais ceux des autres étapes).
   const list = open && play ? templates[open].filter((t) => !t.id.startsWith("builtin:") || t.id.startsWith(`builtin:${play.family}:`)) : [];
@@ -206,12 +209,19 @@ export function QuickLaunch({
 
           <div className="grid gap-5 p-5 text-sm lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
             <div className="flex flex-col gap-4">
-              <ContactCard channel={open} contact={contact} companyName={company.name} companyLinkedin={companyLinkedin}>
+              <ContactCard
+                channel={open}
+                contact={contact}
+                companyName={company.name}
+                companyLinkedin={companyLinkedin}
+                options={contacts}
+                onChoose={(id) => setTargeted((t) => ({ ...t, [open]: id }))}
+              >
                 {open === "CALL" && <GoogleMeetButton companyName={company.name} attendeeEmail={contact?.email} />}
               </ContactCard>
-              <OtherContacts channel={open} contacts={others} />
+              <OtherContacts channel={open} contacts={others} onPick={(id) => setTargeted((t) => ({ ...t, [open]: id }))} />
               <CompanyFacts data={{ ...company, companyLinkedin }} />
-              <OutcomePicker key={open} companyId={companyId} channel={open} email={contact?.email ?? null} googleReady={googleReady} status={status} />
+              <OutcomePicker key={open} companyId={companyId} channel={open} email={contact?.email ?? null} googleReady={googleReady} status={status} contactId={contact?.id ?? null} />
             </div>
 
             <div className="flex flex-col gap-4">

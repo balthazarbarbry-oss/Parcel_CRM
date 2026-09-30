@@ -3,8 +3,8 @@
 import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import { addDays, format } from "date-fns";
 import { changeStatusWithDetails, statusDialogData } from "@/app/actions";
+import { DateField } from "@/components/DateFields";
 import type { PipelineStatus } from "@/generated/prisma";
 
 /** Statuts qui ouvrent un pop-up quand on y déplace une entreprise. */
@@ -49,11 +49,6 @@ export function StatusChangeDialog({
   const [framingCall, setFramingCall] = useState(false);
   const [agenda, setAgenda] = useState(true);
   const [invite, setInvite] = useState(true);
-  const [defaults] = useState(() => ({
-    demoDate: format(addDays(new Date(), 2), "yyyy-MM-dd"),
-    deadline: format(addDays(new Date(), 3), "yyyy-MM-dd"),
-    framingDate: format(addDays(new Date(), 1), "yyyy-MM-dd"),
-  }));
   const isDemo = status === "DEMO_SCHEDULED";
 
   useEffect(() => {
@@ -128,10 +123,10 @@ export function StatusChangeDialog({
           >
             {isDemo ? (
               <>
-                <div className="grid grid-cols-3 gap-3">
-                  <label className={label}>
+                <div className="grid grid-cols-2 gap-3">
+                  <label className={`${label} col-span-2`}>
                     <span className={labelText}>Date</span>
-                    <input type="date" name="date" required defaultValue={defaults.demoDate} className={field} autoFocus />
+                    <DateField name="date" required offsetDays={2} className={field} autoFocus />
                   </label>
                   <label className={label}>
                     <span className={labelText}>Heure</span>
@@ -186,7 +181,7 @@ export function StatusChangeDialog({
               <>
                 <label className={label}>
                   <span className={labelText}>Deadline d&apos;envoi</span>
-                  <input type="date" name="date" required defaultValue={defaults.deadline} className={field} autoFocus />
+                  <DateField name="date" required offsetDays={3} className={field} autoFocus />
                 </label>
                 <div className="flex flex-col gap-2">
                   <label className={label}>
@@ -229,7 +224,7 @@ export function StatusChangeDialog({
                   </label>
                   {framingCall && (
                     <div className="grid grid-cols-2 gap-3">
-                      <input type="date" name="framingDate" required defaultValue={defaults.framingDate} className={field} aria-label="Date du call de cadrage" />
+                      <DateField name="framingDate" required offsetDays={1} className={field} ariaLabel="Date du call de cadrage" />
                       <input type="time" name="framingTime" required defaultValue="10:00" className={field} aria-label="Heure du call de cadrage" />
                     </div>
                   )}

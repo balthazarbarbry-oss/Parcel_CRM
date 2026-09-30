@@ -43,6 +43,7 @@ import { getMyVars } from "@/lib/myVars";
 import { getSectorOptions } from "@/lib/sectorSettings";
 import { getCompetitorOptions } from "@/lib/competitorSettings";
 import { CompetitorButton } from "@/components/CompetitorButton";
+import { DateField, TimeField } from "@/components/DateFields";
 import { competitorsOf, isCompetitorTag, tagLabel } from "@/lib/competitors";
 import {
   calendarEntryTypeColors,
@@ -139,7 +140,7 @@ export default async function CompanyDetailPage({
   const contactedOn = (channel: Channel) =>
     company.calendarEntries.some((e) => e.status === "DONE" && (CHANNEL_ENTRY_TYPES[channel] as readonly string[]).includes(e.type)) ||
     company.interactions.some((i) => (channel === "LINKEDIN" ? i.subject === "LinkedIn" : i.type === channel));
-  const today = format(new Date(), "yyyy-MM-dd");
+  const competitorOptions = await getCompetitorOptions();
   const sirenUrl = company.siren ? `https://annuaire-entreprises.data.gouv.fr/entreprise/${company.siren.replace(/\s/g, "")}` : null;
   const mapsUrl = company.address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(company.address)}` : null;
   const revenue = company.revenue
@@ -158,7 +159,7 @@ export default async function CompanyDetailPage({
               {company.score != null && <span> · score {company.score}</span>}
             </p>
             <div className="flex flex-wrap items-center gap-1.5 mt-2">
-              <CompetitorButton companyId={company.id} companyName={company.name} current={competitorsOf(company.tags)} options={await getCompetitorOptions()} />
+              <CompetitorButton companyId={company.id} companyName={company.name} current={competitorsOf(company.tags)} options={competitorOptions} />
               {company.tags.filter((tag) => !isCompetitorTag(tag)).map((tag) => (
                 <span key={tag} className="inline-flex items-center gap-1 rounded-full bg-slate-100 text-slate-700 text-xs font-medium pl-2.5 pr-1 py-1">
                   {tagLabel(tag)}
@@ -213,6 +214,7 @@ export default async function CompanyDetailPage({
               companyAvgPrice: company.avgPrice,
               companyMonthlyVisits: company.monthlyVisits,
               companyCms: company.cms ? companyCmsLabels[company.cms] : null,
+              companyCompetitors: competitorsOf(company.tags),
             }}
             companyLinkedin={company.linkedin}
             contactsByChannel={contactsByChannel}
@@ -353,6 +355,11 @@ export default async function CompanyDetailPage({
                     <Info label="Instagram" value={company.instagram && <a className={link} href={company.instagram} target="_blank" rel="noopener noreferrer">{company.instagram.replace(/^https?:\/\/(www\.)?/, "")}</a>} />
                     <Info label="Facebook" value={company.facebook && <a className={link} href={company.facebook} target="_blank" rel="noopener noreferrer">{company.facebook.replace(/^https?:\/\/(www\.)?/, "")}</a>} />
                   </dl>
+                  <div className="flex flex-wrap items-center gap-3 pt-4 border-t border-black/10">
+                    <span className="text-xs text-slate-500">Concurrent en place</span>
+                    {competitorsOf(company.tags).length === 0 && <span className="text-sm text-slate-500">Aucun connu</span>}
+                    <CompetitorButton companyId={company.id} companyName={company.name} current={competitorsOf(company.tags)} options={competitorOptions} />
+                  </div>
                   {company.notes && <p className="text-sm text-slate-700 whitespace-pre-wrap pt-4 border-t border-black/10">{company.notes}</p>}
                 </>
               }
@@ -487,8 +494,8 @@ export default async function CompanyDetailPage({
                   ))}
                 </select>
               )}
-              <input type="date" name="date" required defaultValue={today} className={input} />
-              <input type="time" name="time" defaultValue={format(new Date(), "HH:mm")} title="Heure (call de démo, visite)" className={input} />
+              <DateField name="date" required className={input} />
+              <TimeField name="time" title="Heure (call de démo, visite)" className={input} />
               <input name="notes" placeholder="Notes" className={`${input} flex-1 min-w-[140px]`} />
               <button className={primaryBtn}>Planifier</button>
             </form>

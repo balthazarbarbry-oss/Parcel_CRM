@@ -1,7 +1,7 @@
 import { hasGoogleEvent } from "@/lib/calendarFlags";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { addDays, addMonths, addWeeks, format, subMonths, subWeeks } from "date-fns";
+import { addMonths, addWeeks, format, subMonths, subWeeks } from "date-fns";
 import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
 import {
@@ -27,6 +27,7 @@ import { getMyVars } from "@/lib/myVars";
 import { currentUser } from "@/lib/currentUser";
 import { TEMPLATE_HELP } from "@/lib/templateVars";
 import { TemplateEditButton } from "@/components/TemplateEditButton";
+import { DateField } from "@/components/DateFields";
 import { goalsWithProgress, metricOptions } from "@/lib/goals";
 import { GoalBars } from "@/components/GoalBars";
 import { voletOrder, voletLabels, voletColors, taskPriorityOrder, taskPriorityLabels, taskPriorityColors } from "@/lib/labels";
@@ -46,11 +47,9 @@ const input = "border border-black/15 rounded-md px-3 py-2 text-sm";
 function CalendarSlot({
   task,
   ownerName,
-  defaultDate,
 }: {
   task: { id: string; calendarEntries: { date: Date; googleEventId: string | null }[] };
   ownerName: string;
-  defaultDate: string;
 }) {
   const entry = task.calendarEntries[0];
   // Élision : « d'Alexis », « de Vianney ».
@@ -67,7 +66,7 @@ function CalendarSlot({
       <details>
         <summary className="cursor-pointer text-xs text-blue-800 hover:underline">{entry ? "Changer la date" : `📅 Ajouter au calendrier ${de}`}</summary>
         <form action={scheduleAssignedTask.bind(null, task.id)} className="mt-2 flex flex-wrap items-center gap-2">
-          <input type="date" name="date" required defaultValue={entry ? format(entry.date, "yyyy-MM-dd") : defaultDate} className={field} />
+          <DateField name="date" required offsetDays={1} defaultValue={entry ? format(entry.date, "yyyy-MM-dd") : undefined} className={field} />
           <input type="time" name="time" defaultValue={entry ? format(entry.date, "HH:mm") : "09:00"} className={field} />
           <button className="rounded-md bg-blue-950 text-white text-xs font-semibold px-3 py-1.5 hover:bg-blue-900">{entry ? "Enregistrer" : "Ajouter au calendrier"}</button>
         </form>
@@ -119,7 +118,6 @@ export default async function GestionPage({
     prisma.crmSuggestion.findMany({ orderBy: { createdAt: "desc" } }),
   ]);
   const isBalthazar = me.name === "balthazar";
-  const tomorrow = format(addDays(new Date(), 1), "yyyy-MM-dd");
   const myVars = await getMyVars(me.uid);
 
   const restrictedUsers = users.filter((u) => u.role === "RESTRICTED");
@@ -159,7 +157,7 @@ export default async function GestionPage({
                         </form>
                       </div>
                       {t.description && <p className="text-slate-600 whitespace-pre-wrap">{t.description}</p>}
-                      <CalendarSlot task={t} ownerName={ru.displayName} defaultDate={tomorrow} />
+                      <CalendarSlot task={t} ownerName={ru.displayName} />
                     </div>
                   ))}
                   {items.length === 0 && <p className="text-xs text-slate-500 px-1">Rien ici.</p>}
@@ -182,7 +180,7 @@ export default async function GestionPage({
               <label className="flex flex-col gap-1 text-xs text-blue-100">
                 <span>Ajouter aussi à son calendrier (optionnel)</span>
                 <span className="flex gap-2">
-                  <input type="date" name="date" className="rounded-md bg-white text-slate-900 border-0 px-3 py-2 text-sm" />
+                  <DateField name="date" offsetDays={null} dark className="rounded-md bg-white text-slate-900 border-0 px-3 py-2 text-sm" />
                   <input type="time" name="time" defaultValue="09:00" className="rounded-md bg-white text-slate-900 border-0 px-3 py-2 text-sm" />
                 </span>
               </label>

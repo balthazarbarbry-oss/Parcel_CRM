@@ -71,9 +71,10 @@ async function main() {
   await page("/companies?view=pipeline", admin, ["Pipeline"]);
   await page(`/companies/${company.id}`, admin, [company.name, "Décideur"]);
   await page("/today", admin);
-  await page("/today/session/call", admin);
-  await page("/today/session/mail", admin);
-  await page("/today/session/linkedin", admin);
+  for (const [key, canal] of [["call", "CALL"], ["mail", "EMAIL"], ["linkedin", "LINKEDIN"]]) {
+    const r = await get(`/today/session/${key}`, admin);
+    check([307, 308].includes(r.status) && (await fetch(`${BASE}/today/session/${key}`, { headers: { cookie: admin }, redirect: "manual" })).headers.get("location")?.includes(`/prospecter?canal=${canal}`), `/today/session/${key} → cockpit de prospection`, `/today/session/${key} : ${r.status}`);
+  }
   await page("/calendar", admin, ["Calendrier"]);
   await page("/produits", admin, ["Produits"]);
   await page("/admin", admin);
@@ -612,7 +613,24 @@ async function main() {
   const navSuivre = flatHtml((await get("/", admin)).html).match(/<a[^>]*href="\/suivre[^"]*"[^>]*>Suivre/)?.[0] ?? "";
   check(navSuivre.includes("bg-sky-300"), "barre du haut : bouton bleu clair « Suivre » entre Prospecter et Aujourd'hui", "barre du haut : bouton « Suivre » absent");
   await page("/suivre", restricted, ["Suivre"]);
+
+  // Aujourd'hui : « Lancer la session » ouvre le cockpit de prospection ; les clients en suivi ont leur propre carte
+  const todayHtml = flatHtml((await get("/today?who=all", admin)).html);
+  check(/href="\/prospecter\?canal=CALL&(amp;)?jour=\d{4}-\d{2}-\d{2}/.test(todayHtml), "Aujourd'hui : « Lancer la session » ouvre le cockpit de prospection (même écran que Prospecter)", "Aujourd'hui : « Lancer la session » ne mène pas au cockpit");
+  const followCard = todayHtml.slice(todayHtml.indexOf("Suivi des clients"));
+  check(todayHtml.includes("Suivi des clients") && followCard.includes("SmokeSuivi Client") && !todayHtml.slice(0, todayHtml.indexOf("Suivi des clients")).includes("SmokeSuivi Client"), "Aujourd'hui : le client en suivi est dans sa carte « Suivi des clients », pas dans les sessions", "Aujourd'hui : client en suivi mal placé");
+  const futureDay = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
+  const jourHtml = flatHtml((await get(`/prospecter?canal=CALL&who=all&jour=${futureDay}`, admin)).html);
+  check(jourHtml.includes("Tâches jusqu&#x27;au") || jourHtml.includes("Tâches jusqu'au"), "session d'un autre jour : la file va jusqu'à ce jour, avec le rappel de la date", "session d'un autre jour : indication absente");
   await prisma.company.deleteMany({ where: { name: { startsWith: "SmokeSuivi" } } });
+
+  // Dates : raccourcis Demain / Après-demain / La semaine prochaine, et aucune date de serveur figée dans les formulaires
+  const calHtml = flatHtml((await get("/calendar", admin)).html);
+  check(["Demain", "Après-demain", "La semaine prochaine"].every((l) => calHtml.includes(l)) && !/<input[^>]*type="date"[^>]*value="\d{4}-/.test(calHtml), "calendrier : raccourcis de date, date du jour calculée dans le navigateur", "calendrier : raccourcis absents ou date de serveur figée");
+
+  // Concurrents : Zip Chat et Doofinder proposés, et le concurrent est dans la fiche
+  const triCompetitors = flatHtml((await get("/tri", admin)).html);
+  check(triCompetitors.includes("Zip Chat") && triCompetitors.includes("Doofinder"), "concurrents : Zip Chat et Doofinder proposés", "concurrents : Zip Chat / Doofinder absents");
 
   await prisma.company.deleteMany({ where: { name: { startsWith: "SmokeOrdre" } } });
   const ordre = async (name, relevance, contacts) =>
@@ -630,6 +648,7 @@ async function main() {
   const ficheConcurrent = flatHtml((await get(`/companies/${orderCompany.id}`, admin)).html);
   const listConcurrent = flatHtml((await get("/companies?q=SmokeOrdre", admin)).html);
   check(ficheConcurrent.includes("Concurrent : iAdvize") && listConcurrent.includes("Concurrent : iAdvize"), "concurrent : affiché sur la fiche et dans la liste", "concurrent : non affiché");
+  check(ficheConcurrent.includes("Concurrent en place"), "concurrent : bloc « Concurrent en place » dans les informations de la fiche", "concurrent : bloc absent des informations de la fiche");
   await prisma.company.deleteMany({ where: { name: { startsWith: "SmokeOrdre" } } });
 
   const gestionHtml = flatHtml((await get("/gestion", admin)).html);
@@ -690,8 +709,8 @@ async function main() {
   check(aCal.html.includes("SmokeLoad Mine") && !aCal.html.includes("SmokeLoad Unowned") && !aCal.html.includes("SmokeLoad Autre") && !aCalAll.html.includes("SmokeLoad Autre"), "Calendrier : Alexis ne voit que ses tâches (même avec ?who=all)", "Calendrier : tâches d'autres personnes visibles chez Alexis");
   const aCockpit = await get("/prospecter?canal=CALL", restricted);
   check(aCockpit.html.includes("SmokeLoad Mine") && !aCockpit.html.includes("SmokeLoad Unowned"), "Prospecter : Alexis ne voit que ses tâches", "Prospecter : tâches sans responsable chez Alexis");
-  const aSession = await get("/today/session/call", restricted);
-  check(aSession.html.includes("SmokeLoad Mine") && !aSession.html.includes("SmokeLoad Unowned") && !aSession.html.includes("SmokeLoad Autre"), "Session d'appels : Alexis ne voit que ses tâches", "Session : mauvaises tâches chez Alexis");
+  const aSession = await fetch(`${BASE}/today/session/call?who=all`, { headers: { cookie: restricted }, redirect: "follow" }).then((r) => r.text());
+  check(aSession.includes("SmokeLoad Mine") && !aSession.includes("SmokeLoad Unowned") && !aSession.includes("SmokeLoad Autre"), "Session d'appels lancée depuis Aujourd'hui : Alexis ne voit que ses tâches", "Session : mauvaises tâches chez Alexis");
 
   // Lecture seule pour Alexis : consulter la liste des entreprises n'écrit rien en base.
   const cSync = await prisma.company.create({ data: { name: "SmokeLoad Sync", status: "TO_CONTACT", contacts: { create: [{ name: "Tel Charge", phone: "01 88 88 88 88", isPrimary: true }] } } });

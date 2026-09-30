@@ -8,6 +8,7 @@ import { googleCalendarUrl } from "@/lib/gcal";
 import { SessionCalendarLink } from "@/components/SessionCalendarLink";
 import { calendarEntryTypeLabels, entrySubject, hasTime, voletLabels, voletOrder } from "@/lib/labels";
 import { formatDuration, sessions, type SessionDef } from "@/lib/sessions";
+import { isFollowStatus } from "@/lib/followUp";
 import { canFollowUp } from "@/lib/followUps";
 import { currentUser } from "@/lib/currentUser";
 import { DoneButton, NoResponseButton } from "@/components/StatusButtons";
@@ -37,6 +38,7 @@ const otherTypes: CalendarEntryType[] = ["VISIT", "OTHER"];
 const OVERDUE_SHOWN = 30;
 const OVERDUE_MAX = 500;
 /** Tâches détaillées par session sur la page : les autres se traitent depuis « Lancer la session ». */
+const SESSION_CHANNEL: Record<string, string> = { mail: "EMAIL", call: "CALL", linkedin: "LINKEDIN" };
 const SESSION_ROWS = 40;
 
 export default async function TodayPage({
@@ -214,8 +216,10 @@ export default async function TodayPage({
   const others = today.filter((e) => otherTypes.includes(e.type));
   const prospection = sessions.map((def) => ({
     def,
-    entries: today.filter((e) => def.types.includes(e.type)),
+    // Les clients en suivi (démo et après) ont leur propre carte, vers « Suivre » : ils ne sont plus dans les sessions de prospection.
+    entries: today.filter((e) => def.types.includes(e.type) && !(e.company && isFollowStatus(e.company.status))),
   }));
+  const followEntries = today.filter((e) => e.company && isFollowStatus(e.company.status) && sessions.some((def) => def.types.includes(e.type)));
 
   return (
     <TodayShell viewDay={viewDay} now={now} isToday={isToday} who={who} volet={volet} user={user} restricted={restricted}>
@@ -306,8 +310,9 @@ export default async function TodayPage({
       <div className="flex flex-col gap-4">
         <h2 className="text-xl font-semibold tracking-tight">Prospection</h2>
         {prospection.map(({ def, entries }) => (
-          <Session key={def.key} def={def} entries={entries} showOwner={showOwner} dayKey={dayKey} who={who} volet={volet} />
+          <Session key={def.key} def={def} entries={entries} showOwner={showOwner} dayKey={dayKey} who={who} />
         ))}
+        <FollowCard entries={followEntries} showOwner={showOwner} />
       </div>
 
       {others.length > 0 && (
@@ -441,19 +446,24 @@ function Session({
   showOwner,
   dayKey,
   who,
-  volet,
 }: {
   def: SessionDef;
   entries: Entry[];
   showOwner: boolean;
   dayKey: string;
   who: string;
-  volet: Volet | "all";
 }) {
   const details = entries
     .map((e) => `• ${entrySubject(e)}${e.contact ? ` (${e.contact.name})` : ""}${e.notes ? ` – ${e.notes}` : ""}`)
     .join("\n");
-  const sessionHref = `/today/session/${def.key}?date=${dayKey}${who !== "me" ? `&who=${who}` : ""}${volet !== "all" ? `&volet=${volet}` : ""}`;
+  // « Lancer la session » ouvre le cockpit de prospection (même écran que « Prospecter »), sur les tâches de ce jour.
+  const params = new URLSearchParams({ canal: SESSION_CHANNEL[def.key] ?? "CALL", jour: dayKey });
+  if (who === "all") params.set("who", "all");
+  else if (who !== "me") {
+    params.set("who", "all");
+    params.set("owner", who);
+  }
+  const sessionHref = `/prospecter?${params.toString()}`;
   const buttonTextColor: Record<string, string> =
     { mail: "text-red-700", call: "text-violet-700", linkedin: "text-orange-700" };
 
@@ -500,6 +510,28 @@ function Session({
           )}
         </ul>
       )}
+    </section>
+  );
+}
+
+/** Tâches du jour des clients en suivi (démo et après) : elles se traitent dans « Suivre ». */
+function FollowCard({ entries, showOwner }: { entries: Entry[]; showOwner: boolean }) {
+  if (entries.length === 0) return null;
+  return (
+    <section className="rounded-lg border border-sky-300 bg-white overflow-hidden">
+      <div className="px-5 py-3 flex items-center justify-between gap-3 flex-wrap text-white bg-sky-500">
+        <h3 className="font-semibold">
+          Suivi des clients <span className="font-normal opacity-80">· {entries.length} tâche(s)</span>
+        </h3>
+        <Link href="/suivre" className="text-sm font-medium bg-white text-sky-700 rounded-md px-3 py-1.5 hover:bg-white/90 transition-colors">
+          Suivre les clients →
+        </Link>
+      </div>
+      <ul className="divide-y divide-black/10">
+        {entries.slice(0, SESSION_ROWS).map((e) => (
+          <TaskRow key={e.id} entry={e} showOwner={showOwner} />
+        ))}
+      </ul>
     </section>
   );
 }

@@ -1799,17 +1799,20 @@ export async function recordStageOutcome(companyId: string, channel: string, out
     where: { companyId, status: "PLANNED", type: { in: CHANNEL_TYPES[channel] }, date: { lte: endOfDay(new Date()) } },
     orderBy: { date: "asc" },
   });
-  const preferred = pickForChannel(await prisma.contact.findMany({ where: { companyId } }), channel);
-  const planned = plannedAll.find((e) => e.contactId === preferred?.id) ?? plannedAll[0];
+  const contacts = await prisma.contact.findMany({ where: { companyId } });
+  const chosen = contacts.find((c) => c.id === String(formData.get("contactId") ?? "")) ?? null;
+  const preferred = chosen ?? pickForChannel(contacts, channel);
+  // Une tâche sans contact précis compte pour le contact de tête.
+  const leadId = sortContacts(contacts)[0]?.id;
+  const planned = chosen
+    ? plannedAll.find((e) => e.contactId === chosen.id || (e.contactId === null && chosen.id === leadId))
+    : (plannedAll.find((e) => e.contactId === preferred?.id) ?? plannedAll[0]);
   if (planned) return processStageOutcome(planned.id, outcome, formData);
 
-  const [company, allContacts, me] = await Promise.all([
-    prisma.company.findUnique({ where: { id: companyId }, select: { assignedToId: true } }),
-    prisma.contact.findMany({ where: { companyId } }),
-    currentUser(),
-  ]);
+  const [company, me] = await Promise.all([prisma.company.findUnique({ where: { id: companyId }, select: { assignedToId: true } }), currentUser()]);
   if (!company) throw new Error("Entreprise introuvable");
-  const target = pickForChannel(allContacts, channel) ?? sortContacts(allContacts)[0] ?? null;
+  const allContacts = contacts;
+  const target = chosen ?? pickForChannel(allContacts, channel) ?? sortContacts(allContacts)[0] ?? null;
   const adHoc = await prisma.calendarEntry.create({
     data: { companyId, contactId: target?.id ?? null, ownerId: me?.uid ?? company.assignedToId, type: channel, date: new Date() },
   });
@@ -1833,18 +1836,22 @@ export async function recordCompanyOutcome(companyId: string, channel: string, o
     where: { companyId, status: "PLANNED", type: { in: CHANNEL_TYPES[channel] } },
     orderBy: { date: "asc" },
   });
-  // Plusieurs contacts peuvent avoir une tâche prévue : on traite en priorité celle du contact que la fiche met en avant.
-  const preferred = pickForChannel(await prisma.contact.findMany({ where: { companyId } }), channel);
-  const planned = plannedAll.find((e) => e.contactId === preferred?.id) ?? plannedAll[0];
+  // Contact choisi dans la fiche (message, invitation LinkedIn, appel, mail : chaque contact de l'entreprise peut être ciblé) ; sinon le meilleur contact du canal.
+  const contacts = await prisma.contact.findMany({ where: { companyId } });
+  const chosen = contacts.find((c) => c.id === String(formData.get("contactId") ?? "")) ?? null;
+  // Plusieurs contacts peuvent avoir une tâche prévue : on traite celle du contact ciblé, ou à défaut celle du contact que la fiche met en avant.
+  const preferred = chosen ?? pickForChannel(contacts, channel);
+  // Une tâche sans contact précis compte pour le contact de tête.
+  const leadId = sortContacts(contacts)[0]?.id;
+  const planned = chosen
+    ? plannedAll.find((e) => e.contactId === chosen.id || (e.contactId === null && chosen.id === leadId))
+    : (plannedAll.find((e) => e.contactId === preferred?.id) ?? plannedAll[0]);
   if (planned) return recordProspectOutcome(planned.id, outcome, formData);
 
-  const [company, allContacts, me] = await Promise.all([
-    prisma.company.findUnique({ where: { id: companyId }, select: { assignedToId: true } }),
-    prisma.contact.findMany({ where: { companyId } }),
-    currentUser(),
-  ]);
+  const [company, me] = await Promise.all([prisma.company.findUnique({ where: { id: companyId }, select: { assignedToId: true } }), currentUser()]);
   if (!company) throw new Error("Entreprise introuvable");
-  const target = pickForChannel(allContacts, channel) ?? sortContacts(allContacts)[0] ?? null;
+  const allContacts = contacts;
+  const target = chosen ?? pickForChannel(allContacts, channel) ?? sortContacts(allContacts)[0] ?? null;
   const adHoc = await prisma.calendarEntry.create({
     data: { companyId, contactId: target?.id ?? null, ownerId: me?.uid ?? company.assignedToId, type: channel, date: new Date() },
   });
@@ -2221,8 +2228,10 @@ export async function undoProspectAction(token: UndoToken) {
 }
 
 /** Reporte une tâche du cockpit au lendemain (même heure). */
-export async function postponeEntryToTomorrow(entryId: string) {
-  return moveEntries([entryId], format(addDays(new Date(), 1), "yyyy-MM-dd"));
+export async function postponeEntryToTomorrow(entryId: string, tomorrow?: string) {
+  // « Demain » vu du navigateur (le serveur est en UTC : entre minuit et 2 h à Paris, il croit encore être la veille).
+  const day = tomorrow && /^\d{4}-\d{2}-\d{2}$/.test(tomorrow) ? tomorrow : format(addDays(new Date(), 1), "yyyy-MM-dd");
+  return moveEntries([entryId], day);
 }
 
 const QUEUE_CRITERIA: Record<Channel, (userId: string) => { type: CalendarEntryType; where: Prisma.CompanyWhereInput }> = {

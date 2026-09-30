@@ -1,4 +1,4 @@
-import { endOfDay, startOfDay } from "date-fns";
+import { endOfDay, format, startOfDay } from "date-fns";
 import { prisma } from "@/lib/prisma";
 import { syncProspectingStatuses } from "@/lib/statusSync";
 import { currentUser } from "@/lib/currentUser";
@@ -13,6 +13,7 @@ import { pickForChannel, sortContacts } from "@/lib/contactPlan";
 import type { Prisma } from "@/generated/prisma";
 import { ENTRY_IN_PIPELINE } from "@/lib/companyFilters";
 import { ENTRY_FOLLOW, ENTRY_PROSPECTING } from "@/lib/followUp";
+import { competitorsOf } from "@/lib/competitors";
 import { withBuiltinTemplates } from "@/lib/stageTemplates";
 
 const relevanceRank = (r: string | null) => {
@@ -33,7 +34,7 @@ export async function CockpitPage({
   searchParams,
 }: {
   mode: "prospect" | "follow";
-  searchParams: Promise<{ canal?: string; who?: string; focus?: string; session?: string }>;
+  searchParams: Promise<{ canal?: string; who?: string; focus?: string; session?: string; jour?: string; owner?: string }>;
 }) {
   const sp = await searchParams;
   const channel: Channel = isChannel(sp.canal) ? sp.canal : "CALL";
@@ -44,18 +45,25 @@ export async function CockpitPage({
   // Session lancée depuis la liste des entreprises : la file se limite à ce lot.
   const session = mode === "prospect" ? await loadProspectSession(sp.session, user?.uid) : null;
   // Suivre : toute l'équipe par défaut (pas de choix « ma file / équipe » sur cette page).
-  const who = restricted || session ? "me" : mode === "follow" || sp.who === "all" ? "all" : "me";
+  const who = restricted || session ? "me" : mode === "follow" || sp.who === "all" || sp.owner ? "all" : "me";
 
   // Un profil restreint ne voit que ses propres tâches (pas celles sans responsable).
+  // `owner` : la file d'un collègue précis (lancée depuis « Aujourd'hui » avec ce filtre).
   const ownerFilter: Prisma.CalendarEntryWhereInput = restricted
     ? { ownerId: user?.uid ?? "" }
-    : who === "all"
-      ? {}
-      : { OR: [{ ownerId: user?.uid ?? "" }, { ownerId: null }] };
+    : sp.owner
+      ? { OR: [{ ownerId: sp.owner }, { ownerId: null }] }
+      : who === "all"
+        ? {}
+        : { OR: [{ ownerId: user?.uid ?? "" }, { ownerId: null }] };
+  // `jour` : les tâches jusqu'à ce jour (session lancée depuis « Aujourd'hui » sur un autre jour) ; par défaut, jusqu'à aujourd'hui.
+  const parsedDay = sp.jour && /^\d{4}-\d{2}-\d{2}$/.test(sp.jour) ? new Date(`${sp.jour}T00:00`) : null;
+  const upTo = parsedDay && !Number.isNaN(parsedDay.getTime()) ? parsedDay : new Date();
+  const customDay = parsedDay && !Number.isNaN(parsedDay.getTime()) && format(upTo, "yyyy-MM-dd") !== format(new Date(), "yyyy-MM-dd") ? format(upTo, "yyyy-MM-dd") : null;
   // Les entreprises de pertinence « Peu » sont hors pipeline : jamais dans la file de prospection.
   const due = {
     status: "PLANNED" as const,
-    date: { lte: endOfDay(new Date()) },
+    date: { lte: endOfDay(upTo) },
     AND: [ENTRY_IN_PIPELINE, mode === "follow" ? ENTRY_FOLLOW : ENTRY_PROSPECTING],
     ...ownerFilter,
     ...(session ? { companyId: { in: session.companyIds } } : {}),
@@ -129,6 +137,7 @@ export async function CockpitPage({
           status: e.company.status,
           relevance: e.company.relevance,
           cms: e.company.cms,
+          competitors: competitorsOf(e.company.tags),
           notes: e.company.notes,
         },
         contact: contact ? summarize(contact) : null,
@@ -155,6 +164,8 @@ export async function CockpitPage({
     <Cockpit
       key={`${mode}-${channel}-${who}-${sp.session ?? ""}`}
       mode={mode}
+      day={customDay}
+      owner={sp.owner ?? null}
       basePath={mode === "follow" ? "/suivre" : "/prospecter"}
       channel={channel}
       who={who}
