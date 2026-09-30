@@ -20,6 +20,8 @@ import {
   CHANNEL_LABELS,
   LINKEDIN_REQUEST_NOTE,
   OUTCOMES,
+  isReplyTask,
+  outcomesForTask,
   type ActionResult,
   type Channel,
   type ExpressKind,
@@ -114,6 +116,12 @@ function copyText(text: string) {
   navigator.clipboard?.writeText(text).catch(() => {});
 }
 
+type MailSync = { status: string; message?: string; changed: boolean; details: string[] };
+async function postMailSync(force: boolean): Promise<MailSync> {
+  const res = await fetch("/api/mail/sync", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ force }) });
+  return (await res.json()) as MailSync;
+}
+
 const AUTODIAL_KEY = "cockpit.autodial";
 function subscribeAutoDial(cb: () => void) {
   window.addEventListener("storage", cb);
@@ -147,6 +155,8 @@ export function Cockpit({
   googleReady,
   meName,
   gmailAccountEmail,
+  mailDrafts,
+  myVars,
 }: {
   channel: Channel;
   who: "me" | "all";
@@ -157,6 +167,10 @@ export function Cockpit({
   googleReady: boolean;
   meName: string;
   gmailAccountEmail: string | null;
+  /** Gmail connecté avec les droits nécessaires : le bouton Mail crée un vrai brouillon (et l'envoi est détecté). */
+  mailDrafts: boolean;
+  /** Variables personnelles de l'utilisateur pour les modèles (Gestion › Mes variables). */
+  myVars: Record<string, string>;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -179,8 +193,7 @@ export function Cockpit({
   const formRef = useRef<HTMLFormElement>(null);
   const dialArmed = useRef(false);
 
-  const outcomes = OUTCOMES[channel];
-  const demoDef = outcomes.find((o) => o.input === "demo")!;
+  const demoDef = OUTCOMES[channel].find((o) => o.input === "demo")!;
 
   const queue = useMemo(() => {
     const open = items.filter((i) => !doneIds.has(i.id));
@@ -188,6 +201,9 @@ export function Cockpit({
     return [...open].sort((a, b) => rank(a.id) - rank(b.id));
   }, [items, doneIds, skipped]);
   const current = queue[0] ?? null;
+  const replyTask = !!current && isReplyTask(current.notes);
+  const outcomes = outcomesForTask(channel, current?.notes);
+  const replyText = replyTask ? current?.history.find((h) => h.content.startsWith("Réponse reçue de"))?.content ?? null : null;
 
   const vars = templateVarsFrom({
     contactName: current?.contact?.name,
@@ -201,6 +217,7 @@ export function Cockpit({
     productCount: current?.company.productCount,
     cms: current?.company.cms ? companyCmsLabels[current.company.cms] : null,
     meName,
+    custom: myVars,
   });
   const channelTemplates = templates[channel];
   const templateId =
@@ -308,8 +325,36 @@ export function Cockpit({
         setToast({ ok: false, text: "Ajoute l'email du contact pour lui écrire (touche E)" });
         return;
       }
-      window.open(hrefs.mail, "_blank", "noopener,noreferrer");
-      setExpressPending({ kind, label: "Mail ouvert dans Gmail" });
+      if (!mailDrafts) {
+        window.open(hrefs.mail, "_blank", "noopener,noreferrer");
+        setExpressPending({ kind, label: "Mail ouvert dans Gmail" });
+        return;
+      }
+      // Fenêtre ouverte tout de suite (clic de l'utilisateur), pour ne pas être bloquée pendant la création du brouillon.
+      const popup = window.open("about:blank", "_blank");
+      const { company, contact } = current;
+      startTransition(async () => {
+        try {
+          const res = await fetch("/api/mail/draft", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ companyId: company.id, contactId: contact?.id ?? null, templateId: channel === "EMAIL" ? template?.id : undefined, reply: replyTask }),
+          });
+          const r = (await res.json()) as { ok: boolean; error?: string; url?: string; mode?: string; missing?: string[]; threaded?: boolean; warning?: string };
+          if (!r.ok || !r.url) throw new Error(r.error ?? "Brouillon impossible");
+          if (popup) popup.location.href = r.url;
+          else window.open(r.url, "_blank");
+          const notes = [
+            r.mode === "draft" ? (r.threaded ? "Brouillon Gmail créé dans le fil du premier mail" : "Brouillon Gmail créé, tout est pré-rempli") : "Mail ouvert dans Gmail",
+            r.missing?.length ? `à compléter : ${r.missing.join(", ")}` : null,
+          ].filter(Boolean);
+          setExpressPending({ kind, label: notes.join(" — ") });
+          if (r.warning) setToast({ ok: false, text: r.warning });
+        } catch (e) {
+          popup?.close();
+          setToast({ ok: false, text: e instanceof Error ? e.message : "Brouillon impossible" });
+        }
+      });
     } else if (kind === "LINKEDIN" && hrefs.linkedin) {
       if (linkedinBody) copyText(linkedinBody);
       window.open(hrefs.linkedin, "_blank", "noopener,noreferrer");
@@ -329,7 +374,7 @@ export function Cockpit({
   function confirmExpress(kind: ExpressKind | undefined = expressPending?.kind) {
     if (!kind || !current) return;
     setExpressPending(null);
-    if (kind === "EMAIL" && channel === "EMAIL") return submit(outcomes.find((o) => o.key === "SENT")!);
+    if (kind === "EMAIL" && channel === "EMAIL") return submit(outcomes.find((o) => o.key === (replyTask ? "REPLIED" : "SENT"))!);
     if (channel === "LINKEDIN" && (kind === "LINKEDIN" || kind === "LINKEDIN_INVITE")) {
       return submit(outcomes.find((o) => o.key === (kind === "LINKEDIN" ? "SENT" : "INVITE_SENT"))!);
     }
@@ -453,6 +498,48 @@ export function Cockpit({
     copyText(text);
     setCopied(key);
     setTimeout(() => setCopied((c) => (c === key ? null : c)), 1500);
+  }
+
+  // Un brouillon Gmail est en attente d'envoi : dès que tu reviens sur le CRM (ou toutes les 20 s), on regarde si le mail est parti.
+  const waitingForMail = mailDrafts && expressPending?.kind === "EMAIL";
+  useEffect(() => {
+    if (!waitingForMail) return;
+    let last = 0;
+    const check = () => {
+      if (document.visibilityState !== "visible" || Date.now() - last < 15_000) return;
+      last = Date.now();
+      postMailSync(true)
+        .then((r) => {
+          if (!r.changed) return;
+          setExpressPending(null);
+          setToast({ ok: true, text: `Gmail — ${r.details.join(" · ") || "mail envoyé détecté"}` });
+          router.refresh();
+        })
+        .catch(() => {});
+    };
+    window.addEventListener("focus", check);
+    document.addEventListener("visibilitychange", check);
+    const timer = setInterval(check, 20_000);
+    return () => {
+      window.removeEventListener("focus", check);
+      document.removeEventListener("visibilitychange", check);
+      clearInterval(timer);
+    };
+  }, [waitingForMail, router]);
+
+  function checkMailbox() {
+    startTransition(async () => {
+      try {
+        const r = await postMailSync(true);
+        if (r.status === "reconnect" || r.status === "error") setToast({ ok: false, text: r.message ?? "Gmail indisponible" });
+        else if (r.changed) {
+          setToast({ ok: true, text: `Gmail — ${r.details.join(" · ")}` });
+          router.refresh();
+        } else setToast({ ok: true, text: "Gmail : rien de nouveau (aucune réponse, aucun mail à noter)" });
+      } catch {
+        setToast({ ok: false, text: "Gmail indisponible" });
+      }
+    });
   }
 
   useEffect(() => {
@@ -582,6 +669,16 @@ export function Cockpit({
                 ↶ Annuler <Kbd>Z</Kbd>
               </button>
             )}
+            {mailDrafts && (
+              <button
+                type="button"
+                onClick={checkMailbox}
+                className="rounded-md border border-black/15 bg-white px-2.5 py-1 text-slate-700 hover:bg-slate-50"
+                title="Regarde dans Gmail : réponses des prospects, mails envoyés, mails rejetés"
+              >
+                ↻ Gmail
+              </button>
+            )}
             <span className="font-mono text-slate-700" title="Durée de la session">{timer}</span>
           </div>
         </header>
@@ -677,6 +774,7 @@ export function Cockpit({
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
                     <h2 className="text-2xl font-bold tracking-tight truncate">{current.company.name}</h2>
+                    {replyTask && <span className={`${pill} bg-emerald-600 text-white`}>Réponse reçue</span>}
                     {current.overdue && <span className={`${pill} bg-red-100 text-red-700`}>En retard</span>}
                     {current.followUpNumber > 0 && <span className={`${pill} bg-blue-100 text-blue-800`}>Relance n°{current.followUpNumber}</span>}
                   </div>
@@ -713,6 +811,7 @@ export function Cockpit({
                   À faire : <LinkedText text={current.notes} />
                 </p>
               )}
+              {replyText && <p className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm text-emerald-950 whitespace-pre-wrap">{replyText}</p>}
 
               <div className="rounded-xl border border-black/10 p-4 flex flex-col gap-3">
                 {editingContact ? (
@@ -900,9 +999,11 @@ export function Cockpit({
                           </>
                         ) : (
                           <>
-                            <span className="text-amber-900">{expressPending.label}. C&apos;est envoyé ?</span>
+                            <span className="text-amber-900">
+                              {expressPending.label}. {waitingForMail ? "Envoie-le depuis Gmail : je le détecte tout seul. Déjà envoyé ?" : "C'est envoyé ?"}
+                            </span>
                             <button type="button" onClick={() => confirmExpress()} className="rounded-md bg-amber-600 text-white font-semibold px-3 py-1.5 hover:bg-amber-700">
-                              Oui, noter{expressPending.kind === "EMAIL" ? " + planifier les relances" : ""} <Kbd dark>↵</Kbd>
+                              Oui, noter{expressPending.kind === "EMAIL" ? (replyTask ? " + relance dans 3 jours" : " + planifier les relances") : ""} <Kbd dark>↵</Kbd>
                             </button>
                           </>
                         )}

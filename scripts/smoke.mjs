@@ -2,6 +2,8 @@
 // et vérifie qu'elles répondent sans erreur, et que chaque filtre Entreprises réduit bien les résultats.
 // Prérequis : node scripts/testdb.mjs + scripts/dev-test.sh en cours d'exécution.
 
+import { FAKE_GMAIL_PORT, createFakeGmail } from "./fake-gmail.mjs";
+
 const BASE = process.env.SMOKE_BASE ?? "http://localhost:3100";
 const SECRET = process.env.SESSION_SECRET_TEST ?? "local-test-secret-not-for-production";
 process.env.DATABASE_URL = "postgresql://postgres:postgres@localhost:54329/crm_test";
@@ -131,7 +133,15 @@ async function main() {
   }
 
   console.log("Résultats LinkedIn (ordre et couleurs)");
+  // Une tâche LinkedIn due aujourd'hui doit exister pour que le cockpit affiche ses résultats.
+  const liOwner = await prisma.user.findUniqueOrThrow({ where: { name: "balthazar" } });
+  await prisma.company.deleteMany({ where: { name: { startsWith: "SmokeLI" } } });
+  const liCompany = await prisma.company.create({ data: { name: "SmokeLI Test", status: "TO_CALL", contacts: { create: [{ name: "Test LI", isPrimary: true }] } } });
+  const liDate = new Date();
+  liDate.setHours(9, 0, 0, 0);
+  await prisma.calendarEntry.create({ data: { companyId: liCompany.id, ownerId: liOwner.id, type: "LINKEDIN", date: liDate, notes: "Envoyer la demande de connexion LinkedIn" } });
   const li = await page("/prospecter?canal=LINKEDIN&who=all", admin);
+  await prisma.company.deleteMany({ where: { name: { startsWith: "SmokeLI" } } });
   const order = ["À contacter quand demande acceptée", "Message envoyé", "En attente d&#x27;acceptation", "Répondu, intéressé", "Pas intéressé", "Profil introuvable"];
   const positions = order.map((label) => li.indexOf(label.replace("&#x27;", "'")) === -1 ? li.indexOf(label) : li.indexOf(label.replace("&#x27;", "'")));
   if (positions.some((x) => x === -1)) fail(`résultats LinkedIn manquants (${positions.join(",")})`);
@@ -142,6 +152,7 @@ async function main() {
 
   console.log("Statuts de prospection automatiques (À appeler / En attente)");
   const owner = await prisma.user.findUniqueOrThrow({ where: { name: "balthazar" } });
+  const owner0 = owner;
   const dayAt = (offset) => {
     const d = new Date();
     d.setDate(d.getDate() + offset);
@@ -178,6 +189,125 @@ async function main() {
     else fail(`${t.name} : ${now} au lieu de ${t.expect}`);
   }
   await prisma.company.deleteMany({ where: { name: { startsWith: "[SMOKE]" } } });
+
+  console.log("Gmail (faux serveur : brouillons, réponses, mails envoyés, mails rejetés)");
+  const fakeUrl = `http://localhost:${FAKE_GMAIL_PORT}`;
+  let fakeServer = null;
+  const reachable = await fetch(`${fakeUrl}/__control/reset`, { method: "POST" }).then(() => true).catch(() => false);
+  if (!reachable) {
+    fakeServer = createFakeGmail().server;
+    await new Promise((resolve) => fakeServer.listen(FAKE_GMAIL_PORT, resolve));
+  }
+  const control = (path, body = {}) => fetch(`${fakeUrl}/__control/${path}`, { method: "POST", body: JSON.stringify(body) }).then((r) => r.json());
+  await control("reset");
+  const post = (path, body) =>
+    fetch(`${BASE}${path}`, { method: "POST", headers: { cookie: admin, "content-type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json());
+  const account = await prisma.googleAccount.findFirst({ where: { purpose: "MAIL", userId: owner0.id } });
+  if (!account) fail("compte Gmail fictif absent du jeu de test");
+  const syncNow = async () => {
+    await prisma.googleAccount.update({ where: { id: account.id }, data: { mailSyncedAt: null, mailSyncStartedAt: null } });
+    await prisma.googleAccount.update({ where: { id: account.id }, data: { mailSyncedAt: new Date(Date.now() - 5 * 60_000) } });
+    return post("/api/mail/sync", { force: true });
+  };
+  const check = (cond, okMsg, koMsg) => (cond ? ok(okMsg) : fail(koMsg));
+
+  await prisma.company.deleteMany({ where: { name: { startsWith: "SmokeGmail" } } });
+  await prisma.interaction.deleteMany({ where: { externalId: { startsWith: "gmail:" } } });
+  const today9 = dayAt(0);
+  const gco = await prisma.company.create({
+    data: {
+      name: "SmokeGmail Test",
+      status: "TO_CALL",
+      assignedToId: owner0.id,
+      contacts: {
+        create: [
+          { name: "Léa Test", email: "lea@smokegmail.test", phone: "01 23 45 67 89", isPrimary: true, isDecisionMaker: true },
+          { name: "Paul Test", email: "paul@smokegmail.test", email2: "paul2@smokegmail.test", phone: "01 23 45 67 90" },
+        ],
+      },
+    },
+    include: { contacts: true },
+  });
+  const lea = gco.contacts.find((c) => c.name === "Léa Test");
+  const paul = gco.contacts.find((c) => c.name === "Paul Test");
+  for (const type of ["EMAIL", "CALL", "LINKEDIN"]) {
+    await prisma.calendarEntry.create({ data: { companyId: gco.id, contactId: lea.id, ownerId: owner0.id, type, date: today9, notes: type === "LINKEDIN" ? "Envoyer la demande de connexion LinkedIn" : null } });
+  }
+  const entriesOf = () => prisma.calendarEntry.findMany({ where: { companyId: gco.id }, orderBy: [{ createdAt: "asc" }] });
+
+  // 1. Brouillon pré-rempli (rien n'est envoyé)
+  const d1 = await post("/api/mail/draft", { companyId: gco.id, contactId: lea.id });
+  check(d1.ok && d1.mode === "draft" && d1.to === "lea@smokegmail.test", `brouillon créé pour ${d1.to}`, `brouillon KO : ${JSON.stringify(d1)}`);
+  const drafts1 = await fetch(`${fakeUrl}/__control/drafts`).then((r) => r.json());
+  check(drafts1.length === 1 && drafts1[0].decoded.body.includes("Bonjour Léa"), "brouillon : destinataire, objet et prénom remplis", "brouillon : contenu incorrect");
+  check(!drafts1[0]?.decoded.headers["in-reply-to"], "premier mail : pas de fil de discussion", "premier mail : fil inattendu");
+  check(d1.missing?.includes("[Lien Calendly]"), "marqueur non rempli signalé ([Lien Calendly])", `marqueurs manquants non signalés : ${JSON.stringify(d1.missing)}`);
+
+  // 2. Envoi du brouillon détecté : tâche terminée + relance planifiée
+  await control("send-draft", {});
+  const s1 = await syncNow();
+  check(s1.status === "ok" && s1.sent === 1, "mail envoyé détecté", `envoi non détecté : ${JSON.stringify(s1)}`);
+  const e1 = await entriesOf();
+  check(e1.some((e) => e.type === "EMAIL" && e.status === "DONE") && e1.some((e) => e.type === "EMAIL" && e.status === "PLANNED" && e.date > today9), "tâche mail terminée + relance planifiée", "tâche/relance incorrectes après envoi");
+
+  // 3. Le prospect répond : séquence arrêtée, tâche « Répondre »
+  await control("messages", { labelIds: ["INBOX"], snippet: "Oui, intéressée, on en parle ?", headers: { From: '"Léa Test" <lea@smokegmail.test>', To: "balthazar@example.test", Subject: "Re: SmokeGmail Test × Parcel" } });
+  await control("messages", { labelIds: ["INBOX"], snippet: "promo", headers: { From: "news@smokegmail.test", To: "balthazar@example.test", Subject: "Newsletter", "List-Unsubscribe": "<mailto:x@y.z>" } });
+  await control("messages", { labelIds: ["INBOX"], snippet: "spam", headers: { From: "inconnu@nulle-part.test", To: "balthazar@example.test", Subject: "Hello" } });
+  const s2 = await syncNow();
+  check(s2.replies === 1, "réponse du prospect détectée (newsletter et inconnu ignorés)", `réponse non détectée : ${JSON.stringify(s2)}`);
+  const e2 = await entriesOf();
+  const replyTasks = e2.filter((e) => e.status === "PLANNED" && e.notes?.startsWith("↩ Réponse reçue"));
+  check(replyTasks.length === 1, "tâche « Répondre » créée", `tâche « Répondre » : ${replyTasks.length}`);
+  check(e2.filter((e) => e.status === "PLANNED" && !e.notes?.startsWith("↩")).length === 0, "séquence de relances arrêtée", "des relances sont restées actives");
+  const s2b = await syncNow();
+  check(s2b.changed === false, "synchronisation idempotente (rien de retraité)", `retraitement : ${JSON.stringify(s2b)}`);
+  const cockpit = await get("/prospecter?canal=EMAIL", admin);
+  check(cockpit.html.includes("Réponse reçue"), "cockpit : réponse en tête avec son badge", "cockpit : badge « Réponse reçue » absent");
+  check(cockpit.html.includes("J&#x27;ai répondu") || cockpit.html.includes("J'ai répondu"), "cockpit : résultats propres à une réponse", "cockpit : résultats de réponse absents");
+
+  // 4. Un collègue du contact répond aussi : noté, mais une seule tâche « Répondre »
+  await control("messages", { labelIds: ["INBOX"], snippet: "Je suis son collègue", headers: { From: "collegue@smokegmail.test", To: "balthazar@example.test", Subject: "Re: SmokeGmail Test × Parcel" } });
+  const s3 = await syncNow();
+  const e3 = await entriesOf();
+  check(s3.replies === 1 && e3.filter((e) => e.status === "PLANNED" && e.notes?.startsWith("↩ Réponse reçue")).length === 1, "réponse d'un collègue (même domaine) notée, une seule tâche ouverte", `collègue : ${JSON.stringify(s3)}`);
+
+  // 5. Brouillon de réponse dans le fil du prospect, puis envoi détecté → « J'ai répondu »
+  const d2 = await post("/api/mail/draft", { companyId: gco.id, contactId: lea.id, reply: true });
+  const drafts2 = await fetch(`${fakeUrl}/__control/drafts`).then((r) => r.json());
+  const replyDraft = drafts2[drafts2.length - 1];
+  check(d2.ok && d2.threaded && replyDraft?.decoded.headers["in-reply-to"] && /^Re:/.test(replyDraft.decoded.headers.subject), "brouillon de réponse dans le fil de discussion", `brouillon de réponse : ${JSON.stringify(d2)}`);
+  check(!replyDraft.decoded.body.includes("Je me permets"), "réponse : pas de modèle de relance", "réponse : modèle de relance inséré");
+  await control("send-draft", { draftId: replyDraft.id });
+  const s4 = await syncNow();
+  const e4 = await entriesOf();
+  check(s4.sent === 1 && e4.some((e) => e.status === "PLANNED" && e.notes?.startsWith("Relance : pas de nouvelle")), "envoi de la réponse détecté : relance dans 3 jours", `réponse envoyée : ${JSON.stringify(s4)}`);
+  check(!e4.some((e) => e.status === "PLANNED" && e.notes?.startsWith("↩ Réponse reçue")), "tâche « Répondre » terminée", "tâche « Répondre » toujours ouverte");
+
+  // 6. Mails rejetés : 2e adresse, puis contact arrêté
+  await control("messages", { labelIds: ["INBOX"], snippet: "Delivery has failed to paul@smokegmail.test", headers: { From: "Mail Delivery Subsystem <mailer-daemon@googlemail.com>", To: "balthazar@example.test", Subject: "Delivery Status Notification (Failure)", "X-Failed-Recipients": "paul@smokegmail.test" } });
+  const s5 = await syncNow();
+  const paul1 = await prisma.contact.findUniqueOrThrow({ where: { id: paul.id } });
+  check(s5.bounces === 1 && paul1.email === "paul2@smokegmail.test" && paul1.email2 === null, "mail rejeté : 2e adresse utilisée", `rejet 1 : ${JSON.stringify(s5)} ${paul1.email}/${paul1.email2}`);
+  await control("messages", { labelIds: ["INBOX"], snippet: "failed", headers: { From: "postmaster@smokegmail.test", To: "balthazar@example.test", Subject: "Undeliverable: hello", "X-Failed-Recipients": "paul2@smokegmail.test" } });
+  const s6 = await syncNow();
+  const paul2 = await prisma.contact.findUniqueOrThrow({ where: { id: paul.id } });
+  check(s6.bounces === 1 && paul2.stoppedChannels.includes("EMAIL"), "2e rejet : mails arrêtés pour ce contact", `rejet 2 : ${JSON.stringify(s6)} ${paul2.stoppedChannels}`);
+
+  // 7. Réponse automatique : notée, ne crée aucune tâche
+  const before = await prisma.calendarEntry.count({ where: { companyId: gco.id } });
+  await control("messages", { labelIds: ["INBOX"], snippet: "Je suis absent jusqu'au 12", headers: { From: "lea@smokegmail.test", To: "balthazar@example.test", Subject: "Réponse automatique : absente", "Auto-Submitted": "auto-replied" } });
+  const s7 = await syncNow();
+  check(s7.auto === 1 && s7.replies === 0 && (await prisma.calendarEntry.count({ where: { companyId: gco.id } })) === before, "réponse automatique : notée sans arrêter la séquence", `auto : ${JSON.stringify(s7)}`);
+
+  // 8. Ancienne connexion (sans droits Gmail) : invitation à reconnecter, aucun plantage
+  await prisma.googleAccount.update({ where: { id: account.id }, data: { scope: "https://www.googleapis.com/auth/userinfo.email" } });
+  const s8 = await post("/api/mail/sync", { force: true });
+  const d3 = await post("/api/mail/draft", { companyId: gco.id, contactId: lea.id });
+  check(s8.status === "reconnect" && d3.ok && d3.mode === "compose", "connexion sans droits Gmail : reconnexion demandée, fenêtre pré-remplie en secours", `sans droits : ${JSON.stringify([s8.status, d3.mode])}`);
+  await prisma.googleAccount.update({ where: { id: account.id }, data: { scope: account.scope } });
+  await prisma.company.deleteMany({ where: { name: { startsWith: "SmokeGmail" } } });
+  if (fakeServer) fakeServer.close();
 
   console.log("Profil restreint");
   await page("/", restricted, ["Tableau de bord"]);

@@ -1,0 +1,136 @@
+// Faux serveur Gmail + Google OAuth pour tester les brouillons et la détection des réponses SANS jamais toucher un vrai compte.
+// Le CRM de test (scripts/dev-test.sh) pointe dessus via GMAIL_API_BASE et GOOGLE_TOKEN_URL.
+//   node scripts/fake-gmail.mjs            démarre le serveur (port 54330)
+// Les tests pilotent la boîte fictive via /__control/* (voir les fonctions exportées).
+import http from "node:http";
+
+export const FAKE_GMAIL_PORT = 54330;
+
+export function createFakeGmail() {
+  let seq = 1;
+  const run = Date.now().toString(36); // ids uniques d'un lancement à l'autre (le CRM retient les messages déjà traités)
+  const state = { messages: new Map(), drafts: new Map(), account: "balthazar@example.test" };
+  const reset = () => {
+    state.messages.clear();
+    state.drafts.clear();
+    seq = 1;
+  };
+  const headerList = (h) => Object.entries(h).map(([name, value]) => ({ name, value }));
+  const decodeRaw = (raw) => Buffer.from(raw.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8");
+  const parseRaw = (text) => {
+    const [head, ...rest] = text.split("\r\n\r\n");
+    const headers = {};
+    for (const line of head.replace(/\r\n[ \t]+/g, " ").split("\r\n")) {
+      const i = line.indexOf(":");
+      if (i > 0) headers[line.slice(0, i).trim().toLowerCase()] = line.slice(i + 1).trim();
+    }
+    const body = Buffer.from(rest.join("\r\n\r\n").replace(/\r\n/g, ""), "base64").toString("utf8");
+    return { headers, body };
+  };
+  const decodeWord = (v) =>
+    (v ?? "").replace(/=\?UTF-8\?B\?([^?]+)\?=(\s*)/gi, (_m, b) => Buffer.from(b, "base64").toString("utf8"));
+
+  function addMessage(m) {
+    const id = m.id ?? `m${run}${String(seq++).padStart(4, "0")}`;
+    const msg = {
+      id,
+      threadId: m.threadId ?? `t${id}`,
+      labelIds: m.labelIds ?? ["INBOX"],
+      internalDate: String(m.internalDate ?? Date.now()),
+      snippet: m.snippet ?? "",
+      headers: { "Message-ID": `<${id}@fake.test>`, ...(m.headers ?? {}) },
+    };
+    state.messages.set(id, msg);
+    return msg;
+  }
+
+  const server = http.createServer(async (req, res) => {
+    const url = new URL(req.url, "http://localhost");
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const raw = Buffer.concat(chunks).toString("utf8");
+    const json = (obj, status = 200) => {
+      res.writeHead(status, { "content-type": "application/json" });
+      res.end(JSON.stringify(obj));
+    };
+    const path = url.pathname;
+
+    if (path === "/token") return json({ access_token: "fake-access-token", expires_in: 3600, token_type: "Bearer", scope: "fake" });
+
+    if (path.startsWith("/__control/")) {
+      const body = raw ? JSON.parse(raw) : {};
+      if (path === "/__control/reset") {
+        reset();
+        return json({ ok: true });
+      }
+      if (path === "/__control/messages" && req.method === "POST") return json(addMessage(body));
+      if (path === "/__control/send-draft") {
+        // Simule l'envoi du brouillon par l'utilisateur dans Gmail : il devient un message « envoyé ».
+        const draft = state.drafts.get(body.draftId ?? [...state.drafts.keys()].pop());
+        if (!draft) return json({ error: "brouillon introuvable" }, 404);
+        const msg = state.messages.get(draft.message.id);
+        msg.labelIds = ["SENT"];
+        msg.internalDate = String(Date.now());
+        state.drafts.delete(draft.id);
+        return json(msg);
+      }
+      if (path === "/__control/drafts") return json([...state.drafts.values()]);
+      if (path === "/__control/state") return json({ messages: [...state.messages.values()], drafts: [...state.drafts.values()] });
+      return json({ error: "inconnu" }, 404);
+    }
+
+    if (!req.headers.authorization?.startsWith("Bearer ")) return json({ error: { code: 401, message: "Invalid Credentials", errors: [{ reason: "authError" }] } }, 401);
+
+    if (path === "/gmail/v1/users/me/profile") return json({ emailAddress: state.account });
+
+    if (path === "/gmail/v1/users/me/drafts" && req.method === "POST") {
+      const { message } = JSON.parse(raw);
+      const { headers, body } = parseRaw(decodeRaw(message.raw));
+      const id = `d${run}${String(seq++).padStart(4, "0")}`;
+      const msg = addMessage({
+        labelIds: ["DRAFT"],
+        threadId: message.threadId,
+        headers: { To: headers.to, Subject: decodeWord(headers.subject), ...(headers["in-reply-to"] ? { "In-Reply-To": headers["in-reply-to"], References: headers.references } : {}) },
+        snippet: body.slice(0, 100),
+      });
+      const draft = { id, message: { id: msg.id, threadId: msg.threadId }, decoded: { headers: { ...headers, subject: decodeWord(headers.subject) }, body } };
+      state.drafts.set(id, draft);
+      return json({ id, message: draft.message });
+    }
+
+    if (path === "/gmail/v1/users/me/messages" && req.method === "GET") {
+      const labels = url.searchParams.get("labelIds");
+      const q = url.searchParams.get("q") ?? "";
+      const after = Number(q.match(/after:(\d+)/)?.[1] ?? 0) * 1000;
+      const to = q.match(/(?:^|\s)to:(\S+)/)?.[1];
+      const from = q.match(/(?:^|\s)from:(\S+)/)?.[1];
+      const max = Number(url.searchParams.get("maxResults") ?? 100);
+      const list = [...state.messages.values()]
+        .filter((m) => !labels || m.labelIds.includes(labels))
+        .filter((m) => Number(m.internalDate) >= after)
+        .filter((m) => !to || (m.headers.To ?? "").toLowerCase().includes(to.toLowerCase()))
+        .filter((m) => !from || (m.headers.From ?? "").toLowerCase().includes(from.toLowerCase()))
+        .sort((a, b) => Number(b.internalDate) - Number(a.internalDate))
+        .slice(0, max);
+      return json(list.length ? { messages: list.map((m) => ({ id: m.id, threadId: m.threadId })) } : { resultSizeEstimate: 0 });
+    }
+
+    const one = path.match(/^\/gmail\/v1\/users\/me\/messages\/([^/]+)$/);
+    if (one && req.method === "GET") {
+      const m = state.messages.get(decodeURIComponent(one[1]));
+      if (!m) return json({ error: { code: 404, message: "Not Found" } }, 404);
+      const wanted = url.searchParams.getAll("metadataHeaders").map((h) => h.toLowerCase());
+      const headers = Object.fromEntries(Object.entries(m.headers).filter(([k]) => !wanted.length || wanted.includes(k.toLowerCase())));
+      return json({ id: m.id, threadId: m.threadId, labelIds: m.labelIds, internalDate: m.internalDate, snippet: m.snippet, payload: { headers: headerList(headers) } });
+    }
+
+    return json({ error: { code: 404, message: `Route inconnue : ${path}` } }, 404);
+  });
+
+  return { server, state, reset, addMessage };
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const { server } = createFakeGmail();
+  server.listen(FAKE_GMAIL_PORT, () => console.log(`Faux Gmail sur http://localhost:${FAKE_GMAIL_PORT}`));
+}

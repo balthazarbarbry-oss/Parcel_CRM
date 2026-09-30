@@ -55,6 +55,17 @@ async function main() {
   ]);
   const owners = [balthazar, vianney];
 
+  // Compte Gmail fictif : les appels partent vers le faux serveur (scripts/fake-gmail.mjs), jamais vers Google.
+  await prisma.googleAccount.create({
+    data: {
+      userId: balthazar.id,
+      purpose: "MAIL",
+      email: "balthazar@example.test",
+      refreshToken: "fake-refresh-token",
+      scope: "https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/gmail.compose https://www.googleapis.com/auth/gmail.readonly",
+    },
+  });
+
   for (let i = 0; i < NAMES.length; i++) {
     const [city, postalCode, department] = CITIES[i % CITIES.length];
     const status = STATUSES[i % STATUSES.length];

@@ -65,6 +65,8 @@ export function QuickLaunch({
   googleReady = false,
   meName = null,
   extraVars,
+  mailDrafts = false,
+  myVars,
 }: {
   companyId: string;
   company: CompanyInfoData & { name: string };
@@ -76,8 +78,38 @@ export function QuickLaunch({
   googleReady?: boolean;
   meName?: string | null;
   extraVars?: { productCount?: number | null; cms?: string | null };
+  /** Gmail connecté avec les droits nécessaires : « Créer le brouillon » enregistre un vrai brouillon pré-rempli dans Gmail. */
+  mailDrafts?: boolean;
+  myVars?: Record<string, string>;
 }) {
   const [open, setOpen] = useState<Channel | null>(null);
+  const [draftState, setDraftState] = useState<{ pending: boolean; text: string | null; ok: boolean }>({ pending: false, text: null, ok: true });
+
+  // Fenêtre ouverte tout de suite (clic de l'utilisateur) pour ne pas être bloquée pendant la création du brouillon.
+  async function createDraft(contactId: string | null | undefined, templateId: string | undefined) {
+    const popup = window.open("about:blank", "_blank");
+    setDraftState({ pending: true, text: null, ok: true });
+    try {
+      const res = await fetch("/api/mail/draft", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ companyId, contactId: contactId ?? null, templateId }),
+      });
+      const r = (await res.json()) as { ok: boolean; error?: string; url?: string; mode?: string; missing?: string[]; threaded?: boolean; warning?: string };
+      if (!r.ok || !r.url) throw new Error(r.error ?? "Brouillon impossible");
+      if (popup) popup.location.href = r.url;
+      else window.open(r.url, "_blank");
+      const parts = [
+        r.mode === "draft" ? (r.threaded ? "Brouillon créé dans le fil du premier mail" : "Brouillon Gmail créé, tout est pré-rempli") : "Mail ouvert dans Gmail",
+        r.missing?.length ? `à compléter : ${r.missing.join(", ")}` : null,
+        r.warning ?? null,
+      ].filter(Boolean);
+      setDraftState({ pending: false, text: `${parts.join(" — ")}. Envoie-le depuis Gmail : le CRM le détecte tout seul.`, ok: !r.warning });
+    } catch (e) {
+      popup?.close();
+      setDraftState({ pending: false, text: e instanceof Error ? e.message : "Brouillon impossible", ok: false });
+    }
+  }
   const [templateIds, setTemplateIds] = useState<Record<Channel, string>>({
     CALL: pickDefault(templates.CALL),
     EMAIL: pickDefault(templates.EMAIL),
@@ -108,6 +140,7 @@ export function QuickLaunch({
     productCount: extraVars?.productCount,
     cms: extraVars?.cms,
     meName,
+    custom: myVars,
   });
   const subject = template ? fillTemplate(template.subject, vars) : "";
   const body = template ? fillTemplate(template.body, vars) : "";
@@ -254,7 +287,17 @@ export function QuickLaunch({
                     Ouvrir dans mon client mail →
                   </a>
                 )}
-                {contact?.email && (
+                {contact?.email && mailDrafts && (
+                  <button
+                    type="button"
+                    disabled={draftState.pending}
+                    onClick={() => createDraft(contact.id, template?.id)}
+                    className="text-sm rounded-md bg-blue-950 text-white px-3 py-1.5 hover:bg-blue-900 disabled:opacity-60"
+                  >
+                    {draftState.pending ? "Création du brouillon…" : "Créer le brouillon Gmail →"}
+                  </button>
+                )}
+                {contact?.email && !mailDrafts && (
                   <a
                     href={gmailComposeUrl({ to: contact.email, subject, body, authuser: gmailAccountEmail })}
                     target="_blank"
@@ -264,6 +307,7 @@ export function QuickLaunch({
                     Ouvrir dans Gmail →
                   </a>
                 )}
+                {draftState.text && <p className={`w-full text-xs ${draftState.ok ? "text-emerald-700" : "text-amber-700"}`}>{draftState.text}</p>}
               </div>
             )}
           </div>

@@ -7,5 +7,7 @@ export DIRECT_URL="$DATABASE_URL"
 export SMTP_HOST="" SMTP_USER="" SMTP_PASS="" SMTP_FROM=""
 export GOOGLE_CLIENT_ID="" GOOGLE_CLIENT_SECRET="" GOOGLE_MAIL_CLIENT_ID="" GOOGLE_MAIL_CLIENT_SECRET=""
 export SUPABASE_URL="" SUPABASE_SERVICE_ROLE_KEY=""
+# Gmail fictif (node scripts/fake-gmail.mjs) : brouillons et lecture de boîte sans jamais toucher un vrai compte.
+export GMAIL_API_BASE="http://localhost:54330/gmail/v1" GOOGLE_TOKEN_URL="http://localhost:54330/token"
 export SESSION_SECRET="${SESSION_SECRET_TEST:-local-test-secret-not-for-production}"
 exec npx next dev -p 3100

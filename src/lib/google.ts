@@ -8,13 +8,22 @@ const TOKEN_URL = process.env.GOOGLE_TOKEN_URL || "https://oauth2.googleapis.com
 const API = process.env.GOOGLE_API_BASE || "https://www.googleapis.com/calendar/v3/calendars/primary/events";
 
 /**
+ * Droits Gmail demandés pour le mail : créer des brouillons (jamais d'envoi : l'envoi reste manuel dans Gmail) et lire la
+ * boîte pour repérer les réponses des prospects, les mails envoyés et les mails rejetés. Aucun droit d'envoi ni de suppression.
+ */
+export const GMAIL_SCOPES = ["https://www.googleapis.com/auth/gmail.compose", "https://www.googleapis.com/auth/gmail.readonly"];
+
+/** Le compte connecté a-t-il accordé les droits Gmail (brouillons + lecture) ? Les anciennes connexions (email seul) : non. */
+export const hasGmailAccess = (account: { scope: string | null } | null | undefined) =>
+  !!account?.scope && GMAIL_SCOPES.every((s) => account.scope!.split(/\s+/).includes(s));
+
+/**
  * Chaque « purpose » est une connexion Google indépendante : un compte pour l'agenda, un autre (éventuellement différent)
- * pour le mail. Le mail n'envoie rien via l'API (l'envoi reste manuel) : on ne demande que l'email du compte, pour
- * pré-remplir le bon expéditeur dans les liens Gmail — pas de scope sensible nécessaire.
+ * pour le mail.
  */
 export const SCOPES_BY_PURPOSE: Record<GoogleAccountPurpose, string[]> = {
   CALENDAR: ["https://www.googleapis.com/auth/calendar.events", "https://www.googleapis.com/auth/userinfo.email"],
-  MAIL: ["https://www.googleapis.com/auth/userinfo.email"],
+  MAIL: ["https://www.googleapis.com/auth/userinfo.email", ...GMAIL_SCOPES],
 };
 export const EVENT_MINUTES = 30;
 const REMINDER_MINUTES = 30;
@@ -69,7 +78,7 @@ async function tokenRequest(config: { clientId: string; clientSecret: string }, 
   });
   const json = await res.json();
   if (!res.ok) throw new Error(json.error_description || json.error || `Google ${res.status}`);
-  return json as { access_token: string; refresh_token?: string; expires_in: number };
+  return json as { access_token: string; refresh_token?: string; expires_in: number; scope?: string };
 }
 
 /** Connecte un compte Google pour cet utilisateur, pour un usage donné (agenda ou mail). Un compte différent par usage,
@@ -97,12 +106,16 @@ export async function connectWithCode(userId: string, code: string, purpose: Goo
       refreshToken: tokens.refresh_token,
       accessToken: tokens.access_token,
       expiresAt: new Date(Date.now() + tokens.expires_in * 1000),
+      scope: tokens.scope ?? null,
     },
     update: {
       email,
       refreshToken: tokens.refresh_token,
       accessToken: tokens.access_token,
       expiresAt: new Date(Date.now() + tokens.expires_in * 1000),
+      scope: tokens.scope ?? null,
+      mailSyncedAt: null,
+      mailSyncStartedAt: null,
     },
   });
 }
@@ -116,7 +129,7 @@ export async function disconnectGoogleAccount(userId: string, purpose: GoogleAcc
   await prisma.googleAccount.deleteMany({ where: { userId, purpose } });
 }
 
-async function accessTokenFor(userId: string, purpose: GoogleAccountPurpose): Promise<string | null> {
+export async function accessTokenFor(userId: string, purpose: GoogleAccountPurpose): Promise<string | null> {
   const account = await getGoogleAccount(userId, purpose);
   if (!account) return null;
   if (account.accessToken && account.expiresAt && account.expiresAt.getTime() > Date.now() + 60000) {

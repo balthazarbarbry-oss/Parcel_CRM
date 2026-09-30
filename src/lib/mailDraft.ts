@@ -1,0 +1,118 @@
+import { prisma } from "@/lib/prisma";
+import { currentUser } from "@/lib/currentUser";
+import { getGoogleAccount, hasGmailAccess } from "@/lib/google";
+import { GmailAuthError, createDraft, draftUrl, findLastSentTo } from "@/lib/gmail";
+import { gmailComposeUrl } from "@/lib/gmailCompose";
+import { pickForChannel } from "@/lib/contactPlan";
+import { fillTemplate, templateVarsFrom, unresolvedTokens } from "@/lib/templateVars";
+import { getMyVars } from "@/lib/myVars";
+import { companyCmsLabels } from "@/lib/labels";
+
+export type DraftResult =
+  | {
+      ok: true;
+      /** Lien à ouvrir : le brouillon Gmail, ou à défaut la fenêtre de rédaction pré-remplie. */
+      url: string;
+      mode: "draft" | "compose";
+      to: string;
+      subject: string;
+      /** Marqueurs [entre crochets] restés sans valeur (à compléter dans le brouillon ou dans Gestion › Mes variables). */
+      missing: string[];
+      /** Relance placée dans le fil de discussion du premier mail. */
+      threaded: boolean;
+      /** Pourquoi on a dû se rabattre sur la fenêtre de rédaction. */
+      warning?: string;
+    }
+  | { ok: false; error: string };
+
+/**
+ * Prépare un mail de prospection complet (destinataire, objet, message avec toutes les variables remplies, fil de discussion
+ * pour une relance) et l'enregistre comme brouillon dans le Gmail de l'utilisateur. Rien n'est jamais envoyé : l'envoi reste manuel.
+ * Sans Gmail connecté avec les droits nécessaires, renvoie la fenêtre de rédaction pré-remplie.
+ */
+export async function createMailDraft(input: {
+  companyId: string;
+  contactId?: string | null;
+  templateId?: string | null;
+  /** Réponse à un mail du prospect : brouillon dans son fil de discussion, sans modèle de relance. */
+  reply?: boolean;
+}): Promise<DraftResult> {
+  const user = await currentUser();
+  if (!user) return { ok: false, error: "Non connecté" };
+
+  const company = await prisma.company.findUnique({ where: { id: input.companyId }, include: { contacts: true } });
+  if (!company) return { ok: false, error: "Entreprise introuvable" };
+  const chosen = company.contacts.find((c) => c.id === input.contactId && (c.email || c.email2));
+  const contact = chosen ?? pickForChannel(company.contacts, "EMAIL") ?? company.contacts.find((c) => c.email || c.email2) ?? null;
+  const to = contact?.email ?? contact?.email2 ?? null;
+  if (!contact || !to) return { ok: false, error: "Aucun email connu pour cette entreprise : ajoute-le sur la fiche." };
+
+  const contactedBefore =
+    (await prisma.calendarEntry.count({
+      where: { companyId: company.id, status: "DONE", type: { in: ["EMAIL", "FOLLOW_UP"] }, OR: [{ contactId: contact.id }, { contactId: null }] },
+    })) > 0;
+
+  const templates = await prisma.emailTemplate.findMany({ where: { channel: "EMAIL" }, orderBy: { createdAt: "desc" } });
+  const pattern = contactedBefore ? /relance/i : /premier|contact/i;
+  const found =
+    templates.find((t) => t.id === input.templateId) ?? templates.find((t) => pattern.test(t.name)) ?? templates.find((t) => /premier|contact/i.test(t.name)) ?? templates[0];
+  // Réponse à un prospect : simple formule d'appel et signature, à toi d'écrire le reste.
+  const template = input.reply
+    ? { subject: found?.subject ?? `${company.name} × Parcel`, body: "Bonjour [Prénom],\n\n\n\n[Signature]" }
+    : found;
+  if (!template) return { ok: false, error: "Aucun modèle de mail : crée-en un dans Gestion." };
+
+  const vars = templateVarsFrom({
+    contactName: contact.name,
+    contactRole: contact.role,
+    contactEmail: to,
+    contactPhone: contact.phone ?? contact.phone2,
+    companyName: company.name,
+    city: company.city,
+    sector: company.sector,
+    website: company.website,
+    productCount: company.productCount,
+    cms: company.cms ? companyCmsLabels[company.cms] : null,
+    meName: user.displayName,
+    custom: await getMyVars(user.uid),
+  });
+  let subject = fillTemplate(template.subject, vars);
+  const body = fillTemplate(template.body, vars);
+  const missing = unresolvedTokens(`${subject}\n${body}`);
+
+  const account = await getGoogleAccount(user.uid, "MAIL");
+  const compose = (warning?: string): DraftResult => ({
+    ok: true,
+    mode: "compose",
+    url: gmailComposeUrl({ to, subject, body, authuser: account?.email }),
+    to,
+    subject,
+    missing,
+    threaded: false,
+    warning,
+  });
+  if (!account || !hasGmailAccess(account)) {
+    return compose(account ? "Reconnecte ton compte Gmail (page Calendrier) pour créer de vrais brouillons." : undefined);
+  }
+
+  try {
+    let thread: Awaited<ReturnType<typeof findLastSentTo>> = null;
+    const orNull = (e: unknown) => (e instanceof GmailAuthError ? Promise.reject(e) : null);
+    if (input.reply) thread = await findLastSentTo(user.uid, to, "INBOX").catch(orNull);
+    if (!thread && (contactedBefore || input.reply)) thread = await findLastSentTo(user.uid, to).catch(orNull);
+    if (thread) subject = `Re: ${(thread.subject || subject).replace(/^(re|réf?)\s*:\s*/i, "")}`;
+    const draft = await createDraft(user.uid, {
+      to,
+      subject,
+      body,
+      threadId: thread?.threadId,
+      inReplyTo: thread?.messageId,
+      references: thread?.references,
+    });
+    return { ok: true, mode: "draft", url: draftUrl(account.email, draft.messageId), to, subject, missing, threaded: !!thread };
+  } catch (e) {
+    if (e instanceof GmailAuthError) return compose(`Gmail : ${e.message}. Reconnecte ton compte (page Calendrier).`);
+    console.error("Création du brouillon Gmail impossible", e);
+    return compose("Brouillon Gmail indisponible pour le moment : fenêtre de rédaction ouverte à la place.");
+  }
+}

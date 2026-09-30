@@ -2,8 +2,9 @@ import { endOfDay, startOfDay } from "date-fns";
 import { prisma } from "@/lib/prisma";
 import { syncProspectingStatuses } from "@/lib/statusSync";
 import { currentUser } from "@/lib/currentUser";
-import { getGoogleAccount, isGoogleConfigured } from "@/lib/google";
-import { CHANNEL_ENTRY_TYPES, isChannel, type Channel } from "@/lib/outcomes";
+import { getGoogleAccount, hasGmailAccess, isGoogleConfigured } from "@/lib/google";
+import { getMyVars } from "@/lib/myVars";
+import { CHANNEL_ENTRY_TYPES, isChannel, isReplyTask, type Channel } from "@/lib/outcomes";
 import { Cockpit, type CockpitItem } from "@/components/Cockpit";
 import { companyRelevanceOrder } from "@/lib/labels";
 import { pickForChannel, sortContacts } from "@/lib/contactPlan";
@@ -23,7 +24,7 @@ const pick = (rows: TemplateRow[], channel: Channel) =>
 export default async function ProspecterPage({
   searchParams,
 }: {
-  searchParams: Promise<{ canal?: string; who?: string }>;
+  searchParams: Promise<{ canal?: string; who?: string; focus?: string }>;
 }) {
   const sp = await searchParams;
   await syncProspectingStatuses();
@@ -118,6 +119,8 @@ export default async function ProspecterPage({
     })
     .sort(
       (a, b) =>
+        Number(b.id === sp.focus) - Number(a.id === sp.focus) ||
+        Number(isReplyTask(b.notes)) - Number(isReplyTask(a.notes)) ||
         Number(b.overdue) - Number(a.overdue) ||
         relevanceRank(a.company.relevance) - relevanceRank(b.company.relevance) ||
         (b.company.score ?? 0) - (a.company.score ?? 0)
@@ -139,6 +142,8 @@ export default async function ProspecterPage({
       googleReady={Boolean(calendarAccount)}
       meName={user?.displayName ?? ""}
       gmailAccountEmail={mailAccount?.email ?? null}
+      mailDrafts={hasGmailAccess(mailAccount)}
+      myVars={await getMyVars(user?.uid)}
     />
   );
 }

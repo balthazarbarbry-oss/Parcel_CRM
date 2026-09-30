@@ -17,7 +17,10 @@ import {
   toggleProductObjectiveDone,
   deleteProductObjective,
   deleteCrmSuggestion,
+  saveMyVar,
+  deleteMyVar,
 } from "@/app/actions";
+import { getMyVars } from "@/lib/myVars";
 import { currentUser } from "@/lib/currentUser";
 import { TEMPLATE_HELP } from "@/lib/templateVars";
 import { goalsWithProgress, metricOptions } from "@/lib/goals";
@@ -68,6 +71,7 @@ export default async function GestionPage({
     prisma.crmSuggestion.findMany({ orderBy: { createdAt: "desc" } }),
   ]);
   const isBalthazar = me.name === "balthazar";
+  const myVars = await getMyVars(me.uid);
 
   const restrictedUsers = users.filter((u) => u.role === "RESTRICTED");
 
@@ -391,6 +395,36 @@ export default async function GestionPage({
           {templates.length === 0 && (
             <p className="text-sm text-slate-500">Aucun modèle {activeChannel.label} pour {voletLabels[templateVolet]}.</p>
           )}
+        </ul>
+      </section>
+
+      {/* ---------- Mes variables ---------- */}
+      <section id="variables" className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-4">
+        <h2 className="font-medium text-lg">Mes variables</h2>
+        <p className="text-sm text-slate-500">
+          Tes propres informations à insérer dans les modèles, pour que les brouillons de mail arrivent complets : un modèle qui contient{" "}
+          <code className="rounded bg-slate-100 px-1 text-slate-700">[Lien Calendly]</code> ou{" "}
+          <code className="rounded bg-slate-100 px-1 text-slate-700">[Signature]</code> les remplit avec ce que tu saisis ici (une variable
+          « Signature » remplace ton simple nom). Propre à ton compte.
+        </p>
+        <form action={saveMyVar} className="flex flex-col gap-2 rounded-lg border border-black/10 p-4">
+          <input name="name" required maxLength={40} placeholder="Nom de la variable (ex : Lien Calendly)" className={input} />
+          <textarea name="value" required rows={3} placeholder="Valeur (ex : https://calendly.com/toi/demo)" className={input} />
+          <button className="self-start rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900">Enregistrer la variable</button>
+        </form>
+        <ul className="flex flex-col gap-2">
+          {Object.entries(myVars).map(([name, value]) => (
+            <li key={name} className="rounded-lg border border-black/10 p-3 text-sm flex items-start justify-between gap-3">
+              <div>
+                <code className="rounded bg-slate-100 px-1 text-slate-700">[{name}]</code>
+                <p className="whitespace-pre-wrap text-slate-700 mt-1">{value}</p>
+              </div>
+              <form action={deleteMyVar.bind(null, name)}>
+                <button className="text-red-600 text-xs hover:underline">Supprimer</button>
+              </form>
+            </li>
+          ))}
+          {Object.keys(myVars).length === 0 && <p className="text-sm text-slate-500">Aucune variable personnelle pour l&apos;instant.</p>}
         </ul>
       </section>
 

@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { addDays, format } from "date-fns";
+import { addDays, endOfDay, format } from "date-fns";
 import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
 import {
@@ -10,7 +10,10 @@ import {
   LINKEDIN_MESSAGE_NOTE,
   LINKEDIN_REQUEST_NOTE,
   OUTCOMES,
+  REPLY_NOTE_PREFIX,
   isChannel,
+  isReplyTask,
+  outcomesForTask,
   type ActionResult,
   type Channel,
   type ExpressKind,
@@ -19,15 +22,18 @@ import {
 import { sendMail } from "@/lib/mail";
 import { parseCsv } from "@/lib/csv";
 import { hasTime } from "@/lib/labels";
-import { createMeetEvent, createMeetInvite, disconnectGoogleAccount, getGoogleAccount, isGoogleConfigured, pushEntry, removeEvent } from "@/lib/google";
+import { createMeetEvent, createMeetInvite, disconnectGoogleAccount, getGoogleAccount, hasGmailAccess, isGoogleConfigured, pushEntry, removeEvent } from "@/lib/google";
+import { GmailAuthError, getMessages, listMessageIds } from "@/lib/gmail";
+import { buildDirectory, classifyMessages, type MailEvent } from "@/lib/mailEvents";
 import { deleteProductTaskFile, isStorageConfigured, uploadProductTaskFile } from "@/lib/supabaseStorage";
 import { buildWhere, pickFilters, type BulkTarget } from "@/lib/companyFilters";
 import { currentUser } from "@/lib/currentUser";
 import { FOLLOW_UP_DELAYS } from "@/lib/followUps";
 import { hashPassword } from "@/lib/auth";
 import { domainOf, normalizeName } from "@/lib/dedupe";
-import { SEQUENCE_CHANNELS, eligibleFor, maxActiveContacts, pickForChannel, sortContacts } from "@/lib/contactPlan";
+import { SEQUENCE_CHANNELS, eligibleFor, hasRealName, maxActiveContacts, pickForChannel, sortContacts } from "@/lib/contactPlan";
 import { PROSPECTING_STATUSES, syncProspectingStatuses } from "@/lib/statusSync";
+import { getMyVars, setMyVars } from "@/lib/myVars";
 import type {
   Prisma,
   GoalPeriod,
@@ -922,7 +928,7 @@ async function loadCockpitContext(entryId: string) {
     contactRestores: [],
   };
   const base = { companyId: entry.companyId, contactId: contact?.id ?? null, ownerId: entry.ownerId ?? me?.uid ?? null, volet: entry.volet };
-  return { entry, contact, contacts, me, undo, base };
+  return { entry, contact, contacts, me, undo, base, externalId: undefined as string | undefined, at: undefined as Date | undefined };
 }
 type CockpitContext = Awaited<ReturnType<typeof loadCockpitContext>>;
 
@@ -945,8 +951,18 @@ async function completeEntry(ctx: CockpitContext, entryId: string) {
 
 async function logInteraction(ctx: CockpitContext, type: InteractionType, content: string, subject: string | null = null) {
   const i = await prisma.interaction.create({
-    data: { companyId: ctx.entry.companyId, contactId: ctx.base.contactId, type, subject, content, authorName: ctx.me?.displayName },
+    data: {
+      companyId: ctx.entry.companyId,
+      contactId: ctx.base.contactId,
+      type,
+      subject,
+      content,
+      authorName: ctx.me?.displayName,
+      date: ctx.at,
+      externalId: ctx.externalId,
+    },
   });
+  ctx.externalId = undefined; // le message Gmail n'est rattaché qu'à la première entrée de l'historique
   ctx.undo.interactionIds.push(i.id);
 }
 
@@ -1110,11 +1126,23 @@ async function scheduleDemo(ctx: CockpitContext, formData: FormData) {
  * relance automatique, rappel, démo (avec invitation Google Meet), ou passage en Perdu (avec annulation des tâches restantes).
  */
 export async function recordProspectOutcome(entryId: string, outcome: string, formData: FormData): Promise<ActionResult> {
+  return processOutcome(entryId, outcome, formData);
+}
+
+/** Cœur de l'enregistrement d'un résultat (cockpit, fiche, ou détection automatique d'un mail envoyé dans Gmail). */
+async function processOutcome(
+  entryId: string,
+  outcome: string,
+  formData: FormData,
+  source: { externalId?: string; at?: Date } = {}
+): Promise<ActionResult> {
   const ctx = await loadCockpitContext(entryId);
+  ctx.externalId = source.externalId;
+  ctx.at = source.at;
   const { entry } = ctx;
   if (entry.status !== "PLANNED") throw new Error("Cette tâche a déjà été traitée");
   const channel = channelOfEntry(entry.type);
-  const def = OUTCOMES[channel].find((o) => o.key === outcome);
+  const def = [...outcomesForTask(channel, entry.notes), ...OUTCOMES[channel]].find((o) => o.key === outcome);
   if (!def) throw new Error("Résultat invalide");
 
   const note = String(formData.get("note") ?? "").trim();
@@ -1122,9 +1150,12 @@ export async function recordProspectOutcome(entryId: string, outcome: string, fo
   let meetLink: string | null = null;
 
   await completeEntry(ctx, entry.id);
+  // Seul un mail réellement envoyé compte dans « Emails envoyés » : les autres résultats d'une réponse à traiter sont de simples notes.
+  const interactionType: InteractionType =
+    channel === "CALL" ? "CALL" : channel === "EMAIL" ? (isReplyTask(entry.notes) && def.key !== "REPLIED" ? "NOTE" : "EMAIL") : "NOTE";
   await logInteraction(
     ctx,
-    channel === "CALL" ? "CALL" : channel === "EMAIL" ? "EMAIL" : "NOTE",
+    interactionType,
     note ? `${def.label} — ${note}` : def.label,
     channel === "LINKEDIN" ? "LinkedIn" : null
   );
@@ -1156,6 +1187,38 @@ export async function recordProspectOutcome(entryId: string, outcome: string, fo
         summary.push(`demande toujours pas acceptée après ${PENDING_ACCEPT_LIMIT} essais : fin du canal LinkedIn`);
       }
       await continueSequence(ctx, summary);
+      break;
+    }
+    case "REPLIED": {
+      const date = dayAt(3);
+      const created = await prisma.calendarEntry.create({
+        data: { ...ctx.base, type: "EMAIL", date, notes: "Relance : pas de nouvelle après ta réponse", followUpNumber: 1 },
+      });
+      ctx.undo.createdEntryIds.push(created.id);
+      summary.push(`relance le ${dayLabel(date)} sans nouvelle`);
+      break;
+    }
+    case "LATER": {
+      const date = dateFromForm(formData, 7, 10);
+      const created = await prisma.calendarEntry.create({
+        data: { ...ctx.base, type: "EMAIL", date, notes: note || "Recontacter (à sa demande)" },
+      });
+      ctx.undo.createdEntryIds.push(created.id);
+      summary.push(`mail à envoyer le ${dayLabel(date)}`);
+      break;
+    }
+    case "FALSE_ALARM": {
+      // Rouvre les relances annulées automatiquement quand la « réponse » a été détectée.
+      const reopened = await prisma.calendarEntry.findMany({
+        where: { companyId: entry.companyId, status: "CANCELLED", type: { in: PROSPECTING_TYPES }, updatedAt: { gte: entry.createdAt } },
+        select: { id: true },
+      });
+      if (reopened.length) {
+        const ids = reopened.map((r) => r.id);
+        await prisma.calendarEntry.updateMany({ where: { id: { in: ids } }, data: { status: "PLANNED" } });
+        ctx.undo.cancelAgainIds = [...(ctx.undo.cancelAgainIds ?? []), ...ids];
+      }
+      summary.push(reopened.length ? `${reopened.length} relance(s) reprise(s)` : "aucune relance à reprendre");
       break;
     }
     case "CALLBACK": {
@@ -1325,6 +1388,256 @@ export async function logExpressAction(entryId: string, kind: string, formData: 
   return { summary: `${label} : ${summary.join(", ")}`, undo: ctx.undo, meetLink };
 }
 
+// ---------- Gmail : réponses, mails envoyés et mails rejetés ----------
+
+export type MailSyncResult = {
+  status: "off" | "reconnect" | "busy" | "skipped" | "ok" | "error";
+  message?: string;
+  replies: number;
+  sent: number;
+  bounces: number;
+  auto: number;
+  /** Vrai si quelque chose a changé dans le CRM (les pages doivent se rafraîchir). */
+  changed: boolean;
+  details: string[];
+};
+
+const MAIL_SYNC_EVERY_MS = 3 * 60_000;
+const MAIL_SYNC_FIRST_LOOKBACK_MS = 3 * 86_400_000;
+const emptySync = (status: MailSyncResult["status"], message?: string): MailSyncResult => ({
+  status,
+  message,
+  replies: 0,
+  sent: 0,
+  bounces: 0,
+  auto: 0,
+  changed: false,
+  details: [],
+});
+
+/**
+ * Lit la boîte Gmail de l'utilisateur connecté (lecture seule) et met le CRM à jour :
+ * - un prospect répond → séquence de relances arrêtée, tâche « Répondre » en tête de la file ;
+ * - un mail est rejeté → 2e adresse ou contact suivant ;
+ * - un mail envoyé (ex. depuis un brouillon du CRM) → tâche mail terminée, relance planifiée.
+ * Chaque message n'est traité qu'une fois (identifiant Gmail sur l'historique), même si plusieurs onglets synchronisent en même temps.
+ */
+export async function syncMailbox(opts: { force?: boolean } = {}): Promise<MailSyncResult> {
+  const me = await currentUser();
+  if (!me) return emptySync("off");
+  const account = await getGoogleAccount(me.uid, "MAIL");
+  if (!account) return emptySync("off");
+  if (!hasGmailAccess(account)) return emptySync("reconnect", "Reconnecte ton compte Gmail (page Calendrier) pour activer les brouillons et la détection des réponses.");
+
+  const now = Date.now();
+  const minGap = opts.force ? 10_000 : MAIL_SYNC_EVERY_MS;
+  if (account.mailSyncedAt && now - account.mailSyncedAt.getTime() < minGap) return emptySync("skipped");
+  const locked = await prisma.googleAccount.updateMany({
+    where: { id: account.id, OR: [{ mailSyncStartedAt: null }, { mailSyncStartedAt: { lt: new Date(now - 2 * 60_000) } }] },
+    data: { mailSyncStartedAt: new Date(now) },
+  });
+  if (locked.count === 0) return emptySync("busy");
+
+  try {
+    const since = (account.mailSyncedAt?.getTime() ?? now - MAIL_SYNC_FIRST_LOOKBACK_MS) - 60_000;
+    const [inbox, sent] = await Promise.all([
+      listMessageIds(me.uid, { labelId: "INBOX", afterMs: since, query: "-category:promotions -category:social -category:forums", max: 200 }),
+      listMessageIds(me.uid, { labelId: "SENT", afterMs: since, max: 100 }),
+    ]);
+    const ids = Array.from(new Set([...inbox, ...sent]));
+    const known = new Set(
+      (await prisma.interaction.findMany({ where: { externalId: { in: ids.map((id) => `gmail:${id}`) } }, select: { externalId: true } })).map((i) => i.externalId)
+    );
+    const messages = await getMessages(me.uid, ids.filter((id) => !known.has(`gmail:${id}`)));
+    const directory = buildDirectory(
+      await prisma.contact.findMany({ select: { id: true, companyId: true, email: true, email2: true, isDecisionMaker: true, isPrimary: true, createdAt: true } }),
+      await prisma.company.findMany({ select: { id: true, website: true } })
+    );
+    const events = classifyMessages(messages, directory, account.email);
+
+    const result = emptySync("ok");
+    for (const ev of events) {
+      try {
+        await applyMailEvent(ev, me, result);
+      } catch (e) {
+        console.error(`Événement Gmail « ${ev.kind} » non traité`, e);
+      }
+    }
+    result.changed = result.replies + result.sent + result.bounces + result.auto > 0;
+    await prisma.googleAccount.update({ where: { id: account.id }, data: { mailSyncedAt: new Date(now), mailSyncStartedAt: null } });
+    if (result.changed) await settle();
+    return result;
+  } catch (e) {
+    await prisma.googleAccount.update({ where: { id: account.id }, data: { mailSyncStartedAt: null } }).catch(() => {});
+    if (e instanceof GmailAuthError) return emptySync("reconnect", `Gmail : ${e.message}. Reconnecte ton compte (page Calendrier).`);
+    console.error("Synchronisation Gmail impossible", e);
+    return emptySync("error", e instanceof Error ? e.message : "Synchronisation Gmail impossible");
+  }
+}
+
+/** Note l'événement dans l'historique en le rattachant au message Gmail ; renvoie null si ce message a déjà été traité. */
+async function claimMail(
+  ev: MailEvent,
+  d: { type: InteractionType; subject: string; content: string; contactId: string | null; authorName?: string | null }
+): Promise<string | null> {
+  try {
+    const i = await prisma.interaction.create({
+      data: {
+        companyId: ev.companyId,
+        contactId: d.contactId,
+        type: d.type,
+        subject: d.subject,
+        content: d.content,
+        authorName: d.authorName ?? null,
+        date: new Date(ev.msg.internalDate || Date.now()),
+        externalId: `gmail:${ev.msg.id}`,
+      },
+    });
+    return i.id;
+  } catch (e) {
+    if ((e as { code?: string }).code === "P2002") return null;
+    throw e;
+  }
+}
+
+async function applyMailEvent(ev: MailEvent, me: NonNullable<Awaited<ReturnType<typeof currentUser>>>, result: MailSyncResult) {
+  const company = await prisma.company.findUnique({ where: { id: ev.companyId }, include: { contacts: true } });
+  if (!company) return;
+  const contacts = sortContacts(company.contacts);
+  const contact = contacts.find((c) => c.id === ev.contactId) ?? null;
+  const contactName = contact && hasRealName(contact.name) ? contact.name : ev.kind === "reply" || ev.kind === "auto" ? ev.senderName : "ce contact";
+  const snippet = ev.msg.snippet.replace(/\s+/g, " ").trim().slice(0, 300);
+
+  if (ev.kind === "auto") {
+    const claimed = await claimMail(ev, {
+      type: "NOTE",
+      subject: "Réponse automatique",
+      content: `Réponse automatique de ${ev.senderName} (absence, accusé de réception…) — « ${ev.subject} »`,
+      contactId: ev.contactId,
+      authorName: contactName,
+    });
+    if (claimed) result.auto++;
+    return;
+  }
+
+  if (ev.kind === "reply") {
+    const claimed = await claimMail(ev, {
+      type: "NOTE",
+      subject: "Réponse reçue",
+      content: `Réponse reçue de ${ev.senderName} (${ev.senderEmail}) — « ${ev.subject} »${snippet ? ` : ${snippet}` : ""}`,
+      contactId: ev.contactId,
+      authorName: contactName,
+    });
+    if (!claimed) return;
+    try {
+      result.replies++;
+      if (company.status === "WON" || company.status === "DEPLOYMENT") {
+        result.details.push(`${company.name} : réponse de ${contactName} (client, notée sur la fiche)`);
+        return;
+      }
+      // Une seule tâche « Répondre » ouverte à la fois par entreprise.
+      const planned = await prisma.calendarEntry.findMany({
+        where: { companyId: company.id, status: "PLANNED", type: { in: PROSPECTING_TYPES } },
+        select: { id: true, notes: true },
+      });
+      let replyId = planned.find((e) => isReplyTask(e.notes))?.id;
+      replyId ??= (
+        await prisma.calendarEntry.create({
+          data: {
+            companyId: company.id,
+            contactId: ev.contactId,
+            ownerId: me.uid,
+            volet: "SALES",
+            type: "EMAIL",
+            date: new Date(),
+            notes: `${REPLY_NOTE_PREFIX} de ${contactName} : « ${ev.subject} »`,
+          },
+        })
+      ).id;
+      // La séquence de relances s'arrête : le prospect a répondu.
+      const stop = planned.filter((e) => !isReplyTask(e.notes)).map((e) => e.id);
+      if (stop.length) await prisma.calendarEntry.updateMany({ where: { id: { in: stop } }, data: { status: "CANCELLED" } });
+      result.details.push(`${company.name} : ${contactName} a répondu${stop.length ? ` — ${stop.length} relance(s) annulée(s)` : ""}`);
+    } catch (e) {
+      await prisma.interaction.delete({ where: { id: claimed } }).catch(() => {});
+      throw e;
+    }
+    return;
+  }
+
+  if (ev.kind === "bounce") {
+    if (!contact) return;
+    const claimed = await claimMail(ev, {
+      type: "NOTE",
+      subject: "Mail non remis",
+      content: `Mail non remis à ${ev.address} — « ${ev.subject} »`,
+      contactId: contact.id,
+      authorName: contactName,
+    });
+    if (!claimed) return;
+    result.bounces++;
+    const same = (a: string | null) => a?.trim().toLowerCase() === ev.address;
+    if (same(contact.email) && contact.email2) {
+      await prisma.contact.update({ where: { id: contact.id }, data: { email: contact.email2, email2: null } });
+      result.details.push(`${company.name} : adresse de ${contactName} invalide, 2e email utilisé`);
+    } else if (same(contact.email2)) {
+      await prisma.contact.update({ where: { id: contact.id }, data: { email2: null } });
+      result.details.push(`${company.name} : 2e adresse de ${contactName} invalide, retirée`);
+    } else if (same(contact.email)) {
+      const stopped = Array.from(new Set([...contact.stoppedChannels, "EMAIL"]));
+      await prisma.contact.update({ where: { id: contact.id }, data: { stoppedChannels: stopped } });
+      const isLead = contacts[0]?.id === contact.id;
+      const open = await prisma.calendarEntry.findMany({
+        where: {
+          companyId: company.id,
+          status: "PLANNED",
+          type: { in: [...CHANNEL_ENTRY_TYPES.EMAIL] },
+          OR: [{ contactId: contact.id }, ...(isLead ? [{ contactId: null }] : [])],
+        },
+        select: { id: true, notes: true },
+      });
+      const cancel = open.filter((e) => !isReplyTask(e.notes)).map((e) => e.id);
+      if (cancel.length) await prisma.calendarEntry.updateMany({ where: { id: { in: cancel } }, data: { status: "CANCELLED" } });
+      await advanceSequence(company.id, { ownerId: company.assignedToId ?? me.uid, volet: "SALES", authorName: me.displayName });
+      result.details.push(`${company.name} : adresse de ${contactName} invalide, mails arrêtés pour ce contact`);
+    }
+    return;
+  }
+
+  // Mail envoyé (depuis un brouillon du CRM ou directement dans Gmail).
+  const at = new Date(ev.msg.internalDate || Date.now());
+  const manual = await prisma.interaction.findFirst({
+    where: { companyId: company.id, type: "EMAIL", externalId: null, date: { gte: new Date(at.getTime() - 6 * 3600_000), lte: new Date(at.getTime() + 6 * 3600_000) } },
+    select: { id: true },
+  });
+  if (manual) return; // déjà noté à la main (« Oui, noter » dans le cockpit)
+
+  const due = await prisma.calendarEntry.findMany({
+    where: { companyId: company.id, status: "PLANNED", type: { in: [...CHANNEL_ENTRY_TYPES.EMAIL] }, date: { lte: endOfDay(new Date()) } },
+    orderBy: { date: "asc" },
+  });
+  const entry = due.find((e) => isReplyTask(e.notes)) ?? due.find((e) => e.contactId === ev.contactId) ?? due[0];
+  if (entry && (isReplyTask(entry.notes) || SEQUENCE_STATUSES.includes(company.status))) {
+    const form = new FormData();
+    form.set("note", `Détecté dans Gmail : « ${ev.subject} »`);
+    await processOutcome(entry.id, isReplyTask(entry.notes) ? "REPLIED" : "SENT", form, { externalId: `gmail:${ev.msg.id}`, at });
+    result.sent++;
+    result.details.push(`${company.name} : mail envoyé à ${contactName} détecté, tâche terminée`);
+    return;
+  }
+  const claimed = await claimMail(ev, {
+    type: "EMAIL",
+    subject: ev.subject,
+    content: `Mail envoyé à ${contactName} (${ev.address}) — « ${ev.subject} »`,
+    contactId: ev.contactId,
+    authorName: me.displayName,
+  });
+  if (claimed) {
+    result.sent++;
+    result.details.push(`${company.name} : mail envoyé à ${contactName} noté sur la fiche`);
+  }
+}
+
 /** Annule la dernière action du cockpit (dans les 30 minutes) : supprime ce qui a été créé et restaure l'état précédent. */
 export async function undoProspectAction(token: UndoToken) {
   const since = new Date(token.since);
@@ -1349,6 +1662,9 @@ export async function undoProspectAction(token: UndoToken) {
     where: { id: { in: [...token.reopenIds, ...token.cancelledIds] }, companyId },
     data: { status: "PLANNED", completedAt: null },
   });
+  if (token.cancelAgainIds?.length) {
+    await prisma.calendarEntry.updateMany({ where: { id: { in: token.cancelAgainIds }, companyId }, data: { status: "CANCELLED" } });
+  }
   if (STATUSES.includes(token.previousStatus as PipelineStatus)) {
     await prisma.company.update({
       where: { id: companyId },
@@ -1606,6 +1922,29 @@ export async function createUser(formData: FormData) {
   await prisma.user.create({
     data: { name, displayName, passwordHash: hashPassword(password), role, volet, email },
   });
+  refreshAll();
+}
+
+// ---------- Variables personnelles des modèles ----------
+
+export async function saveMyVar(formData: FormData) {
+  const me = await currentUser();
+  if (!me) throw new Error("Non connecté");
+  const name = String(formData.get("name") ?? "").replace(/[[\]]/g, "").trim().slice(0, 40);
+  const value = String(formData.get("value") ?? "").trim();
+  if (!name || !value) throw new Error("Nom et valeur obligatoires");
+  const vars = await getMyVars(me.uid);
+  vars[name] = value;
+  await setMyVars(me.uid, vars);
+  refreshAll();
+}
+
+export async function deleteMyVar(name: string) {
+  const me = await currentUser();
+  if (!me) throw new Error("Non connecté");
+  const vars = await getMyVars(me.uid);
+  delete vars[name];
+  await setMyVars(me.uid, vars);
   refreshAll();
 }
 

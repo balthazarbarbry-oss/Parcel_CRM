@@ -12,7 +12,10 @@ export type OutcomeKey =
   | "BOUNCED"
   | "INVITE_SENT"
   | "PENDING_ACCEPT"
-  | "NOT_FOUND";
+  | "NOT_FOUND"
+  | "REPLIED"
+  | "LATER"
+  | "FALSE_ALARM";
 
 /** Ce que l'écran doit demander avant d'enregistrer le résultat. */
 export type OutcomeInput = "demo" | "callback" | "reason";
@@ -53,6 +56,24 @@ export const OUTCOMES: Record<Channel, OutcomeDef[]> = {
   ],
 };
 
+/** Début de la consigne des tâches « Répondre » créées quand un prospect répond (détecté dans Gmail). */
+export const REPLY_NOTE_PREFIX = "↩ Réponse reçue";
+
+/** Résultats d'une tâche « Répondre » : la séquence de relances a été arrêtée quand le prospect a répondu. */
+export const REPLY_OUTCOMES: OutcomeDef[] = [
+  { key: "REPLIED", label: "J'ai répondu", tone: "info", hint: "Relance dans 3 jours sans nouvelle" },
+  { key: "INTERESTED", label: "Intéressé", tone: "positive", input: "demo", hint: "Démo planifiée" },
+  { key: "LATER", label: "À recontacter plus tard", tone: "warning", input: "callback", hint: "Mail à la date choisie" },
+  { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Perdu (contact arrêté si non décideur)" },
+  { key: "FALSE_ALARM", label: "Fausse alerte", tone: "waiting", hint: "Reprend la séquence de relances" },
+];
+
+export const isReplyTask = (notes: string | null | undefined) => !!notes && notes.startsWith(REPLY_NOTE_PREFIX);
+
+/** Résultats proposés pour une tâche : ceux du canal, ou ceux d'une réponse de prospect à traiter. */
+export const outcomesForTask = (channel: Channel, notes: string | null | undefined): OutcomeDef[] =>
+  channel === "EMAIL" && isReplyTask(notes) ? REPLY_OUTCOMES : OUTCOMES[channel];
+
 export const CHANNEL_LABELS: Record<Channel, string> = { CALL: "Appels", EMAIL: "Mails", LINKEDIN: "LinkedIn" };
 
 /** Types de tâches du calendrier traités par chaque canal du cockpit. */
@@ -78,6 +99,8 @@ export type UndoToken = {
   reopenIds: string[];
   cancelledIds: string[];
   createdEntryIds: string[];
+  /** Tâches remises à « annulé » par l'annulation (celles qu'une « fausse alerte » avait rouvertes). */
+  cancelAgainIds?: string[];
   interactionIds: string[];
   statusChangeIds: string[];
   contactRestores: {

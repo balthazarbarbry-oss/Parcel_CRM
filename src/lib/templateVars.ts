@@ -15,8 +15,10 @@ export type TemplateVars = {
   cms?: string | null;
   monPrenom?: string | null;
   monNom?: string | null;
+  /** Variables personnelles de l'utilisateur (« Lien Calendly », « Signature »…), indexées par nom normalisé. */
+  custom?: Record<string, string>;
 };
-type VarKey = keyof TemplateVars;
+type VarKey = Exclude<keyof TemplateVars, "custom">;
 
 /** Libellés reconnus entre crochets, en minuscules sans accents ni espaces (ex. « [Nom prospect] » → « nomprospect »). */
 const ALIASES: Record<string, VarKey> = {
@@ -78,6 +80,8 @@ const normalize = (s: string) =>
 function resolve(token: string, vars: TemplateVars): { value: string | null; known: boolean } {
   const legacy = LEGACY[token];
   if (legacy) return { value: vars[legacy] ?? "", known: true };
+  const custom = vars.custom?.[normalize(token.slice(1, -1))];
+  if (custom) return { value: custom, known: true };
   const key = ALIASES[normalize(token.slice(1, -1))];
   if (!key) return { value: null, known: false };
   const v = vars[key];
@@ -120,6 +124,8 @@ export function templateVarsFrom(input: {
   productCount?: number | null;
   cms?: string | null;
   meName?: string | null;
+  /** Variables personnelles (nom → valeur), voir Gestion › Mes variables. */
+  custom?: Record<string, string>;
 }): TemplateVars {
   const contactName = input.contactName && input.contactName !== "Contact" ? input.contactName : "";
   const cap = (s: string | null | undefined) => (s ? s.charAt(0).toUpperCase() + s.slice(1).toLowerCase() : null);
@@ -137,8 +143,12 @@ export function templateVarsFrom(input: {
     cms: input.cms,
     monPrenom: input.meName?.split(" ")[0] ?? null,
     monNom: input.meName,
+    custom: Object.fromEntries(Object.entries(input.custom ?? {}).map(([name, value]) => [normalize(name), value])),
   };
 }
+
+/** Marqueurs [entre crochets] encore présents dans un texte (donc pas remplis). */
+export const unresolvedTokens = (text: string) => Array.from(new Set(text.match(/\[[^[\]\n]{1,40}\]/g) ?? []));
 
 /** Aide affichée à côté de l'éditeur de modèles. */
 export const TEMPLATE_HELP = [

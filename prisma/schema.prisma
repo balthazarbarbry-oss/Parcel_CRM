@@ -187,6 +187,8 @@ model Interaction {
   date      DateTime        @default(now())
   companyId String
   contactId String?
+  /// Identifiant du message Gmail à l'origine de l'entrée (évite de traiter deux fois le même mail).
+  externalId String?        @unique
   createdAt DateTime        @default(now())
 
   company Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
@@ -359,6 +361,11 @@ model GoogleAccount {
   refreshToken String
   accessToken  String?
   expiresAt    DateTime?
+  /// Droits accordés par Google (sert à savoir si les brouillons et la lecture des réponses Gmail sont activés).
+  scope        String?
+  /// Dernier passage réussi de la synchronisation de la boîte Gmail, et début du passage en cours (verrou).
+  mailSyncedAt      DateTime?
+  mailSyncStartedAt DateTime?
   connectedAt  DateTime             @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)

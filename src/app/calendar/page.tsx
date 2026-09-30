@@ -22,7 +22,7 @@ import { AddActionForm } from "@/components/AddActionForm";
 import { CalendarBoard } from "@/components/CalendarBoard";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { buildDays } from "@/lib/calendarData";
-import { getGoogleAccount, googleConfig, isGoogleConfigured, listConnectedAccounts, syncGoogle } from "@/lib/google";
+import { getGoogleAccount, googleConfig, hasGmailAccess, isGoogleConfigured, listConnectedAccounts, syncGoogle } from "@/lib/google";
 import { currentUser } from "@/lib/currentUser";
 import { getIcsToken } from "@/lib/settings";
 import { calendarEntryTypeLabels, pipelineStatusLabels, pipelineStatusOrder } from "@/lib/labels";
@@ -122,7 +122,7 @@ export default async function CalendarPage({
         </div>
       )}
 
-      {sp.google === "connected" && sp.purpose === "mail" && <Flash tone="ok">Compte Google pour le mail connecté. Le bouton « Ouvrir dans Gmail » est maintenant disponible dans les sessions Mail.</Flash>}
+      {sp.google === "connected" && sp.purpose === "mail" && <Flash tone="ok">Compte Gmail connecté. Le bouton « Mail » crée maintenant un brouillon pré-rempli et les réponses de tes prospects sont détectées automatiquement.</Flash>}
       {sp.google === "connected" && sp.purpose !== "mail" && <Flash tone="ok">Google Agenda connecté. Les call de démo, visites et autres tâches horodatées y sont maintenant envoyés automatiquement.</Flash>}
       {sp.google === "missing" && sp.purpose === "mail" && <Flash tone="warn">Renseigne GOOGLE_MAIL_CLIENT_ID et GOOGLE_MAIL_CLIENT_SECRET dans le fichier .env, puis relance le serveur (voir la marche à suivre ci-dessous).</Flash>}
       {sp.google === "missing" && sp.purpose !== "mail" && <Flash tone="warn">Renseigne GOOGLE_CLIENT_ID et GOOGLE_CLIENT_SECRET dans le fichier .env, puis relance le serveur (voir la marche à suivre ci-dessous).</Flash>}
@@ -205,11 +205,13 @@ export default async function CalendarPage({
           )}
         </details>
 
-        <details className="rounded-lg border border-black/10 bg-white p-5" open={!mailAccount}>
+        <details className="rounded-lg border border-black/10 bg-white p-5" open={!hasGmailAccess(mailAccount)}>
           <summary className="font-medium cursor-pointer flex items-center gap-2">
-            Gmail (envoi de mail) — {user?.displayName ?? "toi"}
-            {mailAccount ? (
+            Gmail (brouillons et réponses) — {user?.displayName ?? "toi"}
+            {mailAccount && hasGmailAccess(mailAccount) ? (
               <span className="text-xs font-normal rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5">Connecté</span>
+            ) : mailAccount ? (
+              <span className="text-xs font-normal rounded-full bg-amber-50 text-amber-700 border border-amber-200 px-2 py-0.5">À reconnecter</span>
             ) : (
               <span className="text-xs font-normal rounded-full bg-slate-100 text-slate-600 border border-black/10 px-2 py-0.5">Non connecté</span>
             )}
@@ -219,13 +221,34 @@ export default async function CalendarPage({
             <div className="mt-3 flex flex-col gap-3 text-sm">
               <p>
                 Compte connecté pour le mail : <strong>{mailAccount.email ?? "Google"}</strong>. Ce compte peut être différent
-                de ton Google Agenda ci-dessus (par exemple une adresse pro dédiée à la prospection). Dans une session Mail, le
-                bouton « Ouvrir dans Gmail » ouvre un brouillon déjà rédigé (destinataire, objet, corps) dans ce compte —
-                l&apos;envoi final reste toujours manuel, à toi de cliquer sur « Envoyer » dans Gmail.
+                de ton Google Agenda ci-dessus (par exemple une adresse pro dédiée à la prospection).
               </p>
+              {hasGmailAccess(mailAccount) ? (
+                <ul className="list-disc pl-5 text-slate-700 flex flex-col gap-1">
+                  <li>
+                    Le bouton « Mail » crée un <strong>vrai brouillon</strong> dans ce compte, entièrement pré-rempli (destinataire, objet,
+                    message, et dans le même fil que ton premier mail pour une relance). <strong>Le CRM n&apos;envoie jamais rien</strong> :
+                    c&apos;est toi qui cliques sur « Envoyer » dans Gmail.
+                  </li>
+                  <li>Le CRM lit ta boîte (lecture seule) : quand tu envoies le brouillon, la tâche est terminée et la relance planifiée toute seule.</li>
+                  <li>
+                    Quand un prospect répond, sa séquence de relances s&apos;arrête et une tâche « Répondre » passe en tête de ta file. Un mail
+                    rejeté fait passer à la 2e adresse ou au contact suivant.
+                  </li>
+                </ul>
+              ) : (
+                <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-amber-800 flex flex-col gap-2">
+                  <p>
+                    Ce compte a été connecté avant les brouillons Gmail : reconnecte-le pour créer de vrais brouillons pré-remplis et détecter
+                    automatiquement les réponses des prospects (Google te demandera d&apos;autoriser la création de brouillons et la lecture
+                    du mail — jamais l&apos;envoi).
+                  </p>
+                  {isGoogleConfigured("MAIL") && <a href="/api/google/connect?purpose=mail" className={`${primaryBtn} self-start`}>Reconnecter Gmail</a>}
+                </div>
+              )}
               <ConfirmButton
                 action={disconnectGoogle.bind(null, "MAIL")}
-                message="Déconnecter ce compte Gmail ? Le raccourci « Ouvrir dans Gmail » ne sera plus disponible."
+                message="Déconnecter ce compte Gmail ? Les brouillons pré-remplis et la détection des réponses ne seront plus disponibles."
                 className="self-start text-sm text-red-600 hover:underline"
               >
                 Déconnecter ce compte Gmail
@@ -235,7 +258,7 @@ export default async function CalendarPage({
             <div className="mt-3 flex flex-col gap-3 text-sm">
               {isGoogleConfigured("MAIL") ? (
                 <>
-                  <p>Connecte un compte Google (le même ou un autre que ton Agenda) pour ouvrir tes brouillons de mail directement dans ce compte Gmail.</p>
+                  <p>Connecte un compte Google (le même ou un autre que ton Agenda) pour créer tes brouillons de mail pré-remplis dans ce compte Gmail et détecter automatiquement les réponses de tes prospects. Le CRM ne peut jamais envoyer de mail.</p>
                   <a href="/api/google/connect?purpose=mail" className={`${primaryBtn} self-start`}>Connecter un compte Gmail</a>
                 </>
               ) : (
@@ -250,6 +273,10 @@ export default async function CalendarPage({
                   <ol className="list-decimal pl-5 flex flex-col gap-1 text-slate-700">
                     <li>Ouvre <strong>console.cloud.google.com</strong> et crée (ou choisis) ce projet différent.</li>
                     <li>Menu « API et services » → « Bibliothèque » → active <strong>Gmail API</strong>.</li>
+                    <li>
+                      « Écran de consentement OAuth » → « Accès aux données » : ajoute les droits <code>gmail.compose</code> (créer des brouillons) et{" "}
+                      <code>gmail.readonly</code> (lire la boîte). Aucun droit d&apos;envoi n&apos;est demandé.
+                    </li>
                     <li>« Écran de consentement OAuth » : type Externe, ajoute l&apos;adresse à connecter comme utilisateur de test.</li>
                     <li>« Identifiants » → « Créer des identifiants » → <strong>ID client OAuth</strong>, type « Application Web ».</li>
                     <li>URI de redirection autorisée : <code className="break-all">{gcMail.redirectUri}</code></li>

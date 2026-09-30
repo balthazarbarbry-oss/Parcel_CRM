@@ -3,6 +3,10 @@ import { cookies } from "next/headers";
 import { logout } from "@/app/auth-actions";
 import { SESSION_COOKIE, verifySessionToken } from "@/lib/session";
 import { LastCompaniesLink } from "@/components/CompaniesListMemory";
+import { MailboxSyncer } from "@/components/MailboxSyncer";
+import { prisma } from "@/lib/prisma";
+import { getGoogleAccount, hasGmailAccess } from "@/lib/google";
+import { REPLY_NOTE_PREFIX } from "@/lib/outcomes";
 
 const navLinkClass = "rounded-md bg-white text-blue-950 font-semibold px-4 py-2 hover:bg-blue-50 transition-colors whitespace-nowrap";
 
@@ -48,6 +52,13 @@ export async function NavBar() {
   }
 
   const isAdmin = session.role !== "RESTRICTED";
+  const [mailAccount, replyCount] = await Promise.all([
+    getGoogleAccount(session.uid, "MAIL"),
+    // Réponses de prospects détectées dans Gmail et pas encore traitées.
+    prisma.calendarEntry.count({
+      where: { status: "PLANNED", type: "EMAIL", notes: { startsWith: REPLY_NOTE_PREFIX }, OR: [{ ownerId: session.uid }, { ownerId: null }] },
+    }),
+  ]);
 
   return (
     <header className="bg-[#0a1029] text-white sticky top-0 z-10 shadow-sm">
@@ -92,10 +103,12 @@ export async function NavBar() {
         </nav>
         <div className="flex items-center gap-3 lg:justify-end">
           <Link
-            href="/prospecter"
+            href={replyCount > 0 ? "/prospecter?canal=EMAIL" : "/prospecter"}
+            title={replyCount > 0 ? `${replyCount} réponse(s) de prospects à traiter` : undefined}
             className="rounded-md bg-violet-500 text-white font-semibold px-3.5 py-1.5 text-[15px] hover:bg-violet-400 transition-colors"
           >
             Prospecter
+            {replyCount > 0 && <span className="ml-1.5 rounded-full bg-emerald-400 text-emerald-950 text-xs font-bold px-1.5 py-0.5">{replyCount}</span>}
           </Link>
           <Link
             href="/today"
@@ -111,6 +124,7 @@ export async function NavBar() {
           </div>
         </div>
       </div>
+      {hasGmailAccess(mailAccount) && <MailboxSyncer />}
     </header>
   );
 }

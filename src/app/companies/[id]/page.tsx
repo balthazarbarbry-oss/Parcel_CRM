@@ -37,7 +37,8 @@ import { LinkedText } from "@/components/LinkedText";
 import { LastCompaniesLink } from "@/components/CompaniesListMemory";
 import { googleCalendarUrl } from "@/lib/gcal";
 import { currentUser } from "@/lib/currentUser";
-import { getGoogleAccount, isGoogleConfigured } from "@/lib/google";
+import { getGoogleAccount, hasGmailAccess, isGoogleConfigured } from "@/lib/google";
+import { getMyVars } from "@/lib/myVars";
 import {
   calendarEntryTypeColors,
   companyCmsLabels,
@@ -199,6 +200,8 @@ export default async function CompanyDetailPage({
             googleReady={Boolean(calendarAccount)}
             meName={user?.displayName ?? null}
             extraVars={{ productCount: company.productCount, cms: company.cms ? companyCmsLabels[company.cms] : null }}
+            mailDrafts={hasGmailAccess(mailAccount)}
+            myVars={await getMyVars(user?.uid)}
           />
         </div>
 
