@@ -15,9 +15,11 @@ import type { CompanyRelevance, Prisma } from "@/generated/prisma";
 import {
   FILTER_KEYS,
   PAGE_SIZES,
+  PHONE_MOBILE,
   SORTS,
   buildWhere,
   filtersToQuery,
+  phonePrefixes,
   pickFilters,
   type SortKey,
 } from "@/lib/companyFilters";
@@ -43,7 +45,8 @@ export default async function CompaniesPage({
 }) {
   const sp = await searchParams;
   // Mise à jour automatique des statuts (écriture) : inutile, et source de contention, pour un profil qui ne fait que consulter.
-  if ((await currentUser())?.role !== "RESTRICTED") await syncProspectingStatuses();
+  const restricted = (await currentUser())?.role === "RESTRICTED";
+  if (!restricted) await syncProspectingStatuses();
   const view: "liste" | "pipeline" = sp.view === "pipeline" ? "pipeline" : "liste";
   const filters = pickFilters(sp);
   const sortKey: SortKey = sp.sort && sp.sort in SORTS ? (sp.sort as SortKey) : DEFAULT_SORT;
@@ -378,15 +381,14 @@ export default async function CompaniesPage({
                 ))}
               </select>
             )}
-            <select name="phonePrefix" defaultValue={filters.phonePrefix ?? ""} className={filterInput(!!filters.phonePrefix)}>
+            <select name="phonePrefix" defaultValue={filters.phonePrefix ? (phonePrefixes(filters.phonePrefix).includes("06") ? PHONE_MOBILE : filters.phonePrefix) : ""} className={filterInput(!!filters.phonePrefix)}>
               <option className={OPTION} value="">Premier numéro : tous</option>
               <option className={OPTION} value="01">01 — Île-de-France</option>
               <option className={OPTION} value="02">02 — Nord-Ouest</option>
               <option className={OPTION} value="03">03 — Nord-Est</option>
               <option className={OPTION} value="04">04 — Sud-Est</option>
               <option className={OPTION} value="05">05 — Sud-Ouest</option>
-              <option className={OPTION} value="06">06 — Mobile</option>
-              <option className={OPTION} value="07">07 — Mobile</option>
+              <option className={OPTION} value="06-07">06 / 07 — Mobiles</option>
               <option className={OPTION} value="08">08 — Numéros spéciaux</option>
               <option className={OPTION} value="09">09 — Fixe VoIP</option>
             </select>
@@ -415,7 +417,7 @@ export default async function CompaniesPage({
             <>
               <p className="text-sm text-slate-500">{total.toLocaleString("fr-FR")} résultat(s)</p>
 
-              <CompaniesTable rows={rows} columns={columns} total={total} filterQuery={filterQuery} users={users.map((u) => ({ id: u.id, displayName: u.displayName }))} />
+              <CompaniesTable rows={rows} columns={columns} total={total} filterQuery={filterQuery} users={users.map((u) => ({ id: u.id, displayName: u.displayName }))} canLaunch={!restricted} />
 
               <div className="flex items-center justify-between flex-wrap gap-3 text-sm">
                 <form action="/companies" className="flex items-center gap-2">

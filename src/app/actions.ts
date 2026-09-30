@@ -34,6 +34,7 @@ import { domainOf, normalizeName } from "@/lib/dedupe";
 import { SEQUENCE_CHANNELS, eligibleFor, hasRealName, maxActiveContacts, pickForChannel, sortContacts } from "@/lib/contactPlan";
 import { PROSPECTING_STATUSES, syncProspectingStatuses } from "@/lib/statusSync";
 import { getMyVars, setMyVars } from "@/lib/myVars";
+import { saveProspectSession } from "@/lib/prospectSession";
 import type {
   Prisma,
   GoalPeriod,
@@ -2237,6 +2238,98 @@ async function resolveTarget(target: BulkTarget): Promise<string[]> {
     take: 10000,
   });
   return rows.map((r) => r.id);
+}
+
+/** Entreprises traitées au maximum dans une session (au-delà, la file du cockpit devient ingérable). */
+const SESSION_MAX = 200;
+
+export type StartSessionResult =
+  | { ok: true; sessionId: string; channel: Channel; count: number; created: number; pulled: number; skipped: number; overflow: number }
+  | { ok: false; error: string };
+
+/**
+ * Lance une session de prospection (mails, LinkedIn ou cold call) avec des entreprises choisies dans la liste :
+ * chacune reçoit une tâche du canal pour aujourd'hui (une tâche déjà prévue est ramenée à aujourd'hui et reprise, jamais dupliquée),
+ * puis le cockpit s'ouvre sur ce lot d'entreprises seulement, les plus pertinentes d'abord.
+ * Les entreprises sans email (mails) ou sans numéro (appels), et les clients, sont écartés avec la raison.
+ */
+export async function startProspectSession(target: BulkTarget, channelRaw: string): Promise<StartSessionResult> {
+  const user = await currentUser();
+  if (!user) return { ok: false, error: "Non connecté" };
+  if (user.role === "RESTRICTED") return { ok: false, error: "Action non autorisée pour ce compte" };
+  if (!isChannel(channelRaw)) return { ok: false, error: "Canal invalide" };
+  const channel: Channel = channelRaw;
+
+  const ids = await resolveTarget(target);
+  if (!ids.length) return { ok: false, error: "Aucune entreprise sélectionnée" };
+  const companies = await prisma.company.findMany({
+    where: { id: { in: ids } },
+    include: { contacts: true },
+    orderBy: [{ relevance: { sort: "asc", nulls: "last" } }, { score: { sort: "desc", nulls: "last" } }, { name: "asc" }],
+  });
+
+  const skipped: { name: string; reason: string }[] = [];
+  const eligible: (typeof companies)[number][] = [];
+  let overflow = 0;
+  for (const c of companies) {
+    if (c.status === "WON" || c.status === "DEPLOYMENT") skipped.push({ name: c.name, reason: "déjà client" });
+    else if (channel === "CALL" && !pickForChannel(c.contacts, "CALL")) skipped.push({ name: c.name, reason: "aucun numéro" });
+    else if (channel === "EMAIL" && !pickForChannel(c.contacts, "EMAIL")) skipped.push({ name: c.name, reason: "aucun email" });
+    else if (eligible.length >= SESSION_MAX) overflow++;
+    else eligible.push(c);
+  }
+  if (!eligible.length) {
+    const why = skipped.length ? ` (${skipped.length} écartée${skipped.length > 1 ? "s" : ""} : ${[...new Set(skipped.map((s) => s.reason))].join(", ")})` : "";
+    return { ok: false, error: `Aucune de ces entreprises ne peut être prospectée par ce canal${why}.` };
+  }
+
+  const types = [...CHANNEL_ENTRY_TYPES[channel]];
+  const eligibleIds = eligible.map((c) => c.id);
+  const [planned, done] = await Promise.all([
+    prisma.calendarEntry.findMany({ where: { companyId: { in: eligibleIds }, status: "PLANNED", type: { in: types } }, orderBy: { date: "asc" } }),
+    prisma.calendarEntry.groupBy({ by: ["companyId"], where: { companyId: { in: eligibleIds }, status: "DONE", type: { in: types } }, _count: true }),
+  ]);
+  const firstPlanned = new Map<string, (typeof planned)[number]>();
+  for (const e of planned) if (e.companyId && !firstPlanned.has(e.companyId)) firstPlanned.set(e.companyId, e);
+  const doneCount = new Map(done.map((d) => [d.companyId, d._count]));
+
+  const today9 = new Date();
+  today9.setHours(9, 0, 0, 0);
+  const endToday = endOfDay(new Date());
+  const type = channel as CalendarEntryType;
+  const maxFollowUp = FOLLOW_UP_DELAYS[type]?.length ?? 0;
+  let pulled = 0;
+  const toCreate: Prisma.CalendarEntryCreateManyInput[] = [];
+  for (const c of eligible) {
+    const existing = firstPlanned.get(c.id);
+    if (existing) {
+      // Déjà prévue : on la reprend et on la ramène à aujourd'hui si elle était plus tard.
+      const data: Prisma.CalendarEntryUpdateInput = {};
+      if (existing.date > endToday) data.date = today9;
+      if (existing.ownerId !== user.uid) data.owner = { connect: { id: user.uid } };
+      if (Object.keys(data).length) {
+        await prisma.calendarEntry.update({ where: { id: existing.id }, data });
+        pulled++;
+      }
+      continue;
+    }
+    const already = doneCount.get(c.id) ?? 0;
+    toCreate.push({
+      companyId: c.id,
+      contactId: (pickForChannel(c.contacts, channel) ?? sortContacts(c.contacts)[0])?.id ?? null,
+      type,
+      date: today9,
+      ownerId: user.uid,
+      volet: "SALES",
+      followUpNumber: Math.min(already, maxFollowUp),
+      notes: channel === "LINKEDIN" ? (already > 0 ? LINKEDIN_MESSAGE_NOTE : LINKEDIN_REQUEST_NOTE) : null,
+    });
+  }
+  for (const part of chunk(toCreate)) await prisma.calendarEntry.createMany({ data: part });
+
+  const sessionId = await saveProspectSession({ userId: user.uid, channel, companyIds: eligibleIds, skipped: skipped.slice(0, 40) });
+  await settle();
+  return { ok: true, sessionId, channel, count: eligible.length, created: toCreate.length, pulled, skipped: skipped.length, overflow };
 }
 
 export async function bulkUpdateStatus(target: BulkTarget, status: PipelineStatus) {

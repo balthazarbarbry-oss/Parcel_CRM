@@ -110,6 +110,12 @@ async function main() {
     else if (n >= total) fail(`${key}=${value} ne filtre pas (${n} / ${total})`);
     else ok(`${key}=${value} → ${n}`);
   }
+  // Les mobiles 06 et 07 sont regroupés : « 06-07 », et les anciennes valeurs « 06 » / « 07 » donnent le même résultat.
+  const mobiles = await page("/companies?phonePrefix=06-07", admin);
+  const legacy06 = await page("/companies?phonePrefix=06", admin);
+  const legacy07 = await page("/companies?phonePrefix=07", admin);
+  check(resultCount(mobiles) === resultCount(legacy06) && resultCount(mobiles) === resultCount(legacy07) && resultCount(mobiles) < total, `06 et 07 regroupés (${resultCount(mobiles)} résultats, anciens liens identiques)`, `regroupement 06/07 : ${resultCount(mobiles)} / ${resultCount(legacy06)} / ${resultCount(legacy07)}`);
+  check(mobiles.includes("06 / 07 — Mobiles") && !mobiles.includes("07 — Mobile<"), "filtre : une seule entrée « 06 / 07 — Mobiles »", "filtre : entrées 06 / 07 séparées");
   const combo = await page(`/companies?sector=${encodeURIComponent(sector)}&phonePrefix=06`, admin);
   ok(`combinaison secteur + préfixe → ${resultCount(combo)}`);
   await page(`/companies?view=pipeline&relevance=EXTREMELY&sector=${encodeURIComponent(sector)}`, admin, ["Pipeline"]);
@@ -366,6 +372,40 @@ async function main() {
   check(Array.isArray(reminders) && reminders.some((r) => r.title === "SmokeMgmt bientôt" && r.companyId === null), "rappels : une tâche sans entreprise est annoncée avec son titre", `rappels : ${JSON.stringify(reminders).slice(0, 200)}`);
   await prisma.assignedTask.deleteMany({ where: { title: { startsWith: "SmokeMgmt" } } });
   check((await prisma.calendarEntry.count({ where: { title: { startsWith: "SmokeMgmt" } } })) === 0, "supprimer la tâche de Management supprime ses dates du calendrier", "les dates du calendrier sont restées après suppression de la tâche");
+
+  console.log("Session de prospection avec des entreprises choisies dans la liste");
+  await prisma.company.deleteMany({ where: { name: { startsWith: "SmokeSess" } } });
+  await prisma.setting.deleteMany({ where: { key: { startsWith: "prospectSession:" } } });
+  const sessOwner = await prisma.user.findUniqueOrThrow({ where: { name: "balthazar" } });
+  const mkSess = async (name) => {
+    const c = await prisma.company.create({ data: { name, status: "TO_CALL", contacts: { create: [{ name: "Contact Session", email: `${name.toLowerCase().replace(/\s/g, "")}@sess.test`, phone: "01 11 11 11 11", isPrimary: true }] } }, include: { contacts: true } });
+    const d = new Date();
+    d.setHours(9, 0, 0, 0);
+    await prisma.calendarEntry.create({ data: { companyId: c.id, contactId: c.contacts[0].id, ownerId: sessOwner.id, type: "EMAIL", date: d } });
+    return c;
+  };
+  const sA = await mkSess("SmokeSess Alpha");
+  const sB = await mkSess("SmokeSess Beta");
+  const sOut = await mkSess("SmokeSess Hors");
+  const sessionId = "abcdef012345";
+  await prisma.setting.create({
+    data: {
+      key: `prospectSession:${sessionId}`,
+      value: JSON.stringify({ userId: sessOwner.id, channel: "EMAIL", companyIds: [sA.id, sB.id], skipped: [{ name: "SmokeSess Sans mail", reason: "aucun email" }], createdAt: Date.now() }),
+    },
+  });
+  const inSession = await get(`/prospecter?canal=EMAIL&session=${sessionId}`, admin);
+  check(inSession.html.includes("SmokeSess Alpha") && !inSession.html.includes("SmokeSess Hors"), "session : la file ne contient que les entreprises choisies", "session : la file contient des entreprises hors session");
+  check(inSession.html.includes("Session sur") && inSession.html.includes("aucun email") && inSession.html.includes("Quitter la session"), "session : bandeau avec le nombre d'entreprises, les écartées et la sortie", "session : bandeau absent ou incomplet");
+  check(inSession.html.includes(`session=${sessionId}`), "session : les onglets de canal restent dans la session", "session : onglets sans la session");
+  const normalTab = await get("/prospecter?canal=EMAIL&focus=" + (await prisma.calendarEntry.findFirstOrThrow({ where: { companyId: sOut.id } })).id, admin);
+  check(normalTab.html.includes("SmokeSess Hors") && !normalTab.html.includes("Session sur"), "sans session : la file normale reste inchangée", "sans session : bandeau de session inattendu");
+  const bogus = await get("/prospecter?canal=EMAIL&session=ffffffffffff", admin);
+  check(bogus.status === 200 && !bogus.html.includes("Session sur"), "session inconnue ou expirée : ignorée sans erreur", `session inconnue : ${bogus.status}`);
+  const otherUser = await get(`/prospecter?canal=EMAIL&session=${sessionId}`, restricted);
+  check(otherUser.status === 200 && !otherUser.html.includes("SmokeSess Alpha") && !otherUser.html.includes("Session sur"), "la session d'un utilisateur n'est pas visible par un autre", "la session fuit vers un autre utilisateur");
+  await prisma.company.deleteMany({ where: { name: { startsWith: "SmokeSess" } } });
+  await prisma.setting.deleteMany({ where: { key: { startsWith: "prospectSession:" } } });
 
   console.log("Profil restreint");
   await page("/", restricted, ["Suivi", "À faire maintenant"]);

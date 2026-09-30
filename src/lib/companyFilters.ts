@@ -56,6 +56,13 @@ export function filtersToQuery(filters: Filters, extra: Record<string, string | 
 
 const hasValue = (v: string | undefined) => v === "yes" || v === "no";
 
+/** Préfixes visés par le filtre de numéro. Les mobiles 06 et 07 sont regroupés (les anciennes valeurs « 06 » ou « 07 » aussi). */
+export const PHONE_MOBILE = "06-07";
+export function phonePrefixes(value: string): string[] {
+  if (value === "06" || value === "07" || value === PHONE_MOBILE) return ["06", "07"];
+  return value.split("-").filter(Boolean);
+}
+
 export function buildWhere(f: Filters): Prisma.CompanyWhereInput {
   const and: Prisma.CompanyWhereInput[] = [];
 
@@ -103,7 +110,9 @@ export function buildWhere(f: Filters): Prisma.CompanyWhereInput {
     and.push({ contacts: { some: { phone: { contains: f.phoneQuery.replace(/\s/g, "") } } } });
   }
   if (f.phonePrefix) {
-    and.push({ contacts: { some: { phone: { startsWith: f.phonePrefix } } } });
+    // « 06-07 » (mobiles) = l'un ou l'autre préfixe.
+    const prefixes = phonePrefixes(f.phonePrefix);
+    and.push({ contacts: { some: { OR: prefixes.map((p) => ({ phone: { startsWith: p } })) } } });
   }
   if (hasValue(f.dirigeant)) {
     const c = { name: { not: "Contact" } };

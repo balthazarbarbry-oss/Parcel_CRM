@@ -5,6 +5,7 @@ import { currentUser } from "@/lib/currentUser";
 import { getGoogleAccount, hasGmailAccess, isGoogleConfigured } from "@/lib/google";
 import { getMyVars } from "@/lib/myVars";
 import { withCompany } from "@/lib/entries";
+import { loadProspectSession } from "@/lib/prospectSession";
 import { CHANNEL_ENTRY_TYPES, isChannel, isReplyTask, type Channel } from "@/lib/outcomes";
 import { Cockpit, type CockpitItem } from "@/components/Cockpit";
 import { companyRelevanceOrder } from "@/lib/labels";
@@ -25,7 +26,7 @@ const pick = (rows: TemplateRow[], channel: Channel) =>
 export default async function ProspecterPage({
   searchParams,
 }: {
-  searchParams: Promise<{ canal?: string; who?: string; focus?: string }>;
+  searchParams: Promise<{ canal?: string; who?: string; focus?: string; session?: string }>;
 }) {
   const sp = await searchParams;
   const channel: Channel = isChannel(sp.canal) ? sp.canal : "CALL";
@@ -33,7 +34,9 @@ export default async function ProspecterPage({
   const restricted = user?.role === "RESTRICTED";
   // Mise à jour automatique des statuts (écriture) : inutile, et source de contention, pour un profil qui ne fait que consulter.
   if (!restricted) await syncProspectingStatuses();
-  const who = restricted ? "me" : sp.who === "all" ? "all" : "me";
+  // Session lancée depuis la liste des entreprises : la file se limite à ce lot.
+  const session = await loadProspectSession(sp.session, user?.uid);
+  const who = restricted || session ? "me" : sp.who === "all" ? "all" : "me";
 
   // Un profil restreint ne voit que ses propres tâches (pas celles sans responsable).
   const ownerFilter: Prisma.CalendarEntryWhereInput = restricted
@@ -41,7 +44,12 @@ export default async function ProspecterPage({
     : who === "all"
       ? {}
       : { OR: [{ ownerId: user?.uid ?? "" }, { ownerId: null }] };
-  const due = { status: "PLANNED" as const, date: { lte: endOfDay(new Date()) }, ...ownerFilter };
+  const due = {
+    status: "PLANNED" as const,
+    date: { lte: endOfDay(new Date()) },
+    ...ownerFilter,
+    ...(session ? { companyId: { in: session.companyIds } } : {}),
+  };
 
   const [rawEntries, counts, templates, mailAccount, calendarAccount] = await Promise.all([
     prisma.calendarEntry.findMany({
@@ -135,7 +143,7 @@ export default async function ProspecterPage({
 
   return (
     <Cockpit
-      key={`${channel}-${who}`}
+      key={`${channel}-${who}-${sp.session ?? ""}`}
       channel={channel}
       who={who}
       canSeeAll={!restricted}
@@ -151,6 +159,7 @@ export default async function ProspecterPage({
       gmailAccountEmail={mailAccount?.email ?? null}
       mailDrafts={hasGmailAccess(mailAccount)}
       myVars={await getMyVars(user?.uid)}
+      session={session ? { id: sp.session!, total: session.companyIds.length, skipped: session.skipped } : null}
     />
   );
 }

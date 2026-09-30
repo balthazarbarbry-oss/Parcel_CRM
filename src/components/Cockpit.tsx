@@ -33,6 +33,7 @@ import { intlNumber, isMobileNumber, phonesOf } from "@/lib/contactPlan";
 import { LinkedText } from "@/components/LinkedText";
 import { OutcomeForm, OutcomeGrid } from "@/components/OutcomePicker";
 import { RelevanceSelect } from "@/components/RelevanceSelect";
+import { LastCompaniesLink } from "@/components/CompaniesListMemory";
 import { CmsSelect } from "@/components/CmsSelect";
 import { fillTemplate, fillTemplateNodes, templateVarsFrom } from "@/lib/templateVars";
 import { gmailComposeUrl } from "@/lib/gmailCompose";
@@ -157,6 +158,7 @@ export function Cockpit({
   gmailAccountEmail,
   mailDrafts,
   myVars,
+  session,
 }: {
   channel: Channel;
   who: "me" | "all";
@@ -171,6 +173,8 @@ export function Cockpit({
   mailDrafts: boolean;
   /** Variables personnelles de l'utilisateur pour les modèles (Gestion › Mes variables). */
   myVars: Record<string, string>;
+  /** Session lancée depuis la liste des entreprises : seules ces entreprises sont dans la file. */
+  session: { id: string; total: number; skipped: { name: string; reason: string }[] } | null;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -603,7 +607,7 @@ export function Cockpit({
 
   const elapsed = Math.floor((now - startedAt) / 1000);
   const timer = `${String(Math.floor(elapsed / 60)).padStart(2, "0")}:${String(elapsed % 60).padStart(2, "0")}`;
-  const tabHref = (c: Channel, w = who) => `/prospecter?canal=${c}${w === "all" ? "&who=all" : ""}`;
+  const tabHref = (c: Channel, w = who) => `/prospecter?canal=${c}${w === "all" ? "&who=all" : ""}${session ? `&session=${session.id}` : ""}`;
 
   const channelFirst = channel === "EMAIL" ? "M" : channel === "LINKEDIN" ? "L" : "C";
   const express = (
@@ -640,7 +644,7 @@ export function Cockpit({
                 </Link>
               ))}
             </nav>
-            {canSeeAll && (
+            {canSeeAll && !session && (
               <nav className="flex items-center gap-1 rounded-lg border border-black/10 bg-white p-1 text-sm">
                 {(["me", "all"] as const).map((w) => (
                   <Link
@@ -683,6 +687,25 @@ export function Cockpit({
           </div>
         </header>
 
+        {session && (
+          <div className="rounded-lg border-2 border-violet-200 bg-violet-50 px-4 py-2.5 text-sm flex items-center gap-x-4 gap-y-1 flex-wrap">
+            <span className="font-semibold text-violet-950">
+              Session sur {session.total} entreprise{session.total > 1 ? "s" : ""} choisie{session.total > 1 ? "s" : ""} dans la liste
+            </span>
+            {session.skipped.length > 0 && (
+              <span className="text-slate-600" title={session.skipped.map((s) => `${s.name} (${s.reason})`).join("\n")}>
+                {session.skipped.length} écartée{session.skipped.length > 1 ? "s" : ""} ({[...new Set(session.skipped.map((s) => s.reason))].join(", ")})
+              </span>
+            )}
+            <span className="ml-auto flex items-center gap-4">
+              <LastCompaniesLink className="text-blue-800 hover:underline">← Retour à la liste</LastCompaniesLink>
+              <Link href={`/prospecter?canal=${channel}`} className="text-slate-600 hover:underline">
+                Quitter la session
+              </Link>
+            </span>
+          </div>
+        )}
+
         {current && (
           <p className="hidden md:flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
             <Kbd>1</Kbd>–<Kbd>{outcomes.length}</Kbd> résultat <Kbd>C</Kbd> appeler <Kbd>M</Kbd> mail <Kbd>L</Kbd> LinkedIn
@@ -721,12 +744,19 @@ export function Cockpit({
 
         {!current ? (
           <section className="rounded-2xl border border-black/10 bg-white p-10 flex flex-col items-center gap-4 text-center">
-            <h2 className="text-xl font-semibold">File {CHANNEL_LABELS[channel].toLowerCase()} terminée</h2>
+            <h2 className="text-xl font-semibold">{session ? "Session terminée" : `File ${CHANNEL_LABELS[channel].toLowerCase()} terminée`}</h2>
             <p className="text-slate-500 max-w-md">
               {processed > 0 ? `${processed} action(s) traitée(s) en ${timer}. ` : ""}
-              Plus rien à traiter aujourd&apos;hui sur ce canal. Remplis ta file avec tes meilleurs prospects (score le plus élevé) :
+              {session
+                ? "Toutes les entreprises de cette session ont été traitées sur ce canal."
+                : "Plus rien à traiter aujourd'hui sur ce canal. Remplis ta file avec tes meilleurs prospects (score le plus élevé) :"}
             </p>
-            {canSeeAll && (
+            {session && (
+              <LastCompaniesLink className="rounded-md bg-blue-950 text-white text-sm font-semibold px-4 py-2 hover:bg-blue-900">
+                ← Retour à la liste des entreprises
+              </LastCompaniesLink>
+            )}
+            {canSeeAll && !session && (
               <div className="flex items-center gap-2">
                 <input
                   type="number"

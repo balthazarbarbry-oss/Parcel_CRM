@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
-import { bulkAssignOwner, bulkDelete, bulkPlanTasks, bulkUpdateStatus } from "@/app/actions";
+import { bulkAssignOwner, bulkDelete, bulkPlanTasks, bulkUpdateStatus, startProspectSession } from "@/app/actions";
 import {
   calendarEntryTypeLabels,
   companyCmsColors,
@@ -54,12 +54,15 @@ export function CompaniesTable({
   total,
   filterQuery,
   users,
+  canLaunch = false,
 }: {
   rows: Row[];
   columns: Column[];
   total: number;
   filterQuery: string;
   users: UserOption[];
+  /** Peut lancer une session de prospection avec la sélection (pas les profils restreints). */
+  canLaunch?: boolean;
 }) {
   const router = useRouter();
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -71,6 +74,7 @@ export function CompaniesTable({
   const [perDay, setPerDay] = useState(25);
   const [skipWeekends, setSkipWeekends] = useState(true);
   const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
   const pageIds = useMemo(() => rows.map((r) => r.id), [rows]);
@@ -98,8 +102,24 @@ export function CompaniesTable({
     setAllResults(false);
   }
 
+  /** Ouvre le cockpit sur les entreprises cochées (une tâche du canal est créée ou reprise pour chacune). */
+  function launch(channel: "EMAIL" | "LINKEDIN" | "CALL") {
+    setMessage(null);
+    setError(null);
+    startTransition(async () => {
+      try {
+        const r = await startProspectSession(target(), channel);
+        if (!r.ok) return setError(r.error);
+        router.push(`/prospecter?canal=${r.channel}&session=${r.sessionId}`);
+      } catch {
+        setError("Échec : lancement de la session");
+      }
+    });
+  }
+
   function run(label: string, fn: () => Promise<string>) {
     setMessage(null);
+    setError(null);
     startTransition(async () => {
       try {
         setMessage(await fn());
@@ -128,6 +148,32 @@ export function CompaniesTable({
               Tout désélectionner
             </button>
           </div>
+
+          {canLaunch && (
+            <div className="flex items-center gap-3 flex-wrap rounded-lg border-2 border-violet-300 bg-violet-50 px-3 py-2.5">
+              <span className="font-semibold text-violet-950">Lancer une session avec ces entreprises</span>
+              {(
+                [
+                  ["EMAIL", "Mails", "bg-red-600 hover:bg-red-700"],
+                  ["LINKEDIN", "LinkedIn", "bg-blue-950 hover:bg-blue-900"],
+                  ["CALL", "Cold calls", "bg-violet-600 hover:bg-violet-700"],
+                ] as const
+              ).map(([channel, label, color]) => (
+                <button
+                  key={channel}
+                  type="button"
+                  disabled={pending}
+                  onClick={() => launch(channel)}
+                  className={`rounded-md text-white text-sm font-semibold px-3.5 py-1.5 disabled:opacity-60 ${color}`}
+                >
+                  {pending ? "…" : label}
+                </button>
+              ))}
+              <span className="text-xs text-slate-600">
+                Ouvre le cockpit sur ce lot, les plus pertinentes d&apos;abord{count > 200 ? " (200 entreprises maximum par session)" : ""}.
+              </span>
+            </div>
+          )}
 
           <div className="flex flex-wrap gap-x-6 gap-y-3 items-end">
             <div className="flex items-center gap-2">
@@ -220,6 +266,7 @@ export function CompaniesTable({
         </div>
       )}
 
+      {error && <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2">{error}</p>}
       {message && <p className="text-sm text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-md px-3 py-2">{message}</p>}
 
       <div className="rounded-lg border border-black/10 bg-white overflow-x-auto">
