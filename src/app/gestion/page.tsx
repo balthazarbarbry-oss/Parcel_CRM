@@ -1,3 +1,4 @@
+import { hasGoogleEvent } from "@/lib/calendarFlags";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { addDays, addMonths, addWeeks, format, subMonths, subWeeks } from "date-fns";
@@ -25,6 +26,7 @@ import {
 import { getMyVars } from "@/lib/myVars";
 import { currentUser } from "@/lib/currentUser";
 import { TEMPLATE_HELP } from "@/lib/templateVars";
+import { TemplateEditButton } from "@/components/TemplateEditButton";
 import { goalsWithProgress, metricOptions } from "@/lib/goals";
 import { GoalBars } from "@/components/GoalBars";
 import { voletOrder, voletLabels, voletColors, taskPriorityOrder, taskPriorityLabels, taskPriorityColors } from "@/lib/labels";
@@ -59,7 +61,7 @@ function CalendarSlot({
       {entry && (
         <p className="text-xs font-medium text-blue-900 flex items-center gap-2 flex-wrap">
           <span>📅 Au calendrier {de} : <span className="inline-block first-letter:uppercase">{format(entry.date, "EEE d MMM 'à' HH:mm", { locale: fr })}</span></span>
-          {entry.googleEventId && <span className="rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 px-1.5 py-0.5 text-[10px]">✓ Google Agenda</span>}
+          {hasGoogleEvent(entry.googleEventId) && <span className="rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 px-1.5 py-0.5 text-[10px]">✓ Google Agenda</span>}
         </p>
       )}
       <details>
@@ -439,9 +441,12 @@ export default async function GestionPage({
             <li key={t.id} className="rounded-lg border border-black/10 p-4 text-sm">
               <div className="flex items-center justify-between">
                 <span className="font-medium">{t.name}</span>
-                <form action={deleteEmailTemplate.bind(null, t.id)}>
-                  <button className="text-red-600 text-xs hover:underline">Supprimer</button>
-                </form>
+                <div className="flex items-center gap-4">
+                  <TemplateEditButton template={{ id: t.id, name: t.name, subject: t.subject, body: t.body }} channel={activeChannel.key} />
+                  <form action={deleteEmailTemplate.bind(null, t.id)}>
+                    <button className="text-red-600 text-xs hover:underline">Supprimer</button>
+                  </form>
+                </div>
               </div>
               {t.subject && <p className="text-slate-500 mt-1">Objet : {t.subject}</p>}
               <p className="whitespace-pre-wrap text-slate-700 mt-2">{t.body}</p>

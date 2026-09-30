@@ -47,6 +47,8 @@ export function StatusChangeDialog({
   const [pending, startTransition] = useTransition();
   const [pick, setPick] = useState("");
   const [framingCall, setFramingCall] = useState(false);
+  const [agenda, setAgenda] = useState(true);
+  const [invite, setInvite] = useState(true);
   const [defaults] = useState(() => ({
     demoDate: format(addDays(new Date(), 2), "yyyy-MM-dd"),
     deadline: format(addDays(new Date(), 3), "yyyy-MM-dd"),
@@ -149,9 +151,17 @@ export function StatusChangeDialog({
                   <input type="email" name="email" defaultValue={emails[0]?.email ?? ""} placeholder="prenom@entreprise.fr" className={field} />
                 </label>
                 {data.googleReady ? (
-                  <Check name="meet" defaultChecked>
-                    Créer l&apos;événement Google Agenda avec Google Meet et envoyer l&apos;invitation
-                  </Check>
+                  <div className="flex flex-col gap-2">
+                    <input type="hidden" name="agendaForm" value="1" />
+                    <label className="flex items-center gap-2 text-sm">
+                      <input type="checkbox" name="agenda" checked={agenda} onChange={(e) => setAgenda(e.target.checked)} className="h-4 w-4" />
+                      Ajouter à mon agenda Google (avec un lien Google Meet)
+                    </label>
+                    <label className={`flex items-center gap-2 text-sm ${agenda ? "" : "opacity-50"}`}>
+                      <input type="checkbox" name="invite" checked={agenda && invite} disabled={!agenda} onChange={(e) => setInvite(e.target.checked)} className="h-4 w-4" />
+                      Envoyer l&apos;invitation au prospect par email
+                    </label>
+                  </div>
                 ) : (
                   <p className="text-sm text-slate-600">
                     <Link href="/calendar" className="text-blue-800 underline">

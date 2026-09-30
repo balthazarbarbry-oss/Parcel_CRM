@@ -1,3 +1,4 @@
+import { hasGoogleEvent } from "@/lib/calendarFlags";
 import { format, isSameDay, isSameMonth } from "date-fns";
 import { fr } from "date-fns/locale";
 import { calendarEntryTypeLabels, entrySubject, hasTime } from "@/lib/labels";
@@ -97,7 +98,7 @@ export function buildDays(days: Date[], monthRef: Date | null, entries: EntryInp
           notes: e.notes,
           status: e.status,
           gcalUrl: googleCalendarUrl(e),
-          synced: Boolean(e.googleEventId),
+          synced: hasGoogleEvent(e.googleEventId),
           ownerName: e.owner?.displayName ?? null,
           volet: e.volet,
         })),

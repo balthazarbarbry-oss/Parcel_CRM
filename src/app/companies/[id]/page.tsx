@@ -41,6 +41,9 @@ import { currentUser } from "@/lib/currentUser";
 import { getGoogleAccount, hasGmailAccess, isGoogleConfigured } from "@/lib/google";
 import { getMyVars } from "@/lib/myVars";
 import { getSectorOptions } from "@/lib/sectorSettings";
+import { getCompetitorOptions } from "@/lib/competitorSettings";
+import { CompetitorButton } from "@/components/CompetitorButton";
+import { competitorsOf, isCompetitorTag, tagLabel } from "@/lib/competitors";
 import {
   calendarEntryTypeColors,
   companyCmsLabels,
@@ -155,9 +158,10 @@ export default async function CompanyDetailPage({
               {company.score != null && <span> · score {company.score}</span>}
             </p>
             <div className="flex flex-wrap items-center gap-1.5 mt-2">
-              {company.tags.map((tag) => (
+              <CompetitorButton companyId={company.id} companyName={company.name} current={competitorsOf(company.tags)} options={await getCompetitorOptions()} />
+              {company.tags.filter((tag) => !isCompetitorTag(tag)).map((tag) => (
                 <span key={tag} className="inline-flex items-center gap-1 rounded-full bg-slate-100 text-slate-700 text-xs font-medium pl-2.5 pr-1 py-1">
-                  {tag}
+                  {tagLabel(tag)}
                   <form action={removeCompanyTag.bind(null, company.id, tag)}>
                     <button className="h-4 w-4 rounded-full hover:bg-slate-300 flex items-center justify-center text-slate-500" title="Retirer le tag">✕</button>
                   </form>
@@ -220,6 +224,7 @@ export default async function CompanyDetailPage({
               CALL: withBuiltinTemplates("CALL", callTemplates.map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body }))),
             }}
             status={company.status}
+            canEditTemplates={user?.role !== "RESTRICTED"}
             contacted={{ CALL: contactedOn("CALL"), EMAIL: contactedOn("EMAIL"), LINKEDIN: contactedOn("LINKEDIN") }}
             gmailAccountEmail={mailAccount?.email ?? null}
             googleReady={Boolean(calendarAccount)}

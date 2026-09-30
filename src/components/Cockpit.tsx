@@ -38,7 +38,8 @@ import { CmsSelect } from "@/components/CmsSelect";
 import { fillTemplate, fillTemplateNodes, templateVarsFrom } from "@/lib/templateVars";
 import { gmailComposeUrl } from "@/lib/gmailCompose";
 import { shortUrl } from "@/lib/format";
-import type { StageOutcomeDef } from "@/lib/stagePlaybook";
+import { FAMILY_PATTERN, isStageStatus, playFor, type StageOutcomeDef } from "@/lib/stagePlaybook";
+import { TemplateEditDialog } from "@/components/TemplateEditDialog";
 import {
   companyCmsLabels,
   interactionTypeLabels,
@@ -161,7 +162,12 @@ export function Cockpit({
   mailDrafts,
   myVars,
   session,
+  basePath = "/prospecter",
+  mode = "prospect",
 }: {
+  /** Page d'où le cockpit est servi (« Prospecter » ou « Suivre ») et ce qu'il traite : prospects, ou clients en suivi (démo et après). */
+  basePath?: string;
+  mode?: "prospect" | "follow";
   channel: Channel;
   who: "me" | "all";
   canSeeAll: boolean;
@@ -186,6 +192,7 @@ export function Cockpit({
   const [active, setActive] = useState<OutcomeDef | null>(null);
   const [note, setNote] = useState("");
   const [templateChoice, setTemplateChoice] = useState<string | null>(null);
+  const [editingTemplate, setEditingTemplate] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
   const [lastAction, setLastAction] = useState<LastAction | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
@@ -225,9 +232,16 @@ export function Cockpit({
     meName,
     custom: myVars,
   });
-  const channelTemplates = templates[channel];
+  // Clients en suivi : le modèle proposé est celui de l'étape (confirmation de démo, relance de proposition…), avec les modèles par défaut du CRM
+  // de cette étape à défaut des tiens.
+  const stageFamily = current && isStageStatus(current.company.status) ? playFor(current.company.status, channel, true).family : null;
+  const channelTemplates = templates[channel].filter((t) => !t.id.startsWith("builtin:") || (stageFamily !== null && t.id.startsWith(`builtin:${stageFamily}:`)));
   const templateId =
-    templateChoice ?? (current ? defaultTemplateId(channelTemplates, current.followUpNumber, current.notes === LINKEDIN_REQUEST_NOTE) : "");
+    templateChoice ??
+    (current
+      ? ((stageFamily && channelTemplates.find((t) => FAMILY_PATTERN[stageFamily].test(t.name))?.id) ||
+        defaultTemplateId(channelTemplates, current.followUpNumber, current.notes === LINKEDIN_REQUEST_NOTE))
+      : "");
   const template = channelTemplates.find((t) => t.id === templateId);
 
   const pickTemplate = (c: Channel) =>
@@ -616,7 +630,7 @@ export function Cockpit({
 
   const elapsed = Math.floor((now - startedAt) / 1000);
   const timer = `${String(Math.floor(elapsed / 60)).padStart(2, "0")}:${String(elapsed % 60).padStart(2, "0")}`;
-  const tabHref = (c: Channel, w = who) => `/prospecter?canal=${c}${w === "all" ? "&who=all" : ""}${session ? `&session=${session.id}` : ""}`;
+  const tabHref = (c: Channel, w = who) => `${basePath}?canal=${c}${w === "all" ? "&who=all" : ""}${session ? `&session=${session.id}` : ""}`;
 
   const channelFirst = channel === "EMAIL" ? "M" : channel === "LINKEDIN" ? "L" : "C";
   const express = (
@@ -639,7 +653,7 @@ export function Cockpit({
       <div className="max-w-[1400px] mx-auto flex flex-col gap-4">
         <header className="flex items-center justify-between flex-wrap gap-3">
           <div className="flex items-center gap-4 flex-wrap">
-            <h1 className="text-2xl font-semibold tracking-tight">Prospecter</h1>
+            <h1 className="text-2xl font-semibold tracking-tight">{mode === "follow" ? "Suivre" : "Prospecter"}</h1>
             <nav className="flex items-center gap-1 rounded-lg border border-black/10 bg-white p-1">
               {(Object.keys(CHANNEL_LABELS) as Channel[]).map((c) => (
                 <Link
@@ -653,6 +667,11 @@ export function Cockpit({
                 </Link>
               ))}
             </nav>
+            {mode === "follow" && (
+              <Link href="/suivre?vue=tous" className="rounded-md border border-sky-300 bg-sky-50 px-3 py-1.5 text-sm font-semibold text-sky-900 hover:bg-sky-100">
+                Tous les clients en suivi →
+              </Link>
+            )}
             {canSeeAll && !session && (
               <nav className="flex items-center gap-1 rounded-lg border border-black/10 bg-white p-1 text-sm">
                 {(["me", "all"] as const).map((w) => (
@@ -715,16 +734,31 @@ export function Cockpit({
           </div>
         )}
 
-        {current && (
-          <p className="hidden md:flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
-            <Kbd>1</Kbd>–<Kbd>{outcomes.length}</Kbd> résultat <Kbd>C</Kbd> appeler <Kbd>M</Kbd> mail <Kbd>L</Kbd> LinkedIn
-            {hrefs.whatsapp && (
-              <>
-                <Kbd>W</Kbd> WhatsApp
-              </>
-            )}
-            <Kbd>G</Kbd> démo + Meet <Kbd>E</Kbd> contact <Kbd>N</Kbd> note <Kbd>S</Kbd> passer <Kbd>D</Kbd> demain <Kbd>Z</Kbd> annuler
-          </p>
+        <div className="flex items-center gap-3" aria-label="Avancement de la file">
+          <div className="h-3 flex-1 overflow-hidden rounded-full bg-slate-200">
+            <div
+              className={`h-full rounded-full transition-all duration-500 ${channel === "CALL" ? "bg-violet-600" : channel === "EMAIL" ? "bg-red-600" : "bg-blue-950"}`}
+              style={{ width: `${processed + queue.length > 0 ? (processed / (processed + queue.length)) * 100 : 0}%` }}
+            />
+          </div>
+          <span className="text-sm font-semibold tabular-nums text-slate-600">
+            {queue.length} restante{queue.length > 1 ? "s" : ""}
+            {processed > 0 ? ` · ${processed} traitée${processed > 1 ? "s" : ""}` : ""}
+          </span>
+        </div>
+
+        {editingTemplate && template && (
+          <TemplateEditDialog
+            key={template.id}
+            template={template}
+            channel={channel}
+            previewVars={vars}
+            onClose={() => setEditingTemplate(false)}
+            onSaved={(id) => {
+              setTemplateChoice(id);
+              setEditingTemplate(false);
+            }}
+          />
         )}
 
         {toast && (
@@ -758,14 +792,16 @@ export function Cockpit({
               {processed > 0 ? `${processed} action(s) traitée(s) en ${timer}. ` : ""}
               {session
                 ? "Toutes les entreprises de cette session ont été traitées sur ce canal."
-                : "Plus rien à traiter aujourd'hui sur ce canal. Remplis ta file avec tes meilleurs prospects (score le plus élevé) :"}
+                : mode === "follow"
+                  ? "Plus rien à suivre aujourd'hui sur ce canal."
+                  : "Plus rien à traiter aujourd'hui sur ce canal. Remplis ta file avec tes meilleurs prospects (score le plus élevé) :"}
             </p>
             {session && (
               <LastCompaniesLink className="rounded-md bg-blue-950 text-white text-sm font-semibold px-4 py-2 hover:bg-blue-900">
                 ← Retour à la liste des entreprises
               </LastCompaniesLink>
             )}
-            {canSeeAll && !session && (
+            {canSeeAll && !session && mode === "prospect" && (
               <div className="flex items-center gap-2">
                 <input
                   type="number"
@@ -807,7 +843,7 @@ export function Cockpit({
             </div>
           </section>
         ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] gap-4 items-start">
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-4 items-start">
             <section className="rounded-2xl border border-black/10 bg-white p-5 sm:p-6 flex flex-col gap-5">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
@@ -1099,7 +1135,19 @@ export function Cockpit({
                   ) : template ? (
                     <div className="flex flex-col gap-2">
                       <div className="flex items-center justify-between gap-3">
-                        <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">Mail qui sera dans le brouillon</span>
+                        <span className="flex items-center gap-2">
+                          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">Mail qui sera dans le brouillon</span>
+                          {canSeeAll && (
+                            <button
+                            type="button"
+                            onClick={() => setEditingTemplate(true)}
+                            className="rounded-md border border-black/15 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                            title="Modifier ce modèle"
+                          >
+                            ✎ Modifier
+                          </button>
+                          )}
+                        </span>
                         {channelTemplates.length > 1 && (
                           <select
                             value={templateId}
@@ -1159,7 +1207,19 @@ export function Cockpit({
               {channel !== "EMAIL" && (
               <section className="rounded-2xl border border-black/10 bg-white p-5 flex flex-col gap-3">
                 <div className="flex items-center justify-between gap-3">
-                  <h3 className="font-semibold">{channel === "CALL" ? "Script d'appel" : "Message"}</h3>
+                  <span className="flex items-center gap-2">
+                    <h3 className="text-lg font-bold">{channel === "CALL" ? "Script d'appel" : "Message"}</h3>
+                    {canSeeAll && template && (
+                      <button
+                            type="button"
+                            onClick={() => setEditingTemplate(true)}
+                            className="rounded-md border border-black/15 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                            title="Modifier ce modèle"
+                          >
+                            ✎ Modifier
+                          </button>
+                    )}
+                  </span>
                   {channelTemplates.length > 0 && (
                     <select
                       value={templateId}
@@ -1175,7 +1235,7 @@ export function Cockpit({
                 </div>
                 {template ? (
                   <>
-                    <div className="rounded-xl bg-slate-50 border border-black/5 p-4 text-[15px] leading-relaxed whitespace-pre-wrap text-slate-800">
+                    <div className="rounded-xl bg-slate-50 border border-black/5 p-5 text-[17px] leading-relaxed whitespace-pre-wrap text-slate-900">
                       {fillTemplateNodes(template.body, vars)}
                     </div>
                     {channel !== "CALL" && (

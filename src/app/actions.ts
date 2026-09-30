@@ -37,6 +37,9 @@ import { saveProspectSession } from "@/lib/prospectSession";
 import { MAX_STAGE_RELANCES, stageOutcomesFor } from "@/lib/stagePlaybook";
 import { getSectorExtras, setSectorExtras } from "@/lib/sectorSettings";
 import { buildLinks, type OpenLink } from "@/lib/openLinks";
+import { NO_GOOGLE_EVENT } from "@/lib/calendarFlags";
+import { competitorTag, competitorsOf, isCompetitorTag } from "@/lib/competitors";
+import { getCompetitorExtras, setCompetitorExtras } from "@/lib/competitorSettings";
 import { exactSector, standardizeSector } from "@/lib/sectors";
 import type {
   Prisma,
@@ -287,6 +290,42 @@ export async function triSaveContactDetail(contactId: string, field: "phone" | "
   await syncProspectingStatuses({ companyId, force: true });
   const contact = await prisma.contact.findUniqueOrThrow({ where: { id: contactId } });
   return triContact(contact);
+}
+
+/**
+ * Concurrents en place chez une entreprise (liste vide = pas de concurrent) : ils remplacent les tags « concurrent:… » de la fiche,
+ * les autres tags ne changent pas. Renvoie la liste enregistrée.
+ */
+export async function setCompanyCompetitors(companyId: string, names: string[]): Promise<string[]> {
+  if (!(await currentUser())) throw new Error("Non connecté");
+  const company = await prisma.company.findUnique({ where: { id: companyId }, select: { tags: true } });
+  if (!company) throw new Error("Entreprise introuvable");
+  const clean = Array.from(new Set(names.map((n) => n.trim().replace(/\s+/g, " ").slice(0, 60)).filter(Boolean)));
+  const tags = [...company.tags.filter((t) => !isCompetitorTag(t)), ...clean.map(competitorTag)];
+  await prisma.company.update({ where: { id: companyId }, data: { tags } });
+  return competitorsOf(tags);
+}
+
+/** Ajoute un concurrent à la liste proposée dans le pop-up (ouvert à tous les profils). */
+export async function addCompetitorOption(name: string): Promise<void> {
+  if (!(await currentUser())) throw new Error("Non connecté");
+  const clean = name.trim().replace(/\s+/g, " ").slice(0, 60);
+  if (!clean) throw new Error("Donne un nom de concurrent");
+  await setCompetitorExtras([...(await getCompetitorExtras()), clean]);
+}
+
+/** Ajoute une note datée sur la fiche depuis « Tri » (elle s'ajoute aux notes générales). Renvoie les notes à jour. */
+export async function triAddNote(companyId: string, text: string): Promise<string> {
+  const user = await currentUser();
+  if (!user) throw new Error("Non connecté");
+  const clean = text.trim();
+  if (!clean) throw new Error("La note est vide");
+  const company = await prisma.company.findUnique({ where: { id: companyId }, select: { notes: true } });
+  if (!company) throw new Error("Entreprise introuvable");
+  const stamp = `${format(new Date(), "d MMM", { locale: fr })} · ${user.displayName.split(" ")[0]}`;
+  const notes = `${company.notes?.trim() ? `${company.notes.trim()}\n` : ""}${stamp} : ${clean}`;
+  await prisma.company.update({ where: { id: companyId }, data: { notes } });
+  return notes;
 }
 
 // ---------- Changement de statut avec pop-up (démo planifiée, proposition à envoyer) ----------
@@ -811,6 +850,29 @@ export async function createEmailTemplate(formData: FormData) {
 
   await prisma.emailTemplate.create({ data: { name, subject, body, channel, volet } });
   refreshAll();
+}
+
+/**
+ * Enregistre un modèle depuis l'éditeur (cockpit, fiche ou Gestion) : modifie un de tes modèles, ou en crée un à partir
+ * d'un modèle par défaut du CRM (« Personnaliser »). Réservé aux comptes qui gèrent les modèles (pas les profils restreints).
+ */
+export async function saveTemplate(input: { id?: string; channel: string; name: string; subject: string; body: string }): Promise<{ id: string }> {
+  await blockIfRestricted();
+  const name = String(input.name ?? "").trim();
+  const subject = String(input.subject ?? "").trim();
+  const body = String(input.body ?? "").trim();
+  const channel = (["EMAIL", "LINKEDIN", "CALL"].includes(input.channel) ? input.channel : "EMAIL") as "EMAIL" | "LINKEDIN" | "CALL";
+  if (!name || !body) throw new Error("Nom et contenu sont obligatoires");
+  if (channel === "EMAIL" && !subject) throw new Error("L'objet est obligatoire pour un email");
+
+  if (input.id && !input.id.startsWith("builtin:")) {
+    await prisma.emailTemplate.update({ where: { id: input.id }, data: { name, subject: channel === "EMAIL" ? subject : "", body } });
+    refreshAll();
+    return { id: input.id };
+  }
+  const created = await prisma.emailTemplate.create({ data: { name, subject: channel === "EMAIL" ? subject : "", body, channel, volet: "SALES" } });
+  refreshAll();
+  return { id: created.id };
 }
 
 export async function deleteEmailTemplate(templateId: string) {
@@ -1403,9 +1465,17 @@ async function scheduleDemo(ctx: DemoContext, formData: FormData) {
   const email = await captureEmail(ctx, formData);
   let meetLink: string | null = null;
 
-  if (formData.get("meet") === "on") {
-    if (!(await googleReady(ctx.base.ownerId))) {
-      text.push("invitation Meet non envoyée : Google Agenda n'est pas connecté (Calendrier)");
+  // « Ajouter à mon agenda » et « Envoyer l'invitation » sont deux choix distincts (l'invitation suppose l'agenda).
+  // Les formulaires plus anciens n'avaient qu'une case (« meet ») qui valait pour les deux.
+  const newForm = formData.has("agendaForm");
+  const legacyMeet = formData.get("meet") === "on";
+  const wantAgenda = newForm ? formData.get("agenda") === "on" : legacyMeet;
+  const wantInvite = wantAgenda && (newForm ? formData.get("invite") === "on" : legacyMeet);
+  const ready = await googleReady(ctx.base.ownerId);
+
+  if (wantAgenda) {
+    if (!ready) {
+      text.push("agenda et invitation non mis à jour : Google Agenda n'est pas connecté (Calendrier)");
     } else {
       try {
         const contactName = ctx.contact?.name && ctx.contact.name !== "Contact" ? ctx.contact.name : null;
@@ -1416,18 +1486,30 @@ async function scheduleDemo(ctx: DemoContext, formData: FormData) {
           minutes,
           attendeeEmail: email,
           crmEntryId: demo.id,
+          invite: wantInvite,
         });
         meetLink = r.meetLink;
         await prisma.calendarEntry.update({
           where: { id: demo.id },
           data: { googleEventId: r.eventId, notes: [demoNotes, r.meetLink ? `Lien Meet : ${r.meetLink}` : null].filter(Boolean).join("\n") || null },
         });
-        text.push(email ? `invitation Google Meet envoyée à ${email}` : "lien Meet créé (aucun email : partage-le au prospect)");
+        text.push(
+          wantInvite
+            ? email
+              ? `ajoutée à ton agenda, invitation Google Meet envoyée à ${email}`
+              : "ajoutée à ton agenda, lien Meet créé (aucun email : partage-le au prospect)"
+            : "ajoutée à ton agenda avec un lien Meet (invitation non envoyée)"
+        );
         return { text, meetLink };
       } catch (e) {
-        text.push(`invitation Meet impossible (${(e as Error).message})`);
+        text.push(`agenda / invitation impossible (${(e as Error).message})`);
       }
     }
+  } else if (newForm && ready) {
+    // Case décochée : la démo reste dans le CRM, sans événement Google (la synchronisation automatique ne l'y ajoutera pas).
+    await prisma.calendarEntry.update({ where: { id: demo.id }, data: { googleEventId: NO_GOOGLE_EVENT } });
+    text.push("pas ajoutée à ton agenda Google");
+    return { text, meetLink };
   }
   await pushEntry(demo.id);
   return { text, meetLink };

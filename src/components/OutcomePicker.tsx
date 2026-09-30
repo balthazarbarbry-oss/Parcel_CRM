@@ -7,16 +7,68 @@ import { recordCompanyOutcome, recordStageOutcome, undoProspectAction } from "@/
 import { OUTCOMES, type Channel, type OutcomeDef, type UndoToken } from "@/lib/outcomes";
 import { stageOutcomesFor } from "@/lib/stagePlaybook";
 import type { PipelineStatus } from "@/generated/prisma";
-import { Kbd } from "@/components/Kbd";
 
-const TONE: Record<OutcomeDef["tone"], string> = {
-  positive: "border-emerald-400 bg-emerald-50 text-emerald-900 hover:bg-emerald-100",
-  neutral: "border-slate-300 bg-white text-slate-900 hover:bg-slate-50",
-  info: "border-blue-400 bg-blue-50 text-blue-900 hover:bg-blue-100",
-  waiting: "border-slate-300 bg-slate-100 text-slate-700 hover:bg-slate-200",
-  warning: "border-amber-300 bg-amber-50 text-slate-900 hover:bg-amber-100",
-  negative: "border-red-300 bg-red-50 text-red-800 hover:bg-red-100",
+/**
+ * Boutons de résultat aux couleurs vives, en relief, avec le geste de chaque famille :
+ * jaune ↓ (à refaire plus tard), vert → (ça avance), rouge ✕ (refus), gris ↪ (en attente / à la date choisie), bleu → (envoyé).
+ */
+type ToneStyle = { box: string; icon: "down" | "right" | "cross" | "curve"; textShadow: string; chip: string; iconBg: string };
+const TONE: Record<OutcomeDef["tone"], ToneStyle> = {
+  warning: {
+    box: "border-yellow-600 bg-gradient-to-b from-yellow-200 to-yellow-400 text-yellow-950 hover:from-yellow-300 hover:to-yellow-400",
+    icon: "down",
+    textShadow: "0 1px 0 rgba(255,255,255,.65)",
+    chip: "bg-yellow-950/15 text-yellow-950",
+    iconBg: "bg-yellow-950/15",
+  },
+  positive: {
+    box: "border-emerald-800 bg-gradient-to-b from-emerald-400 to-emerald-600 text-white hover:from-emerald-500 hover:to-emerald-600",
+    icon: "right",
+    textShadow: "0 1px 2px rgba(0,0,0,.4)",
+    chip: "bg-black/20 text-white",
+    iconBg: "bg-black/20",
+  },
+  negative: {
+    box: "border-red-900 bg-gradient-to-b from-red-500 to-red-700 text-white hover:from-red-600 hover:to-red-700",
+    icon: "cross",
+    textShadow: "0 1px 2px rgba(0,0,0,.45)",
+    chip: "bg-black/20 text-white",
+    iconBg: "bg-black/20",
+  },
+  waiting: {
+    box: "border-slate-700 bg-gradient-to-b from-slate-400 to-slate-600 text-white hover:from-slate-500 hover:to-slate-600",
+    icon: "curve",
+    textShadow: "0 1px 2px rgba(0,0,0,.4)",
+    chip: "bg-black/20 text-white",
+    iconBg: "bg-black/20",
+  },
+  neutral: {
+    box: "border-slate-700 bg-gradient-to-b from-slate-400 to-slate-600 text-white hover:from-slate-500 hover:to-slate-600",
+    icon: "curve",
+    textShadow: "0 1px 2px rgba(0,0,0,.4)",
+    chip: "bg-black/20 text-white",
+    iconBg: "bg-black/20",
+  },
+  info: {
+    box: "border-blue-900 bg-gradient-to-b from-blue-500 to-blue-700 text-white hover:from-blue-600 hover:to-blue-700",
+    icon: "right",
+    textShadow: "0 1px 2px rgba(0,0,0,.4)",
+    chip: "bg-black/20 text-white",
+    iconBg: "bg-black/20",
+  },
 };
+
+const RELIEF = "inset 0 2px 0 rgba(255,255,255,.55), inset 0 -3px 0 rgba(0,0,0,.2), 0 3px 0 rgba(0,0,0,.28), 0 6px 10px -4px rgba(0,0,0,.35)";
+
+function ToneIcon({ kind }: { kind: ToneStyle["icon"] }) {
+  const path =
+    kind === "down" ? "M12 4v15m0 0-6-6m6 6 6-6" : kind === "right" ? "M4 12h15m0 0-6-6m6 6-6 6" : kind === "cross" ? "M6 6l12 12M18 6 6 18" : "M4 18c0-7 4-10 10-10h5m0 0-4-4m4 4-4 4";
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3.2} strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5" aria-hidden>
+      <path d={path} />
+    </svg>
+  );
+}
 const field = "rounded-md border border-black/15 bg-white px-3 py-2 text-sm";
 
 /** Boutons de résultat d'une action de prospection (mêmes réponses que le cockpit, propres à chaque canal). */
@@ -34,23 +86,30 @@ export function OutcomeGrid({
   onChoose: (def: OutcomeDef) => void;
 }) {
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-      {outcomes.map((o, i) => (
-        <button
-          key={o.key}
-          type="button"
-          onClick={() => onChoose(o)}
-          className={`flex items-center justify-between gap-3 rounded-lg border-2 px-3.5 py-2.5 text-left transition-colors ${TONE[o.tone]} ${
-            active?.key === o.key ? "ring-2 ring-offset-1 ring-blue-500" : ""
-          }`}
-        >
-          <span className="flex flex-col">
-            <span className="font-semibold">{o.label}</span>
-            <span className="text-xs text-slate-500">{o.input === "demo" && googleReady ? "Démo + invitation Google Meet" : o.hint}</span>
-          </span>
-          {withKeys && <Kbd>{i + 1}</Kbd>}
-        </button>
-      ))}
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      {outcomes.map((o, i) => {
+        const t = TONE[o.tone];
+        return (
+          <button
+            key={o.key}
+            type="button"
+            onClick={() => onChoose(o)}
+            style={{ boxShadow: RELIEF }}
+            className={`flex items-center gap-3 rounded-xl border-2 px-3.5 py-3 text-left transition-all active:translate-y-0.5 ${t.box} ${
+              active?.key === o.key ? "ring-4 ring-offset-2 ring-blue-500" : ""
+            }`}
+          >
+            <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${t.iconBg}`}>
+              <ToneIcon kind={t.icon} />
+            </span>
+            <span className="flex min-w-0 flex-1 flex-col" style={{ textShadow: t.textShadow }}>
+              <span className="text-[15px] font-extrabold leading-tight tracking-tight">{o.label}</span>
+              <span className="text-xs font-semibold leading-tight opacity-90">{o.input === "demo" && googleReady ? "Démo + invitation Google Meet" : o.hint}</span>
+            </span>
+            {withKeys && <span className={`shrink-0 rounded-md px-1.5 py-0.5 text-xs font-bold tabular-nums ${t.chip}`}>{i + 1}</span>}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -82,6 +141,8 @@ export function OutcomeForm({
   withKeys?: boolean;
 }) {
   const defaultDate = format(new Date(now + (def.input === "demo" ? 2 : 1) * 86400000), "yyyy-MM-dd");
+  const [agenda, setAgenda] = useState(true);
+  const [invite, setInvite] = useState(true);
   return (
     <form
       ref={formRef}
@@ -119,16 +180,21 @@ export function OutcomeForm({
         <>
           <input name="email" type="email" defaultValue={email ?? ""} placeholder="Email du prospect (pour l'invitation)" className={field} />
           {googleReady ? (
-            <div className="flex items-center gap-3 flex-wrap text-sm">
+            <div className="flex flex-col gap-2 text-sm">
+              <input type="hidden" name="agendaForm" value="1" />
               <label className="flex items-center gap-2">
-                <input type="checkbox" name="meet" defaultChecked />
-                Créer l&apos;événement Google Agenda avec Google Meet et envoyer l&apos;invitation
+                <input type="checkbox" name="agenda" checked={agenda} onChange={(e) => setAgenda(e.target.checked)} />
+                Ajouter à mon agenda Google (avec un lien Google Meet)
+              </label>
+              <label className={`flex items-center gap-2 ${agenda ? "" : "opacity-50"}`}>
+                <input type="checkbox" name="invite" checked={agenda && invite} disabled={!agenda} onChange={(e) => setInvite(e.target.checked)} />
+                Envoyer l&apos;invitation au prospect par email
               </label>
               {onMeetNow && (
                 <button
                   type="button"
                   onClick={(e) => onMeetNow(new FormData(e.currentTarget.form ?? undefined))}
-                  className="rounded-md border border-sky-300 bg-white px-3 py-1.5 font-semibold text-sky-800 hover:bg-sky-50"
+                  className="self-start rounded-md border border-sky-300 bg-white px-3 py-1.5 font-semibold text-sky-800 hover:bg-sky-50"
                 >
                   Réunion Meet maintenant
                 </button>
@@ -136,7 +202,7 @@ export function OutcomeForm({
             </div>
           ) : (
             <p className="text-sm text-slate-600">
-              <Link href="/calendar" className="text-blue-800 underline">Connecte Google Agenda</Link> pour envoyer automatiquement
+              <Link href="/calendar" className="text-blue-800 underline">Connecte Google Agenda</Link> pour ajouter la démo à ton agenda et envoyer
               l&apos;invitation Google Meet au prospect.
             </p>
           )}

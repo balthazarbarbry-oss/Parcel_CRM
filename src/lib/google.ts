@@ -1,3 +1,4 @@
+import { NO_GOOGLE_EVENT } from "@/lib/calendarFlags";
 import { addMinutes } from "date-fns";
 import { prisma } from "@/lib/prisma";
 import { calendarEntryTypeLabels, entrySummary, hasTime } from "@/lib/labels";
@@ -198,6 +199,7 @@ export async function pushEntry(entryId: string) {
   try {
     const e = await loadEntry(entryId);
     if (!e || !hasTime(e.type) || !e.ownerId) return;
+    if (e.googleEventId === NO_GOOGLE_EVENT) return; // l'utilisateur a choisi de ne pas la mettre dans son agenda
     if (!(await getGoogleAccount(e.ownerId, "CALENDAR"))) return;
     if (e.status === "CANCELLED") return removeEvent(e.ownerId, e.googleEventId, e.id);
 
@@ -220,7 +222,7 @@ export async function pushEntry(entryId: string) {
  * (Google envoie l'invitation). Si crmEntryId est fourni, l'événement reste synchronisé avec la tâche du CRM. */
 export async function createMeetEvent(
   userId: string,
-  opts: { summary: string; description?: string; start: Date; minutes?: number; attendeeEmail?: string | null; crmEntryId?: string }
+  opts: { summary: string; description?: string; start: Date; minutes?: number; attendeeEmail?: string | null; crmEntryId?: string; invite?: boolean }
 ) {
   const end = addMinutes(opts.start, opts.minutes ?? EVENT_MINUTES);
   const body: Record<string, unknown> = {
@@ -236,9 +238,11 @@ export async function createMeetEvent(
     body.extendedProperties = { private: { crmEntryId: opts.crmEntryId } };
     body.reminders = { useDefault: false, overrides: [{ method: "popup", minutes: REMINDER_MINUTES }] };
   }
-  if (opts.attendeeEmail) body.attendees = [{ email: opts.attendeeEmail }];
+  // « Envoyer l'invitation » : le prospect est invité et Google lui écrit. Sans cela, l'événement est seulement dans l'agenda de l'utilisateur.
+  const invite = Boolean(opts.attendeeEmail) && opts.invite !== false;
+  if (invite) body.attendees = [{ email: opts.attendeeEmail }];
 
-  const created = await api(userId, "?conferenceDataVersion=1&sendUpdates=all", {
+  const created = await api(userId, `?conferenceDataVersion=1&sendUpdates=${invite ? "all" : "none"}`, {
     method: "POST",
     body: JSON.stringify(body),
   });
@@ -257,7 +261,7 @@ export async function createMeetInvite(userId: string, opts: { summary: string; 
 
 /** Supprime l'événement Google lié. Avec notify, les invités reçoivent l'annulation. */
 export async function removeEvent(userId: string | null, googleEventId: string | null, entryId?: string, notify = false) {
-  if (!googleEventId || !userId) return;
+  if (!googleEventId || googleEventId === NO_GOOGLE_EVENT || !userId) return;
   try {
     if (!(await getGoogleAccount(userId, "CALENDAR"))) return;
     await api(userId, `/${googleEventId}${notify ? "?sendUpdates=all" : ""}`, { method: "DELETE" });

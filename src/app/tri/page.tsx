@@ -4,6 +4,8 @@ import { phonesOf, sortContacts } from "@/lib/contactPlan";
 import { triCandidates, triTotals } from "@/lib/triQueue";
 import { type TriGap, type TriMode } from "@/lib/triQueueShared";
 import { TriSession, type TriItem } from "@/components/TriSession";
+import { competitorsOf } from "@/lib/competitors";
+import { getCompetitorOptions } from "@/lib/competitorSettings";
 import { FILTER_ACTIVE, companyCmsLabels, pipelineStatusChip, pipelineStatusLabels, pipelineStatusOrder } from "@/lib/labels";
 import type { PipelineStatus } from "@/generated/prisma";
 
@@ -23,7 +25,7 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
   const sector = sp.sector?.trim() || undefined;
   const status = pipelineStatusOrder.includes(sp.status as PipelineStatus) ? sp.status : undefined;
 
-  const [{ ids, total, sectors, statuses }, totals] = await Promise.all([triCandidates({ mode, sector, status, gap }), triTotals()]);
+  const [{ ids, total, sectors, statuses }, totals, competitorOptions] = await Promise.all([triCandidates({ mode, sector, status, gap }), triTotals(), getCompetitorOptions()]);
   const rows = ids.length
     ? await prisma.company.findMany({ where: { id: { in: ids } }, include: { contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }] } } })
     : [];
@@ -36,6 +38,7 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
       name: c.name,
       status: c.status,
       relevance: c.relevance,
+      competitors: competitorsOf(c.tags),
       facts: {
         companyWebsite: c.website,
         companySector: c.sector,
@@ -160,7 +163,7 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
       </aside>
 
       <main className="min-w-0 flex-1 pb-10">
-        <TriSession key={`${mode}|${gap}|${sector ?? ""}|${status ?? ""}`} mode={mode} items={items} total={total} />
+        <TriSession key={`${mode}|${gap}|${sector ?? ""}|${status ?? ""}`} mode={mode} items={items} total={total} competitorOptions={competitorOptions} />
       </main>
     </div>
   );

@@ -66,6 +66,11 @@ async function main() {
     },
   });
 
+  // Agenda Google fictif de Balthazar (voir scripts/fake-gmail.mjs).
+  await prisma.googleAccount.create({
+    data: { userId: balthazar.id, purpose: "CALENDAR", email: "balthazar@example.test", refreshToken: "fake-refresh-token", scope: "https://www.googleapis.com/auth/calendar.events" },
+  });
+
   for (let i = 0; i < NAMES.length; i++) {
     const [city, postalCode, department] = CITIES[i % CITIES.length];
     const status = STATUSES[i % STATUSES.length];

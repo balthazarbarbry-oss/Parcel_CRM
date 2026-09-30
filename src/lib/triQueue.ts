@@ -5,6 +5,7 @@ import { TRI_TARGET, type TriGap, type TriMode } from "@/lib/triQueueShared";
  * Page « Tri » : les fiches à compléter, une par une.
  * - « relevance » : les entreprises sans critère de pertinence ;
  * - « contacts » : les entreprises (dans la pipeline) qui ont moins de 3 numéros de téléphone et/ou moins de 3 adresses email.
+ * Ordre : les plus pertinentes d'abord, puis celles qui ont le moins de contacts (les plus pertinentes sans contact en tête), puis le score.
  * Requêtes SQL fixes et paramétrées (le nombre de numéros / emails se compte en base, jamais en chargeant toutes les fiches).
  */
 export type TriFilters = { mode: TriMode; sector?: string; status?: string; gap: TriGap };
@@ -30,7 +31,8 @@ export async function triCandidates(f: TriFilters, limit = 200) {
   const [rows, sectors, statuses] = await Promise.all([
     prisma.$queryRawUnsafe<{ id: string; total: number }[]>(
       `SELECT c."id", COUNT(*) OVER()::int AS total FROM "Company" c WHERE ${where} ${bySector(1)} ${byStatus(2)}
-       ORDER BY CASE c."relevance" WHEN 'EXTREMELY' THEN 0 WHEN 'VERY' THEN 1 WHEN 'MEDIUM' THEN 2 ELSE 3 END, c."score" DESC NULLS LAST, c."name" ASC
+       ORDER BY CASE c."relevance" WHEN 'EXTREMELY' THEN 0 WHEN 'VERY' THEN 1 WHEN 'MEDIUM' THEN 2 ELSE 3 END,
+         (SELECT COUNT(*) FROM "Contact" k WHERE k."companyId" = c."id") ASC, c."score" DESC NULLS LAST, c."name" ASC
        LIMIT ${Math.max(1, Math.floor(limit))}`,
       sector,
       status

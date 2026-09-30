@@ -7,6 +7,7 @@ import { bulkAssignOwner, bulkDelete, bulkPlanTasks, bulkUpdateStatus, companyLi
 import { RelevanceSelect } from "@/components/RelevanceSelect";
 import { StatusSelect } from "@/components/StatusSelect";
 import { cleanHref, wwwHost } from "@/lib/format";
+import { isCompetitorTag, tagLabel } from "@/lib/competitors";
 import { MAX_TABS, buildLinks, chromeCommand, isChromeBrowser, type OpenKind, type OpenLink } from "@/lib/openLinks";
 import {
   calendarEntryTypeLabels,
@@ -487,7 +488,12 @@ export function CompaniesTable({
                         </span>
                       )}
                       {r.tags.map((tag) => (
-                        <span key={tag} className="rounded-full bg-slate-100 text-slate-600 text-[10px] px-2 py-0.5">{tag}</span>
+                        <span
+                          key={tag}
+                          className={isCompetitorTag(tag) ? "rounded-full bg-amber-900 text-white text-[10px] font-bold px-2 py-0.5" : "rounded-full bg-slate-100 text-slate-600 text-[10px] px-2 py-0.5"}
+                        >
+                          {tagLabel(tag)}
+                        </span>
                       ))}
                     </div>
                   </td>

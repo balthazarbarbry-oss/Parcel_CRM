@@ -5,7 +5,9 @@ cd "$(dirname "$0")/.." || exit 1
 export DATABASE_URL="postgresql://postgres:postgres@localhost:54329/crm_test"
 export DIRECT_URL="$DATABASE_URL"
 export SMTP_HOST="" SMTP_USER="" SMTP_PASS="" SMTP_FROM=""
-export GOOGLE_CLIENT_ID="" GOOGLE_CLIENT_SECRET="" GOOGLE_MAIL_CLIENT_ID="" GOOGLE_MAIL_CLIENT_SECRET=""
+export GOOGLE_MAIL_CLIENT_ID="" GOOGLE_MAIL_CLIENT_SECRET=""
+# Google Agenda fictif (node scripts/fake-gmail.mjs) : événements, Meet et invitations sans jamais toucher un vrai agenda.
+export GOOGLE_CLIENT_ID="fake-client" GOOGLE_CLIENT_SECRET="fake-secret" GOOGLE_API_BASE="http://localhost:54330/calendar/events"
 export SUPABASE_URL="" SUPABASE_SERVICE_ROLE_KEY=""
 # Gmail fictif (node scripts/fake-gmail.mjs) : brouillons et lecture de boîte sans jamais toucher un vrai compte.
 export GMAIL_API_BASE="http://localhost:54330/gmail/v1" GOOGLE_TOKEN_URL="http://localhost:54330/token"

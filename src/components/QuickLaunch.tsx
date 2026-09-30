@@ -7,6 +7,7 @@ import { GoogleMeetButton } from "@/components/SessionRunner";
 import { CompanyFacts, ContactCard, OtherContacts, type CompanyFactsData, type ProspectContact } from "@/components/ProspectInfo";
 import { OutcomePicker } from "@/components/OutcomePicker";
 import { FAMILY_PATTERN, STAGE_GOALS, isStageStatus, playFor } from "@/lib/stagePlaybook";
+import { TemplateEditDialog } from "@/components/TemplateEditDialog";
 import type { PipelineStatus } from "@/generated/prisma";
 
 type TemplateData = { id: string; name: string; subject: string; body: string };
@@ -74,6 +75,7 @@ export function QuickLaunch({
   myVars,
   status,
   contacted = { CALL: false, EMAIL: false, LINKEDIN: false },
+  canEditTemplates = false,
 }: {
   companyId: string;
   company: CompanyFactsData & { name: string };
@@ -94,7 +96,10 @@ export function QuickLaunch({
   status: PipelineStatus;
   /** Un premier essai a déjà été fait sur ce canal : les boutons passent en « Relance ». */
   contacted?: Record<Channel, boolean>;
+  /** Peut modifier les modèles (pas les profils restreints). */
+  canEditTemplates?: boolean;
 }) {
+  const [editingTemplate, setEditingTemplate] = useState(false);
   const [open, setOpen] = useState<Channel | null>(null);
   const [draftState, setDraftState] = useState<{ pending: boolean; text: string | null; ok: boolean }>({ pending: false, text: null, ok: true });
   // Modèle choisi à la main, par canal et par type d'action (l'action change avec l'étape : le choix ne doit pas la suivre).
@@ -165,6 +170,12 @@ export function QuickLaunch({
   const body = template ? fillTemplate(template.body, vars) : "";
 
   const templateSelect = open && list.length > 0 && (
+    <span className="flex items-center gap-2">
+      {canEditTemplates && template && (
+        <button type="button" onClick={() => setEditingTemplate(true)} title="Modifier ce modèle" className="rounded-md border border-black/15 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50">
+          ✎ Modifier
+        </button>
+      )}
     <label className="flex items-center gap-2 text-xs">
       <span className="text-slate-500">Modèle</span>
       <select
@@ -177,6 +188,7 @@ export function QuickLaunch({
         ))}
       </select>
     </label>
+    </span>
   );
 
   return (
@@ -308,6 +320,19 @@ export function QuickLaunch({
             </div>
           </div>
         </div>
+      )}
+      {editingTemplate && open && template && (
+        <TemplateEditDialog
+          key={template.id}
+          template={template}
+          channel={open}
+          previewVars={vars}
+          onClose={() => setEditingTemplate(false)}
+          onSaved={(id) => {
+            setPicked((p) => ({ ...p, [pickKey]: id }));
+            setEditingTemplate(false);
+          }}
+        />
       )}
     </div>
   );

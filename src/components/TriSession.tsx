@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
-import { triAddContact, triSaveContactDetail, triSetRelevance, type TriContact } from "@/app/actions";
+import { triAddContact, triAddNote, triSaveContactDetail, triSetRelevance, type TriContact } from "@/app/actions";
+import { CompetitorDialog } from "@/components/CompetitorDialog";
 import { CompanyFacts, type CompanyFactsData } from "@/components/ProspectInfo";
 import { TRI_TARGET, type TriMode } from "@/lib/triQueueShared";
 import { cleanHref, formatPhone, shortUrl } from "@/lib/format";
@@ -16,6 +17,8 @@ export type TriItem = {
   relevance: CompanyRelevance | null;
   facts: CompanyFactsData;
   contacts: TriContact[];
+  /** Concurrents déjà en place chez cette entreprise (Ask Dialog, iAdvize…). */
+  competitors: string[];
 };
 
 type Entry = { item: TriItem; kind: "relevance" | "seen" };
@@ -99,7 +102,7 @@ function QuickField({ onSave, placeholder, label }: { onSave: (value: string) =>
  * Tri des fiches une par une, au geste : glisse la carte (ou touches / boutons) pour choisir la pertinence,
  * ou complète les contacts. Chaque geste est enregistré tout de suite, sans recharger la page, et s'annule.
  */
-export function TriSession({ mode, items, total }: { mode: TriMode; items: TriItem[]; total: number }) {
+export function TriSession({ mode, items, total, competitorOptions }: { mode: TriMode; items: TriItem[]; total: number; competitorOptions: string[] }) {
   const [queue, setQueue] = useState<TriItem[]>(items);
   const [history, setHistory] = useState<Entry[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -109,6 +112,11 @@ export function TriSession({ mode, items, total }: { mode: TriMode; items: TriIt
   const start = useRef<{ x: number; y: number } | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const [initial] = useState(items.length);
+  const [showCompetitors, setShowCompetitors] = useState(false);
+  const [noteOpen, setNoteOpen] = useState(false);
+  const [noteText, setNoteText] = useState("");
+  const [noteError, setNoteError] = useState<string | null>(null);
+  const [noting, startNoting] = useTransition();
 
   const current = queue[0] ?? null;
   const done = initial - queue.length;
@@ -116,6 +124,26 @@ export function TriSession({ mode, items, total }: { mode: TriMode; items: TriIt
 
   function patchCurrent(id: string, fn: (contacts: TriContact[]) => TriContact[]) {
     setQueue((q) => q.map((c) => (c.id === id ? { ...c, contacts: fn(c.contacts) } : c)));
+  }
+
+  function patchItem(id: string, patch: (item: TriItem) => TriItem) {
+    setQueue((q) => q.map((c) => (c.id === id ? patch(c) : c)));
+  }
+
+  function saveNote() {
+    if (!current) return;
+    const id = current.id;
+    setNoteError(null);
+    startNoting(async () => {
+      try {
+        const notes = await triAddNote(id, noteText);
+        patchItem(id, (c) => ({ ...c, facts: { ...c.facts, companyNotes: notes } }));
+        setNoteText("");
+        setNoteOpen(false);
+      } catch (e) {
+        setNoteError(e instanceof Error ? e.message : "Note impossible");
+      }
+    });
   }
 
   function decide(relevance: CompanyRelevance) {
@@ -151,14 +179,16 @@ export function TriSession({ mode, items, total }: { mode: TriMode; items: TriIt
   }
 
   // Les raccourcis clavier voient toujours l'état courant sans se réinscrire à chaque geste.
-  const latest = useRef({ decide, markSeen, pass, undo, mode });
+  const blocked = showCompetitors || noteOpen;
+  const latest = useRef({ decide, markSeen, pass, undo, mode, blocked });
   useEffect(() => {
-    latest.current = { decide, markSeen, pass, undo, mode };
+    latest.current = { decide, markSeen, pass, undo, mode, blocked };
   });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (isTyping(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
       const h = latest.current;
+      if (h.blocked) return; // pop-up ou note ouverts : les touches ne trient pas la fiche
       const k = e.key;
       if (k === "z" || k === "Z" || k === "Backspace") return void (e.preventDefault(), h.undo());
       if (k === "s" || k === "S" || k === " ") return void (e.preventDefault(), h.pass());
@@ -297,11 +327,73 @@ export function TriSession({ mode, items, total }: { mode: TriMode; items: TriIt
                   </span>
                 )}
               </div>
-              <h2 className="text-2xl font-bold tracking-tight text-slate-900">{current.name}</h2>
+              <h2 className="text-2xl font-bold tracking-tight text-slate-900">
+                <Link href={`/companies/${current.id}`} target="_blank" title="Ouvrir la fiche client" className="hover:text-blue-800 hover:underline">
+                  {current.name} <span className="text-base font-medium text-slate-400">↗</span>
+                </Link>
+              </h2>
               {current.facts.companyWebsite && (
                 <a href={cleanHref(current.facts.companyWebsite)} target="_blank" rel="noopener noreferrer" className="w-fit text-sm font-semibold text-blue-800 hover:underline">
                   {shortUrl(current.facts.companyWebsite)} ↗
                 </a>
+              )}
+              <div className="mt-1 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowCompetitors(true)}
+                  aria-pressed={current.competitors.length > 0}
+                  className={`inline-flex items-center gap-2 rounded-lg border-2 px-3.5 py-2 text-sm font-bold transition-colors ${
+                    current.competitors.length > 0
+                      ? "border-amber-900 bg-amber-900 text-white hover:bg-amber-800"
+                      : "border-amber-900 bg-amber-50 text-amber-950 hover:bg-amber-100"
+                  }`}
+                >
+                  <span className={`flex h-5 w-5 items-center justify-center rounded border-2 text-xs ${current.competitors.length > 0 ? "border-white bg-white text-amber-900" : "border-amber-900 bg-white"}`}>
+                    {current.competitors.length > 0 ? "✓" : ""}
+                  </span>
+                  {current.competitors.length > 0 ? `Concurrent : ${current.competitors.join(", ")}` : "Utilise un concurrent"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setNoteOpen((v) => !v)}
+                  className="rounded-md border border-black/15 bg-slate-100 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-200"
+                >
+                  ✎ Note
+                </button>
+              </div>
+              {noteOpen && (
+                <form
+                  className="mt-1 flex flex-col gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    saveNote();
+                  }}
+                >
+                  <textarea
+                    autoFocus
+                    value={noteText}
+                    onChange={(e) => setNoteText(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+                        e.preventDefault();
+                        saveNote();
+                      }
+                      if (e.key === "Escape") setNoteOpen(false);
+                    }}
+                    rows={2}
+                    placeholder="Une info utile sur cette entreprise… (⌘↵ pour enregistrer)"
+                    className="w-full rounded-md border border-black/15 bg-white px-3 py-2 text-sm"
+                  />
+                  {noteError && <p className="text-xs font-medium text-red-600">{noteError}</p>}
+                  <div className="flex items-center gap-3">
+                    <button disabled={noting || !noteText.trim()} className="rounded-md bg-slate-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50">
+                      {noting ? "…" : "Ajouter la note"}
+                    </button>
+                    <button type="button" onClick={() => setNoteOpen(false)} className="text-xs text-slate-500 hover:underline">
+                      Annuler
+                    </button>
+                  </div>
+                </form>
               )}
             </div>
             <div className="p-4">
@@ -413,6 +505,20 @@ export function TriSession({ mode, items, total }: { mode: TriMode; items: TriIt
         </div>
       </div>
 
+      {showCompetitors && (
+        <CompetitorDialog
+          key={current.id}
+          companyId={current.id}
+          companyName={current.name}
+          current={current.competitors}
+          options={competitorOptions}
+          onClose={() => setShowCompetitors(false)}
+          onSaved={(names) => {
+            patchItem(current.id, (c) => ({ ...c, competitors: names }));
+            setShowCompetitors(false);
+          }}
+        />
+      )}
       {error && <p className="rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">{error}</p>}
 
       {mode === "relevance" ? (

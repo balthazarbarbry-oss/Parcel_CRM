@@ -8,7 +8,9 @@ import { CommandPalette, PaletteButton } from "@/components/CommandPalette";
 import { prisma } from "@/lib/prisma";
 import { getGoogleAccount, hasGmailAccess } from "@/lib/google";
 import { REPLY_NOTE_PREFIX } from "@/lib/outcomes";
+import type { Prisma } from "@/generated/prisma";
 import { ENTRY_IN_PIPELINE } from "@/lib/companyFilters";
+import { ENTRY_FOLLOW, ENTRY_PROSPECTING } from "@/lib/followUp";
 
 const navLinkClass = "rounded-md bg-white text-blue-950 font-semibold px-4 py-2 hover:bg-blue-50 transition-colors whitespace-nowrap";
 
@@ -58,14 +60,14 @@ export async function NavBar() {
   // n'est pas à jour (le diagnostic est affiché par la page d'erreur).
   let mailAccount: Awaited<ReturnType<typeof getGoogleAccount>> = null;
   let replyCount = 0;
+  let followReplyCount = 0;
   try {
-    [mailAccount, replyCount] = await Promise.all([
-      getGoogleAccount(session.uid, "MAIL"),
-      // Réponses de prospects détectées dans Gmail et pas encore traitées.
+    // Réponses de prospects détectées dans Gmail et pas encore traitées : celles des prospects vont à « Prospecter », celles des clients en suivi à « Suivre ».
+    const replies = (scope: Prisma.CalendarEntryWhereInput) =>
       prisma.calendarEntry.count({
-        where: { status: "PLANNED", type: "EMAIL", notes: { startsWith: REPLY_NOTE_PREFIX }, OR: [{ ownerId: session.uid }, { ownerId: null }], AND: [ENTRY_IN_PIPELINE] },
-      }),
-    ]);
+        where: { status: "PLANNED", type: "EMAIL", notes: { startsWith: REPLY_NOTE_PREFIX }, OR: [{ ownerId: session.uid }, { ownerId: null }], AND: [ENTRY_IN_PIPELINE, scope] },
+      });
+    [mailAccount, replyCount, followReplyCount] = await Promise.all([getGoogleAccount(session.uid, "MAIL"), replies(ENTRY_PROSPECTING), replies(ENTRY_FOLLOW)]);
   } catch (e) {
     console.error("Barre de navigation : données facultatives indisponibles", e);
   }
@@ -128,6 +130,14 @@ export async function NavBar() {
           >
             Prospecter
             {replyCount > 0 && <span className="ml-1.5 rounded-full bg-emerald-400 text-emerald-950 text-xs font-bold px-1.5 py-0.5">{replyCount}</span>}
+          </Link>
+          <Link
+            href={followReplyCount > 0 ? "/suivre?canal=EMAIL" : "/suivre"}
+            title={followReplyCount > 0 ? `${followReplyCount} réponse(s) de clients à traiter` : "Suivre les clients en démo et après"}
+            className="rounded-md bg-sky-300 text-sky-950 font-semibold px-3.5 py-1.5 text-[15px] hover:bg-sky-200 transition-colors"
+          >
+            Suivre
+            {followReplyCount > 0 && <span className="ml-1.5 rounded-full bg-emerald-500 text-white text-xs font-bold px-1.5 py-0.5">{followReplyCount}</span>}
           </Link>
           <Link
             href="/today"

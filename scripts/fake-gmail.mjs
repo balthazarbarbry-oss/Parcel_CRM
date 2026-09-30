@@ -9,10 +9,11 @@ export const FAKE_GMAIL_PORT = 54330;
 export function createFakeGmail() {
   let seq = 1;
   const run = Date.now().toString(36); // ids uniques d'un lancement à l'autre (le CRM retient les messages déjà traités)
-  const state = { messages: new Map(), drafts: new Map(), account: "balthazar@example.test" };
+  const state = { messages: new Map(), drafts: new Map(), events: [], account: "balthazar@example.test" };
   const reset = () => {
     state.messages.clear();
     state.drafts.clear();
+    state.events.length = 0;
     seq = 1;
   };
   const headerList = (h) => Object.entries(h).map(([name, value]) => ({ name, value }));
@@ -55,6 +56,24 @@ export function createFakeGmail() {
     };
     const path = url.pathname;
 
+    // Faux Google Agenda (GOOGLE_API_BASE) : crée / modifie / supprime des événements et garde ce qui a été demandé (invités, envoi des invitations).
+    if (path.startsWith("/calendar/events")) {
+      const id = path.slice("/calendar/events".length).replace(/^\//, "");
+      if (req.method === "POST") {
+        const body = raw ? JSON.parse(raw) : {};
+        const ev = { id: `ev${run}${state.events.length + 1}`, ...body, sendUpdates: url.searchParams.get("sendUpdates"), status: "confirmed" };
+        state.events.push(ev);
+        const meet = `https://meet.fake/${ev.id}`;
+        return json({ id: ev.id, hangoutLink: meet, conferenceData: { entryPoints: [{ entryPointType: "video", uri: meet }] } });
+      }
+      if (req.method === "GET") return json({ items: [] });
+      if (req.method === "DELETE") {
+        res.writeHead(204);
+        return res.end();
+      }
+      return json({ id });
+    }
+
     if (path === "/token") return json({ access_token: "fake-access-token", expires_in: 3600, token_type: "Bearer", scope: "fake" });
 
     if (path.startsWith("/__control/")) {
@@ -74,6 +93,7 @@ export function createFakeGmail() {
         state.drafts.delete(draft.id);
         return json(msg);
       }
+      if (path === "/__control/calendar-events") return json(state.events);
       if (path === "/__control/drafts") return json([...state.drafts.values()]);
       if (path === "/__control/state") return json({ messages: [...state.messages.values()], drafts: [...state.drafts.values()] });
       return json({ error: "inconnu" }, 404);

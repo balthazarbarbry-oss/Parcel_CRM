@@ -155,8 +155,13 @@ async function main() {
   if (positions.some((x) => x === -1)) fail(`résultats LinkedIn manquants (${positions.join(",")})`);
   else if (positions.some((x, i) => i > 0 && x < positions[i - 1])) fail(`ordre LinkedIn incorrect (${positions.join(",")})`);
   else ok("ordre : à contacter quand acceptée, message envoyé, en attente, répondu, refus, introuvable");
-  if (li.includes("bg-blue-50") && li.includes("bg-slate-100") && li.includes("bg-emerald-50")) ok("couleurs bleu / gris / vert présentes");
-  else fail("couleurs des résultats LinkedIn manquantes");
+  const vivid = ["from-blue-500", "from-slate-400", "from-emerald-400", "from-red-500", "from-yellow-200"];
+  if (vivid.every((c) => li.includes(c))) ok("résultats en couleurs vives : bleu / gris / vert / rouge / jaune");
+  else fail(`couleurs vives des résultats manquantes : ${vivid.filter((c) => !li.includes(c)).join(", ")}`);
+  const flat0 = li.replace(/<!-- -->/g, "");
+  check(flat0.includes("lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]") && flat0.includes('aria-label="Avancement de la file"'), "Prospecter : infos sur 2/5, script et résultats sur 3/5, barre d'avancement", "Prospecter : mise en page 2/5 - 3/5 ou barre d'avancement absente");
+  check(!flat0.includes("démo + Meet"), "Prospecter : légende grise des raccourcis retirée", "Prospecter : légende des raccourcis encore affichée");
+  check(flat0.indexOf("Script") !== -1 && flat0.indexOf("Résultat") > flat0.indexOf("Message") - 1, "Prospecter : les résultats viennent après le message", "Prospecter : ordre message / résultats incorrect");
 
   console.log("Statuts de prospection automatiques (À appeler / En attente)");
   const owner = await prisma.user.findUniqueOrThrow({ where: { name: "balthazar" } });
@@ -556,6 +561,47 @@ async function main() {
   const norm = (x) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   const duplicates = Object.values(sectorRows.reduce((acc, r) => ((acc[norm(r.sector)] ??= []).push(r.sector), acc), {})).filter((v) => v.length > 1);
   check(duplicates.length === 0, "secteurs : aucun doublon (casse, accents, « & »)", `secteurs en double : ${JSON.stringify(duplicates)}`);
+
+  console.log("Suivre (clients en démo et après), Tri (ordre, note, concurrent), modèles modifiables");
+  await prisma.company.deleteMany({ where: { name: { startsWith: "SmokeSuivi" } } });
+  const suivi = await prisma.user.findUniqueOrThrow({ where: { name: "balthazar" } });
+  const dueEntry = (companyId) => ({ companyId, ownerId: suivi.id, type: "CALL", status: "PLANNED", date: new Date(Date.now() - 3600_000) });
+  const follow = await prisma.company.create({ data: { name: "SmokeSuivi Client", status: "DEMO_SCHEDULED", assignedToId: suivi.id, contacts: { create: [{ name: "Test Suivi", phone: "01 55 55 55 55", isPrimary: true }] } } });
+  const prospect = await prisma.company.create({ data: { name: "SmokeSuivi Prospect", status: "TO_CALL", assignedToId: suivi.id, contacts: { create: [{ name: "Test Prospect", phone: "01 44 44 44 44", isPrimary: true }] } } });
+  const followTask = await prisma.calendarEntry.create({ data: dueEntry(follow.id) });
+  const prospectTask = await prisma.calendarEntry.create({ data: dueEntry(prospect.id) });
+  const inProspecter = flatHtml((await get(`/prospecter?canal=CALL&who=all&focus=${followTask.id}`, admin)).html);
+  const prospectQueue = flatHtml((await get(`/prospecter?canal=CALL&who=all&focus=${prospectTask.id}`, admin)).html);
+  check(!inProspecter.includes("SmokeSuivi Client") && prospectQueue.includes("SmokeSuivi Prospect"), "client en démo : disparaît de Prospecter (le prospect y reste)", "client en démo encore dans Prospecter");
+  const inSuivre = flatHtml((await get(`/suivre?canal=CALL&who=all&focus=${followTask.id}`, admin)).html);
+  check(inSuivre.includes("SmokeSuivi Client") && !inSuivre.includes("SmokeSuivi Prospect") && inSuivre.includes(">Suivre<"), "client en démo : apparaît dans Suivre (pas le prospect)", "client en démo absent de Suivre");
+  const overview = flatHtml((await get("/suivre?vue=tous&who=all", admin)).html);
+  check(overview.includes("SmokeSuivi Client") && !overview.includes("SmokeSuivi Prospect") && overview.includes("Call de démo planifié"), "Suivre : vue d'ensemble par étape", "Suivre : vue d'ensemble incorrecte");
+  const navSuivre = flatHtml((await get("/", admin)).html).match(/<a[^>]*href="\/suivre[^"]*"[^>]*>Suivre/)?.[0] ?? "";
+  check(navSuivre.includes("bg-sky-300"), "barre du haut : bouton bleu clair « Suivre » entre Prospecter et Aujourd'hui", "barre du haut : bouton « Suivre » absent");
+  await page("/suivre", restricted, ["Suivre"]);
+  await prisma.company.deleteMany({ where: { name: { startsWith: "SmokeSuivi" } } });
+
+  await prisma.company.deleteMany({ where: { name: { startsWith: "SmokeOrdre" } } });
+  const ordre = async (name, relevance, contacts) =>
+    prisma.company.create({ data: { name, relevance, status: "TO_CONTACT", contacts: { create: contacts.map((n, i) => ({ name: n, phone: `01 20 00 00 0${i}`, isPrimary: i === 0 })) } } });
+  await ordre("SmokeOrdre B Tres un contact", "VERY", ["Un"]);
+  await ordre("SmokeOrdre A Tres sans contact", "VERY", []);
+  await ordre("SmokeOrdre C Extreme deux contacts", "EXTREMELY", ["Un", "Deux"]);
+  const tri = flatHtml((await get("/tri?mode=contacts", admin)).html);
+  const pos = ["SmokeOrdre C Extreme", "SmokeOrdre A Tres", "SmokeOrdre B Tres"].map((n) => tri.indexOf(n));
+  const items = tri.match(/"name":"SmokeOrdre [^"]+"/g) ?? [];
+  check(items.join("|") === '"name":"SmokeOrdre C Extreme deux contacts"|"name":"SmokeOrdre A Tres sans contact"|"name":"SmokeOrdre B Tres un contact"' || (pos.every((x) => x > -1) && pos[0] < pos[1] && pos[1] < pos[2]), "Tri : pertinence d'abord, puis le moins de contacts", `Tri : ordre incorrect (${items.join(" | ")} / ${pos.join(",")})`);
+  check(tri.includes("Ouvrir la fiche client") && tri.includes("Utilise un concurrent") && tri.includes("✎ Note"), "Tri : titre cliquable, case « concurrent » et bouton « Note »", "Tri : titre cliquable / concurrent / note absents");
+  const orderCompany = await prisma.company.findFirstOrThrow({ where: { name: "SmokeOrdre A Tres sans contact" } });
+  await prisma.company.update({ where: { id: orderCompany.id }, data: { tags: ["concurrent:iAdvize"] } });
+  const ficheConcurrent = flatHtml((await get(`/companies/${orderCompany.id}`, admin)).html);
+  const listConcurrent = flatHtml((await get("/companies?q=SmokeOrdre", admin)).html);
+  check(ficheConcurrent.includes("Concurrent : iAdvize") && listConcurrent.includes("Concurrent : iAdvize"), "concurrent : affiché sur la fiche et dans la liste", "concurrent : non affiché");
+  await prisma.company.deleteMany({ where: { name: { startsWith: "SmokeOrdre" } } });
+
+  const gestionHtml = flatHtml((await get("/gestion", admin)).html);
+  check(gestionHtml.includes(">Modifier<"), "Gestion : bouton « Modifier » sur les modèles", "Gestion : pas de bouton « Modifier »");
 
   console.log("Filtres Entreprises : nouveau panneau");
   const panel = await page("/companies?status=TO_CALL&relevance=EXTREMELY", admin, ["Filtres", "Tout effacer", "Filtres actifs", "Statut : À appeler", "Pertinence : Extrêmement", "Pertinence Parcel", "Premier numéro de téléphone", "Adresse email", "Assigné à"]);
