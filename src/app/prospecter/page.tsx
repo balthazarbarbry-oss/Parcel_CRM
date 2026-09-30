@@ -27,14 +27,19 @@ export default async function ProspecterPage({
   searchParams: Promise<{ canal?: string; who?: string; focus?: string }>;
 }) {
   const sp = await searchParams;
-  await syncProspectingStatuses();
   const channel: Channel = isChannel(sp.canal) ? sp.canal : "CALL";
   const user = await currentUser();
   const restricted = user?.role === "RESTRICTED";
+  // Mise à jour automatique des statuts (écriture) : inutile, et source de contention, pour un profil qui ne fait que consulter.
+  if (!restricted) await syncProspectingStatuses();
   const who = restricted ? "me" : sp.who === "all" ? "all" : "me";
 
-  const ownerFilter: Prisma.CalendarEntryWhereInput =
-    who === "all" ? {} : { OR: [{ ownerId: user?.uid ?? "" }, { ownerId: null }] };
+  // Un profil restreint ne voit que ses propres tâches (pas celles sans responsable).
+  const ownerFilter: Prisma.CalendarEntryWhereInput = restricted
+    ? { ownerId: user?.uid ?? "" }
+    : who === "all"
+      ? {}
+      : { OR: [{ ownerId: user?.uid ?? "" }, { ownerId: null }] };
   const due = { status: "PLANNED" as const, date: { lte: endOfDay(new Date()) }, ...ownerFilter };
 
   const [entries, counts, templates, mailAccount, calendarAccount] = await Promise.all([

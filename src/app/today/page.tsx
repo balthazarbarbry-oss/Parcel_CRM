@@ -19,7 +19,7 @@ import { ProductTaskBoard } from "@/components/ProductTaskBoard";
 import { AdminTaskBoard } from "@/components/AdminTaskBoard";
 import { isStorageConfigured } from "@/lib/supabaseStorage";
 import { adminTaskCategoryLabels, adminTaskCategoryOrder } from "@/lib/labels";
-import type { CalendarEntryType, Volet } from "@/generated/prisma";
+import type { CalendarEntryType, Prisma, Volet } from "@/generated/prisma";
 
 export const dynamic = "force-dynamic";
 
@@ -32,6 +32,11 @@ type Done = Awaited<
 >[number];
 
 const otherTypes: CalendarEntryType[] = ["VISIT", "OTHER"];
+/** Tâches en retard affichées d'emblée, et maximum si on demande à tout voir (elles s'accumulent avec les séquences de relance). */
+const OVERDUE_SHOWN = 30;
+const OVERDUE_MAX = 500;
+/** Tâches détaillées par session sur la page : les autres se traitent depuis « Lancer la session ». */
+const SESSION_ROWS = 40;
 
 export default async function TodayPage({
   searchParams,
@@ -44,10 +49,10 @@ export default async function TodayPage({
     emailAdded?: string;
     linkedinAdded?: string;
     callAdded?: string;
+    retard?: string;
   }>;
 }) {
-  const { who: whoParam, volet: voletParam, date: dateParam, generated, emailAdded, linkedinAdded, callAdded } = await searchParams;
-  await syncProspectingStatuses();
+  const { who: whoParam, volet: voletParam, date: dateParam, generated, emailAdded, linkedinAdded, callAdded, retard } = await searchParams;
   const now = new Date();
   const parsedDay = dateParam ? new Date(`${dateParam}T00:00`) : now;
   const viewDay = Number.isNaN(parsedDay.getTime()) ? now : parsedDay;
@@ -133,21 +138,45 @@ export default async function TodayPage({
     );
   }
 
-  const [allEntries, recentDone] = await Promise.all([
+  // Règle de chargement : le filtre par responsable se fait en base (jamais « tout charger puis trier dans la page »).
+  // Un profil restreint ne voit que ses propres tâches. Les tâches en retard s'accumulent : on n'en affiche qu'un nombre raisonnable.
+  const ownerWhere: Prisma.CalendarEntryWhereInput = restricted
+    ? { ownerId: user?.uid ?? "" }
+    : who === "all"
+      ? {}
+      : { OR: [{ ownerId: who === "me" ? (user?.uid ?? "") : who }, { ownerId: null }] };
+  const scope: Prisma.CalendarEntryWhereInput = { ...ownerWhere, ...(volet === "all" ? {} : { volet }) };
+  const dayStart = startOfDay(viewDay);
+  const showAllOverdue = retard === "tout";
+  const entryInclude = { company: true, contact: true, owner: { select: { displayName: true } } } as const;
+
+  // Mise à jour automatique des statuts (écriture) : inutile, et source de contention, pour un profil qui ne fait que consulter.
+  if (!restricted) await syncProspectingStatuses();
+  const [todayEntries, overdueTotal, overdueRecent, recentDone] = await Promise.all([
     prisma.calendarEntry.findMany({
-      where: { status: "PLANNED", date: { lte: endOfDay(viewDay) } },
+      where: { status: "PLANNED", date: { gte: dayStart, lte: endOfDay(viewDay) }, ...scope },
       orderBy: [{ date: "asc" }, { createdAt: "asc" }],
-      include: { company: true, contact: true, owner: { select: { displayName: true } } },
+      include: entryInclude,
+    }),
+    prisma.calendarEntry.count({ where: { status: "PLANNED", date: { lt: dayStart }, ...scope } }),
+    prisma.calendarEntry.findMany({
+      where: { status: "PLANNED", date: { lt: dayStart }, ...scope },
+      orderBy: [{ date: "desc" }, { createdAt: "desc" }],
+      take: showAllOverdue ? OVERDUE_MAX : OVERDUE_SHOWN,
+      include: entryInclude,
     }),
     prisma.calendarEntry.findMany({
-      where: { status: "DONE" },
+      where: { status: "DONE", ...(restricted ? { ownerId: user?.uid ?? "" } : {}) },
       orderBy: [{ completedAt: "desc" }],
       take: 20,
       include: { company: true, owner: { select: { displayName: true } } },
     }),
   ]);
 
-  const [emailBacklog, linkedinBacklog, callBacklog] = await Promise.all([
+  // « Reste à mettre en file » : réservé à ceux qui génèrent une journée, donc jamais calculé pour un profil restreint.
+  const [emailBacklog, linkedinBacklog, callBacklog] = restricted
+    ? [0, 0, 0]
+    : await Promise.all([
     user
       ? prisma.company.count({
           where: {
@@ -171,15 +200,12 @@ export default async function TodayPage({
       where: { status: "TO_CALL", calendarEntries: { none: { type: "CALL", status: { not: "CANCELLED" } } } },
     }),
   ]);
-  const entries =
-    (who === "all"
-      ? allEntries
-      : allEntries.filter((e) => e.ownerId === (who === "me" ? user?.uid : who) || !e.ownerId)
-    ).filter((e) => volet === "all" || e.volet === volet);
   const showOwner = who === "all";
 
-  const today = entries.filter((e) => e.date >= startOfDay(viewDay));
-  const overdue = entries.filter((e) => e.date < startOfDay(viewDay));
+  const today = todayEntries;
+  const overdue = [...overdueRecent].reverse(); // les plus récentes, dans l'ordre chronologique
+  const overdueHidden = overdueTotal - overdue.length;
+  const overdueHref = `/today?${new URLSearchParams({ date: dayKey, who, ...(volet !== "all" ? { volet } : {}), retard: "tout" }).toString()}`;
   const demos = today.filter((e) => e.type === "DEMO");
   const others = today.filter((e) => otherTypes.includes(e.type));
   const prospection = sessions.map((def) => ({
@@ -226,9 +252,30 @@ export default async function TodayPage({
       </section>
       )}
 
-      {overdue.length > 0 && (
+      {overdueTotal > 0 && (
         <section className="rounded-lg border border-red-200 bg-white overflow-hidden">
-          <h2 className="px-5 py-3 border-b border-red-200 font-medium text-red-600">En retard ({overdue.length})</h2>
+          <h2 className="px-5 py-3 border-b border-red-200 font-medium text-red-600">En retard ({overdueTotal.toLocaleString("fr-FR")})</h2>
+          {overdueHidden > 0 && (
+            <p className="px-5 py-2.5 border-b border-red-100 bg-red-50/50 text-sm text-slate-700 flex items-center gap-3 flex-wrap">
+              <span>
+                Les {overdue.length} plus récentes sont affichées ; {overdueHidden.toLocaleString("fr-FR")} plus ancienne{overdueHidden > 1 ? "s" : ""} non affichée
+                {overdueHidden > 1 ? "s" : ""}.
+              </span>
+              <Link href="/prospecter" className="text-blue-800 underline">
+                Les traiter dans Prospecter
+              </Link>
+              {!showAllOverdue && overdueTotal <= OVERDUE_MAX && (
+                <Link href={overdueHref} className="text-blue-800 underline">
+                  Tout afficher
+                </Link>
+              )}
+              {!showAllOverdue && overdueTotal > OVERDUE_MAX && (
+                <Link href={overdueHref} className="text-blue-800 underline">
+                  Afficher les {OVERDUE_MAX}
+                </Link>
+              )}
+            </p>
+          )}
           <ul className="divide-y divide-black/10">
             {overdue.map((e) => (
               <TaskRow key={e.id} entry={e} showDate showType showLink={hasTime(e.type)} showOwner={showOwner} />
@@ -271,7 +318,7 @@ export default async function TodayPage({
       )}
 
       <section className="rounded-lg border border-black/10 bg-white overflow-hidden">
-        <h2 className="px-5 py-3 border-b border-black/10 font-medium">Terminé récemment (toute l&apos;équipe)</h2>
+        <h2 className="px-5 py-3 border-b border-black/10 font-medium">Terminé récemment{restricted ? "" : " (toute l'équipe)"}</h2>
         {recentDone.length === 0 ? (
           <p className="px-5 py-4 text-sm text-slate-500">Aucune tâche marquée « Fait » pour le moment.</p>
         ) : (
@@ -431,9 +478,18 @@ function Session({
         <p className="px-5 py-4 text-sm text-slate-500">Rien de prévu aujourd&apos;hui.</p>
       ) : (
         <ul className="divide-y divide-black/10">
-          {entries.map((e) => (
+          {entries.slice(0, SESSION_ROWS).map((e) => (
             <TaskRow key={e.id} entry={e} showOwner={showOwner} />
           ))}
+          {entries.length > SESSION_ROWS && (
+            <li className="px-5 py-3 text-sm text-slate-600">
+              + {entries.length - SESSION_ROWS} autre{entries.length - SESSION_ROWS > 1 ? "s" : ""} tâche{entries.length - SESSION_ROWS > 1 ? "s" : ""} :{" "}
+              <Link href={sessionHref} className="text-blue-800 underline">
+                lance la session
+              </Link>{" "}
+              pour les traiter une par une.
+            </li>
+          )}
         </ul>
       )}
     </section>

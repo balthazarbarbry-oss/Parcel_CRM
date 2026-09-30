@@ -269,79 +269,96 @@ export async function removeEvent(userId: string | null, googleEventId: string |
 
 export type ExternalEvent = { id: string; title: string; start: string; allDay: boolean; ownerName: string };
 
-/** Envoie les tâches en attente de chaque compte connecté, récupère les modifications faites dans Google. */
-export async function syncGoogle(rangeStart: Date, rangeEnd: Date): Promise<{
+/**
+ * Envoie les tâches en attente des comptes connectés et récupère les modifications faites dans Google.
+ * `onlyUserId` limite la synchronisation à un seul agenda (vue « moi » ou profil restreint : inutile, et lent, d'aller
+ * chercher les agendas de toute l'équipe). Les agendas sont synchronisés en parallèle : un Google lent ou un jeton expiré
+ * chez un collègue ne bloque plus les autres.
+ */
+export async function syncGoogle(
+  rangeStart: Date,
+  rangeEnd: Date,
+  opts: { onlyUserId?: string } = {}
+): Promise<{
   external: ExternalEvent[];
   updated: number;
   errors: { ownerName: string; message: string }[];
 }> {
-  const accounts = await listConnectedAccounts("CALENDAR");
+  const accounts = (await listConnectedAccounts("CALENDAR")).filter((a) => !opts.onlyUserId || a.userId === opts.onlyUserId);
   if (!accounts.length) return { external: [], updated: 0, errors: [] };
 
   const external: ExternalEvent[] = [];
   let updated = 0;
   const errors: { ownerName: string; message: string }[] = [];
 
-  for (const account of accounts) {
-    try {
-      const pending = await prisma.calendarEntry.findMany({
-        where: {
-          googleEventId: null,
-          status: "PLANNED",
-          ownerId: account.userId,
-          type: { in: ["DEMO", "VISIT", "OTHER"] },
-          date: { gte: new Date(Date.now() - 86400000) },
-        },
-        select: { id: true },
-        take: 40,
-      });
-      for (const p of pending) await pushEntry(p.id);
+  await Promise.all(
+    accounts.map(async (account) => {
+      try {
+        const pending = await prisma.calendarEntry.findMany({
+          where: {
+            googleEventId: null,
+            status: "PLANNED",
+            ownerId: account.userId,
+            type: { in: ["DEMO", "VISIT", "OTHER"] },
+            date: { gte: new Date(Date.now() - 86400000) },
+          },
+          select: { id: true },
+          take: 40,
+        });
+        for (const p of pending) await pushEntry(p.id);
 
-      const params = new URLSearchParams({
-        timeMin: rangeStart.toISOString(),
-        timeMax: rangeEnd.toISOString(),
-        singleEvents: "true",
-        showDeleted: "true",
-        maxResults: "250",
-        orderBy: "startTime",
-      });
-      const list = await api(account.userId, `?${params.toString()}`);
-      const items: {
-        id: string; status: string; summary?: string;
-        start?: { dateTime?: string; date?: string };
-        extendedProperties?: { private?: { crmEntryId?: string } };
-      }[] = list?.items ?? [];
+        const params = new URLSearchParams({
+          timeMin: rangeStart.toISOString(),
+          timeMax: rangeEnd.toISOString(),
+          singleEvents: "true",
+          showDeleted: "true",
+          maxResults: "250",
+          orderBy: "startTime",
+        });
+        const list = await api(account.userId, `?${params.toString()}`);
+        const items: {
+          id: string; status: string; summary?: string;
+          start?: { dateTime?: string; date?: string };
+          extendedProperties?: { private?: { crmEntryId?: string } };
+        }[] = list?.items ?? [];
 
-      for (const ev of items) {
-        const entryId = ev.extendedProperties?.private?.crmEntryId;
-        if (entryId) {
-          const entry = await prisma.calendarEntry.findUnique({ where: { id: entryId } });
-          if (!entry) continue;
-          if (ev.status === "cancelled") {
-            if (entry.status !== "CANCELLED") {
-              await prisma.calendarEntry.update({ where: { id: entryId }, data: { status: "CANCELLED" } });
-              updated++;
+        // Une seule requête pour retrouver les tâches du CRM liées à ces événements (au lieu d'une par événement).
+        const linked = items.map((ev) => ev.extendedProperties?.private?.crmEntryId).filter((id): id is string => !!id);
+        const entries = new Map(
+          (linked.length ? await prisma.calendarEntry.findMany({ where: { id: { in: linked } } }) : []).map((e) => [e.id, e])
+        );
+
+        for (const ev of items) {
+          const entryId = ev.extendedProperties?.private?.crmEntryId;
+          if (entryId) {
+            const entry = entries.get(entryId);
+            if (!entry) continue;
+            if (ev.status === "cancelled") {
+              if (entry.status !== "CANCELLED") {
+                await prisma.calendarEntry.update({ where: { id: entryId }, data: { status: "CANCELLED" } });
+                updated++;
+              }
+            } else if (ev.start?.dateTime) {
+              const newDate = new Date(ev.start.dateTime);
+              if (Math.abs(newDate.getTime() - entry.date.getTime()) > 60000) {
+                await prisma.calendarEntry.update({ where: { id: entryId }, data: { date: newDate } });
+                updated++;
+              }
             }
-          } else if (ev.start?.dateTime) {
-            const newDate = new Date(ev.start.dateTime);
-            if (Math.abs(newDate.getTime() - entry.date.getTime()) > 60000) {
-              await prisma.calendarEntry.update({ where: { id: entryId }, data: { date: newDate } });
-              updated++;
-            }
+          } else if (ev.status !== "cancelled" && (ev.start?.dateTime || ev.start?.date)) {
+            external.push({
+              id: ev.id,
+              title: ev.summary || "(sans titre)",
+              start: (ev.start.dateTime ?? ev.start.date)!,
+              allDay: !ev.start.dateTime,
+              ownerName: account.user.displayName,
+            });
           }
-        } else if (ev.status !== "cancelled" && (ev.start?.dateTime || ev.start?.date)) {
-          external.push({
-            id: ev.id,
-            title: ev.summary || "(sans titre)",
-            start: (ev.start.dateTime ?? ev.start.date)!,
-            allDay: !ev.start.dateTime,
-            ownerName: account.user.displayName,
-          });
         }
+      } catch (err) {
+        errors.push({ ownerName: account.user.displayName, message: (err as Error).message });
       }
-    } catch (err) {
-      errors.push({ ownerName: account.user.displayName, message: (err as Error).message });
-    }
-  }
+    })
+  );
   return { external, updated, errors };
 }

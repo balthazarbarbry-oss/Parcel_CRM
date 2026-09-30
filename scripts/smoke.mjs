@@ -329,6 +329,56 @@ async function main() {
   if (g.status === 307 || g.status === 303 || g.html.includes("NEXT_REDIRECT") || !g.html.includes("Management")) ok("/gestion inaccessible au profil restreint");
   else fail("/gestion accessible au profil restreint");
 
+  console.log("Règles de chargement du profil restreint (Calendrier, Entreprises, Aujourd'hui)");
+  await prisma.company.deleteMany({ where: { name: { startsWith: "SmokeLoad" } } });
+  const alexisUser = await prisma.user.findUniqueOrThrow({ where: { name: "alexis" } });
+  const balthazarUser = await prisma.user.findUniqueOrThrow({ where: { name: "balthazar" } });
+  const loadCompany = (name, extra = {}) => prisma.company.create({ data: { name, status: "TO_CALL", contacts: { create: [{ name: "Test Charge", phone: "01 99 99 99 99", isPrimary: true }] }, ...extra } });
+  const cMine = await loadCompany("SmokeLoad Mine");
+  const cUnowned = await loadCompany("SmokeLoad Unowned");
+  const cOther = await loadCompany("SmokeLoad Autre");
+  const cLate = await loadCompany("SmokeLoad Retard");
+  const entryAt = (companyId, ownerId, offset) =>
+    ({ companyId, ownerId, type: "CALL", date: (() => { const d = new Date(); d.setDate(d.getDate() + offset); d.setHours(9, 0, 0, 0); return d; })() });
+  await prisma.calendarEntry.createMany({
+    data: [
+      entryAt(cMine.id, alexisUser.id, 0),
+      entryAt(cUnowned.id, null, 0),
+      entryAt(cOther.id, balthazarUser.id, 0),
+      ...Array.from({ length: 45 }, (_, i) => entryAt(cLate.id, alexisUser.id, -(i + 1))),
+    ],
+  });
+  const count = (html, needle) => (html.match(new RegExp(needle, "g")) ?? []).length;
+  const timed = async (path, cookie) => {
+    const t = Date.now();
+    const r = await get(path, cookie);
+    return { ...r, ms: Date.now() - t };
+  };
+
+  const aToday = await timed("/today", restricted);
+  check(aToday.html.includes("SmokeLoad Mine") && !aToday.html.includes("SmokeLoad Unowned") && !aToday.html.includes("SmokeLoad Autre"), "Aujourd'hui : Alexis ne voit que ses propres tâches (ni sans responsable, ni celles des autres)", "Aujourd'hui : mauvaises tâches chez Alexis");
+  const lateShown = count(aToday.html, "SmokeLoad Retard");
+  const aAll = await get("/today?retard=tout", restricted);
+  const lateAll = count(aAll.html, "SmokeLoad Retard");
+  check(lateShown > 0 && lateShown < lateAll && aToday.html.includes("non affichée"), `Aujourd'hui : retards plafonnés (${lateShown} occurrences contre ${lateAll} en « tout afficher », avec l'explication)`, `Aujourd'hui : retards non plafonnés (${lateShown} / ${lateAll})`);
+  check(lateAll >= 45, "Aujourd'hui : « Tout afficher » montre tous les retards", "Aujourd'hui : retards incomplets avec retard=tout");
+  const bToday = await get("/today", admin);
+  check(bToday.html.includes("SmokeLoad Unowned") && bToday.html.includes("SmokeLoad Autre") && !bToday.html.includes("SmokeLoad Mine"), "Aujourd'hui : un administrateur (vue « moi ») garde les tâches sans responsable", "Aujourd'hui : vue administrateur modifiée");
+  const aCal = await timed("/calendar", restricted);
+  const aCalAll = await get("/calendar?who=all", restricted);
+  check(aCal.html.includes("SmokeLoad Mine") && !aCal.html.includes("SmokeLoad Unowned") && !aCal.html.includes("SmokeLoad Autre") && !aCalAll.html.includes("SmokeLoad Autre"), "Calendrier : Alexis ne voit que ses tâches (même avec ?who=all)", "Calendrier : tâches d'autres personnes visibles chez Alexis");
+  const aCockpit = await get("/prospecter?canal=CALL", restricted);
+  check(aCockpit.html.includes("SmokeLoad Mine") && !aCockpit.html.includes("SmokeLoad Unowned"), "Prospecter : Alexis ne voit que ses tâches", "Prospecter : tâches sans responsable chez Alexis");
+  const aSession = await get("/today/session/call", restricted);
+  check(aSession.html.includes("SmokeLoad Mine") && !aSession.html.includes("SmokeLoad Unowned") && !aSession.html.includes("SmokeLoad Autre"), "Session d'appels : Alexis ne voit que ses tâches", "Session : mauvaises tâches chez Alexis");
+
+  // Lecture seule pour Alexis : consulter la liste des entreprises n'écrit rien en base.
+  const cSync = await prisma.company.create({ data: { name: "SmokeLoad Sync", status: "TO_CONTACT", contacts: { create: [{ name: "Tel Charge", phone: "01 88 88 88 88", isPrimary: true }] } } });
+  const aCompanies = await timed("/companies", restricted);
+  check((await prisma.company.findUniqueOrThrow({ where: { id: cSync.id } })).status === "TO_CONTACT", "Entreprises : la consultation par Alexis n'écrit rien en base", "Entreprises : Alexis a déclenché une écriture de statuts");
+  check(Math.max(aToday.ms, aCal.ms, aCompanies.ms) < 5000, `chargement d'Alexis : Aujourd'hui ${aToday.ms} ms, Calendrier ${aCal.ms} ms, Entreprises ${aCompanies.ms} ms`, `chargement d'Alexis trop lent : ${aToday.ms}/${aCal.ms}/${aCompanies.ms} ms`);
+  await prisma.company.deleteMany({ where: { name: { startsWith: "SmokeLoad" } } });
+
   console.log(failures ? `\n${failures} échec(s)` : "\nTout est vert");
   process.exitCode = failures ? 1 : 0;
 }

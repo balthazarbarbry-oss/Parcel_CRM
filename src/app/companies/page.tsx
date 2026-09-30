@@ -2,6 +2,7 @@ import Link from "next/link";
 import { format } from "date-fns";
 import { prisma } from "@/lib/prisma";
 import { syncProspectingStatuses } from "@/lib/statusSync";
+import { currentUser } from "@/lib/currentUser";
 import { deleteView, importCompaniesCsv, quickAddFromLinkedin, saveView, splitToContact } from "@/app/actions";
 import { CompaniesTable, type Column } from "@/components/CompaniesTable";
 import { ConfirmButton } from "@/components/ConfirmButton";
@@ -41,7 +42,8 @@ export default async function CompaniesPage({
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
   const sp = await searchParams;
-  await syncProspectingStatuses();
+  // Mise à jour automatique des statuts (écriture) : inutile, et source de contention, pour un profil qui ne fait que consulter.
+  if ((await currentUser())?.role !== "RESTRICTED") await syncProspectingStatuses();
   const view: "liste" | "pipeline" = sp.view === "pipeline" ? "pipeline" : "liste";
   const filters = pickFilters(sp);
   const sortKey: SortKey = sp.sort && sp.sort in SORTS ? (sp.sort as SortKey) : DEFAULT_SORT;
@@ -60,9 +62,10 @@ export default async function CompaniesPage({
     prisma.savedView.findMany({ orderBy: { createdAt: "asc" } }),
     prisma.user.findMany({ orderBy: { createdAt: "asc" } }),
     prisma.company.groupBy({ by: ["assignedToId"], where: { status: "TO_CONTACT" }, _count: true }),
-    prisma.company.findMany({ where: { tags: { isEmpty: false } }, select: { tags: true } }),
+    // Liste des tags existants : la base les dédoublonne (au lieu de rapatrier les tags de toutes les entreprises à chaque chargement).
+    prisma.$queryRawUnsafe<{ tag: string }[]>(`SELECT DISTINCT unnest("tags") AS tag FROM "Company"`),
   ]);
-  const allTags = [...new Set(tagRows.flatMap((r) => r.tags))].sort((a, b) => a.localeCompare(b));
+  const allTags = tagRows.map((r) => r.tag).sort((a, b) => a.localeCompare(b));
 
   const pageCount = Math.max(1, Math.ceil(total / size));
   const page = Math.min(pageCount, Math.max(1, Math.floor(Number(sp.page)) || 1));

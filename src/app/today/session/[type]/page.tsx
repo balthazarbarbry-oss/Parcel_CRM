@@ -7,7 +7,7 @@ import { getGoogleAccount } from "@/lib/google";
 import { sessions } from "@/lib/sessions";
 import { SessionRunner } from "@/components/SessionRunner";
 import { voletOrder } from "@/lib/labels";
-import type { TemplateChannel, Volet } from "@/generated/prisma";
+import type { Prisma, TemplateChannel, Volet } from "@/generated/prisma";
 
 export const dynamic = "force-dynamic";
 
@@ -34,23 +34,28 @@ export default async function SessionPage({
   const parsedDay = dateParam ? new Date(`${dateParam}T00:00`) : new Date();
   const viewDay = Number.isNaN(parsedDay.getTime()) ? new Date() : parsedDay;
   const dayKey = format(viewDay, "yyyy-MM-dd");
-  const who = whoParam ?? "me";
+  const user = await currentUser();
+  const restricted = user?.role === "RESTRICTED";
+  const who = restricted ? "me" : (whoParam ?? "me");
 
-  const [user, allEntries, templates] = await Promise.all([
-    currentUser(),
+  // Règle de chargement : filtre par responsable en base ; un profil restreint ne voit que ses propres tâches ;
+  // une session ne charge que 300 tâches, les plus récentes (les tâches en retard s'accumulent avec les séquences).
+  const ownerWhere: Prisma.CalendarEntryWhereInput = restricted
+    ? { ownerId: user?.uid ?? "" }
+    : who === "all"
+      ? {}
+      : { OR: [{ ownerId: who === "me" ? (user?.uid ?? "") : who }, { ownerId: null }] };
+
+  const [recent, templates] = await Promise.all([
     prisma.calendarEntry.findMany({
-      where: { status: "PLANNED", type: { in: def.types }, date: { lte: endOfDay(viewDay) } },
-      orderBy: [{ date: "asc" }, { createdAt: "asc" }],
+      where: { status: "PLANNED", type: { in: def.types }, date: { lte: endOfDay(viewDay) }, ...ownerWhere, ...(volet === "all" ? {} : { volet }) },
+      orderBy: [{ date: "desc" }, { createdAt: "desc" }],
+      take: 300,
       include: { company: true, contact: true },
     }),
     prisma.emailTemplate.findMany({ where: { channel }, orderBy: { createdAt: "desc" } }),
   ]);
-
-  const entries = (
-    who === "all"
-      ? allEntries
-      : allEntries.filter((e) => e.ownerId === (who === "me" ? user?.uid : who) || !e.ownerId)
-  ).filter((e) => volet === "all" || e.volet === volet);
+  const entries = recent.reverse(); // ordre chronologique
 
   const mailAccount = type === "mail" && user ? await getGoogleAccount(user.uid, "MAIL") : null;
 

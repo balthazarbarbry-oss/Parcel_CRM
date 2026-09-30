@@ -50,25 +50,31 @@ export default async function CalendarPage({
   const rangeEnd = view === "month" ? endOfWeek(endOfMonth(anchor), { weekStartsOn: 1 }) : endOfWeek(weekStart, { weekStartsOn: 1 });
   const days = eachDayOfInterval({ start: rangeStart, end: rangeEnd });
 
-  const [sync, allEntries, users, user] = await Promise.all([
-    syncGoogle(startOfDay(rangeStart), endOfDay(rangeEnd)),
-    prisma.calendarEntry.findMany({
-      where: { date: { gte: startOfDay(rangeStart), lte: endOfDay(rangeEnd) } },
-      orderBy: [{ date: "asc" }, { createdAt: "asc" }],
-      include: { company: true, contact: true, owner: { select: { displayName: true } } },
-    }),
-    prisma.user.findMany({ orderBy: { createdAt: "asc" } }),
-    currentUser(),
-  ]);
-
+  // Règle de chargement : on ne va chercher (en base comme dans Google Agenda) que ce qui concerne la vue demandée.
+  // Un profil restreint ne charge que ses propres tâches et son propre agenda ; « moi » ou un collègue, uniquement cet agenda.
+  const user = await currentUser();
   const restricted = user?.role === "RESTRICTED";
   const who = restricted ? "me" : (sp.who ?? "all");
-  const entries = who === "all" ? allEntries : allEntries.filter((e) => e.ownerId === (who === "me" ? user?.uid : who));
+  const ownerId = who === "all" ? undefined : who === "me" ? (user?.uid ?? "") : who;
+
+  const [sync, entries, users] = await Promise.all([
+    syncGoogle(startOfDay(rangeStart), endOfDay(rangeEnd), ownerId ? { onlyUserId: ownerId } : {}),
+    prisma.calendarEntry.findMany({
+      where: { date: { gte: startOfDay(rangeStart), lte: endOfDay(rangeEnd) }, ...(ownerId ? { ownerId } : {}) },
+      orderBy: [{ date: "asc" }, { createdAt: "asc" }],
+      include: {
+        company: { select: { name: true } },
+        contact: { select: { name: true, email: true, phone: true } },
+        owner: { select: { displayName: true } },
+      },
+    }),
+    prisma.user.findMany({ orderBy: { createdAt: "asc" } }),
+  ]);
   const externalFiltered =
     who === "all"
       ? sync.external
       : sync.external.filter((x) => x.ownerName === (who === "me" ? user?.displayName : users.find((u) => u.id === who)?.displayName));
-  const boardDays = buildDays(days, view === "month" ? monthStart : null, entries, externalFiltered);
+  const boardDays = buildDays(days, view === "month" ? monthStart : null, entries, externalFiltered, view);
 
   const account = user ? await getGoogleAccount(user.uid, "CALENDAR") : null;
   const mailAccount = user ? await getGoogleAccount(user.uid, "MAIL") : null;

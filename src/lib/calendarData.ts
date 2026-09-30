@@ -28,8 +28,15 @@ export type BoardSession = {
   header: string;
   minutesPerTask: number;
   ids: string[];
+  /** Nombre de tâches terminées de la session (le détail n'est envoyé qu'en vue semaine, et plafonné). */
+  doneCount: number;
   tasks: { id: string; company: string; companyId: string; contact: string | null; status: CalendarEntryStatus; ownerName: string | null; volet: Volet }[];
+  /** Tâches non détaillées au-delà du plafond (elles restent déplaçables avec la session). */
+  more: number;
 };
+
+/** Nombre maximal de tâches détaillées par session et par jour (vue semaine) : au-delà, la page devient énorme. */
+export const MAX_TASKS_LISTED = 40;
 
 export type BoardExternal = { id: string; title: string; time: string | null; ownerName: string };
 
@@ -58,9 +65,17 @@ type EntryInput = {
   volet: Volet;
 };
 
-export function buildDays(days: Date[], monthRef: Date | null, entries: EntryInput[], external: ExternalEvent[]): BoardDay[] {
+export function buildDays(days: Date[], monthRef: Date | null, entries: EntryInput[], external: ExternalEvent[], mode: "week" | "month" = "week"): BoardDay[] {
+  // Un seul passage pour ranger les tâches par jour (au lieu de re-filtrer toute la liste pour chaque jour).
+  const byDay = new Map<string, EntryInput[]>();
+  for (const e of entries) {
+    const key = format(e.date, "yyyy-MM-dd");
+    const list = byDay.get(key);
+    if (list) list.push(e);
+    else byDay.set(key, [e]);
+  }
   return days.map((day) => {
-    const dayEntries = entries.filter((e) => isSameDay(e.date, day));
+    const dayEntries = byDay.get(format(day, "yyyy-MM-dd")) ?? [];
     return {
       key: format(day, "yyyy-MM-dd"),
       weekday: format(day, "EEEE", { locale: fr }),
@@ -93,7 +108,9 @@ export function buildDays(days: Date[], monthRef: Date | null, entries: EntryInp
             header: def.header,
             minutesPerTask: def.minutesPerTask,
             ids: items.map((e) => e.id),
-            tasks: items.map((e) => ({
+            doneCount: items.filter((e) => e.status === "DONE").length,
+            more: mode === "week" ? Math.max(0, items.length - MAX_TASKS_LISTED) : items.length,
+            tasks: (mode === "week" ? items.slice(0, MAX_TASKS_LISTED) : []).map((e) => ({
               id: e.id,
               company: e.company.name,
               companyId: e.companyId,

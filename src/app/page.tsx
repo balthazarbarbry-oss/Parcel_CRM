@@ -302,7 +302,7 @@ async function RestrictedDashboard({ userId, now }: { userId: string; now: Date 
     <div className="flex flex-col gap-8">
       <h1 className="text-2xl font-semibold tracking-tight">Tableau de bord</h1>
 
-      <NowPanel userId={userId} />
+      <NowPanel userId={userId} restricted />
 
       <section className="rounded-lg border border-black/10 bg-white">
         <div className="px-5 py-4 border-b border-black/10 flex items-center justify-between">

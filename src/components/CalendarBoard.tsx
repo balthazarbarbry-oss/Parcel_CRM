@@ -86,7 +86,7 @@ export function CalendarBoard({ days, mode }: { days: BoardDay[]; mode: "week" |
             </Link>
 
             {day.sessions.map((s) => {
-              const done = s.tasks.filter((t) => t.status === "DONE").length;
+              const done = s.doneCount;
               const label = `${s.title} · ${done > 0 ? `${done}/${s.ids.length}` : s.ids.length}`;
               if (month) {
                 return (
@@ -117,6 +117,11 @@ export function CalendarBoard({ days, mode }: { days: BoardDay[]; mode: "week" |
                         </span>
                       </li>
                     ))}
+                    {s.more > 0 && (
+                      <li className="text-slate-500">
+                        + {s.more} autre{s.more > 1 ? "s" : ""} tâche{s.more > 1 ? "s" : ""} (à traiter depuis Aujourd&apos;hui ou Prospecter)
+                      </li>
+                    )}
                   </ul>
                 </details>
               );

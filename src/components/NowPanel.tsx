@@ -13,11 +13,12 @@ const CHANNELS: { key: "CALL" | "EMAIL" | "LINKEDIN"; label: string; verb: strin
 ];
 
 /** « Quoi faire maintenant » : démos du jour, réponses de prospects à traiter, puis la prospection due (relances en retard comprises). */
-export async function NowPanel({ userId }: { userId: string }) {
+export async function NowPanel({ userId, restricted = false }: { userId: string; restricted?: boolean }) {
   const now = new Date();
   const start = startOfDay(now);
   const end = endOfDay(now);
-  const mine = { OR: [{ ownerId: userId }, { ownerId: null }] };
+  // Un profil restreint ne voit que ses propres tâches (pas celles sans responsable).
+  const mine = restricted ? { ownerId: userId } : { OR: [{ ownerId: userId }, { ownerId: null }] };
 
   const [demos, replies, due] = await Promise.all([
     prisma.calendarEntry.findMany({
