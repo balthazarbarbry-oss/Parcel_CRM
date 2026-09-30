@@ -37,6 +37,7 @@ import { LastCompaniesLink } from "@/components/CompaniesListMemory";
 import { CmsSelect } from "@/components/CmsSelect";
 import { fillTemplate, fillTemplateNodes, templateVarsFrom } from "@/lib/templateVars";
 import { gmailComposeUrl } from "@/lib/gmailCompose";
+import { shortUrl } from "@/lib/format";
 import {
   companyCmsLabels,
   interactionTypeLabels,
@@ -98,7 +99,7 @@ const pill = "inline-flex items-center rounded-full px-2.5 py-1 text-xs font-sem
 const expressBtn = "inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold transition-colors";
 const field = "rounded-md border border-black/15 bg-white px-3 py-2 text-sm";
 
-const cleanUrl = (u: string) => u.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
+const cleanUrl = shortUrl;
 const euros = (n: number) => `${Math.round(n).toLocaleString("fr-FR")} €`;
 const shortRevenue = (n: number) =>
   n >= 1e6 ? `${(n / 1e6).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} M€` : n >= 1e3 ? `${Math.round(n / 1e3)} k€` : euros(n);

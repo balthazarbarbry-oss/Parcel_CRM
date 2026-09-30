@@ -403,6 +403,36 @@ export async function updateContact(contactId: string, formData: FormData) {
   await settle();
 }
 
+/** Complète une coordonnée d'un contact (téléphone, email ou profil LinkedIn) depuis la fiche, sans toucher au reste du contact. */
+export async function saveContactDetail(contactId: string, field: "phone" | "email" | "linkedin", value: string) {
+  const v = String(value ?? "").trim();
+  if (!v) throw new Error("Rien à enregistrer");
+  const contact = await prisma.contact.findUnique({
+    where: { id: contactId },
+    select: { companyId: true, phone: true, phone2: true, email: true, email2: true },
+  });
+  if (!contact) throw new Error("Contact introuvable");
+
+  let data: { phone?: string; phone2?: string; email?: string; email2?: string; linkedin?: string };
+  if (field === "phone") {
+    if (v.replace(/\D/g, "").length < 6) throw new Error("Numéro de téléphone invalide");
+    if (!contact.phone?.trim()) data = { phone: v };
+    else if (!contact.phone2?.trim()) data = { phone2: v };
+    else throw new Error("Ce contact a déjà deux numéros : modifie-le depuis la fiche");
+  } else if (field === "email") {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) throw new Error("Adresse email invalide");
+    if (!contact.email?.trim()) data = { email: v };
+    else if (!contact.email2?.trim()) data = { email2: v };
+    else throw new Error("Ce contact a déjà deux adresses : modifie-le depuis la fiche");
+  } else if (field === "linkedin") {
+    data = { linkedin: /^https?:\/\//i.test(v) ? v : `https://${v}` };
+  } else {
+    throw new Error("Champ inconnu");
+  }
+  await prisma.contact.update({ where: { id: contactId }, data });
+  await settle(contact.companyId);
+}
+
 /** Remet un contact arrêté dans la séquence : ses canaux sont réactivés et le moteur peut le relancer. */
 export async function resumeContact(contactId: string) {
   const contact = await prisma.contact.update({ where: { id: contactId }, data: { stoppedChannels: [] }, select: { companyId: true } });

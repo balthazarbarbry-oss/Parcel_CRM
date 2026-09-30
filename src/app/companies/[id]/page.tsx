@@ -107,9 +107,23 @@ export default async function CompanyDetailPage({
     return { type, attempts: doneForType.length, lastDate, next: nextForType };
   });
   const totalAttempts = contactStats.reduce((sum, s) => sum + s.attempts, 0);
-  const knownContact = sortContacts(company.contacts)[0];
   const asQuick = (c: (typeof company.contacts)[number] | null | undefined) =>
-    c ? { id: c.id, name: c.name, email: c.email ?? c.email2, phone: phonesOf(c)[0] ?? null, role: c.role, linkedin: c.linkedin } : null;
+    c
+      ? {
+          id: c.id,
+          name: c.name,
+          role: c.role,
+          isDecisionMaker: c.isDecisionMaker,
+          linkedin: c.linkedin,
+          phones: phonesOf(c),
+          emails: [c.email, c.email2].filter((m): m is string => !!m?.trim()),
+          email: c.email ?? c.email2,
+          phone: phonesOf(c)[0] ?? null,
+        }
+      : null;
+  const sortedContacts = sortContacts(company.contacts);
+  const knownContact = asQuick(sortedContacts[0]);
+  const quickContacts = sortedContacts.map((c) => asQuick(c)!);
   const contactsByChannel = {
     CALL: asQuick(pickForChannel(company.contacts, "CALL")),
     EMAIL: asQuick(pickForChannel(company.contacts, "EMAIL")),
@@ -184,10 +198,15 @@ export default async function CompanyDetailPage({
               companySize: company.size,
               companyRevenue: company.revenue,
               companyNotes: company.notes,
+              companyProductCount: company.productCount,
+              companyAvgPrice: company.avgPrice,
+              companyMonthlyVisits: company.monthlyVisits,
+              companyCms: company.cms ? companyCmsLabels[company.cms] : null,
             }}
             companyLinkedin={company.linkedin}
             contactsByChannel={contactsByChannel}
-            contact={knownContact ? { id: knownContact.id, name: knownContact.name, email: knownContact.email, phone: knownContact.phone, role: knownContact.role } : null}
+            contact={knownContact}
+            contacts={quickContacts}
             templates={{
               EMAIL: templates.map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body })),
               LINKEDIN: linkedinTemplates.map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body })),
@@ -325,7 +344,7 @@ export default async function CompanyDetailPage({
             />
           </Section>
 
-          <Section title={`Contacts (${company.contacts.length})`}>
+          <Section title={`Contacts (${company.contacts.length})`} id="contacts">
             <ul className="flex flex-col gap-2">
               {company.contacts.map((contact) => (
                 <li key={contact.id} className={`border rounded-md px-3 py-2 text-sm ${contact.isPrimary ? "border-blue-300 bg-blue-50/50" : "border-black/10"}`}>
@@ -392,8 +411,8 @@ export default async function CompanyDetailPage({
             <form action={createContact.bind(null, company.id)} className="flex flex-wrap gap-2 mt-4">
               <input name="name" required placeholder="Nom" className={`${input} flex-1 min-w-[140px]`} />
               <input name="role" placeholder="Fonction" className={`${input} flex-1 min-w-[140px]`} />
-              <input name="email" type="email" defaultValue={knownContact?.email ?? ""} placeholder="Email" className={`${input} flex-1 min-w-[160px]`} />
-              <input name="phone" defaultValue={knownContact?.phone ?? ""} placeholder="Téléphone" className={`${input} flex-1 min-w-[140px]`} />
+              <input name="email" type="email" defaultValue={sortedContacts[0]?.email ?? ""} placeholder="Email" className={`${input} flex-1 min-w-[160px]`} />
+              <input name="phone" defaultValue={sortedContacts[0]?.phone ?? ""} placeholder="Téléphone" className={`${input} flex-1 min-w-[140px]`} />
               <input name="phone2" placeholder="2e téléphone" className={`${input} flex-1 min-w-[140px]`} />
               <input name="linkedin" placeholder="Profil LinkedIn (https://…)" className={`${input} flex-1 min-w-[220px]`} />
               <label className="flex items-center gap-2 text-sm">

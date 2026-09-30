@@ -1,3 +1,4 @@
+import { shortUrl } from "@/lib/format";
 import { createElement, type ReactNode } from "react";
 
 /** Valeurs disponibles pour personnaliser les modèles (issues de la fiche client et du compte connecté). */
@@ -138,7 +139,7 @@ export function templateVarsFrom(input: {
     telephone: input.contactPhone,
     ville: cap(input.city),
     secteur: input.sector,
-    site: input.website?.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "") ?? null,
+    site: input.website ? shortUrl(input.website) : null,
     produits: input.productCount != null ? input.productCount.toLocaleString("fr-FR") : null,
     cms: input.cms,
     monPrenom: input.meName?.split(" ")[0] ?? null,

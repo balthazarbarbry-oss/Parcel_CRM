@@ -8,6 +8,9 @@ import { canFollowUp } from "@/lib/followUps";
 import { gmailComposeUrl } from "@/lib/gmailCompose";
 import { FollowUpBadge } from "@/components/FollowUpBadge";
 import { CallOutcomeButtons } from "@/components/CallOutcomeButtons";
+import { CopyButton } from "@/components/CopyButton";
+import { CompanyFacts, type CompanyFactsData } from "@/components/ProspectInfo";
+import { cleanHref, formatPhone, shortUrl } from "@/lib/format";
 import type { CalendarEntryType } from "@/generated/prisma";
 
 type EntryData = {
@@ -42,70 +45,13 @@ function pickDefault(templates: TemplateData[], pattern: RegExp) {
   return templates.find((t) => pattern.test(t.name))?.id ?? templates[0]?.id ?? "";
 }
 
-export type CompanyInfoData = {
-  companyWebsite: string | null;
-  companySector: string | null;
-  companyCity: string | null;
-  companyScore: number | null;
-  companySize: string | null;
-  companyRevenue: number | null;
-  companyNotes: string | null;
-};
+export type CompanyInfoData = CompanyFactsData;
 
 export function CompanyInfo({ entry }: { entry: CompanyInfoData }) {
-  const hasTopLine = entry.companySector || entry.companyCity || entry.companyScore != null;
-  const hasSubLine = entry.companyWebsite || entry.companySize || entry.companyRevenue != null;
-  if (!hasTopLine && !hasSubLine && !entry.companyNotes) return null;
-
-  return (
-    <div className="text-center py-3 px-3 border-y border-black/10 bg-slate-50 rounded-md flex flex-col items-center gap-1.5">
-      {hasTopLine && (
-        <div className="flex items-center justify-center gap-2 flex-wrap text-sm text-slate-800">
-          {entry.companySector && <span className="font-semibold">{entry.companySector}</span>}
-          {entry.companyCity && <span className="text-slate-600">· {entry.companyCity}</span>}
-          {entry.companyScore != null && (
-            <span className="rounded-full bg-blue-100 text-blue-900 text-xs px-2 py-0.5 font-bold">Score {entry.companyScore}</span>
-          )}
-        </div>
-      )}
-      {hasSubLine && (
-        <div className="flex items-center justify-center gap-3 flex-wrap text-xs text-slate-600">
-          {entry.companyWebsite && (
-            <a
-              href={entry.companyWebsite}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-blue-800 hover:underline"
-            >
-              {entry.companyWebsite.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "")}
-            </a>
-          )}
-          {entry.companySize && <span>{entry.companySize}</span>}
-          {entry.companyRevenue != null && <span>{entry.companyRevenue.toLocaleString("fr-FR")} € CA</span>}
-        </div>
-      )}
-      {entry.companyNotes && <p className="text-xs text-slate-600 italic max-w-md">{entry.companyNotes}</p>}
-    </div>
-  );
+  return <CompanyFacts data={entry} />;
 }
 
-export function CopyButton({ value }: { value: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <button
-      type="button"
-      onClick={() => {
-        navigator.clipboard.writeText(value).then(() => {
-          setCopied(true);
-          setTimeout(() => setCopied(false), 1500);
-        });
-      }}
-      className="rounded-md border border-black/15 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 shrink-0"
-    >
-      {copied ? "Copié !" : "Copier"}
-    </button>
-  );
-}
+export { CopyButton };
 
 /** Bouton qui crée une invitation Google Calendar avec visio Google Meet et invite le prospect par email s'il est connu. */
 export function GoogleMeetButton({ companyName, attendeeEmail }: { companyName: string; attendeeEmail?: string | null }) {
@@ -154,15 +100,6 @@ export function GoogleMeetButton({ companyName, attendeeEmail }: { companyName: 
         🎥 {pending ? "Création…" : "Créer une invitation Meet"}
       </button>
       {error && <span className="text-xs text-red-600">{error}</span>}
-    </div>
-  );
-}
-
-function StatChip({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-md border border-violet-200 bg-white px-3 py-1.5 text-center">
-      <div className="text-sm font-bold text-slate-900">{value}</div>
-      <div className="text-[10px] text-slate-500">{label}</div>
     </div>
   );
 }
@@ -295,9 +232,7 @@ function Wave({
 
               <div className="grid md:grid-cols-2 gap-4">
                 <div className="flex flex-col gap-3">
-                  <CompanyInfo entry={entry} />
-
-                  <div className="rounded-lg border border-black/10 bg-slate-50 p-3 flex flex-col gap-2">
+                  <div className="rounded-xl border border-black/10 bg-white p-3.5 flex flex-col gap-2">
                     <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">
                       {type === "call" ? "Contact" : type === "mail" ? "Destinataire" : "Profil LinkedIn"}
                     </span>
@@ -319,11 +254,11 @@ function Wave({
                       entry.companyLinkedin ? (
                         <a
                           className="font-semibold text-blue-800 hover:underline break-all"
-                          href={entry.companyLinkedin}
+                          href={cleanHref(entry.companyLinkedin)}
                           target="_blank"
                           rel="noopener noreferrer"
                         >
-                          {entry.companyLinkedin.replace(/^https?:\/\/(www\.)?/, "")}
+                          {shortUrl(entry.companyLinkedin)}
                         </a>
                       ) : (
                         <span className="text-red-600 font-medium">Non renseigné</span>
@@ -334,8 +269,8 @@ function Wave({
                       <>
                         {entry.contactPhone ? (
                           <div className="flex items-center gap-2 flex-wrap">
-                            <a href={`tel:${entry.contactPhone.replace(/\s/g, "")}`} className="text-xl font-bold text-slate-900 hover:underline">
-                              {entry.contactPhone}
+                            <a href={`tel:${entry.contactPhone.replace(/\s/g, "")}`} className="text-2xl font-bold tabular-nums tracking-tight text-slate-900 hover:underline">
+                              {formatPhone(entry.contactPhone)}
                             </a>
                             <CopyButton value={entry.contactPhone} />
                           </div>
@@ -347,28 +282,8 @@ function Wave({
                     )}
                   </div>
 
-                  {type === "call" &&
-                    (entry.companyScore != null ||
-                      entry.companyRevenue != null ||
-                      entry.companySize ||
-                      entry.companyMonthlyVisits != null ||
-                      entry.companyProductCount != null ||
-                      entry.companyAvgPrice != null) && (
-                      <div className="flex flex-wrap gap-2">
-                        {entry.companyScore != null && <StatChip label="Score" value={String(entry.companyScore)} />}
-                        {entry.companyRevenue != null && <StatChip label="CA" value={`${entry.companyRevenue.toLocaleString("fr-FR")} €`} />}
-                        {entry.companySize && <StatChip label="Effectif" value={entry.companySize} />}
-                        {entry.companyMonthlyVisits != null && (
-                          <StatChip label="Visites/mois" value={`~${entry.companyMonthlyVisits.toLocaleString("fr-FR")}`} />
-                        )}
-                        {entry.companyProductCount != null && (
-                          <StatChip label="Produits" value={entry.companyProductCount.toLocaleString("fr-FR")} />
-                        )}
-                        {entry.companyAvgPrice != null && (
-                          <StatChip label="Prix moyen" value={`${Math.round(entry.companyAvgPrice).toLocaleString("fr-FR")} €`} />
-                        )}
-                      </div>
-                    )}
+                  <CompanyInfo entry={entry} />
+
                 </div>
 
                 <div className="flex flex-col gap-3">

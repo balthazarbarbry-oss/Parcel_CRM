@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { fillTemplate, fillTemplateNodes, templateVarsFrom } from "@/lib/templateVars";
 import { gmailComposeUrl } from "@/lib/gmailCompose";
-import { CompanyInfo, CopyButton, GoogleMeetButton, type CompanyInfoData } from "@/components/SessionRunner";
+import { GoogleMeetButton } from "@/components/SessionRunner";
+import { CompanyFacts, ContactCard, OtherContacts, type CompanyFactsData, type ProspectContact } from "@/components/ProspectInfo";
 import { OutcomePicker } from "@/components/OutcomePicker";
 
 type TemplateData = { id: string; name: string; subject: string; body: string };
@@ -43,16 +44,13 @@ function LinkedinIcon() {
 
 const buttonBase = "inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold text-white transition-colors shrink-0";
 
-function InfoField({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="flex flex-col gap-1">
-      <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">{label}</span>
-      <div className="text-sm text-slate-800">{children}</div>
-    </div>
-  );
-}
+export type QuickContact = ProspectContact & { email: string | null; phone: string | null };
 
-type QuickContact = { id: string; name: string; email: string | null; phone: string | null; role?: string | null; linkedin?: string | null };
+const PANEL: Record<Channel, { title: string; head: string }> = {
+  CALL: { title: "Appel", head: "border-violet-200 bg-violet-50 text-violet-800" },
+  EMAIL: { title: "Mail", head: "border-red-200 bg-red-50 text-red-800" },
+  LINKEDIN: { title: "Message LinkedIn", head: "border-blue-200 bg-blue-50 text-blue-950" },
+};
 
 export function QuickLaunch({
   companyId,
@@ -60,6 +58,7 @@ export function QuickLaunch({
   companyLinkedin,
   contact: defaultContact,
   contactsByChannel,
+  contacts = [],
   templates,
   gmailAccountEmail,
   googleReady = false,
@@ -69,10 +68,12 @@ export function QuickLaunch({
   myVars,
 }: {
   companyId: string;
-  company: CompanyInfoData & { name: string };
+  company: CompanyFactsData & { name: string };
   companyLinkedin: string | null;
   contact: QuickContact | null;
   contactsByChannel?: Record<Channel, QuickContact | null>;
+  /** Tous les contacts de l'entreprise (décideur d'abord) : les autres sont listés sous le contact ciblé. */
+  contacts?: QuickContact[];
   templates: Record<Channel, TemplateData[]>;
   gmailAccountEmail: string | null;
   googleReady?: boolean;
@@ -124,7 +125,7 @@ export function QuickLaunch({
 
   // Chaque canal cible le meilleur contact de l'entreprise (décideur, donnée disponible), pas forcément le contact principal.
   const contact = (open && contactsByChannel?.[open]) || defaultContact;
-  const linkedinUrl = contact?.linkedin ?? companyLinkedin;
+  const others = contacts.filter((c) => c.id !== contact?.id);
   const list = open ? templates[open] : [];
   const templateId = open ? templateIds[open] : "";
   const template = list.find((t) => t.id === templateId);
@@ -145,6 +146,21 @@ export function QuickLaunch({
   const subject = template ? fillTemplate(template.subject, vars) : "";
   const body = template ? fillTemplate(template.body, vars) : "";
 
+  const templateSelect = open && list.length > 0 && (
+    <label className="flex items-center gap-2 text-xs">
+      <span className="text-slate-500">Modèle</span>
+      <select
+        value={templateId}
+        onChange={(e) => setTemplateIds((ids) => ({ ...ids, [open]: e.target.value }))}
+        className="max-w-[12rem] rounded-md border border-black/15 bg-white px-2 py-1 text-xs"
+      >
+        {list.map((t) => (
+          <option key={t.id} value={t.id}>{t.name}</option>
+        ))}
+      </select>
+    </label>
+  );
+
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center gap-2">
@@ -164,183 +180,112 @@ export function QuickLaunch({
       </div>
 
       {open && (
-        <div className="rounded-lg border border-black/10 bg-white p-4 text-sm grid md:grid-cols-2 gap-5">
-          <div className="flex flex-col gap-3">
-            <div>
-              <p className="font-bold text-base text-slate-900">{company.name}</p>
-              {company.companyWebsite && (
-                <a
-                  href={company.companyWebsite}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-xs text-blue-800 hover:underline"
-                >
-                  {company.companyWebsite.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "")}
-                </a>
-              )}
-              <p className="text-xs text-slate-500 mt-1">
-                {[company.companySector, company.companyCity].filter(Boolean).join(" · ") || "Secteur non renseigné"}
-                {company.companyScore != null && ` · score ${company.companyScore}`}
-              </p>
-            </div>
-
-            <div className="rounded-lg border border-black/10 bg-slate-50 p-3 flex flex-col gap-2">
-              <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">
-                {open === "CALL" ? "Contact" : open === "EMAIL" ? "Destinataire" : "Profil LinkedIn"}
-              </span>
-
-              {open === "CALL" && (
-                <>
-                  {contact?.name && <p className="font-semibold text-slate-900">{contact.name}</p>}
-                  {contact?.phone ? (
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <a href={`tel:${contact.phone.replace(/\s/g, "")}`} className="text-xl font-bold text-slate-900 hover:underline">
-                        {contact.phone}
-                      </a>
-                      <CopyButton value={contact.phone} />
-                    </div>
-                  ) : (
-                    <span className="text-red-600 font-medium">Non renseigné</span>
-                  )}
-                  <GoogleMeetButton companyName={company.name} attendeeEmail={contact?.email} />
-                </>
-              )}
-
-              {open === "EMAIL" && (
-                contact?.email ? (
-                  <div className="flex flex-col gap-1">
-                    {contact.name && <p className="font-semibold text-slate-900">{contact.name}</p>}
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <a href={`mailto:${contact.email}`} className="font-semibold text-blue-800 hover:underline break-all">
-                        {contact.email}
-                      </a>
-                      <CopyButton value={contact.email} />
-                    </div>
-                  </div>
-                ) : (
-                  <span className="text-red-600 font-medium">Aucun email connu</span>
-                )
-              )}
-
-              {open === "LINKEDIN" && (
-                linkedinUrl ? (
-                  <a
-                    href={linkedinUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="font-semibold text-blue-800 hover:underline break-all"
-                  >
-                    {linkedinUrl.replace(/^https?:\/\/(www\.)?/, "")}
-                  </a>
-                ) : (
-                  <span className="text-red-600 font-medium">Non renseigné</span>
-                )
-              )}
-            </div>
-
-            <CompanyInfo entry={company} />
+        <div className="overflow-hidden rounded-2xl border border-black/10 bg-white shadow-sm">
+          <div className={`flex items-center justify-between gap-3 border-b px-5 py-3 ${PANEL[open].head}`}>
+            <p className="flex min-w-0 items-baseline gap-2">
+              <span className="text-base font-bold">{PANEL[open].title}</span>
+              <span className="truncate text-sm opacity-70">{company.name}</span>
+            </p>
+            <button
+              type="button"
+              onClick={() => setOpen(null)}
+              aria-label="Fermer"
+              title="Fermer"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm hover:bg-black/10"
+            >
+              ✕
+            </button>
           </div>
 
-          <div className="flex flex-col gap-3">
-            {open === "EMAIL" && (
-              <div className="rounded-lg border-2 border-red-200 bg-red-50/40 p-3 flex flex-col gap-3">
-                {list.length > 0 && (
-                  <label className="flex items-center gap-2 text-xs">
-                    <span className="text-slate-600">Modèle</span>
-                    <select
-                      value={templateId}
-                      onChange={(e) => setTemplateIds((ids) => ({ ...ids, [open]: e.target.value }))}
-                      className="border border-black/15 rounded-md px-2 py-1 text-xs bg-white"
-                    >
-                      {list.map((t) => (
-                        <option key={t.id} value={t.id}>{t.name}</option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-                {template ? (
-                  <>
-                    <InfoField label="Objet">{fillTemplateNodes(template.subject, vars)}</InfoField>
-                    <div className="rounded-lg border border-black/10 bg-white p-3">
-                      <p className="text-[11px] font-bold uppercase tracking-wide mb-1.5 text-slate-400">Message</p>
-                      <p className="text-slate-800 whitespace-pre-wrap leading-relaxed">{fillTemplateNodes(template.body, vars)}</p>
-                    </div>
-                  </>
-                ) : (
-                  <p className="text-sm text-slate-500">Aucun modèle de mail : crée-en un dans Gestion.</p>
-                )}
+          <div className="grid gap-5 p-5 text-sm lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+            <div className="flex flex-col gap-4">
+              <ContactCard channel={open} contact={contact} companyName={company.name} companyLinkedin={companyLinkedin}>
+                {open === "CALL" && <GoogleMeetButton companyName={company.name} attendeeEmail={contact?.email} />}
+              </ContactCard>
+              <OtherContacts channel={open} contacts={others} />
+              <CompanyFacts data={{ ...company, companyLinkedin }} />
+            </div>
 
-                {contact?.email ? (
-                  mailDrafts ? (
-                    <button
-                      type="button"
-                      disabled={draftState.pending}
-                      onClick={() => createDraft(contact.id, template?.id)}
-                      className="flex flex-col items-start rounded-lg bg-red-600 text-white px-4 py-3 text-left hover:bg-red-700 disabled:opacity-70 transition-colors"
-                    >
-                      <span className="text-base font-bold">{draftState.pending ? "Création du brouillon…" : "Envoyer mail"}</span>
-                      <span className="text-xs font-normal text-red-100">Crée le brouillon Gmail pré-rempli : tu n&apos;as plus qu&apos;à cliquer sur « Envoyer » dans Gmail</span>
-                    </button>
+            <div className="flex flex-col gap-4">
+              {open === "EMAIL" && (
+                <div className="flex flex-col gap-3 rounded-xl border-2 border-red-200 bg-red-50/40 p-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <h3 className="text-[11px] font-bold uppercase tracking-wide text-red-700">Le mail</h3>
+                    {templateSelect}
+                  </div>
+                  {template ? (
+                    <>
+                      <div className="flex flex-col gap-1">
+                        <span className="text-[11px] font-bold uppercase tracking-wide text-slate-400">Objet</span>
+                        <p className="text-base font-semibold text-slate-900">{fillTemplateNodes(template.subject, vars)}</p>
+                      </div>
+                      <div className="rounded-lg border border-black/10 bg-white p-3">
+                        <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-400">Message</p>
+                        <p className="whitespace-pre-wrap leading-relaxed text-slate-800">{fillTemplateNodes(template.body, vars)}</p>
+                      </div>
+                    </>
                   ) : (
+                    <p className="text-sm text-slate-500">Aucun modèle de mail : crée-en un dans Gestion.</p>
+                  )}
+
+                  {contact?.email ? (
+                    mailDrafts ? (
+                      <button
+                        type="button"
+                        disabled={draftState.pending}
+                        onClick={() => createDraft(contact.id, template?.id)}
+                        className="flex flex-col items-start rounded-lg bg-red-600 px-4 py-3 text-left text-white transition-colors hover:bg-red-700 disabled:opacity-70"
+                      >
+                        <span className="text-base font-bold">{draftState.pending ? "Création du brouillon…" : "Envoyer mail"}</span>
+                        <span className="text-xs font-normal text-red-100">Crée le brouillon Gmail pré-rempli : tu n&apos;as plus qu&apos;à cliquer sur « Envoyer » dans Gmail</span>
+                      </button>
+                    ) : (
+                      <a
+                        href={gmailComposeUrl({ to: contact.email, subject, body, authuser: gmailAccountEmail })}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex flex-col items-start rounded-lg bg-red-600 px-4 py-3 text-white transition-colors hover:bg-red-700"
+                      >
+                        <span className="text-base font-bold">Envoyer mail</span>
+                        <span className="text-xs font-normal text-red-100">Ouvre Gmail avec le mail pré-rempli</span>
+                      </a>
+                    )
+                  ) : (
+                    <span className="font-medium text-red-600">Aucun email connu : ajoute-le à gauche pour écrire à ce contact.</span>
+                  )}
+                  {draftState.text && <p className={`text-xs ${draftState.ok ? "text-emerald-700" : "text-amber-700"}`}>{draftState.text}</p>}
+
+                  {template && contact?.email && (
                     <a
-                      href={gmailComposeUrl({ to: contact.email, subject, body, authuser: gmailAccountEmail })}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex flex-col items-start rounded-lg bg-red-600 text-white px-4 py-3 hover:bg-red-700 transition-colors"
+                      href={`mailto:${contact.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`}
+                      className="self-start text-xs text-blue-800 hover:underline"
                     >
-                      <span className="text-base font-bold">Envoyer mail</span>
-                      <span className="text-xs font-normal text-red-100">Ouvre Gmail avec le mail pré-rempli</span>
+                      Ou l&apos;ouvrir dans mon client mail →
                     </a>
-                  )
-                ) : (
-                  <span className="text-red-600 font-medium">Aucun email connu : ajoute-le sur la fiche pour écrire à ce contact.</span>
-                )}
-                {draftState.text && <p className={`text-xs ${draftState.ok ? "text-emerald-700" : "text-amber-700"}`}>{draftState.text}</p>}
+                  )}
+                </div>
+              )}
 
-                {template && contact?.email && (
-                  <a
-                    href={`mailto:${contact.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`}
-                    className="text-blue-800 hover:underline text-xs self-start"
-                  >
-                    Ou l&apos;ouvrir dans mon client mail →
-                  </a>
-                )}
-              </div>
-            )}
-
-            <OutcomePicker key={open} companyId={companyId} channel={open} email={contact?.email ?? null} googleReady={googleReady} />
-
-            {open !== "EMAIL" && list.length > 0 && (
-              <label className="flex items-center gap-2 text-xs">
-                <span className="text-slate-600">Modèle</span>
-                <select
-                  value={templateId}
-                  onChange={(e) => setTemplateIds((ids) => ({ ...ids, [open]: e.target.value }))}
-                  className="border border-black/15 rounded-md px-2 py-1 text-xs"
+              {open !== "EMAIL" && (
+                <section
+                  className={`overflow-hidden rounded-xl border-2 ${open === "CALL" ? "border-violet-200 bg-violet-50" : "border-slate-200 bg-slate-50"}`}
                 >
-                  {list.map((t) => (
-                    <option key={t.id} value={t.id}>{t.name}</option>
-                  ))}
-                </select>
-              </label>
-            )}
+                  <div className="flex items-center justify-between gap-3 px-4 pt-3">
+                    <h3 className={`text-[11px] font-bold uppercase tracking-wide ${open === "CALL" ? "text-violet-700" : "text-slate-500"}`}>
+                      {open === "CALL" ? "Pitch" : "Script"}
+                    </h3>
+                    {templateSelect}
+                  </div>
+                  {template ? (
+                    <p className="whitespace-pre-wrap px-4 pb-4 pt-2 text-[15px] leading-relaxed text-slate-900">{fillTemplateNodes(template.body, vars)}</p>
+                  ) : (
+                    <p className="px-4 pb-4 pt-2 text-sm text-slate-500">Aucun modèle : crée-en un dans Gestion.</p>
+                  )}
+                </section>
+              )}
 
-            {open !== "EMAIL" && template && (
-              <div
-                className={`rounded-lg border-2 p-3 flex-1 ${
-                  open === "CALL" ? "border-violet-200 bg-violet-50" : "border-black/10 bg-slate-50"
-                }`}
-              >
-                <p
-                  className={`text-[11px] font-bold uppercase tracking-wide mb-1.5 ${
-                    open === "CALL" ? "text-violet-700" : "text-slate-400"
-                  }`}
-                >
-                  {open === "CALL" ? "Pitch" : "Script"}
-                </p>
-                <p className="text-slate-800 whitespace-pre-wrap leading-relaxed">{fillTemplateNodes(template.body, vars)}</p>
-              </div>
-            )}
+              <OutcomePicker key={open} companyId={companyId} channel={open} email={contact?.email ?? null} googleReady={googleReady} />
+            </div>
           </div>
         </div>
       )}
