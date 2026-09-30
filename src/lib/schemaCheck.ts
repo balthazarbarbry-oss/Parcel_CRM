@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
  * oubliée, presque toutes les pages plantent avec un identifiant d'erreur peu parlant. Cette liste permet d'afficher
  * exactement ce qu'il manque et le SQL à lancer.
  */
-const REQUIRED: { table: string; column: string; sql: string; after?: string }[] = [
+const REQUIRED: { table: string; column: string; sql: string; after?: string[]; nullable?: boolean }[] = [
   { table: "Contact", column: "email2", sql: "TEXT" },
   { table: "Contact", column: "phone2", sql: "TEXT" },
   { table: "Contact", column: "linkedin", sql: "TEXT" },
@@ -18,7 +18,19 @@ const REQUIRED: { table: string; column: string; sql: string; after?: string }[]
     table: "Interaction",
     column: "externalId",
     sql: "TEXT",
-    after: 'CREATE UNIQUE INDEX IF NOT EXISTS "Interaction_externalId_key" ON "Interaction"("externalId");',
+    after: ['CREATE UNIQUE INDEX IF NOT EXISTS "Interaction_externalId_key" ON "Interaction"("externalId");'],
+  },
+  // Tâches de Management ajoutées au calendrier : une entrée du calendrier n'a plus forcément d'entreprise.
+  { table: "CalendarEntry", column: "companyId", sql: "", nullable: true },
+  { table: "CalendarEntry", column: "title", sql: "TEXT" },
+  {
+    table: "CalendarEntry",
+    column: "assignedTaskId",
+    sql: "TEXT",
+    after: [
+      'CREATE INDEX IF NOT EXISTS "CalendarEntry_assignedTaskId_idx" ON "CalendarEntry"("assignedTaskId");',
+      `DO $$ BEGIN ALTER TABLE "CalendarEntry" ADD CONSTRAINT "CalendarEntry_assignedTaskId_fkey" FOREIGN KEY ("assignedTaskId") REFERENCES "AssignedTask"("id") ON DELETE CASCADE ON UPDATE CASCADE; EXCEPTION WHEN duplicate_object THEN NULL; END $$;`,
+    ],
   },
 ];
 
@@ -26,14 +38,20 @@ export type SchemaReport = { ok: boolean; missing: string[]; sql: string };
 
 export async function checkSchema(): Promise<SchemaReport> {
   const tables = [...new Set(REQUIRED.map((r) => r.table))];
-  const rows = await prisma.$queryRawUnsafe<{ table_name: string; column_name: string }[]>(
-    `SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = ANY($1::text[])`,
+  const rows = await prisma.$queryRawUnsafe<{ table_name: string; column_name: string; is_nullable: string }[]>(
+    `SELECT table_name, column_name, is_nullable FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = ANY($1::text[])`,
     tables
   );
-  const present = new Set(rows.map((r) => `${r.table_name}.${r.column_name}`));
-  const missing = REQUIRED.filter((r) => !present.has(`${r.table}.${r.column}`));
+  const found = new Map(rows.map((r) => [`${r.table_name}.${r.column_name}`, r.is_nullable === "YES"]));
+  const missing = REQUIRED.filter((r) => {
+    const nullable = found.get(`${r.table}.${r.column}`);
+    return r.nullable ? nullable === false : nullable === undefined;
+  });
   const sql = missing
-    .flatMap((m) => [`ALTER TABLE "${m.table}" ADD COLUMN IF NOT EXISTS "${m.column}" ${m.sql};`, ...(m.after ? [m.after] : [])])
+    .flatMap((m) => [
+      m.nullable ? `ALTER TABLE "${m.table}" ALTER COLUMN "${m.column}" DROP NOT NULL;` : `ALTER TABLE "${m.table}" ADD COLUMN IF NOT EXISTS "${m.column}" ${m.sql};`,
+      ...(m.after ?? []),
+    ])
     .join("\n");
-  return { ok: missing.length === 0, missing: missing.map((m) => `${m.table}.${m.column}`), sql };
+  return { ok: missing.length === 0, missing: missing.map((m) => `${m.table}.${m.column}${m.nullable ? " (doit accepter le vide)" : ""}`), sql };
 }

@@ -242,8 +242,74 @@ export function QuickLaunch({
           </div>
 
           <div className="flex flex-col gap-3">
+            {open === "EMAIL" && (
+              <div className="rounded-lg border-2 border-red-200 bg-red-50/40 p-3 flex flex-col gap-3">
+                {contact?.email ? (
+                  mailDrafts ? (
+                    <button
+                      type="button"
+                      disabled={draftState.pending}
+                      onClick={() => createDraft(contact.id, template?.id)}
+                      className="flex flex-col items-start rounded-lg bg-red-600 text-white px-4 py-3 text-left hover:bg-red-700 disabled:opacity-70 transition-colors"
+                    >
+                      <span className="text-base font-bold">{draftState.pending ? "Création du brouillon…" : "Envoyer mail"}</span>
+                      <span className="text-xs font-normal text-red-100">Crée le brouillon Gmail pré-rempli : tu n&apos;as plus qu&apos;à cliquer sur « Envoyer » dans Gmail</span>
+                    </button>
+                  ) : (
+                    <a
+                      href={gmailComposeUrl({ to: contact.email, subject, body, authuser: gmailAccountEmail })}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex flex-col items-start rounded-lg bg-red-600 text-white px-4 py-3 hover:bg-red-700 transition-colors"
+                    >
+                      <span className="text-base font-bold">Envoyer mail</span>
+                      <span className="text-xs font-normal text-red-100">Ouvre Gmail avec le mail pré-rempli</span>
+                    </a>
+                  )
+                ) : (
+                  <span className="text-red-600 font-medium">Aucun email connu : ajoute-le sur la fiche pour écrire à ce contact.</span>
+                )}
+                {draftState.text && <p className={`text-xs ${draftState.ok ? "text-emerald-700" : "text-amber-700"}`}>{draftState.text}</p>}
+
+                {list.length > 0 && (
+                  <label className="flex items-center gap-2 text-xs">
+                    <span className="text-slate-600">Modèle</span>
+                    <select
+                      value={templateId}
+                      onChange={(e) => setTemplateIds((ids) => ({ ...ids, [open]: e.target.value }))}
+                      className="border border-black/15 rounded-md px-2 py-1 text-xs bg-white"
+                    >
+                      {list.map((t) => (
+                        <option key={t.id} value={t.id}>{t.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {template ? (
+                  <>
+                    <InfoField label="Objet">{fillTemplateNodes(template.subject, vars)}</InfoField>
+                    <div className="rounded-lg border border-black/10 bg-white p-3">
+                      <p className="text-[11px] font-bold uppercase tracking-wide mb-1.5 text-slate-400">Message</p>
+                      <p className="text-slate-800 whitespace-pre-wrap leading-relaxed">{fillTemplateNodes(template.body, vars)}</p>
+                    </div>
+                    {contact?.email && (
+                      <a
+                        href={`mailto:${contact.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`}
+                        className="text-blue-800 hover:underline text-xs self-start"
+                      >
+                        Ou l&apos;ouvrir dans mon client mail →
+                      </a>
+                    )}
+                  </>
+                ) : (
+                  <p className="text-sm text-slate-500">Aucun modèle de mail : crée-en un dans Gestion.</p>
+                )}
+              </div>
+            )}
+
             <OutcomePicker key={open} companyId={companyId} channel={open} email={contact?.email ?? null} googleReady={googleReady} />
-            {list.length > 0 && (
+
+            {open !== "EMAIL" && list.length > 0 && (
               <label className="flex items-center gap-2 text-xs">
                 <span className="text-slate-600">Modèle</span>
                 <select
@@ -258,9 +324,7 @@ export function QuickLaunch({
               </label>
             )}
 
-            {template && open === "EMAIL" && <InfoField label="Objet">{subject}</InfoField>}
-
-            {template && (
+            {open !== "EMAIL" && template && (
               <div
                 className={`rounded-lg border-2 p-3 flex-1 ${
                   open === "CALL" ? "border-violet-200 bg-violet-50" : "border-black/10 bg-slate-50"
@@ -274,40 +338,6 @@ export function QuickLaunch({
                   {open === "CALL" ? "Pitch" : "Script"}
                 </p>
                 <p className="text-slate-800 whitespace-pre-wrap leading-relaxed">{fillTemplateNodes(template.body, vars)}</p>
-              </div>
-            )}
-
-            {open === "EMAIL" && template && (
-              <div className="flex items-center gap-3 flex-wrap">
-                {contact?.email && (
-                  <a
-                    href={`mailto:${contact.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`}
-                    className="text-blue-800 hover:underline text-sm"
-                  >
-                    Ouvrir dans mon client mail →
-                  </a>
-                )}
-                {contact?.email && mailDrafts && (
-                  <button
-                    type="button"
-                    disabled={draftState.pending}
-                    onClick={() => createDraft(contact.id, template?.id)}
-                    className="text-sm rounded-md bg-blue-950 text-white px-3 py-1.5 hover:bg-blue-900 disabled:opacity-60"
-                  >
-                    {draftState.pending ? "Création du brouillon…" : "Créer le brouillon Gmail →"}
-                  </button>
-                )}
-                {contact?.email && !mailDrafts && (
-                  <a
-                    href={gmailComposeUrl({ to: contact.email, subject, body, authuser: gmailAccountEmail })}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-sm rounded-md bg-blue-950 text-white px-3 py-1.5 hover:bg-blue-900"
-                  >
-                    Ouvrir dans Gmail →
-                  </a>
-                )}
-                {draftState.text && <p className={`w-full text-xs ${draftState.ok ? "text-emerald-700" : "text-amber-700"}`}>{draftState.text}</p>}
               </div>
             )}
           </div>

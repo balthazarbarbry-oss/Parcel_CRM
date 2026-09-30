@@ -20,7 +20,7 @@ export async function NowPanel({ userId, restricted = false }: { userId: string;
   // Un profil restreint ne voit que ses propres tâches (pas celles sans responsable).
   const mine = restricted ? { ownerId: userId } : { OR: [{ ownerId: userId }, { ownerId: null }] };
 
-  const [demos, replies, due] = await Promise.all([
+  const [demosAll, repliesAll, due] = await Promise.all([
     prisma.calendarEntry.findMany({
       where: { status: "PLANNED", type: "DEMO", date: { gte: start, lte: end }, ...mine },
       orderBy: { date: "asc" },
@@ -37,6 +37,11 @@ export async function NowPanel({ userId, restricted = false }: { userId: string;
       select: { type: true, date: true, notes: true },
     }),
   ]);
+
+  // Démos et réponses de prospects sont toujours liées à une entreprise.
+  const hasCompany = <T extends { company: { id: string; name: string } | null }>(e: T): e is T & { company: { id: string; name: string } } => e.company !== null;
+  const demos = demosAll.filter(hasCompany);
+  const replies = repliesAll.filter(hasCompany);
 
   const perChannel = CHANNELS.map((c) => {
     const rows = due.filter((d) => c.types.includes(d.type) && !isReplyTask(d.notes));

@@ -331,7 +331,7 @@ export async function createContact(companyId: string, formData: FormData) {
  */
 export async function addProspectContact(entryId: string, formData: FormData) {
   const entry = await prisma.calendarEntry.findUnique({ where: { id: entryId } });
-  if (!entry) throw new Error("Tâche introuvable");
+  if (!entry || !entry.companyId) throw new Error("Tâche introuvable");
   const name = String(formData.get("name") ?? "").trim();
   if (!name) throw new Error("Le nom du contact est obligatoire");
   const me = await currentUser();
@@ -406,7 +406,7 @@ export async function resumeContact(contactId: string) {
 /** Cible une autre personne de l'entreprise pour une tâche de prospection (depuis le cockpit). */
 export async function switchEntryContact(entryId: string, contactId: string) {
   const entry = await prisma.calendarEntry.findUnique({ where: { id: entryId }, select: { companyId: true, status: true } });
-  if (!entry || entry.status !== "PLANNED") throw new Error("Tâche introuvable");
+  if (!entry || !entry.companyId || entry.status !== "PLANNED") throw new Error("Tâche introuvable");
   const contact = await prisma.contact.findFirst({ where: { id: contactId, companyId: entry.companyId }, select: { id: true } });
   if (!contact) throw new Error("Contact introuvable");
   await prisma.calendarEntry.update({ where: { id: entryId }, data: { contactId } });
@@ -607,13 +607,14 @@ export async function updateCalendarEntryStatus(
     },
   });
   if (status === "CANCELLED") await removeEvent(entry.ownerId, entry.googleEventId, entry.id);
+  if (status === "DONE" && entry.assignedTaskId) await prisma.assignedTask.update({ where: { id: entry.assignedTaskId }, data: { done: true } }).catch(() => {});
   await settle();
 }
 
 /** Marque une tâche mail/LinkedIn/cold call comme faite sans réponse, et planifie automatiquement la relance suivante. */
 export async function markNoResponse(entryId: string) {
   const entry = await prisma.calendarEntry.findUnique({ where: { id: entryId } });
-  if (!entry) throw new Error("Tâche introuvable");
+  if (!entry || !entry.companyId) throw new Error("Tâche introuvable");
 
   await prisma.calendarEntry.update({
     where: { id: entryId },
@@ -721,7 +722,7 @@ async function applyCallOutcome(
 export async function completeCallOutcome(entryId: string, outcome: string, formData: FormData) {
   if (!CALL_OUTCOMES.includes(outcome as CallOutcome)) throw new Error("Résultat invalide");
   const entry = await prisma.calendarEntry.findUnique({ where: { id: entryId } });
-  if (!entry) throw new Error("Tâche introuvable");
+  if (!entry || !entry.companyId) throw new Error("Tâche introuvable");
 
   await prisma.calendarEntry.update({
     where: { id: entryId },
@@ -910,8 +911,11 @@ async function advanceSequence(
 
 /** Charge une tâche du cockpit avec son entreprise et le bon contact (celui de la tâche, sinon le contact principal). */
 async function loadCockpitContext(entryId: string) {
-  const entry = await prisma.calendarEntry.findUnique({ where: { id: entryId }, include: { company: true } });
-  if (!entry) throw new Error("Tâche introuvable");
+  const found = await prisma.calendarEntry.findUnique({ where: { id: entryId }, include: { company: true } });
+  if (!found) throw new Error("Tâche introuvable");
+  // Le cockpit ne traite que des tâches de prospection, toujours liées à une entreprise.
+  if (!found.company || !found.companyId) throw new Error("Cette tâche n'est liée à aucune entreprise");
+  const entry = { ...found, company: found.company, companyId: found.companyId };
   const contacts = sortContacts(await prisma.contact.findMany({ where: { companyId: entry.companyId } }));
   const contact = contacts.find((c) => c.id === entry.contactId) ?? contacts[0] ?? null;
   const me = await currentUser();
@@ -1957,10 +1961,44 @@ export async function createAssignedTask(formData: FormData) {
   const volet = parseVolet(formData.get("volet"));
   if (!title || !ownerId) throw new Error("Titre et responsable sont obligatoires");
 
-  await prisma.assignedTask.create({
+  const task = await prisma.assignedTask.create({
     data: { title, description: emptyToNull(formData.get("description")), volet, ownerId },
   });
-  refreshAll();
+  // Date renseignée : la tâche entre aussi directement dans le calendrier de son responsable.
+  const dateStr = String(formData.get("date") ?? "");
+  if (dateStr) await putAssignedTaskInCalendar(task, combineDateTime(dateStr, String(formData.get("time") ?? "") || "09:00"));
+  await settle();
+}
+
+/** Crée (ou déplace) l'entrée du calendrier d'une tâche de Management : une seule par tâche, chez son responsable, synchronisée avec Google Agenda s'il est connecté. */
+async function putAssignedTaskInCalendar(task: { id: string; title: string; description: string | null; volet: Volet; ownerId: string }, date: Date) {
+  if (Number.isNaN(date.getTime())) throw new Error("Date invalide");
+  const data = { date, title: task.title, notes: task.description, volet: task.volet, ownerId: task.ownerId };
+  const existing = await prisma.calendarEntry.findFirst({ where: { assignedTaskId: task.id, status: "PLANNED" } });
+  const entry = existing
+    ? await prisma.calendarEntry.update({ where: { id: existing.id }, data })
+    : await prisma.calendarEntry.create({ data: { ...data, type: "OTHER", assignedTaskId: task.id } });
+  await pushEntry(entry.id);
+}
+
+/** Ajoute une tâche de Management au calendrier de son responsable (ou change sa date). */
+export async function scheduleAssignedTask(taskId: string, formData: FormData) {
+  await requireAdmin();
+  const task = await prisma.assignedTask.findUnique({ where: { id: taskId } });
+  if (!task) throw new Error("Tâche introuvable");
+  const dateStr = String(formData.get("date") ?? "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) throw new Error("La date est obligatoire");
+  await putAssignedTaskInCalendar(task, combineDateTime(dateStr, String(formData.get("time") ?? "") || "09:00"));
+  await settle();
+}
+
+/** Retire une tâche de Management du calendrier (la tâche elle-même reste dans le Management). */
+export async function unscheduleAssignedTask(taskId: string) {
+  await requireAdmin();
+  const entries = await prisma.calendarEntry.findMany({ where: { assignedTaskId: taskId } });
+  for (const e of entries) if (e.googleEventId) await removeEvent(e.ownerId, e.googleEventId);
+  await prisma.calendarEntry.deleteMany({ where: { assignedTaskId: taskId } });
+  await settle();
 }
 
 export async function completeAssignedTask(taskId: string) {
@@ -1969,11 +2007,16 @@ export async function completeAssignedTask(taskId: string) {
   if (!task) return;
   if (!me || (me.role !== "ADMIN" && me.uid !== task.ownerId)) throw new Error("Action non autorisée");
   await prisma.assignedTask.update({ where: { id: taskId }, data: { done: true } });
+  // Sa date dans le calendrier passe en « Fait » elle aussi.
+  await prisma.calendarEntry.updateMany({ where: { assignedTaskId: taskId, status: "PLANNED" }, data: { status: "DONE", completedAt: new Date() } });
   refreshAll();
 }
 
 export async function deleteAssignedTask(taskId: string) {
   await requireAdmin();
+  // Ses dates dans le calendrier disparaissent avec elle (et les événements Google Agenda aussi).
+  const entries = await prisma.calendarEntry.findMany({ where: { assignedTaskId: taskId, googleEventId: { not: null } } });
+  for (const e of entries) await removeEvent(e.ownerId, e.googleEventId);
   await prisma.assignedTask.delete({ where: { id: taskId } });
   refreshAll();
 }

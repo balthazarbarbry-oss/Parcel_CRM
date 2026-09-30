@@ -42,6 +42,17 @@ const leftTiles: { status: PipelineStatus; label: string; className: string }[] 
   { status: "PROPOSAL_TO_SEND", label: "Proposition", className: "bg-sky-400 text-white hover:bg-sky-500" },
 ];
 
+/** Nom de la tâche : lien vers l'entreprise, ou simple titre pour une tâche sans entreprise (ex. Management). */
+function EntryName({ entry }: { entry: { companyId: string | null; company: { name: string } | null; title: string | null } }) {
+  return entry.companyId && entry.company ? (
+    <Link href={`/companies/${entry.companyId}`} className="font-medium hover:underline">
+      {entry.company.name}
+    </Link>
+  ) : (
+    <span className="font-medium">{entry.title ?? "Tâche"}</span>
+  );
+}
+
 type FreeObjective = { id: string; name: string; priority: TaskPriority; dueDate: Date | null; done: boolean };
 
 function ObjectivesPanel({ volet, goals, freeObjectives }: { volet: Volet; goals: GoalRow[]; freeObjectives: FreeObjective[] }) {
@@ -250,9 +261,7 @@ export default async function Home() {
                             {calendarEntryTypeLabels[entry.type]}
                           </span>
                         </div>
-                        <Link href={`/companies/${entry.companyId}`} className="font-medium hover:underline">
-                          {entry.company.name}
-                        </Link>
+                        <EntryName entry={entry} />
                         {entry.contact && <span className="text-xs text-slate-500">— {entry.contact.name}</span>}
                       </li>
                     ))}
@@ -284,8 +293,9 @@ function startOfToday() {
 
 async function RestrictedDashboard({ userId, now }: { userId: string; now: Date }) {
   const [entries, tasks, weekly, freeObjectives] = await Promise.all([
+    // Les dates de ses tâches de Management s'affichent sur la tâche elle-même (pas en double dans cette liste).
     prisma.calendarEntry.findMany({
-      where: { status: "PLANNED", ownerId: userId, date: { gte: startOfToday() } },
+      where: { status: "PLANNED", ownerId: userId, assignedTaskId: null, date: { gte: startOfToday() } },
       orderBy: { date: "asc" },
       take: 30,
       include: { company: true, contact: true },
@@ -293,6 +303,7 @@ async function RestrictedDashboard({ userId, now }: { userId: string; now: Date 
     prisma.assignedTask.findMany({
       where: { ownerId: userId, done: false },
       orderBy: { createdAt: "asc" },
+      include: { calendarEntries: { where: { status: "PLANNED" }, orderBy: { date: "asc" }, take: 1, select: { date: true } } },
     }),
     goalsWithProgress("WEEK", now),
     prisma.productObjective.findMany({ where: { volet: { in: ["TECH", "ADMIN"] } }, orderBy: { createdAt: "desc" } }),
@@ -333,9 +344,7 @@ async function RestrictedDashboard({ userId, now }: { userId: string; now: Date 
                             {calendarEntryTypeLabels[entry.type]}
                           </span>
                         </div>
-                        <Link href={`/companies/${entry.companyId}`} className="font-medium hover:underline">
-                          {entry.company.name}
-                        </Link>
+                        <EntryName entry={entry} />
                         {entry.contact && <span className="text-xs text-slate-500">— {entry.contact.name}</span>}
                       </li>
                     ))}
@@ -347,6 +356,9 @@ async function RestrictedDashboard({ userId, now }: { userId: string; now: Date 
                             <button className="text-xs text-emerald-700 hover:underline shrink-0">Fait</button>
                           </form>
                         </div>
+                        {task.calendarEntries[0] && (
+                          <span className="text-xs font-medium text-blue-900">📅 <span className="inline-block first-letter:uppercase">{format(task.calendarEntries[0].date, "EEE d MMM 'à' HH:mm", { locale: fr })}</span></span>
+                        )}
                         {task.description && <span className="text-xs text-slate-500">{task.description}</span>}
                       </li>
                     ))}

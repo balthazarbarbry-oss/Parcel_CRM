@@ -1,6 +1,6 @@
 import { format, isSameDay, isSameMonth } from "date-fns";
 import { fr } from "date-fns/locale";
-import { calendarEntryTypeLabels, hasTime } from "@/lib/labels";
+import { calendarEntryTypeLabels, entrySubject, hasTime } from "@/lib/labels";
 import { googleCalendarUrl } from "@/lib/gcal";
 import { sessions } from "@/lib/sessions";
 import type { ExternalEvent } from "@/lib/google";
@@ -11,8 +11,9 @@ export type BoardEntry = {
   type: CalendarEntryType;
   typeLabel: string;
   time: string;
+  /** Entreprise, ou titre d'une tâche sans entreprise. */
   company: string;
-  companyId: string;
+  companyId: string | null;
   contact: string | null;
   notes: string | null;
   status: CalendarEntryStatus;
@@ -30,7 +31,7 @@ export type BoardSession = {
   ids: string[];
   /** Nombre de tâches terminées de la session (le détail n'est envoyé qu'en vue semaine, et plafonné). */
   doneCount: number;
-  tasks: { id: string; company: string; companyId: string; contact: string | null; status: CalendarEntryStatus; ownerName: string | null; volet: Volet }[];
+  tasks: { id: string; company: string; companyId: string | null; contact: string | null; status: CalendarEntryStatus; ownerName: string | null; volet: Volet }[];
   /** Tâches non détaillées au-delà du plafond (elles restent déplaçables avec la session). */
   more: number;
 };
@@ -58,8 +59,9 @@ type EntryInput = {
   status: CalendarEntryStatus;
   notes: string | null;
   googleEventId: string | null;
-  companyId: string;
-  company: { name: string };
+  companyId: string | null;
+  company: { name: string } | null;
+  title: string | null;
   contact: { name: string; email: string | null; phone: string | null } | null;
   owner: { displayName: string } | null;
   volet: Volet;
@@ -89,7 +91,7 @@ export function buildDays(days: Date[], monthRef: Date | null, entries: EntryInp
           type: e.type,
           typeLabel: calendarEntryTypeLabels[e.type],
           time: format(e.date, "HH:mm"),
-          company: e.company.name,
+          company: entrySubject(e),
           companyId: e.companyId,
           contact: e.contact?.name ?? null,
           notes: e.notes,
@@ -112,7 +114,7 @@ export function buildDays(days: Date[], monthRef: Date | null, entries: EntryInp
             more: mode === "week" ? Math.max(0, items.length - MAX_TASKS_LISTED) : items.length,
             tasks: (mode === "week" ? items.slice(0, MAX_TASKS_LISTED) : []).map((e) => ({
               id: e.id,
-              company: e.company.name,
+              company: entrySubject(e),
               companyId: e.companyId,
               contact: e.contact?.name ?? null,
               status: e.status,

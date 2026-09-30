@@ -1,7 +1,7 @@
 import { addDays, format, startOfDay } from "date-fns";
 import { prisma } from "@/lib/prisma";
 import { getIcsToken } from "@/lib/settings";
-import { calendarEntryTypeLabels, hasTime } from "@/lib/labels";
+import { entrySubject, entrySummary, hasTime } from "@/lib/labels";
 import { sessions } from "@/lib/sessions";
 
 export const dynamic = "force-dynamic";
@@ -42,7 +42,7 @@ export async function GET(request: Request) {
       `DTSTAMP:${stamp}`,
       `DTSTART:${utc(e.date)}`,
       `DTEND:${utc(new Date(e.date.getTime() + 30 * 60000))}`,
-      `SUMMARY:${esc(`${calendarEntryTypeLabels[e.type]} – ${e.company.name}${e.contact ? ` (${e.contact.name})` : ""}`)}`,
+      `SUMMARY:${esc(entrySummary(e))}`,
       `DESCRIPTION:${esc([e.notes, e.contact?.email && `Email : ${e.contact.email}`, e.contact?.phone && `Tél : ${e.contact.phone}`].filter(Boolean).join("\n"))}`,
       "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:Rappel", "TRIGGER:-PT30M", "END:VALARM",
       "END:VEVENT"
@@ -64,7 +64,7 @@ export async function GET(request: Request) {
         `DTSTART;VALUE=DATE:${key}`,
         `DTEND;VALUE=DATE:${format(addDays(day, 1), "yyyyMMdd")}`,
         `SUMMARY:${esc(`Session ${def.title.toLowerCase()} (${items.length})`)}`,
-        `DESCRIPTION:${esc(items.map((i) => `• ${i.company.name}${i.contact ? ` (${i.contact.name})` : ""}`).join("\n"))}`,
+        `DESCRIPTION:${esc(items.map((i) => `• ${entrySubject(i)}${i.contact ? ` (${i.contact.name})` : ""}`).join("\n"))}`,
         "TRANSP:TRANSPARENT",
         "END:VEVENT"
       );

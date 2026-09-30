@@ -6,7 +6,7 @@ import { PROSPECTING_STATUSES, syncProspectingStatuses } from "@/lib/statusSync"
 import { deleteCalendarEntry, generateDailyQueue, markNoResponse, updateCalendarEntryStatus } from "@/app/actions";
 import { googleCalendarUrl } from "@/lib/gcal";
 import { SessionCalendarLink } from "@/components/SessionCalendarLink";
-import { calendarEntryTypeLabels, hasTime, voletLabels, voletOrder } from "@/lib/labels";
+import { calendarEntryTypeLabels, entrySubject, hasTime, voletLabels, voletOrder } from "@/lib/labels";
 import { formatDuration, sessions, type SessionDef } from "@/lib/sessions";
 import { canFollowUp } from "@/lib/followUps";
 import { currentUser } from "@/lib/currentUser";
@@ -331,9 +331,13 @@ export default async function TodayPage({
                 <span className="shrink-0 rounded-full bg-emerald-50 text-emerald-800 text-xs px-2 py-1">
                   {calendarEntryTypeLabels[e.type]}
                 </span>
-                <Link href={`/companies/${e.companyId}`} className="font-medium hover:underline">
-                  {e.company.name}
-                </Link>
+                {e.companyId ? (
+                  <Link href={`/companies/${e.companyId}`} className="font-medium hover:underline">
+                    {entrySubject(e)}
+                  </Link>
+                ) : (
+                  <span className="font-medium">{entrySubject(e)}</span>
+                )}
                 <span className="ml-auto text-slate-500">
                   par <strong className="text-slate-700">{e.owner?.displayName ?? "quelqu'un"}</strong>
                 </span>
@@ -443,7 +447,7 @@ function Session({
   volet: Volet | "all";
 }) {
   const details = entries
-    .map((e) => `• ${e.company.name}${e.contact ? ` (${e.contact.name})` : ""}${e.notes ? ` – ${e.notes}` : ""}`)
+    .map((e) => `• ${entrySubject(e)}${e.contact ? ` (${e.contact.name})` : ""}${e.notes ? ` – ${e.notes}` : ""}`)
     .join("\n");
   const sessionHref = `/today/session/${def.key}?date=${dayKey}${who !== "me" ? `&who=${who}` : ""}${volet !== "all" ? `&volet=${volet}` : ""}`;
   const buttonTextColor: Record<string, string> =
@@ -536,9 +540,13 @@ function TaskRow({
           {calendarEntryTypeLabels[e.type]}
         </span>
       )}
-      <Link href={`/companies/${e.companyId}`} className="font-medium hover:underline">
-        {e.company.name}
-      </Link>
+      {e.companyId ? (
+        <Link href={`/companies/${e.companyId}`} className="font-medium hover:underline">
+          {entrySubject(e)}
+        </Link>
+      ) : (
+        <span className="font-medium">{entrySubject(e)}</span>
+      )}
       {e.contact && <span className={muted}>— {e.contact.name}</span>}
       <FollowUpBadge n={e.followUpNumber} />
       {showOwner && e.owner && (

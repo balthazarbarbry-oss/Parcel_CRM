@@ -234,6 +234,14 @@ async function main() {
   }
   const entriesOf = () => prisma.calendarEntry.findMany({ where: { companyId: gco.id }, orderBy: [{ createdAt: "asc" }] });
 
+  // Onglet Mails : grand bouton « Envoyer mail », avec l'objet et le message en dessous
+  const mailEntry = (await entriesOf()).find((e) => e.type === "EMAIL");
+  const mailTab = await get(`/prospecter?canal=EMAIL&focus=${mailEntry.id}`, admin);
+  const posButton = mailTab.html.indexOf("Envoyer mail");
+  const posSubject = mailTab.html.indexOf("Objet :", posButton);
+  const posBody = mailTab.html.indexOf("Bonjour", posSubject);
+  check(posButton !== -1 && posSubject > posButton && posBody > posSubject, "onglet Mails : bouton « Envoyer mail », puis l'objet, puis le message en dessous", `onglet Mails : ordre incorrect (${posButton}/${posSubject}/${posBody})`);
+
   // 1. Brouillon pré-rempli (rien n'est envoyé)
   const d1 = await post("/api/mail/draft", { companyId: gco.id, contactId: lea.id });
   check(d1.ok && d1.mode === "draft" && d1.to === "lea@smokegmail.test", `brouillon créé pour ${d1.to}`, `brouillon KO : ${JSON.stringify(d1)}`);
@@ -324,6 +332,40 @@ async function main() {
   console.log("Base à jour (migrations SQL)");
   const health = await (await fetch(`${BASE}/api/health`, { headers: { cookie: admin } })).json();
   check(health.ok === true && health.missing.length === 0, "toutes les colonnes attendues existent (API /api/health)", `colonnes manquantes : ${JSON.stringify(health.missing)}`);
+
+  console.log("Tâches de Management dans le calendrier (entrées sans entreprise)");
+  await prisma.assignedTask.deleteMany({ where: { title: { startsWith: "SmokeMgmt" } } });
+  const alexisId = (await prisma.user.findUniqueOrThrow({ where: { name: "alexis" } })).id;
+  const atTime = (offsetMinutes) => new Date(Date.now() + offsetMinutes * 60_000);
+  const mgmtSoon = await prisma.assignedTask.create({ data: { title: "SmokeMgmt bientôt", volet: "SALES", ownerId: alexisId } });
+  const mgmtToday = await prisma.assignedTask.create({ data: { title: "SmokeMgmt aujourd'hui", description: "Détail de la tâche", volet: "SALES", ownerId: alexisId } });
+  const mgmtLater = await prisma.assignedTask.create({ data: { title: "SmokeMgmt plus tard", volet: "SALES", ownerId: alexisId } });
+  const at9 = new Date();
+  at9.setHours(23, 30, 0, 0);
+  const tomorrow10 = new Date();
+  tomorrow10.setDate(tomorrow10.getDate() + 1);
+  tomorrow10.setHours(10, 0, 0, 0);
+  const mk = (task, date) => prisma.calendarEntry.create({ data: { type: "OTHER", title: task.title, notes: task.description, date, volet: "SALES", ownerId: alexisId, assignedTaskId: task.id } });
+  await mk(mgmtSoon, atTime(6));
+  await mk(mgmtToday, at9);
+  await mk(mgmtLater, tomorrow10);
+
+  const mToday = await get("/today", restricted);
+  check(mToday.status === 200 && mToday.html.includes("SmokeMgmt aujourd&#x27;hui"), "Aujourd'hui : la tâche de Management du jour apparaît chez Alexis (sans entreprise)", "Aujourd'hui : tâche de Management absente");
+  const mCal = await get("/calendar", restricted);
+  check(mCal.status === 200 && mCal.html.includes("SmokeMgmt aujourd&#x27;hui") && mCal.html.includes("SmokeMgmt plus tard"), "Calendrier : les tâches de Management apparaissent chez Alexis", "Calendrier : tâches de Management absentes");
+  const mHome = await get("/", restricted);
+  check(mHome.status === 200 && mHome.html.includes("SmokeMgmt plus tard") && mHome.html.includes("📅"), "Suivi d'Alexis : la date est affichée sur la tâche", "Suivi d'Alexis : date absente sur la tâche");
+  const mAdmin = await get("/calendar?who=all", admin);
+  check(mAdmin.status === 200 && mAdmin.html.includes("SmokeMgmt aujourd&#x27;hui"), "Calendrier (tout le monde) : la tâche de Management est visible", "Calendrier admin : tâche absente");
+  const mGestion = await get("/gestion", admin);
+  check(mGestion.status === 200 && mGestion.html.includes("Au calendrier"), "Management : la date de la tâche est affichée avec son bouton de modification", "Management : date absente");
+  const mAdminHome = await get("/", admin);
+  check(mAdminHome.status === 200, "Suivi (admin) : pas d'erreur avec des tâches sans entreprise", `Suivi admin : ${mAdminHome.status}`);
+  const reminders = await (await fetch(`${BASE}/api/reminders`, { headers: { cookie: restricted } })).json();
+  check(Array.isArray(reminders) && reminders.some((r) => r.title === "SmokeMgmt bientôt" && r.companyId === null), "rappels : une tâche sans entreprise est annoncée avec son titre", `rappels : ${JSON.stringify(reminders).slice(0, 200)}`);
+  await prisma.assignedTask.deleteMany({ where: { title: { startsWith: "SmokeMgmt" } } });
+  check((await prisma.calendarEntry.count({ where: { title: { startsWith: "SmokeMgmt" } } })) === 0, "supprimer la tâche de Management supprime ses dates du calendrier", "les dates du calendrier sont restées après suppression de la tâche");
 
   console.log("Profil restreint");
   await page("/", restricted, ["Suivi", "À faire maintenant"]);

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { addMonths, addWeeks, format, subMonths, subWeeks } from "date-fns";
+import { addDays, addMonths, addWeeks, format, subMonths, subWeeks } from "date-fns";
 import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
 import {
@@ -13,6 +13,8 @@ import {
   createUser,
   createAssignedTask,
   deleteAssignedTask,
+  scheduleAssignedTask,
+  unscheduleAssignedTask,
   createProductObjective,
   toggleProductObjectiveDone,
   deleteProductObjective,
@@ -37,6 +39,45 @@ const channels: { key: TemplateChannel; label: string; hint: string }[] = [
 ];
 
 const input = "border border-black/15 rounded-md px-3 py-2 text-sm";
+
+/** Date d'une tâche de Management dans le calendrier de son responsable : ajout, changement de date ou retrait. */
+function CalendarSlot({
+  task,
+  ownerName,
+  defaultDate,
+}: {
+  task: { id: string; calendarEntries: { date: Date; googleEventId: string | null }[] };
+  ownerName: string;
+  defaultDate: string;
+}) {
+  const entry = task.calendarEntries[0];
+  // Élision : « d'Alexis », « de Vianney ».
+  const de = /^[aeiouyhéèêAEIOUYHÉÈÊ]/.test(ownerName) ? `d'${ownerName}` : `de ${ownerName}`;
+  const field = "rounded-md border border-black/15 bg-white px-2 py-1 text-xs";
+  return (
+    <div className="mt-1 flex flex-col gap-1.5 border-t border-black/10 pt-2">
+      {entry && (
+        <p className="text-xs font-medium text-blue-900 flex items-center gap-2 flex-wrap">
+          <span>📅 Au calendrier {de} : <span className="inline-block first-letter:uppercase">{format(entry.date, "EEE d MMM 'à' HH:mm", { locale: fr })}</span></span>
+          {entry.googleEventId && <span className="rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 px-1.5 py-0.5 text-[10px]">✓ Google Agenda</span>}
+        </p>
+      )}
+      <details>
+        <summary className="cursor-pointer text-xs text-blue-800 hover:underline">{entry ? "Changer la date" : `📅 Ajouter au calendrier ${de}`}</summary>
+        <form action={scheduleAssignedTask.bind(null, task.id)} className="mt-2 flex flex-wrap items-center gap-2">
+          <input type="date" name="date" required defaultValue={entry ? format(entry.date, "yyyy-MM-dd") : defaultDate} className={field} />
+          <input type="time" name="time" defaultValue={entry ? format(entry.date, "HH:mm") : "09:00"} className={field} />
+          <button className="rounded-md bg-blue-950 text-white text-xs font-semibold px-3 py-1.5 hover:bg-blue-900">{entry ? "Enregistrer" : "Ajouter au calendrier"}</button>
+        </form>
+      </details>
+      {entry && (
+        <form action={unscheduleAssignedTask.bind(null, task.id)}>
+          <button className="text-xs text-slate-500 hover:text-red-600 hover:underline">Retirer du calendrier</button>
+        </form>
+      )}
+    </div>
+  );
+}
 
 function isVolet(v: string | undefined): v is Volet {
   return voletOrder.includes(v as Volet);
@@ -66,11 +107,17 @@ export default async function GestionPage({
     prisma.emailTemplate.findMany({ where: { channel: activeChannel.key, volet: templateVolet }, orderBy: { createdAt: "desc" } }),
     prisma.emailTemplate.groupBy({ by: ["channel", "volet"], _count: true }),
     prisma.user.findMany({ orderBy: { createdAt: "asc" } }),
-    prisma.assignedTask.findMany({ where: { done: false }, orderBy: { createdAt: "asc" } }),
+    prisma.assignedTask.findMany({
+      where: { done: false },
+      orderBy: { createdAt: "asc" },
+      // Date de la tâche dans le calendrier de son responsable, s'il y en a une.
+      include: { calendarEntries: { where: { status: "PLANNED" }, orderBy: { date: "asc" }, take: 1, select: { date: true, googleEventId: true } } },
+    }),
     prisma.productObjective.findMany({ where: { volet: goalVolet }, orderBy: { createdAt: "desc" } }),
     prisma.crmSuggestion.findMany({ orderBy: { createdAt: "desc" } }),
   ]);
   const isBalthazar = me.name === "balthazar";
+  const tomorrow = format(addDays(new Date(), 1), "yyyy-MM-dd");
   const myVars = await getMyVars(me.uid);
 
   const restrictedUsers = users.filter((u) => u.role === "RESTRICTED");
@@ -110,6 +157,7 @@ export default async function GestionPage({
                         </form>
                       </div>
                       {t.description && <p className="text-slate-600 whitespace-pre-wrap">{t.description}</p>}
+                      <CalendarSlot task={t} ownerName={ru.displayName} defaultDate={tomorrow} />
                     </div>
                   ))}
                   {items.length === 0 && <p className="text-xs text-slate-500 px-1">Rien ici.</p>}
@@ -129,6 +177,13 @@ export default async function GestionPage({
                   <option key={v} value={v}>{voletLabels[v]}</option>
                 ))}
               </select>
+              <label className="flex flex-col gap-1 text-xs text-blue-100">
+                <span>Ajouter aussi à son calendrier (optionnel)</span>
+                <span className="flex gap-2">
+                  <input type="date" name="date" className="rounded-md bg-white text-slate-900 border-0 px-3 py-2 text-sm" />
+                  <input type="time" name="time" defaultValue="09:00" className="rounded-md bg-white text-slate-900 border-0 px-3 py-2 text-sm" />
+                </span>
+              </label>
               <button className="rounded-md bg-white text-blue-950 font-semibold text-sm px-4 py-2 hover:bg-blue-50">Ajouter</button>
             </div>
           </form>

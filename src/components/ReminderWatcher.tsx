@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
-type Reminder = { id: string; at: string; title: string; body: string; companyId: string };
+type Reminder = { id: string; at: string; title: string; body: string; companyId: string | null };
 
 export function ReminderWatcher() {
   const [items, setItems] = useState<Reminder[]>([]);
@@ -56,7 +56,7 @@ export function ReminderWatcher() {
           </div>
           {r.body && <div className="text-blue-200">{r.body}</div>}
           <div className="flex gap-3 mt-2 text-xs">
-            <Link href={`/companies/${r.companyId}`} className="underline">Ouvrir la fiche</Link>
+            {r.companyId && <Link href={`/companies/${r.companyId}`} className="underline">Ouvrir la fiche</Link>}
             <button
               className="text-blue-200 hover:text-white"
               onClick={() => {

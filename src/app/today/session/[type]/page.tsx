@@ -7,6 +7,7 @@ import { getGoogleAccount } from "@/lib/google";
 import { sessions } from "@/lib/sessions";
 import { SessionRunner } from "@/components/SessionRunner";
 import { voletOrder } from "@/lib/labels";
+import { withCompany } from "@/lib/entries";
 import type { Prisma, TemplateChannel, Volet } from "@/generated/prisma";
 
 export const dynamic = "force-dynamic";
@@ -55,7 +56,7 @@ export default async function SessionPage({
     }),
     prisma.emailTemplate.findMany({ where: { channel }, orderBy: { createdAt: "desc" } }),
   ]);
-  const entries = recent.reverse(); // ordre chronologique
+  const entries = withCompany(recent).reverse(); // ordre chronologique
 
   const mailAccount = type === "mail" && user ? await getGoogleAccount(user.uid, "MAIL") : null;
 

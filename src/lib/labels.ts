@@ -95,6 +95,15 @@ export const calendarEntryTypeLabels: Record<CalendarEntryType, string> = {
   OTHER: "Autre",
 };
 
+/** Nom d'une tâche : son entreprise, ou son titre quand elle n'en a pas (ex. une tâche de Management ajoutée au calendrier). */
+export const entrySubject = (e: { company: { name: string } | null; title: string | null }) => e.company?.name ?? e.title ?? "Tâche";
+
+/** Intitulé complet d'une tâche pour un agenda : « Cold call – Entreprise (Contact) », ou simplement son titre sans entreprise. */
+export const entrySummary = (e: { type: CalendarEntryType; company: { name: string } | null; title: string | null; contact?: { name: string } | null }) =>
+  e.company
+    ? `${calendarEntryTypeLabels[e.type]} – ${e.company.name}${e.contact ? ` (${e.contact.name})` : ""}`
+    : (e.title ?? calendarEntryTypeLabels[e.type]);
+
 // Seuls ces types ont un horaire précis ; les autres sont des tâches de la journée.
 export const timedEntryTypes: CalendarEntryType[] = ["DEMO", "VISIT", "OTHER"];
 export const hasTime = (type: CalendarEntryType) => timedEntryTypes.includes(type);

@@ -1,6 +1,6 @@
 import { addMinutes } from "date-fns";
 import { prisma } from "@/lib/prisma";
-import { calendarEntryTypeLabels, hasTime } from "@/lib/labels";
+import { calendarEntryTypeLabels, entrySummary, hasTime } from "@/lib/labels";
 import type { GoogleAccountPurpose } from "@/generated/prisma";
 
 const AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
@@ -165,7 +165,8 @@ type EntryForGoogle = {
   googleEventId: string | null;
   status: string;
   ownerId: string | null;
-  company: { name: string };
+  title: string | null;
+  company: { name: string } | null;
   contact: { name: string; email: string | null; phone: string | null } | null;
 };
 
@@ -180,7 +181,7 @@ function eventBody(e: EntryForGoogle) {
     "— créé depuis le CRM",
   ].filter(Boolean).join("\n");
   return {
-    summary: `${calendarEntryTypeLabels[e.type]} – ${e.company.name}${e.contact ? ` (${e.contact.name})` : ""}`,
+    summary: entrySummary(e),
     description,
     start: { dateTime: e.date.toISOString(), timeZone: timeZone() },
     end: { dateTime: addMinutes(e.date, EVENT_MINUTES).toISOString(), timeZone: timeZone() },

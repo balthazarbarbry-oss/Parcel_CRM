@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { calendarEntryTypeLabels } from "@/lib/labels";
+import { entrySummary } from "@/lib/labels";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +15,7 @@ export async function GET() {
     entries.map((e) => ({
       id: e.id,
       at: e.date.toISOString(),
-      title: `${calendarEntryTypeLabels[e.type]} – ${e.company.name}`,
+      title: entrySummary({ ...e, contact: null }),
       body: e.contact ? `Avec ${e.contact.name}` : e.notes ?? "",
       companyId: e.companyId,
     }))

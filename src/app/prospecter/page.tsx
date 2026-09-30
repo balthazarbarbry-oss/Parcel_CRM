@@ -4,6 +4,7 @@ import { syncProspectingStatuses } from "@/lib/statusSync";
 import { currentUser } from "@/lib/currentUser";
 import { getGoogleAccount, hasGmailAccess, isGoogleConfigured } from "@/lib/google";
 import { getMyVars } from "@/lib/myVars";
+import { withCompany } from "@/lib/entries";
 import { CHANNEL_ENTRY_TYPES, isChannel, isReplyTask, type Channel } from "@/lib/outcomes";
 import { Cockpit, type CockpitItem } from "@/components/Cockpit";
 import { companyRelevanceOrder } from "@/lib/labels";
@@ -42,7 +43,7 @@ export default async function ProspecterPage({
       : { OR: [{ ownerId: user?.uid ?? "" }, { ownerId: null }] };
   const due = { status: "PLANNED" as const, date: { lte: endOfDay(new Date()) }, ...ownerFilter };
 
-  const [entries, counts, templates, mailAccount, calendarAccount] = await Promise.all([
+  const [rawEntries, counts, templates, mailAccount, calendarAccount] = await Promise.all([
     prisma.calendarEntry.findMany({
       where: { ...due, type: { in: [...CHANNEL_ENTRY_TYPES[channel]] } },
       orderBy: [{ date: "asc" }, { createdAt: "asc" }],
@@ -67,6 +68,7 @@ export default async function ProspecterPage({
     user && isGoogleConfigured() ? getGoogleAccount(user.uid, "CALENDAR") : null,
   ]);
 
+  const entries = withCompany(rawEntries);
   const todayStart = startOfDay(new Date()).getTime();
   const items: CockpitItem[] = entries
     .map((e) => {

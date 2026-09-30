@@ -105,7 +105,7 @@ export function CalendarBoard({ days, mode }: { days: BoardDay[]; mode: "week" |
                       <li key={t.id} className="flex flex-col gap-0.5">
                         <span className={t.status === "DONE" ? "line-through text-slate-400" : ""}>
                           <VoletDot volet={t.volet} className="mr-1.5 align-middle" />
-                          <Link href={`/companies/${t.companyId}`} className="hover:underline">{t.company}</Link>
+                          {t.companyId ? <Link href={`/companies/${t.companyId}`} className="hover:underline">{t.company}</Link> : <span>{t.company}</span>}
                           {t.contact && <span className="text-slate-500"> — {t.contact}</span>}
                           {t.ownerName && <OwnerTag name={t.ownerName} />}
                         </span>
@@ -142,7 +142,7 @@ export function CalendarBoard({ days, mode }: { days: BoardDay[]; mode: "week" |
                     </span>
                     <span className={e.status === "DONE" ? "text-emerald-600" : "text-slate-500"}>{calendarEntryStatusLabels[e.status]}</span>
                   </div>
-                  <Link href={`/companies/${e.companyId}`} className="hover:underline">{e.company}</Link>
+                  {e.companyId ? <Link href={`/companies/${e.companyId}`} className="hover:underline">{e.company}</Link> : <span className="font-medium">{e.company}</span>}
                   {e.contact && <span className="text-slate-500">{e.contact}</span>}
                   {e.notes && <LinkedText text={e.notes} className="text-slate-500" />}
                   <div className="flex flex-wrap gap-2 pt-1">

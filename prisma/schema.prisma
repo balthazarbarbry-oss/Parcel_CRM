@@ -110,7 +110,7 @@ enum CompanyCms {
 }
 
 model Company {
-  id               String         @id @default(cuid())
+  id               String            @id @default(cuid())
   name             String
   website          String?
   sector           String?
@@ -132,14 +132,14 @@ model Company {
   instagram        String?
   facebook         String?
   notes            String?
-  tags             String[]       @default([])
+  tags             String[]          @default([])
   relevance        CompanyRelevance?
   cms              CompanyCms?
-  status           PipelineStatus @default(TO_CONTACT)
+  status           PipelineStatus    @default(TO_CONTACT)
   firstContactDate DateTime?
   assignedToId     String?
-  createdAt        DateTime       @default(now())
-  updatedAt        DateTime       @updatedAt
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
 
   assignedTo      User?           @relation("AssignedCompanies", fields: [assignedToId], references: [id], onDelete: SetNull)
   contacts        Contact[]
@@ -156,72 +156,82 @@ model Company {
 }
 
 model Contact {
-  id        String   @id @default(cuid())
-  name      String
-  email     String?
-  email2    String?
-  phone     String?
-  phone2    String?
-  linkedin  String?
-  role      String?
-  isPrimary Boolean  @default(false)
-  isDecisionMaker Boolean @default(false)
+  id              String   @id @default(cuid())
+  name            String
+  email           String?
+  email2          String?
+  phone           String?
+  phone2          String?
+  linkedin        String?
+  role            String?
+  isPrimary       Boolean  @default(false)
+  isDecisionMaker Boolean  @default(false)
   stoppedChannels String[] @default([])
-  companyId String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  companyId       String
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
   company         Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
   interactions    Interaction[]
   calendarEntries CalendarEntry[]
+
   @@index([companyId, isPrimary])
   @@index([email])
 }
 
 model Interaction {
-  id        String          @id @default(cuid())
-  type      InteractionType
-  subject   String?
-  content   String
+  id         String          @id @default(cuid())
+  type       InteractionType
+  subject    String?
+  content    String
   authorName String?
-  date      DateTime        @default(now())
-  companyId String
-  contactId String?
+  date       DateTime        @default(now())
+  companyId  String
+  contactId  String?
   /// Identifiant du message Gmail à l'origine de l'entrée (évite de traiter deux fois le même mail).
-  externalId String?        @unique
-  createdAt DateTime        @default(now())
+  externalId String?         @unique
+  createdAt  DateTime        @default(now())
 
   company Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   contact Contact? @relation(fields: [contactId], references: [id], onDelete: SetNull)
+
   @@index([companyId])
 }
 
 model CalendarEntry {
-  id        String              @id @default(cuid())
-  date      DateTime
-  type      CalendarEntryType   @default(CALL)
-  status    CalendarEntryStatus @default(PLANNED)
-  notes     String?
-  googleEventId String?
-  completedAt DateTime?
-  followUpNumber Int            @default(0)
-  volet     Volet               @default(SALES)
-  parentId  String?
-  companyId String
-  contactId String?
-  ownerId   String?
-  createdAt DateTime            @default(now())
-  updatedAt DateTime            @updatedAt
+  id             String              @id @default(cuid())
+  date           DateTime
+  type           CalendarEntryType   @default(CALL)
+  status         CalendarEntryStatus @default(PLANNED)
+  notes          String?
+  googleEventId  String?
+  completedAt    DateTime?
+  followUpNumber Int                 @default(0)
+  volet          Volet               @default(SALES)
+  parentId       String?
+  /// Vide pour une tâche qui ne concerne aucune entreprise (ex. tâche de Management ajoutée au calendrier).
+  companyId      String?
+  /// Titre d'une tâche sans entreprise.
+  title          String?
+  /// Tâche de Management à l'origine de cette entrée du calendrier.
+  assignedTaskId String?
+  contactId      String?
+  ownerId        String?
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
 
-  company   Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  contact   Contact?       @relation(fields: [contactId], references: [id], onDelete: SetNull)
-  owner     User?          @relation(fields: [ownerId], references: [id], onDelete: SetNull)
-  parent    CalendarEntry? @relation("FollowUpChain", fields: [parentId], references: [id], onDelete: SetNull)
-  followUps CalendarEntry[] @relation("FollowUpChain")
+  company      Company?        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  assignedTask AssignedTask?   @relation(fields: [assignedTaskId], references: [id], onDelete: Cascade)
+  contact      Contact?        @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  owner        User?           @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  parent       CalendarEntry?  @relation("FollowUpChain", fields: [parentId], references: [id], onDelete: SetNull)
+  followUps    CalendarEntry[] @relation("FollowUpChain")
+
   @@index([companyId])
   @@index([date, status])
   @@index([ownerId])
   @@index([parentId])
+  @@index([assignedTaskId])
 }
 
 enum TemplateChannel {
@@ -231,13 +241,13 @@ enum TemplateChannel {
 }
 
 model EmailTemplate {
-  id        String   @id @default(cuid())
+  id        String          @id @default(cuid())
   name      String
   channel   TemplateChannel @default(EMAIL)
-  volet     Volet    @default(SALES)
+  volet     Volet           @default(SALES)
   subject   String
   body      String
-  createdAt DateTime @default(now())
+  createdAt DateTime        @default(now())
 }
 
 model StatusChange {
@@ -247,6 +257,7 @@ model StatusChange {
   createdAt DateTime       @default(now())
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
   @@index([companyId])
   @@index([status, createdAt])
 }
@@ -354,19 +365,19 @@ enum GoogleAccountPurpose {
 }
 
 model GoogleAccount {
-  id           String               @id @default(cuid())
-  userId       String
-  purpose      GoogleAccountPurpose @default(CALENDAR)
-  email        String?
-  refreshToken String
-  accessToken  String?
-  expiresAt    DateTime?
+  id                String               @id @default(cuid())
+  userId            String
+  purpose           GoogleAccountPurpose @default(CALENDAR)
+  email             String?
+  refreshToken      String
+  accessToken       String?
+  expiresAt         DateTime?
   /// Droits accordés par Google (sert à savoir si les brouillons et la lecture des réponses Gmail sont activés).
-  scope        String?
+  scope             String?
   /// Dernier passage réussi de la synchronisation de la boîte Gmail, et début du passage en cours (verrou).
   mailSyncedAt      DateTime?
   mailSyncStartedAt DateTime?
-  connectedAt  DateTime             @default(now())
+  connectedAt       DateTime             @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -406,7 +417,8 @@ model AssignedTask {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  owner           User            @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  calendarEntries CalendarEntry[]
 
   @@index([ownerId, done])
 }

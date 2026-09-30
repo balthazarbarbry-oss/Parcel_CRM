@@ -1,5 +1,5 @@
 import { addDays, addMinutes, format } from "date-fns";
-import { calendarEntryTypeLabels } from "@/lib/labels";
+import { entrySummary } from "@/lib/labels";
 import type { CalendarEntryType } from "@/generated/prisma";
 
 function stamp(d: Date) {
@@ -29,7 +29,8 @@ export function googleCalendarUrl(entry: {
   date: Date;
   type: CalendarEntryType;
   notes: string | null;
-  company: { name: string };
+  company: { name: string } | null;
+  title?: string | null;
   contact: { name: string; email: string | null; phone: string | null } | null;
 }) {
   const details = [
@@ -41,9 +42,7 @@ export function googleCalendarUrl(entry: {
     .join("\n");
 
   return buildGoogleCalendarUrl({
-    title: `${calendarEntryTypeLabels[entry.type]} – ${entry.company.name}${
-      entry.contact ? ` (${entry.contact.name})` : ""
-    }`,
+    title: entrySummary({ ...entry, title: entry.title ?? null }),
     start: entry.date,
     end: addMinutes(entry.date, 30),
     details,
