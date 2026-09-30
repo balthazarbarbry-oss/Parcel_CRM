@@ -53,13 +53,21 @@ export async function NavBar() {
   }
 
   const isAdmin = session.role !== "RESTRICTED";
-  const [mailAccount, replyCount] = await Promise.all([
-    getGoogleAccount(session.uid, "MAIL"),
-    // Réponses de prospects détectées dans Gmail et pas encore traitées.
-    prisma.calendarEntry.count({
-      where: { status: "PLANNED", type: "EMAIL", notes: { startsWith: REPLY_NOTE_PREFIX }, OR: [{ ownerId: session.uid }, { ownerId: null }] },
-    }),
-  ]);
+  // Décor de la barre (pastille des réponses, synchronisation Gmail) : ne doit jamais empêcher la page de s'afficher, même si la base
+  // n'est pas à jour (le diagnostic est affiché par la page d'erreur).
+  let mailAccount: Awaited<ReturnType<typeof getGoogleAccount>> = null;
+  let replyCount = 0;
+  try {
+    [mailAccount, replyCount] = await Promise.all([
+      getGoogleAccount(session.uid, "MAIL"),
+      // Réponses de prospects détectées dans Gmail et pas encore traitées.
+      prisma.calendarEntry.count({
+        where: { status: "PLANNED", type: "EMAIL", notes: { startsWith: REPLY_NOTE_PREFIX }, OR: [{ ownerId: session.uid }, { ownerId: null }] },
+      }),
+    ]);
+  } catch (e) {
+    console.error("Barre de navigation : données facultatives indisponibles", e);
+  }
 
   return (
     <header className="bg-[#0a1029] text-white sticky top-0 z-10 shadow-sm">

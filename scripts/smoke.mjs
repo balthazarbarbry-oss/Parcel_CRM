@@ -321,6 +321,10 @@ async function main() {
   const anon = await fetch(`${BASE}/api/search?q=rando`, { redirect: "manual" });
   check(anon.status === 401 || anon.status === 307 || anon.status === 302, "recherche : réservée aux utilisateurs connectés", `recherche anonyme : ${anon.status}`);
 
+  console.log("Base à jour (migrations SQL)");
+  const health = await (await fetch(`${BASE}/api/health`, { headers: { cookie: admin } })).json();
+  check(health.ok === true && health.missing.length === 0, "toutes les colonnes attendues existent (API /api/health)", `colonnes manquantes : ${JSON.stringify(health.missing)}`);
+
   console.log("Profil restreint");
   await page("/", restricted, ["Tableau de bord", "À faire maintenant"]);
   await page("/prospecter", restricted, ["Prospecter"]);

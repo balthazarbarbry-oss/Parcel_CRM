@@ -1,0 +1,39 @@
+import { prisma } from "@/lib/prisma";
+
+/**
+ * Colonnes ajoutées par les dernières migrations. Les migrations SQL se lancent à la main dans Supabase : si l'une a été
+ * oubliée, presque toutes les pages plantent avec un identifiant d'erreur peu parlant. Cette liste permet d'afficher
+ * exactement ce qu'il manque et le SQL à lancer.
+ */
+const REQUIRED: { table: string; column: string; sql: string; after?: string }[] = [
+  { table: "Contact", column: "email2", sql: "TEXT" },
+  { table: "Contact", column: "phone2", sql: "TEXT" },
+  { table: "Contact", column: "linkedin", sql: "TEXT" },
+  { table: "Contact", column: "isDecisionMaker", sql: "BOOLEAN NOT NULL DEFAULT false" },
+  { table: "Contact", column: "stoppedChannels", sql: "TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[]" },
+  { table: "GoogleAccount", column: "scope", sql: "TEXT" },
+  { table: "GoogleAccount", column: "mailSyncedAt", sql: "TIMESTAMP(3)" },
+  { table: "GoogleAccount", column: "mailSyncStartedAt", sql: "TIMESTAMP(3)" },
+  {
+    table: "Interaction",
+    column: "externalId",
+    sql: "TEXT",
+    after: 'CREATE UNIQUE INDEX IF NOT EXISTS "Interaction_externalId_key" ON "Interaction"("externalId");',
+  },
+];
+
+export type SchemaReport = { ok: boolean; missing: string[]; sql: string };
+
+export async function checkSchema(): Promise<SchemaReport> {
+  const tables = [...new Set(REQUIRED.map((r) => r.table))];
+  const rows = await prisma.$queryRawUnsafe<{ table_name: string; column_name: string }[]>(
+    `SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = ANY($1::text[])`,
+    tables
+  );
+  const present = new Set(rows.map((r) => `${r.table_name}.${r.column_name}`));
+  const missing = REQUIRED.filter((r) => !present.has(`${r.table}.${r.column}`));
+  const sql = missing
+    .flatMap((m) => [`ALTER TABLE "${m.table}" ADD COLUMN IF NOT EXISTS "${m.column}" ${m.sql};`, ...(m.after ? [m.after] : [])])
+    .join("\n");
+  return { ok: missing.length === 0, missing: missing.map((m) => `${m.table}.${m.column}`), sql };
+}
