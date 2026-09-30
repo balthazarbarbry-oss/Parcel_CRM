@@ -446,12 +446,51 @@ async function main() {
   if (fakeWeb) fakeWeb.close();
 
   console.log("Fiche entreprise : boutons, blocs retirés, informations verrouillées");
-  const ficheCompany = await prisma.company.findFirstOrThrow({ orderBy: { createdAt: "asc" } });
+  // Les boutons dépendent de l'étape : on prend une entreprise au tout début de la prospection, sans aucun historique.
+  const ficheCompany = await prisma.company.findFirstOrThrow({
+    where: { status: { in: ["TO_CONTACT", "TO_CALL"] }, interactions: { none: {} }, calendarEntries: { none: { status: "DONE" } } },
+    orderBy: { createdAt: "asc" },
+  });
   const fiche = await get(`/companies/${ficheCompany.id}`, admin);
   const flat = fiche.html.replace(/<!-- -->/g, "");
   check(/>Appel</.test(flat) && /aria-label="Envoyer un mail"[^>]*>[\s\S]{0,400}>Mail</.test(flat) && />Message</.test(flat), "fiche : boutons « Appel », « Mail », « Message » (avec icônes)", "fiche : libellés des boutons incorrects");
   check(!flat.includes("Action réalisée") && !flat.includes("Envoyer un email"), "fiche : blocs « Action réalisée » et « Envoyer un email » supprimés", "fiche : anciens blocs encore présents");
   check(flat.includes("Modifier les informations") && flat.includes("Informations verrouillées") && !flat.includes('name="legalName"') && !flat.includes('name="siren"'), "fiche : informations verrouillées (aucun champ modifiable) avec le bouton « Modifier les informations »", "fiche : informations modifiables sans verrou");
+
+  console.log("Boutons Appel / Mail / Message adaptés à l'étape de la pipeline");
+  await prisma.company.deleteMany({ where: { name: { startsWith: "SmokeStage" } } });
+  const stageButtons = async (id) => {
+    const html = (await get(`/companies/${id}`, admin)).html.replace(/<!-- -->/g, "");
+    return [...html.matchAll(/rounded-full px-4 py-2[^"]*"[^>]*>(?:<svg[\s\S]*?<\/svg>)([^<]*)/g)].map((m) => m[1].trim());
+  };
+  const stageExpect = {
+    TO_CONTACT: ["Appel", "Mail", "Message"],
+    TO_CALL: ["Appel", "Mail", "Message"],
+    DEMO_SCHEDULED: ["Appel de confirmation", "Mail de confirmation", "Message de rappel"],
+    PROPOSAL_TO_SEND: ["Appel avant proposition", "Envoyer la proposition", "Message de suivi"],
+    NEGOTIATION_CALL: ["Call de négo", "Relance proposition", "Relance LinkedIn"],
+    WON: ["Appel de suivi", "Mail de bienvenue", "Message de remerciement"],
+    DEPLOYMENT: ["Point de déploiement", "Suivi de déploiement", "Message de suivi"],
+    LOST: ["Appel de réactivation", "Mail de réactivation", "Message de réactivation"],
+  };
+  for (const [status, labels] of Object.entries(stageExpect)) {
+    const c = await prisma.company.create({
+      data: { name: `SmokeStage ${status}`, status, contacts: { create: [{ name: "Test Étape", email: "etape@smokestage.test", phone: "01 88 88 88 88", isPrimary: true }] } },
+    });
+    const found = await stageButtons(c.id);
+    check(JSON.stringify(found) === JSON.stringify(labels), `étape ${status} : « ${labels.join(" », « ")} »`, `étape ${status} : boutons ${JSON.stringify(found)} au lieu de ${JSON.stringify(labels)}`);
+  }
+  const relanceCo = await prisma.company.create({
+    data: {
+      name: "SmokeStage relance",
+      status: "ON_HOLD",
+      contacts: { create: [{ name: "Test Relance", email: "relance@smokestage.test", phone: "01 77 77 77 77", isPrimary: true }] },
+      calendarEntries: { create: [{ type: "EMAIL", status: "DONE", date: new Date(Date.now() - 3 * 86400000), completedAt: new Date(Date.now() - 3 * 86400000) }] },
+    },
+  });
+  const relanceFound = await stageButtons(relanceCo.id);
+  check(JSON.stringify(relanceFound) === JSON.stringify(["Appel", "Relance mail", "Message"]), "prospection : « Relance mail » dès qu'un premier mail est parti (les autres canaux restent en premier contact)", `relance : ${JSON.stringify(relanceFound)}`);
+  await prisma.company.deleteMany({ where: { name: { startsWith: "SmokeStage" } } });
 
   console.log("Filtres Entreprises : nouveau panneau");
   const panel = await page("/companies?status=TO_CALL&relevance=EXTREMELY", admin, ["Filtres", "Tout effacer", "Filtres actifs", "Statut : À appeler", "Pertinence : Extrêmement", "Pertinence Parcel", "Premier numéro de téléphone", "Adresse email", "Assigné à"]);

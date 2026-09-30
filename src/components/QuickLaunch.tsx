@@ -6,12 +6,18 @@ import { gmailComposeUrl } from "@/lib/gmailCompose";
 import { GoogleMeetButton } from "@/components/SessionRunner";
 import { CompanyFacts, ContactCard, OtherContacts, type CompanyFactsData, type ProspectContact } from "@/components/ProspectInfo";
 import { OutcomePicker } from "@/components/OutcomePicker";
+import { FAMILY_PATTERN, STAGE_GOALS, isStageStatus, playFor } from "@/lib/stagePlaybook";
+import type { PipelineStatus } from "@/generated/prisma";
 
 type TemplateData = { id: string; name: string; subject: string; body: string };
 type Channel = "CALL" | "EMAIL" | "LINKEDIN";
 
-function pickDefault(templates: TemplateData[]) {
-  return templates.find((t) => /premier|contact/i.test(t.name))?.id ?? templates[0]?.id ?? "";
+/** Modèle proposé par défaut : celui de la famille de l'action (relance, confirmation de démo…), sinon le premier contact. */
+function pickDefault(templates: TemplateData[], family: keyof typeof FAMILY_PATTERN) {
+  const own = templates.find((t) => FAMILY_PATTERN[family].test(t.name));
+  if (own) return own.id;
+  if (family === "FIRST") return templates[0]?.id ?? "";
+  return templates.find((t) => FAMILY_PATTERN.FIRST.test(t.name) && !t.id.startsWith("builtin:"))?.id ?? templates.find((t) => !t.id.startsWith("builtin:"))?.id ?? "";
 }
 
 function PhoneIcon() {
@@ -46,10 +52,10 @@ const buttonBase = "inline-flex items-center gap-2 rounded-full px-4 py-2 text-s
 
 export type QuickContact = ProspectContact & { email: string | null; phone: string | null };
 
-const PANEL: Record<Channel, { title: string; head: string }> = {
-  CALL: { title: "Appel", head: "border-violet-200 bg-violet-50 text-violet-800" },
-  EMAIL: { title: "Mail", head: "border-red-200 bg-red-50 text-red-800" },
-  LINKEDIN: { title: "Message LinkedIn", head: "border-blue-200 bg-blue-50 text-blue-950" },
+const PANEL_HEAD: Record<Channel, string> = {
+  CALL: "border-violet-200 bg-violet-50 text-violet-800",
+  EMAIL: "border-red-200 bg-red-50 text-red-800",
+  LINKEDIN: "border-blue-200 bg-blue-50 text-blue-950",
 };
 
 export function QuickLaunch({
@@ -66,6 +72,8 @@ export function QuickLaunch({
   extraVars,
   mailDrafts = false,
   myVars,
+  status,
+  contacted = { CALL: false, EMAIL: false, LINKEDIN: false },
 }: {
   companyId: string;
   company: CompanyFactsData & { name: string };
@@ -82,26 +90,38 @@ export function QuickLaunch({
   /** Gmail connecté avec les droits nécessaires : « Créer le brouillon » enregistre un vrai brouillon pré-rempli dans Gmail. */
   mailDrafts?: boolean;
   myVars?: Record<string, string>;
+  /** Étape de la pipeline : les boutons, les modèles et les résultats proposés s'y adaptent. */
+  status: PipelineStatus;
+  /** Un premier essai a déjà été fait sur ce canal : les boutons passent en « Relance ». */
+  contacted?: Record<Channel, boolean>;
 }) {
   const [open, setOpen] = useState<Channel | null>(null);
   const [draftState, setDraftState] = useState<{ pending: boolean; text: string | null; ok: boolean }>({ pending: false, text: null, ok: true });
+  // Modèle choisi à la main, par canal et par type d'action (l'action change avec l'étape : le choix ne doit pas la suivre).
+  const [picked, setPicked] = useState<Record<string, string>>({});
+
+  const plays = {
+    CALL: playFor(status, "CALL", contacted.CALL),
+    EMAIL: playFor(status, "EMAIL", contacted.EMAIL),
+    LINKEDIN: playFor(status, "LINKEDIN", contacted.LINKEDIN),
+  };
 
   // Fenêtre ouverte tout de suite (clic de l'utilisateur) pour ne pas être bloquée pendant la création du brouillon.
-  async function createDraft(contactId: string | null | undefined, templateId: string | undefined) {
+  async function createDraft(contactId: string | null | undefined, templateId: string | undefined, thread: boolean) {
     const popup = window.open("about:blank", "_blank");
     setDraftState({ pending: true, text: null, ok: true });
     try {
       const res = await fetch("/api/mail/draft", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ companyId, contactId: contactId ?? null, templateId }),
+        body: JSON.stringify({ companyId, contactId: contactId ?? null, templateId, thread }),
       });
       const r = (await res.json()) as { ok: boolean; error?: string; url?: string; mode?: string; missing?: string[]; threaded?: boolean; warning?: string };
       if (!r.ok || !r.url) throw new Error(r.error ?? "Brouillon impossible");
       if (popup) popup.location.href = r.url;
       else window.open(r.url, "_blank");
       const parts = [
-        r.mode === "draft" ? (r.threaded ? "Brouillon créé dans le fil du premier mail" : "Brouillon Gmail créé, tout est pré-rempli") : "Mail ouvert dans Gmail",
+        r.mode === "draft" ? (r.threaded ? "Brouillon créé dans le fil du mail précédent" : "Brouillon Gmail créé, tout est pré-rempli") : "Mail ouvert dans Gmail",
         r.missing?.length ? `à compléter : ${r.missing.join(", ")}` : null,
         r.warning ?? null,
       ].filter(Boolean);
@@ -111,23 +131,21 @@ export function QuickLaunch({
       setDraftState({ pending: false, text: e instanceof Error ? e.message : "Brouillon impossible", ok: false });
     }
   }
-  const [templateIds, setTemplateIds] = useState<Record<Channel, string>>({
-    CALL: pickDefault(templates.CALL),
-    EMAIL: pickDefault(templates.EMAIL),
-    LINKEDIN: pickDefault(templates.LINKEDIN),
-  });
 
-  const buttons: { key: Channel; label: string; pillLabel: string; className: string; icon: React.ReactNode }[] = [
-    { key: "CALL", label: "Lancer un cold call", pillLabel: "Appel", className: "bg-violet-500 hover:bg-violet-600", icon: <PhoneIcon /> },
-    { key: "EMAIL", label: "Envoyer un mail", pillLabel: "Mail", className: "bg-red-500 hover:bg-red-600", icon: <MailIcon /> },
-    { key: "LINKEDIN", label: "Envoyer un message LinkedIn", pillLabel: "Message", className: "bg-blue-950 hover:bg-blue-900", icon: <LinkedinIcon /> },
+  const buttons: { key: Channel; className: string; icon: React.ReactNode }[] = [
+    { key: "CALL", className: "bg-violet-500 hover:bg-violet-600", icon: <PhoneIcon /> },
+    { key: "EMAIL", className: "bg-red-500 hover:bg-red-600", icon: <MailIcon /> },
+    { key: "LINKEDIN", className: "bg-blue-950 hover:bg-blue-900", icon: <LinkedinIcon /> },
   ];
 
+  const play = open ? plays[open] : null;
   // Chaque canal cible le meilleur contact de l'entreprise (décideur, donnée disponible), pas forcément le contact principal.
   const contact = (open && contactsByChannel?.[open]) || defaultContact;
   const others = contacts.filter((c) => c.id !== contact?.id);
-  const list = open ? templates[open] : [];
-  const templateId = open ? templateIds[open] : "";
+  // Ses modèles, plus les modèles par défaut de l'action en cours (jamais ceux des autres étapes).
+  const list = open && play ? templates[open].filter((t) => !t.id.startsWith("builtin:") || t.id.startsWith(`builtin:${play.family}:`)) : [];
+  const pickKey = open && play ? `${open}:${play.family}` : "";
+  const templateId = open && play ? (picked[pickKey] && list.some((t) => t.id === picked[pickKey]) ? picked[pickKey] : pickDefault(list, play.family)) : "";
   const template = list.find((t) => t.id === templateId);
   const vars = templateVarsFrom({
     contactName: contact?.name,
@@ -151,7 +169,7 @@ export function QuickLaunch({
       <span className="text-slate-500">Modèle</span>
       <select
         value={templateId}
-        onChange={(e) => setTemplateIds((ids) => ({ ...ids, [open]: e.target.value }))}
+        onChange={(e) => setPicked((p) => ({ ...p, [pickKey]: e.target.value }))}
         className="max-w-[12rem] rounded-md border border-black/15 bg-white px-2 py-1 text-xs"
       >
         {list.map((t) => (
@@ -163,27 +181,27 @@ export function QuickLaunch({
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         {buttons.map((b) => (
           <button
             key={b.key}
             type="button"
-            title={b.label}
-            aria-label={b.label}
+            title={plays[b.key].label}
+            aria-label={plays[b.key].label}
             onClick={() => setOpen((o) => (o === b.key ? null : b.key))}
             className={`${buttonBase} ${b.className} ${open === b.key ? "ring-2 ring-offset-2 ring-slate-400" : ""}`}
           >
             {b.icon}
-            {b.pillLabel}
+            {plays[b.key].pill}
           </button>
         ))}
       </div>
 
-      {open && (
+      {open && play && (
         <div className="overflow-hidden rounded-2xl border border-black/10 bg-white shadow-sm">
-          <div className={`flex items-center justify-between gap-3 border-b px-5 py-3 ${PANEL[open].head}`}>
+          <div className={`flex items-center justify-between gap-3 border-b px-5 py-3 ${PANEL_HEAD[open]}`}>
             <p className="flex min-w-0 items-baseline gap-2">
-              <span className="text-base font-bold">{PANEL[open].title}</span>
+              <span className="text-base font-bold">{play.title}</span>
               <span className="truncate text-sm opacity-70">{company.name}</span>
             </p>
             <button
@@ -196,6 +214,9 @@ export function QuickLaunch({
               ✕
             </button>
           </div>
+          {isStageStatus(status) && (
+            <p className="border-b border-black/5 bg-slate-50 px-5 py-2 text-sm text-slate-700">{STAGE_GOALS[status]}</p>
+          )}
 
           <div className="grid gap-5 p-5 text-sm lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
             <div className="flex flex-col gap-4">
@@ -232,11 +253,11 @@ export function QuickLaunch({
                     mailDrafts ? (
                       <button
                         type="button"
-                        disabled={draftState.pending}
-                        onClick={() => createDraft(contact.id, template?.id)}
+                        disabled={draftState.pending || !template}
+                        onClick={() => createDraft(contact.id, template?.id, play.threaded)}
                         className="flex flex-col items-start rounded-lg bg-red-600 px-4 py-3 text-left text-white transition-colors hover:bg-red-700 disabled:opacity-70"
                       >
-                        <span className="text-base font-bold">{draftState.pending ? "Création du brouillon…" : "Envoyer mail"}</span>
+                        <span className="text-base font-bold">{draftState.pending ? "Création du brouillon…" : play.send}</span>
                         <span className="text-xs font-normal text-red-100">Crée le brouillon Gmail pré-rempli : tu n&apos;as plus qu&apos;à cliquer sur « Envoyer » dans Gmail</span>
                       </button>
                     ) : (
@@ -246,7 +267,7 @@ export function QuickLaunch({
                         rel="noopener noreferrer"
                         className="flex flex-col items-start rounded-lg bg-red-600 px-4 py-3 text-white transition-colors hover:bg-red-700"
                       >
-                        <span className="text-base font-bold">Envoyer mail</span>
+                        <span className="text-base font-bold">{play.send}</span>
                         <span className="text-xs font-normal text-red-100">Ouvre Gmail avec le mail pré-rempli</span>
                       </a>
                     )
@@ -272,7 +293,7 @@ export function QuickLaunch({
                 >
                   <div className="flex items-center justify-between gap-3 px-4 pt-3">
                     <h3 className={`text-[11px] font-bold uppercase tracking-wide ${open === "CALL" ? "text-violet-700" : "text-slate-500"}`}>
-                      {open === "CALL" ? "Pitch" : "Script"}
+                      {open === "CALL" && play.kind !== "stage" ? "Pitch" : "Script"}
                     </h3>
                     {templateSelect}
                   </div>
@@ -284,7 +305,7 @@ export function QuickLaunch({
                 </section>
               )}
 
-              <OutcomePicker key={open} companyId={companyId} channel={open} email={contact?.email ?? null} googleReady={googleReady} />
+              <OutcomePicker key={open} companyId={companyId} channel={open} email={contact?.email ?? null} googleReady={googleReady} status={status} />
             </div>
           </div>
         </div>

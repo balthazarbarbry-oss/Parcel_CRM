@@ -7,6 +7,7 @@ import { pickForChannel } from "@/lib/contactPlan";
 import { fillTemplate, templateVarsFrom, unresolvedTokens } from "@/lib/templateVars";
 import { getMyVars } from "@/lib/myVars";
 import { companyCmsLabels } from "@/lib/labels";
+import { builtinTemplate } from "@/lib/stageTemplates";
 
 export type DraftResult =
   | {
@@ -36,6 +37,8 @@ export async function createMailDraft(input: {
   templateId?: string | null;
   /** Réponse à un mail du prospect : brouillon dans son fil de discussion, sans modèle de relance. */
   reply?: boolean;
+  /** Placer le brouillon dans le fil du mail précédent (par défaut : oui dès qu'un mail a déjà été envoyé à ce contact). */
+  thread?: boolean;
 }): Promise<DraftResult> {
   const user = await currentUser();
   if (!user) return { ok: false, error: "Non connecté" };
@@ -55,7 +58,11 @@ export async function createMailDraft(input: {
   const templates = await prisma.emailTemplate.findMany({ where: { channel: "EMAIL" }, orderBy: { createdAt: "desc" } });
   const pattern = contactedBefore ? /relance/i : /premier|contact/i;
   const found =
-    templates.find((t) => t.id === input.templateId) ?? templates.find((t) => pattern.test(t.name)) ?? templates.find((t) => /premier|contact/i.test(t.name)) ?? templates[0];
+    templates.find((t) => t.id === input.templateId) ??
+    builtinTemplate(input.templateId) ??
+    templates.find((t) => pattern.test(t.name)) ??
+    templates.find((t) => /premier|contact/i.test(t.name)) ??
+    templates[0];
   // Réponse à un prospect : simple formule d'appel et signature, à toi d'écrire le reste.
   const template = input.reply
     ? { subject: found?.subject ?? `${company.name} × Parcel`, body: "Bonjour [Prénom],\n\n\n\n[Signature]" }
@@ -99,7 +106,8 @@ export async function createMailDraft(input: {
     let thread: Awaited<ReturnType<typeof findLastSentTo>> = null;
     const orNull = (e: unknown) => (e instanceof GmailAuthError ? Promise.reject(e) : null);
     if (input.reply) thread = await findLastSentTo(user.uid, to, "INBOX").catch(orNull);
-    if (!thread && (contactedBefore || input.reply)) thread = await findLastSentTo(user.uid, to).catch(orNull);
+    const wantThread = input.thread ?? contactedBefore;
+    if (!thread && (wantThread || input.reply)) thread = await findLastSentTo(user.uid, to).catch(orNull);
     if (thread) subject = `Re: ${(thread.subject || subject).replace(/^(re|réf?)\s*:\s*/i, "")}`;
     const draft = await createDraft(user.uid, {
       to,

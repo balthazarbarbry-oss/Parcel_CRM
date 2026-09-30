@@ -207,7 +207,7 @@ export function Cockpit({
   }, [items, doneIds, skipped]);
   const current = queue[0] ?? null;
   const replyTask = !!current && isReplyTask(current.notes);
-  const outcomes = outcomesForTask(channel, current?.notes);
+  const outcomes = outcomesForTask(channel, current?.notes, current?.company.status);
   const replyText = replyTask ? current?.history.find((h) => h.content.startsWith("Réponse reçue de"))?.content ?? null : null;
 
   const vars = templateVarsFrom({
@@ -379,9 +379,15 @@ export function Cockpit({
   function confirmExpress(kind: ExpressKind | undefined = expressPending?.kind) {
     if (!kind || !current) return;
     setExpressPending(null);
-    if (kind === "EMAIL" && channel === "EMAIL") return submit(outcomes.find((o) => o.key === (replyTask ? "REPLIED" : "SENT"))!);
+    // « Envoyé » a une clé propre à chaque étape de la pipeline (« ST_… » après la prospection).
+    const pickOutcome = (...keys: string[]) => outcomes.find((o) => keys.includes(o.key));
+    if (kind === "EMAIL" && channel === "EMAIL") {
+      const def = replyTask ? pickOutcome("REPLIED") : pickOutcome("SENT", "ST_SENT", "ST_PROPOSAL_SENT");
+      return def ? submit(def) : runExpress(kind);
+    }
     if (channel === "LINKEDIN" && (kind === "LINKEDIN" || kind === "LINKEDIN_INVITE")) {
-      return submit(outcomes.find((o) => o.key === (kind === "LINKEDIN" ? "SENT" : "INVITE_SENT"))!);
+      const def = kind === "LINKEDIN" ? pickOutcome("SENT", "ST_SENT") : pickOutcome("INVITE_SENT");
+      return def ? submit(def) : runExpress(kind);
     }
     runExpress(kind);
   }

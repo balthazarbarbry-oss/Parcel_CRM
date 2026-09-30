@@ -32,6 +32,8 @@ import { CompanyInfoSection } from "@/components/CompanyInfoSection";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { QuickLaunch } from "@/components/QuickLaunch";
 import { phonesOf, pickForChannel, sortContacts } from "@/lib/contactPlan";
+import { CHANNEL_ENTRY_TYPES, type Channel } from "@/lib/outcomes";
+import { withBuiltinTemplates } from "@/lib/stageTemplates";
 import { LinkedText } from "@/components/LinkedText";
 import { LastCompaniesLink } from "@/components/CompaniesListMemory";
 import { googleCalendarUrl } from "@/lib/gcal";
@@ -129,6 +131,10 @@ export default async function CompanyDetailPage({
     EMAIL: asQuick(pickForChannel(company.contacts, "EMAIL")),
     LINKEDIN: asQuick(pickForChannel(company.contacts, "LINKEDIN")),
   };
+  // Un premier essai a déjà été fait sur ce canal : les boutons deviennent des relances.
+  const contactedOn = (channel: Channel) =>
+    company.calendarEntries.some((e) => e.status === "DONE" && (CHANNEL_ENTRY_TYPES[channel] as readonly string[]).includes(e.type)) ||
+    company.interactions.some((i) => (channel === "LINKEDIN" ? i.subject === "LinkedIn" : i.type === channel));
   const today = format(new Date(), "yyyy-MM-dd");
   const sirenUrl = company.siren ? `https://annuaire-entreprises.data.gouv.fr/entreprise/${company.siren.replace(/\s/g, "")}` : null;
   const mapsUrl = company.address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(company.address)}` : null;
@@ -208,10 +214,12 @@ export default async function CompanyDetailPage({
             contact={knownContact}
             contacts={quickContacts}
             templates={{
-              EMAIL: templates.map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body })),
-              LINKEDIN: linkedinTemplates.map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body })),
-              CALL: callTemplates.map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body })),
+              EMAIL: withBuiltinTemplates("EMAIL", templates.map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body }))),
+              LINKEDIN: withBuiltinTemplates("LINKEDIN", linkedinTemplates.map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body }))),
+              CALL: withBuiltinTemplates("CALL", callTemplates.map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body }))),
             }}
+            status={company.status}
+            contacted={{ CALL: contactedOn("CALL"), EMAIL: contactedOn("EMAIL"), LINKEDIN: contactedOn("LINKEDIN") }}
             gmailAccountEmail={mailAccount?.email ?? null}
             googleReady={Boolean(calendarAccount)}
             meName={user?.displayName ?? null}

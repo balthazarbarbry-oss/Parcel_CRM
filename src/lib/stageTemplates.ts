@@ -1,0 +1,120 @@
+import { FAMILY_PATTERN, type TemplateFamily } from "@/lib/stagePlaybook";
+import type { Channel } from "@/lib/outcomes";
+
+/**
+ * Modèles par défaut des étapes après la prospection (relance, confirmation de démo, proposition, bienvenue…).
+ * Ils ne sont proposés que si aucun de tes modèles (Gestion) ne porte déjà un nom de cette famille : dès que tu crées un
+ * modèle « Relance proposition », « Bienvenue »… c'est le tien qui est choisi par défaut.
+ */
+export type BuiltinTemplate = { id: string; name: string; subject: string; body: string };
+
+type Family = Exclude<TemplateFamily, "FIRST">;
+
+const NAME: Record<Family, string> = {
+  FOLLOW_UP: "Relance",
+  DEMO_CONFIRM: "Confirmation de démo",
+  PROPOSAL: "Proposition commerciale",
+  PROPOSAL_FOLLOW_UP: "Relance de la proposition",
+  WELCOME: "Bienvenue",
+  DEPLOYMENT: "Suivi de déploiement",
+  REACTIVATION: "Réactivation",
+};
+
+const BUILTIN: Record<Family, Record<Channel, { subject: string; body: string }>> = {
+  FOLLOW_UP: {
+    EMAIL: {
+      subject: "Relance : [Entreprise] × Parcel",
+      body: "Bonjour [Prénom],\n\nJe me permets de revenir vers vous suite à mon précédent message : avez-vous eu l'occasion d'y jeter un œil ?\n\nJe reste disponible pour en discuter quand cela vous arrange.\n\nBien cordialement,\n[Signature]",
+    },
+    LINKEDIN: { subject: "", body: "Bonjour [Prénom], je me permets de revenir vers vous suite à mon précédent message. Avez-vous eu un moment pour y réfléchir ? Belle journée !" },
+    CALL: {
+      subject: "",
+      body: "Bonjour [Prénom], [Signature] de Parcel. Je vous appelle pour faire suite à mon message : avez-vous eu l'occasion de le regarder ?\n\n• Si oui : connaître son avis et proposer une démo.\n• Si non : proposer un créneau court pour lui présenter l'essentiel.",
+    },
+  },
+  DEMO_CONFIRM: {
+    EMAIL: {
+      subject: "Confirmation de notre démo Parcel",
+      body: "Bonjour [Prénom],\n\nJe vous confirme notre rendez-vous pour la démo de Parcel. L'invitation avec le lien de visio vous a été envoyée.\n\nSi la date ne vous convient plus, dites-le-moi et nous trouverons un autre créneau.\n\nÀ très vite,\n[Signature]",
+    },
+    LINKEDIN: { subject: "", body: "Bonjour [Prénom], juste un petit message pour confirmer notre démo prévue prochainement. N'hésitez pas si vous avez besoin de changer l'horaire !" },
+    CALL: {
+      subject: "",
+      body: "Bonjour [Prénom], [Signature] de Parcel. Je vous appelle pour confirmer notre démo.\n\n• Le créneau vous convient toujours ?\n• Qui sera présent de votre côté ?\n• Des points précis à voir en priorité ?",
+    },
+  },
+  PROPOSAL: {
+    EMAIL: {
+      subject: "Proposition Parcel pour [Entreprise]",
+      body: "Bonjour [Prénom],\n\nMerci pour l'échange lors de la démo. Comme convenu, voici notre proposition pour [Entreprise] : [Lien de la proposition]\n\nJe vous propose d'en discuter dans les prochains jours ; dites-moi ce qui vous arrange.\n\nBien cordialement,\n[Signature]",
+    },
+    LINKEDIN: { subject: "", body: "Bonjour [Prénom], je viens de vous envoyer notre proposition par mail. Dites-moi si vous l'avez bien reçue et si vous avez des questions !" },
+    CALL: {
+      subject: "",
+      body: "Bonjour [Prénom], [Signature] de Parcel. Avant de vous envoyer la proposition, je voulais valider quelques points :\n\n• Vos priorités pour [Entreprise]\n• Le calendrier souhaité\n• Qui valide la décision de votre côté",
+    },
+  },
+  PROPOSAL_FOLLOW_UP: {
+    EMAIL: {
+      subject: "Votre avis sur notre proposition ?",
+      body: "Bonjour [Prénom],\n\nJe reviens vers vous au sujet de la proposition envoyée pour [Entreprise]. Avez-vous pu la consulter ? Je suis disponible pour répondre à vos questions ou ajuster certains points.\n\nBien cordialement,\n[Signature]",
+    },
+    LINKEDIN: { subject: "", body: "Bonjour [Prénom], avez-vous pu regarder notre proposition ? Je reste disponible pour en parler ou l'ajuster si besoin." },
+    CALL: {
+      subject: "",
+      body: "Bonjour [Prénom], [Signature] de Parcel. Je vous appelle au sujet de la proposition pour [Entreprise].\n\n• Avez-vous pu la parcourir ?\n• Quels points souhaitez-vous ajuster ?\n• Qu'est-ce qui vous manque pour décider ?",
+    },
+  },
+  WELCOME: {
+    EMAIL: {
+      subject: "Bienvenue chez Parcel, [Entreprise] !",
+      body: "Bonjour [Prénom],\n\nMerci pour votre confiance : nous sommes ravis de démarrer avec [Entreprise].\n\nJe reviens vers vous très vite pour organiser la mise en place. N'hésitez pas à me dire si vous avez la moindre question d'ici là.\n\nÀ très bientôt,\n[Signature]",
+    },
+    LINKEDIN: { subject: "", body: "Bonjour [Prénom], merci encore pour votre confiance ! Ravi de démarrer avec [Entreprise]." },
+    CALL: {
+      subject: "",
+      body: "Bonjour [Prénom], [Signature] de Parcel. Je voulais vous remercier pour votre confiance et caler la suite :\n\n• Interlocuteur principal côté [Entreprise]\n• Date de démarrage\n• Ce dont vous avez besoin de notre part",
+    },
+  },
+  DEPLOYMENT: {
+    EMAIL: {
+      subject: "Point sur le déploiement pour [Entreprise]",
+      body: "Bonjour [Prénom],\n\nJe fais un point rapide sur le déploiement de Parcel pour [Entreprise] : tout se passe-t-il bien de votre côté ? Y a-t-il des points à débloquer ?\n\nJe reste à votre disposition.\n\nBien cordialement,\n[Signature]",
+    },
+    LINKEDIN: { subject: "", body: "Bonjour [Prénom], un petit point sur le déploiement : tout se passe bien de votre côté ? Je reste dispo au besoin." },
+    CALL: {
+      subject: "",
+      body: "Bonjour [Prénom], [Signature] de Parcel. Je fais un point sur le déploiement :\n\n• Où en êtes-vous ?\n• Des blocages à lever ?\n• Prochain point à planifier",
+    },
+  },
+  REACTIVATION: {
+    EMAIL: {
+      subject: "Des nouvelles de Parcel pour [Entreprise]",
+      body: "Bonjour [Prénom],\n\nNous avions échangé il y a quelque temps au sujet de Parcel. Beaucoup de choses ont avancé de notre côté et je me suis dit que cela pourrait valoir un nouveau point pour [Entreprise].\n\nSeriez-vous disponible pour un court échange ?\n\nBien cordialement,\n[Signature]",
+    },
+    LINKEDIN: { subject: "", body: "Bonjour [Prénom], nous avions échangé il y a quelque temps. Beaucoup de choses ont avancé chez Parcel : seriez-vous partant pour un court point ?" },
+    CALL: {
+      subject: "",
+      body: "Bonjour [Prénom], [Signature] de Parcel. Nous avions échangé il y a quelque temps.\n\n• Où en est votre réflexion sur le sujet ?\n• Qu'est-ce qui avait bloqué ?\n• Proposer un court point pour présenter les nouveautés",
+    },
+  },
+};
+
+const FAMILIES = Object.keys(BUILTIN) as Family[];
+const idOf = (family: Family, channel: Channel) => `builtin:${family}:${channel}`;
+
+/** Modèle par défaut correspondant à un identifiant « builtin:… » (null pour un modèle enregistré dans Gestion). */
+export function builtinTemplate(id: string | null | undefined): BuiltinTemplate | null {
+  const m = id?.match(/^builtin:([A-Z_]+):(CALL|EMAIL|LINKEDIN)$/);
+  if (!m) return null;
+  const family = m[1] as Family;
+  const channel = m[2] as Channel;
+  const t = BUILTIN[family]?.[channel];
+  return t ? { id: idOf(family, channel), name: `${NAME[family]} (modèle par défaut)`, ...t } : null;
+}
+
+/** Tes modèles, complétés des modèles par défaut des familles pour lesquelles tu n'en as pas encore. */
+export function withBuiltinTemplates<T extends { name: string }>(channel: Channel, own: T[]): (T | BuiltinTemplate)[] {
+  const extra = FAMILIES.filter((family) => !own.some((t) => FAMILY_PATTERN[family].test(t.name))).map((family) => builtinTemplate(idOf(family, channel))!);
+  return [...own, ...extra];
+}

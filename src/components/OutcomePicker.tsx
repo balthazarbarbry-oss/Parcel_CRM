@@ -3,8 +3,10 @@
 import Link from "next/link";
 import { useState, useTransition, type RefObject } from "react";
 import { format } from "date-fns";
-import { recordCompanyOutcome, undoProspectAction } from "@/app/actions";
+import { recordCompanyOutcome, recordStageOutcome, undoProspectAction } from "@/app/actions";
 import { OUTCOMES, type Channel, type OutcomeDef, type UndoToken } from "@/lib/outcomes";
+import { stageOutcomesFor } from "@/lib/stagePlaybook";
+import type { PipelineStatus } from "@/generated/prisma";
 import { Kbd } from "@/components/Kbd";
 
 const TONE: Record<OutcomeDef["tone"], string> = {
@@ -90,7 +92,15 @@ export function OutcomeForm({
       className="rounded-xl border-2 border-blue-200 bg-blue-50 p-4 flex flex-col gap-3"
     >
       <p className="font-semibold text-blue-950">
-        {def.input === "demo" ? "Planifier la démo" : def.input === "callback" ? "Quand rappeler ?" : "Pourquoi pas intéressé ?"}
+        {def.input === "demo"
+          ? "Planifier la démo"
+          : def.input === "callback"
+            ? def.key.startsWith("ST_")
+              ? "Pour quelle date ?"
+              : "Quand rappeler ?"
+            : def.key.startsWith("ST_")
+              ? "Pourquoi ?"
+              : "Pourquoi pas intéressé ?"}
       </p>
       {(def.input === "demo" || def.input === "callback") && (
         <div className="flex items-center gap-2 flex-wrap">
@@ -160,12 +170,18 @@ export function OutcomePicker({
   channel,
   email,
   googleReady,
+  status,
 }: {
   companyId: string;
   channel: Channel;
   email: string | null;
   googleReady: boolean;
+  /** Étape de la pipeline : après la prospection, les résultats proposés (et leurs effets) sont ceux de l'étape. */
+  status?: PipelineStatus;
 }) {
+  const stageDefs = status ? stageOutcomesFor(status, channel) : [];
+  const outcomes: OutcomeDef[] = stageDefs.length ? stageDefs : OUTCOMES[channel];
+  const record = stageDefs.length ? recordStageOutcome : recordCompanyOutcome;
   const [active, setActive] = useState<OutcomeDef | null>(null);
   const [note, setNote] = useState("");
   const [now] = useState(() => Date.now());
@@ -179,7 +195,7 @@ export function OutcomePicker({
     setResult(null);
     startTransition(async () => {
       try {
-        const r = await recordCompanyOutcome(companyId, channel, def.key, fd);
+        const r = await record(companyId, channel, def.key, fd);
         if (r.meetLink) navigator.clipboard?.writeText(r.meetLink).catch(() => {});
         setNote("");
         setResult({ ok: true, text: r.summary, undo: r.undo, meetLink: r.meetLink });
@@ -206,7 +222,7 @@ export function OutcomePicker({
     <div className="flex flex-col gap-2">
       <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">Résultat</span>
       <OutcomeGrid
-        outcomes={OUTCOMES[channel]}
+        outcomes={outcomes}
         active={active}
         googleReady={googleReady}
         withKeys={false}

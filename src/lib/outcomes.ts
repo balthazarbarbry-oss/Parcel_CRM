@@ -1,3 +1,6 @@
+import type { PipelineStatus } from "@/generated/prisma";
+import { stageOutcomesFor } from "@/lib/stagePlaybook";
+
 export type Channel = "CALL" | "EMAIL" | "LINKEDIN";
 
 export type OutcomeKey =
@@ -21,7 +24,8 @@ export type OutcomeKey =
 export type OutcomeInput = "demo" | "callback" | "reason";
 
 export type OutcomeDef = {
-  key: OutcomeKey;
+  /** Résultats de prospection, ou résultats propres à une étape de la pipeline (« ST_… », voir stagePlaybook). */
+  key: OutcomeKey | `ST_${string}`;
   label: string;
   /** Couleur du bouton : vert = réponse positive, bleu = message envoyé, gris = en attente, orange = à recontacter, rouge = refus. */
   tone: "positive" | "neutral" | "info" | "waiting" | "warning" | "negative";
@@ -70,9 +74,15 @@ export const REPLY_OUTCOMES: OutcomeDef[] = [
 
 export const isReplyTask = (notes: string | null | undefined) => !!notes && notes.startsWith(REPLY_NOTE_PREFIX);
 
-/** Résultats proposés pour une tâche : ceux du canal, ou ceux d'une réponse de prospect à traiter. */
-export const outcomesForTask = (channel: Channel, notes: string | null | undefined): OutcomeDef[] =>
-  channel === "EMAIL" && isReplyTask(notes) ? REPLY_OUTCOMES : OUTCOMES[channel];
+/**
+ * Résultats proposés pour une tâche : ceux de l'étape de la pipeline après la prospection (démo, proposition, négo…),
+ * sinon ceux du canal, ou ceux d'une réponse de prospect à traiter.
+ */
+export const outcomesForTask = (channel: Channel, notes: string | null | undefined, status?: PipelineStatus | null): OutcomeDef[] => {
+  if (channel === "EMAIL" && isReplyTask(notes)) return REPLY_OUTCOMES;
+  const stage = status ? stageOutcomesFor(status, channel) : [];
+  return stage.length ? stage : OUTCOMES[channel];
+};
 
 export const CHANNEL_LABELS: Record<Channel, string> = { CALL: "Appels", EMAIL: "Mails", LINKEDIN: "LinkedIn" };
 
