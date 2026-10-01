@@ -41,6 +41,7 @@ import { shortUrl } from "@/lib/format";
 import { FAMILY_PATTERN, isStageStatus, playFor, type StageOutcomeDef } from "@/lib/stagePlaybook";
 import { TemplateEditDialog } from "@/components/TemplateEditDialog";
 import { localDay } from "@/lib/dates";
+import { mailKindLabel, mailRank } from "@/lib/mailKind";
 import { LinkedinIcon, MailIcon, PhoneIcon, SmsIcon, VideoIcon, WhatsappIcon } from "@/components/ChannelIcons";
 import {
   companyCmsLabels,
@@ -274,6 +275,7 @@ export function Cockpit({
   const otherPhone = phones[1] ?? null;
   const email = current?.contact?.email ?? current?.contact?.email2 ?? null;
   const otherEmail = current?.contact?.email && current.contact.email2 ? current.contact.email2 : null;
+  const mailKind = email ? mailKindLabel(mailRank(email, { contactName: current?.contact?.name, companyName: current?.company.name })) : null;
   const linkedinSearch = current
     ? `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(`${current.contact?.name ?? ""} ${current.company.name}`.trim())}`
     : "";
@@ -1028,6 +1030,11 @@ export function Cockpit({
                       {email ? (
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className={`${channel === "EMAIL" ? "text-xl font-semibold" : "text-sm text-slate-700"} break-all`}>{email}</span>
+                          {channel === "EMAIL" && mailKind && (
+                            <span title="Repéré d'après la structure de l'adresse : les adresses de personnes passent en premier dans la file de mails" className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${mailKind.className}`}>
+                              {mailKind.text}
+                            </span>
+                          )}
                           <button type="button" onClick={() => flash("email", email)} className="rounded-md border border-black/15 px-2.5 py-1 text-xs hover:bg-slate-50">
                             {copied === "email" ? "Copié" : "Copier"}
                           </button>

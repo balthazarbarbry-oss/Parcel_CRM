@@ -4,6 +4,7 @@ import { useState, useTransition, type ReactNode } from "react";
 import { saveContactDetail } from "@/app/actions";
 import { CopyButton } from "@/components/CopyButton";
 import { hasRealName, isMobileNumber } from "@/lib/contactPlan";
+import { mailKindLabel, mailRank } from "@/lib/mailKind";
 import { cleanHref, euros, formatPhone, shortRevenue, shortUrl } from "@/lib/format";
 
 type Channel = "CALL" | "EMAIL" | "LINKEDIN";
@@ -208,6 +209,10 @@ export function ContactCard({
                   <a href={`mailto:${m}`} className="break-all text-base font-semibold text-blue-800 hover:underline">
                     {m}
                   </a>
+                  {(() => {
+                    const kind = mailKindLabel(mailRank(m, { contactName: contact.name, companyName }));
+                    return kind ? <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${kind.className}`}>{kind.text}</span> : null;
+                  })()}
                 </CopyRow>
               ))}
             </div>

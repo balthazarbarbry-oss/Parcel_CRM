@@ -13,6 +13,7 @@ import type { Prisma } from "@/generated/prisma";
 import { ENTRY_IN_PIPELINE } from "@/lib/companyFilters";
 import { ENTRY_FOLLOW, ENTRY_PROSPECTING } from "@/lib/followUp";
 import { competitorsOf } from "@/lib/competitors";
+import { MAIL_UNKNOWN, mailRank } from "@/lib/mailKind";
 import { withBuiltinTemplates } from "@/lib/stageTemplates";
 
 const relevanceRank = (r: string | null) => {
@@ -93,10 +94,13 @@ export async function CockpitPage({
 
   const entries = withCompany(rawEntries);
   const todayStart = startOfDay(new Date()).getTime();
+  // Rang de l'adresse mail visée par chaque tâche (seulement pour la file de mails ; les autres canaux restent à égalité).
+  const mailRanks = new Map<string, number>();
   const items: CockpitItem[] = entries
     .map((e) => {
       const all = sortContacts(e.company.contacts);
       const contact = e.contact ?? pickForChannel(all, channel) ?? all[0] ?? null;
+      if (channel === "EMAIL") mailRanks.set(e.id, mailRank(contact?.email ?? contact?.email2, { contactName: contact?.name, companyName: e.company.name }));
       const summarize = (c: (typeof all)[number]) => ({
         id: c.id,
         name: c.name,
@@ -153,6 +157,8 @@ export async function CockpitPage({
       (a, b) =>
         Number(b.id === sp.focus) - Number(a.id === sp.focus) ||
         Number(isReplyTask(b.notes)) - Number(isReplyTask(a.notes)) ||
+        // File de mails : les adresses de personnes (prenom.nom@…) avant les boîtes génériques (contact@, info@…).
+        (mailRanks.get(b.id) ?? MAIL_UNKNOWN) - (mailRanks.get(a.id) ?? MAIL_UNKNOWN) ||
         Number(b.overdue) - Number(a.overdue) ||
         relevanceRank(a.company.relevance) - relevanceRank(b.company.relevance) ||
         (b.company.score ?? 0) - (a.company.score ?? 0)

@@ -641,6 +641,34 @@ async function main() {
   check(poolRestored.contact - poolAfter.contact === 1 && poolRestored.call - poolAfter.call === 1, "pertinence « Peu » retirée : l'entreprise revient dans À contacter et À appeler", `retour : ${JSON.stringify(poolRestored)} après ${JSON.stringify(poolAfter)}`);
   await prisma.company.deleteMany({ where: { name: { startsWith: "SmokePool" } } });
 
+  console.log("File de mails : adresses personnelles en premier (d'après la structure de l'adresse)");
+  const { mailRank } = await import("../src/lib/mailKind.ts");
+  const rankCases = [
+    ["jean.dupont@boutique.fr", {}, 2], ["j.dupont@boutique.fr", {}, 2], ["contact@boutique.fr", {}, 0], ["info@x.fr", {}, 0], ["hello@x.fr", {}, 0],
+    ["service-client@x.fr", {}, 0], ["commercial@x.fr", {}, 0], ["parcel@parcel.fr", {}, 0], ["jdupont@x.fr", { contactName: "Jean Dupont" }, 3],
+    ["jean@x.fr", { contactName: "Jean Dupont" }, 3], ["jean@x.fr", {}, 1], ["abc123@x.fr", {}, 1], ["", {}, 1],
+  ];
+  const rankBad = rankCases.filter(([email, opts, want]) => mailRank(email, opts) !== want).map(([email]) => email);
+  check(rankBad.length === 0, `adresses : ${rankCases.length} cas reconnus (personnelle, générique, nom du contact, entreprise)`, `adresses mal classées : ${rankBad.join(", ")}`);
+  await prisma.company.deleteMany({ where: { name: { startsWith: "SmokeMail" } } });
+  const mkMail = (name, relevance, contactName, email, daysAgo) =>
+    prisma.company.create({
+      data: {
+        name, status: "TO_CONTACT", relevance, assignedToId: meUser.id,
+        contacts: { create: [{ name: contactName, email, isPrimary: true }] },
+        calendarEntries: { create: [{ type: "EMAIL", status: "PLANNED", date: new Date(Date.now() - daysAgo * 86400_000 - 3600_000), ownerId: meUser.id }] },
+      },
+    });
+  // La boîte générique est « Extrêmement » pertinente et en retard : sans la règle des adresses personnelles, elle passerait en premier.
+  await mkMail("SmokeMail Generique", "EXTREMELY", "Marie Martin", "contact@smokemail.test", 3);
+  await mkMail("SmokeMail Neutre", "VERY", "Paul Test", "abc123@smokemail.test", 2);
+  await mkMail("SmokeMail Perso", "MEDIUM", "Jean Dupont", "jean.dupont@smokemail.test", 0);
+  const mailQueue = flatHtml((await get("/prospecter?canal=EMAIL&who=all", admin)).html);
+  const at = (n) => mailQueue.indexOf(`SmokeMail ${n}`);
+  check(at("Perso") > -1 && at("Perso") < at("Neutre") && at("Neutre") < at("Generique"), "file de mails : adresse personnelle, puis indéterminée, puis boîte générique (même si celle-ci est plus pertinente et en retard)", `file de mails : ordre ${at("Perso")} / ${at("Neutre")} / ${at("Generique")}`);
+  check(mailQueue.includes("adresse perso"), "cockpit : étiquette « adresse perso » à côté de l'adresse", "cockpit : étiquette « adresse perso » absente");
+  await prisma.company.deleteMany({ where: { name: { startsWith: "SmokeMail" } } });
+
   const kanbanAll = flatHtml((await get("/companies?view=pipeline", admin)).html);
   check(/<a[^>]*draggable="true"[^>]*href="\/companies\/[^"]+"/.test(kanbanAll) || /<a[^>]*href="\/companies\/[^"]+"[^>]*draggable="true"/.test(kanbanAll), "pipeline : toute la carte de l'entreprise est un lien vers la fiche", "pipeline : les cartes ne sont pas des liens");
 

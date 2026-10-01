@@ -27,6 +27,7 @@ import { GmailAuthError, getMessages, listMessageIds } from "@/lib/gmail";
 import { buildDirectory, classifyMessages, type MailEvent } from "@/lib/mailEvents";
 import { deleteProductTaskFile, isStorageConfigured, uploadProductTaskFile } from "@/lib/supabaseStorage";
 import { buildWhere, pickFilters, queueWhere, statusWhere, type BulkTarget } from "@/lib/companyFilters";
+import { mailRank } from "@/lib/mailKind";
 import { currentUser } from "@/lib/currentUser";
 import { FOLLOW_UP_DELAYS } from "@/lib/followUps";
 import { hashPassword } from "@/lib/auth";
@@ -2227,12 +2228,19 @@ async function enqueueCandidates(channel: Channel, userId: string, count: number
   if (count <= 0) return 0;
   const type = QUEUE_TYPE[channel];
   const where = queueWhere(channel, userId);
-  const candidates = await prisma.company.findMany({
+  // File de mails : on regarde plus large que le nombre demandé pour y choisir d'abord les adresses de personnes (prenom.nom@…) avant les boîtes
+  // génériques (contact@, info@…) ; à égalité, l'ordre habituel (pertinence puis score) est conservé.
+  const found = await prisma.company.findMany({
     where,
     orderBy: [{ relevance: { sort: "asc", nulls: "last" } }, { score: { sort: "desc", nulls: "last" } }, { name: "asc" }],
-    take: count,
+    take: channel === "EMAIL" ? Math.min(2000, count * 20) : count,
     include: { contacts: true },
   });
+  const mailScore = (c: (typeof found)[number]) => {
+    const to = pickForChannel(c.contacts, "EMAIL");
+    return mailRank(to?.email ?? to?.email2, { contactName: to?.name, companyName: c.name });
+  };
+  const candidates = channel === "EMAIL" ? [...found].sort((a, b) => mailScore(b) - mailScore(a)).slice(0, count) : found;
   if (candidates.length) {
     const notes = type === "LINKEDIN" ? LINKEDIN_REQUEST_NOTE : null;
     await prisma.calendarEntry.createMany({
