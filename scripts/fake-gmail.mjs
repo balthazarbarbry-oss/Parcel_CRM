@@ -20,6 +20,7 @@ export function createFakeGmail() {
     state.events.length = 0;
     state.signature = SIGNATURE;
     state.signatureFail = false;
+    state.signatureOnAlias = false;
     seq = 1;
   };
   const headerList = (h) => Object.entries(h).map(([name, value]) => ({ name, value }));
@@ -116,6 +117,8 @@ export function createFakeGmail() {
       if (path === "/__control/signature") {
         state.signature = body.default ? SIGNATURE : (body.html ?? "");
         state.signatureFail = Boolean(body.fail);
+        // Signature portée par une autre adresse (alias) que celle du compte connecté, qui n'en a pas.
+        state.signatureOnAlias = Boolean(body.alias);
         return json({ ok: true });
       }
       if (path === "/__control/calendar-events") return json(state.events);
@@ -131,6 +134,14 @@ export function createFakeGmail() {
     // Signature configurée dans Gmail (Paramètres › Signature) : HTML avec image hébergée, comme chez Google.
     if (path === "/gmail/v1/users/me/settings/sendAs" && state.signatureFail) {
       return json({ error: { code: 403, message: "Request had insufficient authentication scopes.", errors: [{ reason: "insufficientPermissions" }] } }, 403);
+    }
+    if (path === "/gmail/v1/users/me/settings/sendAs" && state.signatureOnAlias) {
+      return json({
+        sendAs: [
+          { sendAsEmail: state.account, displayName: "Balthazar Barbry", isPrimary: true, isDefault: true, signature: "" },
+          { sendAsEmail: "contact@example.test", displayName: "Parcel", signature: state.signature },
+        ],
+      });
     }
     if (path === "/gmail/v1/users/me/settings/sendAs") {
       return json({ sendAs: [{ sendAsEmail: state.account, displayName: "Balthazar Barbry", isPrimary: true, isDefault: true, ...(state.signature ? { signature: state.signature } : {}) }] });

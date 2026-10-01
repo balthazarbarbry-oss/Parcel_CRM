@@ -85,31 +85,37 @@ export async function createDraft(
 
 // ---------- Signature ----------
 
-const signatureCache = new Map<string, { at: number; html: string | null; error?: string }>();
+const signatureCache = new Map<string, { at: number; html: string | null; error?: string; address?: string; aliases: number }>();
 
 /**
  * Signature HTML de l'utilisateur (Gmail › Paramètres › Signature), pour la mettre dans les brouillons créés depuis le CRM :
  * l'API Gmail ne l'ajoute pas toute seule (seule la fenêtre de rédaction de Gmail le fait).
  * Ne bloque jamais un brouillon : sans signature, ou si Gmail ne la donne pas, `html` est null (avec `error` dans le second cas).
+ * On prend celle de l'adresse connectée, sinon l'adresse par défaut ou principale, sinon la première adresse qui en a une.
  */
-export async function getSignature(userId: string, accountEmail?: string | null): Promise<{ html: string | null; error?: string }> {
+export async function getSignature(userId: string, accountEmail?: string | null): Promise<{ html: string | null; error?: string; address?: string; aliases: number }> {
   const cached = signatureCache.get(userId);
   const ttl = Number(process.env.SIGNATURE_CACHE_MS ?? (cached?.html ? 10 * 60_000 : 60_000));
-  if (cached && Date.now() - cached.at < ttl) return { html: cached.html, error: cached.error };
+  if (cached && Date.now() - cached.at < ttl) return { html: cached.html, error: cached.error, address: cached.address, aliases: cached.aliases };
   let html: string | null = null;
   let error: string | undefined;
+  let address: string | undefined;
+  let aliases = 0;
   try {
     const res = await gmail<{ sendAs?: { sendAsEmail: string; isPrimary?: boolean; isDefault?: boolean; signature?: string }[] }>(userId, "/users/me/settings/sendAs");
     const list = res.sendAs ?? [];
+    aliases = list.length;
     const own = list.find((a) => accountEmail && a.sendAsEmail.toLowerCase() === accountEmail.toLowerCase());
-    const chosen = own ?? list.find((a) => a.isDefault) ?? list.find((a) => a.isPrimary) ?? list[0];
-    html = chosen?.signature?.trim() || null;
+    const ordered = [own, ...list.filter((a) => a.isDefault), ...list.filter((a) => a.isPrimary), ...list].filter((a): a is (typeof list)[number] => !!a);
+    const withSignature = ordered.find((a) => a.signature?.trim());
+    html = withSignature?.signature?.trim() || null;
+    address = (withSignature ?? ordered[0])?.sendAsEmail;
   } catch (e) {
     error = e instanceof Error ? e.message : "erreur Gmail";
     console.error("Signature Gmail indisponible", error);
   }
-  signatureCache.set(userId, { at: Date.now(), html, error });
-  return { html, error };
+  signatureCache.set(userId, { at: Date.now(), html, error, address, aliases });
+  return { html, error, address, aliases };
 }
 
 /** Lien qui ouvre le brouillon directement dans Gmail (fenêtre de rédaction, dans le bon compte). */

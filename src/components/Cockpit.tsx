@@ -372,13 +372,13 @@ export function Cockpit({
             headers: { "content-type": "application/json" },
             body: JSON.stringify({ companyId: company.id, contactId: contact?.id ?? null, templateId: channel === "EMAIL" ? template?.id : undefined, reply: replyTask }),
           });
-          const r = (await res.json()) as { ok: boolean; error?: string; url?: string; mode?: string; missing?: string[]; threaded?: boolean; warning?: string; signature?: boolean };
+          const r = (await res.json()) as { ok: boolean; error?: string; url?: string; mode?: string; missing?: string[]; threaded?: boolean; warning?: string; signature?: boolean; signatureNote?: string };
           if (!r.ok || !r.url) throw new Error(r.error ?? "Brouillon impossible");
           if (popup) popup.location.href = r.url;
           else window.open(r.url, "_blank");
           const notes = [
             r.mode === "draft" ? (r.threaded ? "Brouillon Gmail créé dans le fil du premier mail" : "Brouillon Gmail créé, tout est pré-rempli") : "Mail ouvert dans Gmail",
-            r.signature ? "signature Gmail ajoutée" : null,
+            r.signature ? "signature Gmail ajoutée" : (r.signatureNote ?? null),
             r.missing?.length ? `à compléter : ${r.missing.join(", ")}` : null,
           ].filter(Boolean);
           setExpressPending({ kind, label: notes.join(" — ") });
@@ -1222,7 +1222,7 @@ export function Cockpit({
                       <span className="text-xs font-normal text-red-100">
                         {hrefs.mail
                           ? mailDrafts
-                            ? "Crée le brouillon Gmail pré-rempli, avec ta signature Gmail : tu n'as plus qu'à cliquer sur « Envoyer »"
+                            ? "Crée le brouillon Gmail pré-rempli (avec ta signature Gmail si elle est trouvée) : tu n'as plus qu'à cliquer sur « Envoyer »"
                             : "Ouvre Gmail avec le mail pré-rempli"
                           : "Ajoute d'abord l'email du contact (touche E)"}
                       </span>

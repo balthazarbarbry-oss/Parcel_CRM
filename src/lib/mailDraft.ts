@@ -2,7 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { currentUser } from "@/lib/currentUser";
 import { getGoogleAccount, hasGmailAccess } from "@/lib/google";
 import { GmailAuthError, createDraft, draftUrl, findLastSentTo, getSignature } from "@/lib/gmail";
-import { htmlToText, htmlWithSignature, stripTrailingSignature } from "@/lib/mailHtml";
+import { htmlToText, htmlWithSignature, stripTrailingSignature, textToHtml } from "@/lib/mailHtml";
 import { gmailComposeUrl } from "@/lib/gmailCompose";
 import { pickForChannel } from "@/lib/contactPlan";
 import { fillTemplate, templateVarsFrom, unresolvedTokens } from "@/lib/templateVars";
@@ -24,6 +24,8 @@ export type DraftResult =
       threaded: boolean;
       /** La signature Gmail de l'utilisateur (image et mise en forme comprises) a été ajoutée au brouillon. */
       signature: boolean;
+      /** Aucune signature n'a été trouvée dans Gmail : le brouillon reste en mise en forme (HTML), la signature s'insère donc avec son image et son style. */
+      signatureNote?: string;
       /** Pourquoi on a dû se rabattre sur la fenêtre de rédaction. */
       warning?: string;
     }
@@ -74,7 +76,7 @@ export async function createMailDraft(input: {
 
   const account = await getGoogleAccount(user.uid, "MAIL");
   // L'API Gmail n'ajoute pas la signature toute seule : on la récupère (Gmail › Paramètres) pour la mettre dans le brouillon, image et mise en forme comprises.
-  const sig = account && hasGmailAccess(account) ? await getSignature(user.uid, account.email) : { html: null as string | null };
+  const sig: { html: string | null; error?: string; address?: string } = account && hasGmailAccess(account) ? await getSignature(user.uid, account.email) : { html: null };
   const signatureHtml = sig.html;
 
   const vars = templateVarsFrom({
@@ -122,7 +124,9 @@ export async function createMailDraft(input: {
       to,
       subject,
       body: signatureHtml ? `${body}\n\n-- \n${htmlToText(signatureHtml)}` : body,
-      html: signatureHtml ? htmlWithSignature(body, signatureHtml) : null,
+      // Toujours en HTML (même sans signature) : un brouillon en texte simple s'ouvre dans Gmail en « mode texte brut », où la signature
+      // qu'on insère ensuite perd son image, son gras et ses liens.
+      html: signatureHtml ? htmlWithSignature(body, signatureHtml) : textToHtml(body),
       threadId: thread?.threadId,
       inReplyTo: thread?.messageId,
       references: thread?.references,
@@ -136,6 +140,9 @@ export async function createMailDraft(input: {
       missing,
       threaded: !!thread,
       signature: !!signatureHtml,
+      signatureNote: !signatureHtml && !sig.error
+        ? `Aucune signature trouvée dans Gmail${sig.address ? ` pour ${sig.address}` : ""} (vérifie « Signature par défaut : pour les nouveaux e-mails » dans Gmail › Paramètres › Signature). Insère-la avec le stylo : le brouillon est en mise en forme, elle gardera son image et son style`
+        : undefined,
       // La signature n'a pas pu être lue : le brouillon est créé sans elle, et on dit pourquoi (droits Gmail à renouveler, par exemple).
       warning: sig.error ? `Signature Gmail non récupérée (${sig.error}) : le brouillon est sans signature. Reconnecte ton compte Gmail (page Calendrier) si cela continue.` : undefined,
     };

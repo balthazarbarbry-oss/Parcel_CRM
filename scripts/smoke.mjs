@@ -275,11 +275,19 @@ async function main() {
   check(posSubject !== -1 && posBody > posSubject && posButton > posBody, "onglet Mails : l'objet, puis le message, puis le bouton « Envoyer mail » en dessous", `onglet Mails : ordre incorrect (${posSubject}/${posBody}/${posButton})`);
   check(posButton !== -1 && posHistory > posButton, "onglet Mails : le bloc du mail est à droite, au-dessus de l'historique", `onglet Mails : bloc après l'historique (${posButton}/${posHistory})`);
 
-  // 0. Sans signature dans Gmail : brouillon en texte simple, comme avant (le nom du modèle reste)
+  // 0. Sans signature dans Gmail : le brouillon reste en HTML (sinon Gmail l'ouvre en « texte brut » et la signature insérée à la main perd son image et sa mise en forme)
   await control("signature", { html: "" });
   const d0 = await post("/api/mail/draft", { companyId: gco.id, contactId: lea.id });
   const draftsNoSig = await fetch(`${fakeUrl}/__control/drafts`).then((r) => r.json());
-  check(d0.ok && d0.signature === false && draftsNoSig[0]?.decoded.html === "" && draftsNoSig[0].decoded.body.trim().endsWith("Balthazar"), "sans signature Gmail : brouillon en texte simple, comme avant", `sans signature : ${JSON.stringify(d0)} / ${JSON.stringify(draftsNoSig[0]?.decoded.html)}`);
+  const noSigHtml = draftsNoSig[0]?.decoded.html ?? "";
+  check(d0.ok && d0.signature === false && /multipart\/alternative/.test(draftsNoSig[0]?.decoded.headers["content-type"] ?? "") && noSigHtml.includes("Bonjour Léa") && !noSigHtml.includes("gmail_signature") && draftsNoSig[0].decoded.body.trim().endsWith("Balthazar"), "sans signature Gmail : brouillon quand même en HTML (mise en forme), le nom du modèle reste", `sans signature : ${JSON.stringify(d0)} / ${JSON.stringify(noSigHtml)}`);
+  check(/Aucune signature trouvée dans Gmail/.test(d0.signatureNote ?? ""), "sans signature Gmail : explication affichée (insérer la signature avec le stylo de Gmail)", `sans signature : note absente ${JSON.stringify(d0.signatureNote)}`);
+  await control("reset");
+  // Signature portée par une autre adresse que celle du compte connecté : elle est quand même reprise
+  await control("signature", { default: true, alias: true });
+  const dAlias = await post("/api/mail/draft", { companyId: gco.id, contactId: lea.id });
+  const draftsAlias = await fetch(`${fakeUrl}/__control/drafts`).then((r) => r.json());
+  check(dAlias.ok && dAlias.signature === true && (draftsAlias[0]?.decoded.html ?? "").includes("gmail_signature"), "signature : reprise même quand elle est sur une autre adresse du compte (alias)", `signature alias : ${JSON.stringify(dAlias)}`);
   await control("reset");
   // Gmail refuse de donner la signature (droits insuffisants) : le brouillon est créé quand même, avec l'explication
   await control("signature", { fail: true });
