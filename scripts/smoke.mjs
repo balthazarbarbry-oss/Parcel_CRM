@@ -411,6 +411,63 @@ async function main() {
   const d3 = await post("/api/mail/draft", { companyId: gco.id, contactId: lea.id });
   check(s8.status === "reconnect" && d3.ok && d3.mode === "compose", "connexion sans droits Gmail : reconnexion demandée, fenêtre pré-remplie en secours", `sans droits : ${JSON.stringify([s8.status, d3.mode])}`);
   await prisma.googleAccount.update({ where: { id: account.id }, data: { scope: account.scope } });
+
+  // 9. Rédaction assistée par l'IA (faux Claude) : mail personnalisé à relire, puis brouillon Gmail avec ce texte exact
+  await control("reset");
+  const aiCo = await prisma.company.create({
+    data: { name: "SmokeGmail Atelier IA", sector: "Mode", cms: "SHOPIFY", status: "TO_CONTACT", relevance: "VERY", contacts: { create: [{ name: "Inès Atelier", role: "Fondatrice", email: "ines@smokegmail.test", isPrimary: true, isDecisionMaker: true }] } },
+    include: { contacts: true },
+  });
+  const ai1 = await post("/api/mail/ai", { companyId: aiCo.id });
+  const aiReqs = await fetch(`${fakeUrl}/__control/ai`, { method: "POST" }).then((r) => r.json());
+  check(ai1.ok && ai1.kind === "first" && ai1.subject.includes("SmokeGmail Atelier IA") && ai1.to === "ines@smokegmail.test", "IA : premier mail proposé pour le bon contact", JSON.stringify(ai1).slice(0, 200));
+  check(aiReqs.length === 1 && aiReqs[0].prompt.includes("Fondatrice") && aiReqs[0].prompt.includes("Shopify") && /vouvoiement/.test(aiReqs[0].system) && aiReqs[0].model, "IA : la fiche (poste, CMS) et les consignes de ton sont transmises", JSON.stringify(aiReqs[0] ?? {}).slice(0, 200));
+  const ai2 = await post("/api/mail/ai", { companyId: aiCo.id, instructions: "Plus court" });
+  check(ai2.ok && ai2.body.includes("Plus court"), "IA : régénération avec une consigne", JSON.stringify(ai2).slice(0, 160));
+  const edited = `${ai1.body}\n\nPS : texte relu et modifié à la main.`;
+  const aiDraft = await post("/api/mail/draft", { companyId: aiCo.id, contactId: aiCo.contacts[0].id, custom: { subject: "Objet corrigé à la main", body: edited } });
+  const aiDrafts = await fetch(`${fakeUrl}/__control/drafts`, { method: "POST" }).then((r) => r.json());
+  const aiRaw = aiDrafts.at(-1)?.decoded?.body ?? "";
+  check(aiDraft.ok && aiDraft.mode === "draft" && aiDraft.subject === "Objet corrigé à la main" && aiRaw.includes("texte relu et modifié"), "IA : le brouillon Gmail reprend le texte relu (objet et message modifiés)", JSON.stringify(aiDraft).slice(0, 200));
+  const noMail = await prisma.company.create({ data: { name: "SmokeGmail Sans Email", contacts: { create: [{ name: "Pas Demail", phone: "01 02 03 04 05" }] } } });
+  const ai3 = await post("/api/mail/ai", { companyId: noMail.id });
+  check(!ai3.ok && /email/i.test(ai3.error), "IA : sans email, message clair (pas d'appel à l'IA)");
+  // 10. Suivi des ouvertures : image invisible dans le brouillon, comptée seulement une fois le mail envoyé
+  const trackHtml = aiDrafts.at(-1)?.decoded?.html ?? "";
+  const trackToken = trackHtml.match(/\/api\/t\/([0-9a-f]{24})\.gif/)?.[1];
+  check(!!trackToken, "suivi : image invisible ajoutée au brouillon", trackHtml.slice(-300));
+  const pixel = () => fetch(`${BASE}/api/t/${trackToken}.gif`).then(async (r) => ({ status: r.status, type: r.headers.get("content-type"), size: (await r.arrayBuffer()).byteLength }));
+  const opensOf = () => prisma.interaction.count({ where: { companyId: aiCo.id, subject: "Mail ouvert" } });
+  const p0 = await pixel();
+  check(p0.status === 200 && p0.type === "image/gif" && p0.size > 0 && (await opensOf()) === 0, "suivi : brouillon relu avant l'envoi, pas d'ouverture comptée (image servie sans connexion)");
+  // Le faux Gmail renumérote ses messages après chaque remise à zéro : on oublie les messages déjà vus pour que celui-ci soit traité.
+  await prisma.interaction.deleteMany({ where: { externalId: { startsWith: "gmail:" } } });
+  const sentDraft = await control("send-draft", {});
+  const trackSync = await syncNow();
+  const tracker = JSON.parse((await prisma.setting.findUnique({ where: { key: `mailTrack:${trackToken}` } })).value);
+  check(!!tracker.sentAt, "suivi : envoi détecté dans Gmail", JSON.stringify({ tracker, trackSync, sentDraft }).slice(0, 900));
+  await pixel();
+  check((await opensOf()) === 0, "suivi : vu juste après l'envoi (dossier « Envoyés ») : pas compté");
+  await prisma.setting.update({ where: { key: `mailTrack:${trackToken}` }, data: { value: JSON.stringify({ ...tracker, sentAt: new Date(Date.now() - 5 * 60_000).toISOString() }) } });
+  await pixel();
+  const notif = await fetch(`${BASE}/api/notifications`, { headers: { cookie: admin } }).then((r) => r.json());
+  check((await opensOf()) === 1 && notif.some((n) => n.kind === "open" && n.title.includes("Inès Atelier") && n.title.includes("vient d'ouvrir ton mail")), "suivi : ouverture notée sur la fiche et « 👀 … vient d'ouvrir ton mail »", JSON.stringify(notif.map((n) => n.title)));
+  await pixel();
+  check((await opensOf()) === 1, "suivi : rechargements rapprochés comptés une seule fois");
+  const vianneyNotif = await fetch(`${BASE}/api/notifications`, { headers: { cookie: await sessionCookie("vianney") } }).then((r) => r.json()).catch(() => []);
+  check(!Array.isArray(vianneyNotif) || !vianneyNotif.some((n) => n.kind === "open"), "suivi : seul l'expéditeur est prévenu");
+  const tOff = await fetch(`${BASE}/api/test/action`, { method: "POST", headers: { cookie: admin, "content-type": "application/json" }, body: JSON.stringify({ action: "setMyMailTracking", args: [false] }) }).then((r) => r.json());
+  await control("reset");
+  await post("/api/mail/draft", { companyId: aiCo.id, contactId: aiCo.contacts[0].id, custom: { subject: "Sans suivi", body: "Bonjour" } });
+  const offDrafts = await fetch(`${fakeUrl}/__control/drafts`, { method: "POST" }).then((r) => r.json());
+  check(tOff.ok && !(offDrafts.at(-1)?.decoded?.html ?? "").includes("/api/t/"), "suivi désactivé (Gestion) : pas d'image dans le brouillon");
+  await fetch(`${BASE}/api/test/action`, { method: "POST", headers: { cookie: admin, "content-type": "application/json" }, body: JSON.stringify({ action: "setMyMailTracking", args: [true] }) });
+  await prisma.setting.deleteMany({ where: { OR: [{ key: { startsWith: "mailTrack" } }, { key: { startsWith: "mailOpenEv:" } }] } });
+
+  const cockpitAi = await get(`/prospecter?canal=EMAIL&who=all`, admin);
+  check(cockpitAi.status === 200, "Prospecter (mails) s'affiche avec le bouton IA");
+  check((await get(`/companies/${aiCo.id}`, admin)).html.includes("Mail IA"), "fiche entreprise : bouton « Mail IA »");
+
   await prisma.company.deleteMany({ where: { name: { startsWith: "SmokeGmail" } } });
   if (fakeServer) fakeServer.close();
 

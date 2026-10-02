@@ -37,6 +37,7 @@ import { cleanEmail, cleanPhone, parseEmail, parsePhone } from "@/lib/contactInp
 import { currentUser } from "@/lib/currentUser";
 import { FOLLOW_UP_DELAYS } from "@/lib/followUps";
 import { getCadence, relanceDelays, saveCadence, startOffset, type Cadence } from "@/lib/cadence";
+import { markTrackerSent, setTrackingEnabled } from "@/lib/mailTracking";
 import { hashPassword } from "@/lib/auth";
 import { domainOf, normalizeName } from "@/lib/dedupe";
 import { SEQUENCE_CHANNELS, eligibleFor, hasRealName, maxActiveContacts, pickForChannel, sortContacts } from "@/lib/contactPlan";
@@ -2392,6 +2393,8 @@ async function applyMailEvent(ev: MailEvent, me: NonNullable<Awaited<ReturnType<
 
   // Mail envoyé (depuis un brouillon du CRM ou directement dans Gmail).
   const at = new Date(ev.msg.internalDate || Date.now());
+  // Suivi des ouvertures : le mail est parti, ses ouvertures comptent à partir de maintenant.
+  await markTrackerSent(me.uid, ev.address, at).catch(() => {});
   const manual = await prisma.interaction.findFirst({
     where: { companyId: company.id, type: "EMAIL", externalId: null, date: { gte: new Date(at.getTime() - 6 * 3600_000), lte: new Date(at.getTime() + 6 * 3600_000) } },
     select: { id: true },
@@ -3356,5 +3359,13 @@ export async function readConversation(conv: string) {
 export async function updateCadence(input: Cadence) {
   await requireAdmin();
   await saveCadence(input);
+  await settle();
+}
+
+/** Suivi des ouvertures de mes mails : activé par défaut, désactivable dans Gestion › Ma journée. */
+export async function setMyMailTracking(on: boolean) {
+  const me = await currentUser();
+  if (!me) throw new Error("Non connecté");
+  await setTrackingEnabled(me.uid, on);
   await settle();
 }

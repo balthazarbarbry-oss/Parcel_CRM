@@ -8,6 +8,7 @@ import { ENTRY_IN_PIPELINE } from "@/lib/companyFilters";
 import { dueByChannel, getCapacity, readDayPlan } from "@/lib/dayPlan";
 import { dayStats } from "@/lib/stats";
 import { unreadMessages } from "@/lib/messages";
+import { recentOpens } from "@/lib/mailTracking";
 
 /**
  * Notifications de la personne connectée (jamais celles des autres) : ce qui demande d'agir maintenant, et de quoi garder le rythme.
@@ -17,7 +18,7 @@ import { unreadMessages } from "@/lib/messages";
  */
 export type Notice = {
   id: string;
-  kind: "soon" | "missed" | "reply" | "message" | "brief" | "nudge" | "recap";
+  kind: "soon" | "missed" | "reply" | "open" | "message" | "brief" | "nudge" | "recap";
   title: string;
   body: string;
   href: string | null;
@@ -76,6 +77,23 @@ export async function buildNotifications(user: { uid: string; role?: string }, n
       at: r.createdAt.toISOString(),
       urgent: true,
     });
+  }
+
+  // Mails ouverts par les prospects (dernières heures) : le bon moment pour appeler.
+  try {
+    for (const o of await recentOpens(user.uid)) {
+      out.push({
+        id: `open:${o.token}:${o.at}`,
+        kind: "open",
+        title: `👀 ${o.contactName ?? "Ton prospect"} (${o.companyName}) vient d'ouvrir ton mail`,
+        body: `« ${o.subject} » — c'est le bon moment pour l'appeler`,
+        href: `/companies/${o.companyId}`,
+        at: o.at,
+        urgent: true,
+      });
+    }
+  } catch (e) {
+    console.error("Notifications : ouvertures indisponibles", e);
   }
 
   // Messages des collègues pas encore lus (les plus récents).
@@ -142,6 +160,6 @@ export async function buildNotifications(user: { uid: string; role?: string }, n
     }
   }
 
-  const rank = { soon: 0, missed: 1, reply: 2, message: 3, nudge: 4, brief: 5, recap: 6 } as const;
+  const rank = { soon: 0, missed: 1, reply: 2, open: 3, message: 4, nudge: 5, brief: 6, recap: 7 } as const;
   return out.sort((a, b) => rank[a.kind] - rank[b.kind] || a.at.localeCompare(b.at));
 }

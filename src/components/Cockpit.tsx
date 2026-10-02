@@ -32,6 +32,7 @@ import {
 } from "@/lib/outcomes";
 import { NextStepsBar, serializeSteps } from "@/components/NextSteps";
 import { LANES, laneOf, reasonOf } from "@/lib/priority";
+import { AiMailButton } from "@/components/AiMailButton";
 import { Kbd } from "@/components/Kbd";
 import { intlNumber, isMobileNumber, phonesOf } from "@/lib/contactPlan";
 import { LinkedText } from "@/components/LinkedText";
@@ -1380,6 +1381,19 @@ export function Cockpit({
                     </span>
                     <Kbd dark>M</Kbd>
                   </button>
+                  {hrefs.mail && !replyTask && (
+                    <AiMailButton
+                      key={`${current.id}:${current.contact?.id ?? ""}`}
+                      companyId={current.company.id}
+                      contactId={current.contact?.id ?? null}
+                      label="Rédiger ce mail avec l'IA (personnalisé d'après le site et l'historique)"
+                      className="inline-flex items-center justify-center gap-2 rounded-xl border-2 border-violet-200 bg-violet-50 px-4 py-2.5 text-sm font-semibold text-violet-800 hover:bg-violet-100"
+                      onDrafted={(text, r) => {
+                        setExpressPending({ kind: "EMAIL", label: text });
+                        if (r.warning) setToast({ ok: false, text: r.warning });
+                      }}
+                    />
+                  )}
                 </section>
               )}
 

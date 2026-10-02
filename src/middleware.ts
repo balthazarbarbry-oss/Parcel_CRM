@@ -15,6 +15,6 @@ export async function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
-    "/((?!_next/|api/calendar\\.ics|api/extension/|login|favicon\\.ico|logo-white\\.png|next\\.svg|vercel\\.svg|globe\\.svg|window\\.svg|file\\.svg).*)",
+    "/((?!_next/|api/calendar\\.ics|api/extension/|api/t/|login|favicon\\.ico|logo-white\\.png|next\\.svg|vercel\\.svg|globe\\.svg|window\\.svg|file\\.svg).*)",
   ],
 };

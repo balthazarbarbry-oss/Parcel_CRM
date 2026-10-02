@@ -31,6 +31,8 @@ import { extensionTokenInfo } from "@/lib/extensionAuth";
 import { ExtensionKeyPanel } from "@/components/ExtensionKeyPanel";
 import { AdminSection } from "@/components/admin/AdminSection";
 import { CadenceEditor } from "@/components/CadenceEditor";
+import { MailTrackingToggle } from "@/components/MailTrackingToggle";
+import { trackingEnabled } from "@/lib/mailTracking";
 import { RECOMMENDED_STEPS, getCadence } from "@/lib/cadence";
 import { headers } from "next/headers";
 import { getMyVars } from "@/lib/myVars";
@@ -128,7 +130,7 @@ export default async function GestionPage({
     prisma.crmSuggestion.findMany({ orderBy: { createdAt: "desc" } }),
   ]);
   const isBalthazar = me.name === "balthazar";
-  const [myVars, capacity, todayPlan, extKey, cadence] = await Promise.all([getMyVars(me.uid), getCapacity(me.uid), readDayPlan(me.uid), extensionTokenInfo(me.uid), getCadence()]);
+  const [myVars, capacity, todayPlan, extKey, cadence, tracking] = await Promise.all([getMyVars(me.uid), getCapacity(me.uid), readDayPlan(me.uid), extensionTokenInfo(me.uid), getCadence(), trackingEnabled(me.uid)]);
   const reqHeaders = await headers();
   const host = reqHeaders.get("x-forwarded-host") ?? reqHeaders.get("host") ?? "localhost:3000";
   const proto = reqHeaders.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
@@ -255,6 +257,9 @@ export default async function GestionPage({
                   {todayPlan.freeRatio < 1 ? `, agenda libre à ${Math.round(todayPlan.freeRatio * 100)} %` : ""}.
                 </p>
               )}
+              <div className="border-t border-slate-200 pt-4">
+                <MailTrackingToggle initial={tracking} />
+              </div>
             </section>
           ),
           equipe: (

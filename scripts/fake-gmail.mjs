@@ -13,11 +13,12 @@ export function createFakeGmail() {
     '<div dir="ltr"><table><tbody><tr><td><img src="https://ci3.googleusercontent.com/mail-sig/FAKE" width="120" alt="Parcel"></td>' +
     '<td style="border-left:1px solid #333;padding-left:12px"><b style="font-size:18px">Balthazar Barbry</b><br><b>Co-fondateur</b><br>3 rue Lulli, 75002 Paris<br>' +
     '<a href="https://www.linkedin.com/in/balthazar">LinkedIn</a><br><a href="https://parcel.com">Parcel.com</a></td></tr></tbody></table></div>';
-  const state = { messages: new Map(), drafts: new Map(), events: [], account: "balthazar@example.test", signature: SIGNATURE };
+  const state = { messages: new Map(), drafts: new Map(), events: [], ai: [], account: "balthazar@example.test", signature: SIGNATURE };
   const reset = () => {
     state.messages.clear();
     state.drafts.clear();
     state.events.length = 0;
+    state.ai.length = 0;
     state.signature = SIGNATURE;
     state.signatureFail = false;
     state.signatureOnAlias = false;
@@ -95,6 +96,23 @@ export function createFakeGmail() {
       return json({ id });
     }
 
+    // Faux Claude (API Anthropic) : renvoie un mail construit d'après la demande, et garde la demande pour les vérifications.
+    if (path === "/anthropic/v1/messages" && req.method === "POST") {
+      const body = raw ? JSON.parse(raw) : {};
+      const prompt = String(body.messages?.[0]?.content ?? "");
+      state.ai.push({ model: body.model, system: body.system, prompt, key: req.headers["x-api-key"] });
+      const company = prompt.match(/Entreprise : ([^\n(]+)/)?.[1]?.trim() ?? "votre boutique";
+      const who = prompt.match(/Destinataire : ([^\s,]+)/)?.[1] ?? "";
+      const relance = /Type de mail : relance/.test(prompt);
+      const consigne = prompt.match(/Consignes particulières : ([^\n]+)/)?.[1];
+      const site = /Extrait de la page d'accueil du site/.test(prompt) ? " J'ai vu votre catalogue en ligne." : "";
+      const text = JSON.stringify({
+        subject: relance ? `Re : ${company}` : `Une idée pour ${company}`,
+        body: `Bonjour ${who},\n\n${relance ? "Je me permets de revenir vers vous." : `Je découvre ${company}.${site}`}${consigne ? ` (${consigne})` : ""}\n\nAuriez-vous 15 minutes cette semaine ?`,
+      });
+      return json({ id: "msg_fake", type: "message", role: "assistant", content: [{ type: "text", text }], stop_reason: "end_turn" });
+    }
+
     if (path === "/token") return json({ access_token: "fake-access-token", expires_in: 3600, token_type: "Bearer", scope: "fake" });
 
     if (path.startsWith("/__control/")) {
@@ -121,6 +139,7 @@ export function createFakeGmail() {
         state.signatureOnAlias = Boolean(body.alias);
         return json({ ok: true });
       }
+      if (path === "/__control/ai") return json(state.ai);
       if (path === "/__control/calendar-events") return json(state.events);
       if (path === "/__control/drafts") return json([...state.drafts.values()]);
       if (path === "/__control/state") return json({ messages: [...state.messages.values()], drafts: [...state.drafts.values()] });
