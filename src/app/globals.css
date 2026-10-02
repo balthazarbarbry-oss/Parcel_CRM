@@ -33,3 +33,33 @@ body {
   100% { width: 92%; }
 }
 .nav-progress { animation: nav-progress 9s cubic-bezier(0.1, 0.6, 0.3, 1) forwards; }
+
+/* Côté « jeu » du cockpit : points qui s'envolent, célébration d'une démo décrochée, combo qui pulse. */
+@keyframes float-up {
+  0% { opacity: 0; transform: translateY(6px) scale(0.9); }
+  15% { opacity: 1; transform: translateY(0) scale(1.1); }
+  100% { opacity: 0; transform: translateY(-36px) scale(1); }
+}
+.anim-float-up { animation: float-up 1.4s ease-out forwards; }
+@keyframes pop-in {
+  0% { opacity: 0; transform: scale(0.6); }
+  20% { opacity: 1; transform: scale(1.08); }
+  35% { transform: scale(1); }
+  85% { opacity: 1; }
+  100% { opacity: 0; transform: scale(1.02); }
+}
+.anim-pop { animation: pop-in 2.2s ease-out forwards; }
+@keyframes confetti-fall {
+  0% { transform: translateY(-20vh) rotate(0deg); opacity: 1; }
+  100% { transform: translateY(80vh) rotate(540deg); opacity: 0; }
+}
+.anim-confetti { animation: confetti-fall 2.2s ease-in forwards; }
+@keyframes pulse-once {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.18); }
+  100% { transform: scale(1); }
+}
+.anim-pulse-once { animation: pulse-once 0.45s ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .anim-float-up, .anim-pop, .anim-confetti, .anim-pulse-once { animation-duration: 0.01s; }
+}

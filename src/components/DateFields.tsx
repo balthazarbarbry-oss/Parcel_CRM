@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { DATE_PRESETS, TIME_PRESETS, localDay, localTime } from "@/lib/dates";
+import { DATE_PRESETS, TIME_PRESETS, localDay, localTime, localWorkday } from "@/lib/dates";
 
 const chipLight = "border-slate-300 bg-white text-slate-700 hover:bg-slate-100";
 const chipDark = "border-white/30 bg-white/10 text-white hover:bg-white/20";
@@ -37,10 +37,13 @@ export function DateField({
   dark = false,
   autoFocus,
   ariaLabel,
+  workday = false,
 }: {
   name: string;
   required?: boolean;
   offsetDays?: number | null;
+  /** La date par défaut saute le week-end (une démo proposée « dans 2 jours » un vendredi tombe mardi). */
+  workday?: boolean;
   defaultValue?: string;
   className?: string;
   dark?: boolean;
@@ -50,8 +53,8 @@ export function DateField({
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const el = ref.current;
-    if (el && !el.value && offsetDays !== null) el.value = localDay(offsetDays);
-  }, [offsetDays]);
+    if (el && !el.value && offsetDays !== null) el.value = workday ? localWorkday(offsetDays) : localDay(offsetDays);
+  }, [offsetDays, workday]);
 
   return (
     <span className="flex flex-col gap-1.5">

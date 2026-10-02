@@ -207,7 +207,7 @@ function DemoFields({ email, googleReady, onMeetNow }: { email: string | null; g
   return (
     <>
       <div className="flex items-center gap-2 flex-wrap">
-        <DateField name="date" required autoFocus offsetDays={2} className={field} />
+        <DateField name="date" required autoFocus offsetDays={2} workday className={field} />
         <TimeInput name="time" required defaultValue="10:00" className={field} />
         <select name="minutes" defaultValue="30" className={field} aria-label="Durée">
           <option value="30">30 min</option>

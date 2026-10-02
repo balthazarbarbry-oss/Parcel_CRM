@@ -106,6 +106,16 @@ export type CockpitItem = {
 };
 
 type Template = { id: string; name: string; subject: string; body: string };
+
+/** Points d'une action (mêmes règles que « Ma journée ») : appel 3, mail ou message 1, démo décrochée +10, affaire signée +20. */
+function pointsFor(def: OutcomeDef, channel: Channel) {
+  let p = channel === "CALL" ? 3 : 1;
+  if (def.key === "INTERESTED" || def.key === "ST_REVIVED") p += 10;
+  if (def.key === "ST_WON") p += 20;
+  return p;
+}
+const CELEBRATE: Record<string, string> = { INTERESTED: "Démo décrochée !", ST_REVIVED: "Il revient : démo planifiée !", ST_WON: "Signé ! 🏆", ST_DEMO_DONE: "Démo faite !" };
+type Confetto = { left: number; delay: number; emoji: string };
 type Toast = { ok: boolean; text: string; undo?: boolean; meetLink?: string | null };
 type LastAction = { token: UndoToken; restoreId?: string; companyName: string };
 
@@ -174,6 +184,8 @@ export function Cockpit({
   mailDrafts,
   myVars,
   session,
+  dayPoints = null,
+  streak = 0,
   unratedHidden = 0,
   basePath = "/prospecter",
   mode = "prospect",
@@ -193,6 +205,9 @@ export function Cockpit({
   counts: Record<Channel, number>;
   /** Tâches du jour d'entreprises « non classifiées », laissées hors de la file (à classer dans Tri). */
   unratedHidden?: number;
+  /** Points déjà gagnés aujourd'hui et série de jours (« Ma journée ») : le cockpit continue le compte. */
+  dayPoints?: number | null;
+  streak?: number;
   items: CockpitItem[];
   templates: Record<Channel, Template[]>;
   googleReady: boolean;
@@ -210,6 +225,14 @@ export function Cockpit({
   const [doneIds, setDoneIds] = useState<Set<string>>(new Set());
   const [skipped, setSkipped] = useState<string[]>([]);
   const [processed, setProcessed] = useState(0);
+  // Côté jeu : points du jour, combo (actions enchaînées sans passer ni reporter), points qui s'envolent, célébration d'une démo.
+  const [points, setPoints] = useState(dayPoints ?? 0);
+  const [sessionPoints, setSessionPoints] = useState(0);
+  const [combo, setCombo] = useState(0);
+  const [bestCombo, setBestCombo] = useState(0);
+  const [burst, setBurst] = useState<{ id: number; text: string } | null>(null);
+  const [celebration, setCelebration] = useState<{ id: number; text: string; confetti: Confetto[] } | null>(null);
+  const fxSeq = useRef(0);
   const [active, setActive] = useState<OutcomeDef | null>(null);
   const [note, setNote] = useState("");
   const [steps, setSteps] = useState<NextStep[]>([]);
@@ -307,6 +330,12 @@ export function Cockpit({
   }, []);
 
   useEffect(() => {
+    if (!celebration) return;
+    const t = setTimeout(() => setCelebration(null), 2300);
+    return () => clearTimeout(t);
+  }, [celebration]);
+
+  useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(null), toast.undo ? 12000 : toast.ok ? 5000 : 8000);
     return () => clearTimeout(t);
@@ -350,6 +379,7 @@ export function Cockpit({
         const r = await recordProspectOutcome(id, def.key, fd);
         setProcessed((n) => n + 1);
         showResult(r, company.name, id);
+        reward(def);
       } catch (e) {
         setDoneIds((s) => {
           const next = new Set(s);
@@ -359,6 +389,24 @@ export function Cockpit({
         setToast({ ok: false, text: e instanceof Error ? e.message : "Échec de l'enregistrement" });
       }
     });
+  }
+
+  function reward(def: OutcomeDef) {
+    const gained = pointsFor(def, channel);
+    const nextCombo = combo + 1;
+    setPoints((p) => p + gained);
+    setSessionPoints((p) => p + gained);
+    setCombo(nextCombo);
+    setBestCombo((b) => Math.max(b, nextCombo));
+    const milestone = nextCombo === 5 || nextCombo === 10 || nextCombo % 20 === 0;
+    fxSeq.current += 1;
+    setBurst({ id: fxSeq.current, text: milestone ? `Combo ×${nextCombo} 🔥 +${gained}` : `+${gained}` });
+    const party = CELEBRATE[def.key];
+    if (party) {
+      const emojis = ["🎉", "✨", "🎊", "⭐", "🚀"];
+      const confetti = Array.from({ length: 26 }, (_, i) => ({ left: Math.random() * 100, delay: Math.random() * 0.5, emoji: emojis[i % emojis.length] }));
+      setCelebration({ id: fxSeq.current, text: `${party} +${gained}`, confetti });
+    }
   }
 
   function choose(def: OutcomeDef) {
@@ -482,6 +530,7 @@ export function Cockpit({
   function skip() {
     if (!current || queue.length < 2) return;
     const id = current.id;
+    setCombo(0);
     setSkipped((s) => [...s.filter((x) => x !== id), id]);
     resetForNext();
   }
@@ -489,6 +538,7 @@ export function Cockpit({
   function postpone() {
     if (!current) return;
     const { id, company } = current;
+    setCombo(0);
     setDoneIds((s) => new Set(s).add(id));
     dialArmed.current = true;
     resetForNext();
@@ -738,6 +788,24 @@ export function Cockpit({
             <span>
               <strong className="text-slate-900">{queue.length}</strong> à traiter · <strong className="text-slate-900">{processed}</strong> traité(s)
             </span>
+            {mode === "prospect" && dayPoints !== null && (
+              <span className="relative flex items-center gap-1.5">
+                <span key={`pts-${points}`} className="anim-pulse-once rounded-full bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-900 tabular-nums" title="Points du jour : appel 3, mail ou message 1, démo décrochée +10">
+                  ⭐ {points} pts
+                </span>
+                {combo >= 2 && (
+                  <span key={`combo-${combo}`} className="anim-pulse-once rounded-full bg-orange-500 px-2.5 py-1 text-xs font-bold text-white tabular-nums" title="Actions enchaînées sans passer ni reporter">
+                    🔥 ×{combo}
+                  </span>
+                )}
+                {streak > 1 && <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700" title="Jours ouvrés d'affilée avec au moins une action">{streak} j d&apos;affilée</span>}
+                {burst && (
+                  <span key={burst.id} className="anim-float-up pointer-events-none absolute -top-5 left-2 whitespace-nowrap text-sm font-black text-emerald-600">
+                    {burst.text}
+                  </span>
+                )}
+              </span>
+            )}
             {lastAction && (
               <button type="button" onClick={undoLast} className="rounded-md border border-black/15 bg-white px-2.5 py-1 text-slate-700 hover:bg-slate-50" title={`Annuler la dernière action (${lastAction.companyName})`}>
                 ↶ Annuler <Kbd>Z</Kbd>
@@ -836,9 +904,44 @@ export function Cockpit({
           </div>
         )}
 
+        {celebration && (
+          <div key={celebration.id} className="pointer-events-none fixed inset-0 z-50 overflow-hidden" aria-live="polite">
+            {celebration.confetti.map((c, i) => (
+              <span key={i} className="anim-confetti absolute top-0 text-2xl" style={{ left: `${c.left}%`, animationDelay: `${c.delay}s` }}>
+                {c.emoji}
+              </span>
+            ))}
+            <div className="absolute inset-0 flex items-center justify-center">
+              <div className="anim-pop rounded-2xl bg-emerald-600 px-8 py-5 text-center text-3xl font-black text-white shadow-2xl">{celebration.text}</div>
+            </div>
+          </div>
+        )}
+
         {!current ? (
           <section className="rounded-2xl border border-black/10 bg-white p-10 flex flex-col items-center gap-4 text-center">
-            <h2 className="text-xl font-semibold">{session ? "Session terminée" : `File ${CHANNEL_LABELS[channel].toLowerCase()} terminée`}</h2>
+            <h2 className="text-xl font-semibold">{session ? "Session terminée 🏁" : `File ${CHANNEL_LABELS[channel].toLowerCase()} terminée 🏁`}</h2>
+            {processed > 0 && (
+              <div className="flex flex-wrap justify-center gap-2 text-sm">
+                <span className="rounded-full bg-slate-100 px-3 py-1 font-semibold">{processed} action{processed > 1 ? "s" : ""}</span>
+                <span className="rounded-full bg-slate-100 px-3 py-1 font-semibold">⏱ {timer}</span>
+                {sessionPoints > 0 && <span className="rounded-full bg-amber-100 px-3 py-1 font-semibold text-amber-900">⭐ +{sessionPoints} pts</span>}
+                {bestCombo >= 2 && <span className="rounded-full bg-orange-100 px-3 py-1 font-semibold text-orange-900">🔥 meilleur combo ×{bestCombo}</span>}
+              </div>
+            )}
+            {mode === "prospect" &&
+              !session &&
+              (() => {
+                const nextChannel = (Object.keys(CHANNEL_LABELS) as Channel[]).filter((c) => c !== channel && counts[c] > 0).sort((a, b) => counts[b] - counts[a])[0];
+                return nextChannel ? (
+                  <Link href={tabHref(nextChannel)} className="rounded-xl bg-blue-950 px-6 py-3 text-lg font-bold text-white shadow hover:bg-blue-900">
+                    Continuer : {CHANNEL_LABELS[nextChannel].toLowerCase()} ({counts[nextChannel]}) →
+                  </Link>
+                ) : (
+                  <Link href="/today" className="rounded-xl bg-emerald-600 px-6 py-3 text-lg font-bold text-white shadow hover:bg-emerald-700">
+                    Journée bouclée 🎉 Voir ma journée →
+                  </Link>
+                );
+              })()}
             <p className="text-slate-500 max-w-md">
               {processed > 0 ? `${processed} action(s) traitée(s) en ${timer}. ` : ""}
               {session
