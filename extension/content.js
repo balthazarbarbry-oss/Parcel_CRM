@@ -12,13 +12,43 @@
   const text = (el) => (el ? (el.innerText || el.textContent || "").replace(/\s+/g, " ").trim() : "");
   const api = (path, method = "GET", body) => new Promise((resolve) => chrome.runtime.sendMessage({ type: "api", path, method, body }, (r) => resolve(r || { ok: false, error: "Extension indisponible : recharge la page." })));
 
+  /**
+   * Titre de l'onglet : « (3) Prénom Nom | LinkedIn », ou « Prénom Nom - Poste - Entreprise | LinkedIn ».
+   * Très stable : LinkedIn change souvent sa page, rarement ce titre.
+   */
+  function fromTitle() {
+    const raw = document.title.replace(/^\(\d+\+?\)\s*/, "").replace(/\s*[|–-]\s*LinkedIn\s*$/i, "").trim();
+    const parts = raw.split(/\s+[-–]\s+/).map((p) => p.trim()).filter(Boolean);
+    return { name: parts[0] || "", role: parts[1] || "", company: parts[2] || "" };
+  }
+
+  /** Le nom affiché sur le profil : plusieurs endroits possibles selon la version de la page, le titre de l'onglet en dernier recours. */
+  function findName() {
+    const candidates = [
+      document.querySelector("main h1"),
+      document.querySelector("h1.text-heading-xlarge"),
+      document.querySelector('[data-anonymize="person-name"]'),
+      document.querySelector("h1"),
+    ];
+    for (const el of candidates) {
+      const t = text(el);
+      if (t && t.length <= 80 && !/linkedin/i.test(t)) return { name: t, el };
+    }
+    const og = document.querySelector('meta[property="og:title"]')?.getAttribute("content") || "";
+    const ogName = og.replace(/\s*[|–-]\s*LinkedIn.*$/i, "").split(/\s+[-–]\s+/)[0].trim();
+    if (ogName) return { name: ogName, el: null };
+    return { name: fromTitle().name, el: null };
+  }
+
   /** Ce que la page affiche : nom, poste, entreprise actuelle (et sa page LinkedIn). Tout reste modifiable dans le panneau. */
   function scrape() {
     const main = document.querySelector("main") || document.body;
-    const h1 = main.querySelector("h1");
-    const top = (h1 && (h1.closest("section") || h1.parentElement?.parentElement)) || main;
-    const name = text(h1);
-    const headline = text(top.querySelector(".text-body-medium")) || "";
+    const found = findName();
+    const h1 = found.el;
+    const top = (h1 && (h1.closest("section") || h1.parentElement?.parentElement?.parentElement)) || main;
+    const name = found.name;
+    const title = fromTitle();
+    const headline = text(top.querySelector(".text-body-medium")) || text(main.querySelector(".text-body-medium")) || [title.role, title.company].filter(Boolean).join(" chez ");
 
     let companyName = "";
     let companyUrl = "";
@@ -56,8 +86,9 @@
       const link = top.querySelector('a[href*="/company/"]');
       if (link) companyUrl = link.href;
     }
-    // À défaut : le titre « Poste chez Entreprise » / « Role at Company ».
-    if (!role) role = headline.split(/\s+[|•]\s+/)[0] || "";
+    // À défaut : le titre « Poste chez Entreprise » / « Role at Company », puis le titre de l'onglet.
+    if (!role) role = headline.split(/\s+[|•]\s+/)[0] || title.role || "";
+    if (!companyName && title.company) companyName = title.company;
     if (!companyName) {
       const m = headline.match(/\s(?:chez|at|@)\s+([^|•,]+)/i);
       if (m) companyName = m[1].trim();
@@ -137,10 +168,12 @@
   }
 
   async function openPanel() {
-    const data = scrape();
-    if (!data.name) {
-      panel(`<div class="err">Je ne trouve pas le nom sur cette page. Attends qu'elle soit chargée, puis réessaie.</div>`);
-      return;
+    panel(`<p class="muted">Lecture du profil…</p>`);
+    // La page de LinkedIn se construit en plusieurs fois : on laisse quelques secondes au nom pour apparaître.
+    let data = scrape();
+    for (let i = 0; i < 8 && !data.name; i++) {
+      await new Promise((r) => setTimeout(r, 400));
+      data = scrape();
     }
     panel(`<p class="muted">Recherche dans le CRM…</p>`);
     const q = new URLSearchParams({ profile: data.profile, company: data.companyName, companyUrl: data.companyUrl });
@@ -165,6 +198,7 @@
   }
 
   function form(data, matches) {
+    const missing = !data.name;
     const preselect = matches.find((m) => m.sameLinkedin) || matches.find((m) => m.sameName) || null;
     const options = matches
       .map(
@@ -173,7 +207,8 @@
       )
       .join("");
     panel(`
-      <label>Nom<input type="text" name="name" value="${esc(data.name)}"></label>
+      ${missing ? '<div class="warn">Je n\'ai pas pu lire le nom sur cette page : complète-le avant d\'ajouter.</div>' : ""}
+      <label>Nom<input type="text" name="name" value="${esc(data.name)}" placeholder="Prénom Nom"></label>
       <label>Poste<input type="text" name="role" value="${esc(data.role)}"></label>
       <label class="check"><input type="checkbox" name="dm" ${DECIDER.test(data.role || data.headline) ? "checked" : ""}> Décideur</label>
       <button class="more" type="button">+ Email / téléphone</button>
