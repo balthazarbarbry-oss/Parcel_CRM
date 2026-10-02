@@ -38,6 +38,7 @@ import { currentUser } from "@/lib/currentUser";
 import { FOLLOW_UP_DELAYS } from "@/lib/followUps";
 import { getCadence, relanceDelays, saveCadence, startOffset, type Cadence } from "@/lib/cadence";
 import { markTrackerSent, setTrackingEnabled } from "@/lib/mailTracking";
+import { autoMergeAll, mergeInto } from "@/lib/autoMerge";
 import { hashPassword } from "@/lib/auth";
 import { domainOf, normalizeName } from "@/lib/dedupe";
 import { SEQUENCE_CHANNELS, eligibleFor, hasRealName, maxActiveContacts, pickForChannel, sortContacts } from "@/lib/contactPlan";
@@ -3255,55 +3256,23 @@ export async function mergeCompanies(formData: FormData) {
   const ids = formData.getAll("ids").map(String);
   const otherIds = ids.filter((id) => id !== keeperId);
   if (!keeperId || !otherIds.length) throw new Error("Choisis la fiche à conserver");
+  await mergeInto(keeperId, otherIds);
+  await settle();
+}
 
-  const keeper = await prisma.company.findUnique({ where: { id: keeperId }, include: { contacts: true } });
-  if (!keeper) throw new Error("Fiche introuvable");
-  const others = await prisma.company.findMany({ where: { id: { in: otherIds } }, include: { contacts: true } });
+/** Doublons : fusionner d'un coup ceux dont on est sûr (deux critères concordants). */
+export async function autoMergeDuplicates() {
+  const me = await requireAdmin();
+  const r = await autoMergeAll(me.displayName);
+  await settle();
+  return r;
+}
 
-  const seen = new Set(keeper.contacts.flatMap((c) => [c.email?.toLowerCase(), c.name.toLowerCase()].filter(Boolean) as string[]));
-  const patch: Record<string, unknown> = {};
-  const fields = [
-    "legalName", "website", "sector", "size", "city", "siren", "naf", "revenue", "revenueYear",
-    "address", "postalCode", "department", "linkedin", "instagram", "facebook",
-  ] as const;
-  const extraNotes: string[] = [];
-  let bestScore = keeper.score;
-
-  for (const other of others) {
-    for (const f of fields) {
-      if ((keeper[f] == null || keeper[f] === "") && other[f] != null && other[f] !== "" && patch[f] == null) patch[f] = other[f];
-    }
-    if (other.score != null && (bestScore == null || other.score > bestScore)) bestScore = other.score;
-    if (other.notes && other.notes !== keeper.notes) extraNotes.push(`— Fusionné depuis « ${other.name} » —\n${other.notes}`);
-
-    for (const c of other.contacts) {
-      const keys = [c.email?.toLowerCase(), c.name.toLowerCase()].filter(Boolean) as string[];
-      if (keys.some((k) => seen.has(k))) {
-        await prisma.contact.delete({ where: { id: c.id } });
-      } else {
-        keys.forEach((k) => seen.add(k));
-        await prisma.contact.update({ where: { id: c.id }, data: { companyId: keeperId, isPrimary: false } });
-      }
-    }
-    await prisma.interaction.updateMany({ where: { companyId: other.id }, data: { companyId: keeperId } });
-    await prisma.calendarEntry.updateMany({ where: { companyId: other.id }, data: { companyId: keeperId } });
-    await prisma.statusChange.updateMany({ where: { companyId: other.id }, data: { companyId: keeperId } });
-    await prisma.company.delete({ where: { id: other.id } });
-  }
-
-  await prisma.company.update({
-    where: { id: keeperId },
-    data: {
-      ...patch,
-      score: bestScore,
-      notes: [keeper.notes, ...extraNotes].filter(Boolean).join("\n\n") || null,
-    },
-  });
-
-  const contacts = await prisma.contact.findMany({ where: { companyId: keeperId }, orderBy: { createdAt: "asc" } });
-  if (contacts.length && !contacts.some((c) => c.isPrimary)) {
-    await prisma.contact.update({ where: { id: contacts[0].id }, data: { isPrimary: true } });
-  }
+/** Doublons : fusion automatique quotidienne activée ou non. */
+export async function setAutoMerge(on: boolean) {
+  await requireAdmin();
+  if (on) await prisma.setting.deleteMany({ where: { key: "autoMerge:enabled" } });
+  else await prisma.setting.upsert({ where: { key: "autoMerge:enabled" }, create: { key: "autoMerge:enabled", value: "off" }, update: { value: "off" } });
   await settle();
 }
 

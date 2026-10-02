@@ -3,6 +3,8 @@ import { prisma } from "@/lib/prisma";
 import { mergeCompanies } from "@/app/actions";
 import { isProspectStatus, pipelineStatusColors, statusName } from "@/lib/labels";
 import { normalizeName as norm, domainOf } from "@/lib/dedupe";
+import { certainDuplicateGroups } from "@/lib/autoMerge";
+import { AutoMergePanel } from "@/components/AutoMergePanel";
 
 export const dynamic = "force-dynamic";
 
@@ -15,6 +17,7 @@ export default async function DuplicatesPage({
 }) {
   const { page: pageParam } = await searchParams;
 
+  const [certain, autoSetting] = await Promise.all([certainDuplicateGroups(), prisma.setting.findUnique({ where: { key: "autoMerge:enabled" } })]);
   const rows = await prisma.company.findMany({
     select: {
       id: true, name: true, website: true, siren: true, city: true, score: true, status: true,
@@ -82,6 +85,11 @@ export default async function DuplicatesPage({
           marques d&apos;une même société ne sont pas forcément des doublons : à toi de juger.
         </p>
       </div>
+
+      <AutoMergePanel
+        groups={certain.map((g) => ({ keeper: g.keeper.name, others: g.others.map((o) => o.name), reason: g.reason }))}
+        daily={autoSetting?.value !== "off"}
+      />
 
       {shown.length === 0 && (
         <p className="rounded-lg border border-black/10 p-6 text-sm text-slate-600">Aucun doublon détecté.</p>

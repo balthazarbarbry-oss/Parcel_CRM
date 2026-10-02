@@ -652,6 +652,30 @@ async function main() {
     await setCadence({ mode: "parallel", steps: [] });
   }
 
+  console.log("Doublons : fusion automatique seulement quand deux critères concordent");
+  {
+    const a = await company("Doublon Sûr", { siren: "123 456 789", website: "https://www.doublon-sur.fr", status: "DEMO_SCHEDULED", contacts: [{ name: "Alice Garde", email: "alice@doublon-sur.fr", isPrimary: true }] });
+    const b = await company("DOUBLON SÛR", { siren: "123456789", website: "doublon-sur.fr/boutique", status: "TO_CONTACT", contacts: [{ name: "Bruno Repris", phone: "06 00 00 00 01", isPrimary: true }] });
+    const bTask = await task(b, "CALL");
+    const c = await company("Marque Une", { siren: "987654321", website: "https://marque-une.fr" });
+    const d = await company("Marque Deux", { siren: "987654321", website: "https://marque-deux.fr" });
+    const e = await company("Boutique Insta", { website: "https://www.instagram.com/boutique" });
+    const f = await company("Boutique Insta", { website: "https://instagram.com/boutique" });
+    const sv = cookie;
+    cookie = await sessionCookie("alexis");
+    check(!(await act("autoMergeDuplicates")).ok, "profil restreint : pas de fusion");
+    cookie = sv;
+    const r = await act("autoMergeDuplicates");
+    check(r.ok && r.result.removed >= 1, "fusion lancée", JSON.stringify(r).slice(0, 300));
+    const exists = async (x) => !!(await prisma.company.findUnique({ where: { id: x.id } }));
+    check((await exists(a)) && !(await exists(b)), "même SIREN + même nom : fusionnées, la fiche la plus avancée (démo) est gardée");
+    const kept = await prisma.company.findUnique({ where: { id: a.id }, include: { contacts: true } });
+    check(kept.contacts.some((k) => k.name === "Bruno Repris") && (await prisma.calendarEntry.findUnique({ where: { id: bTask.id } })).companyId === a.id, "contacts et tâches de l'autre fiche repris");
+    check((await prisma.interaction.count({ where: { companyId: a.id, subject: "Fusion automatique" } })) === 1, "note « Fusion automatique » sur la fiche gardée");
+    check((await exists(c)) && (await exists(d)), "même SIREN seul (deux marques) : pas fusionnées");
+    check((await exists(e)) && (await exists(f)), "même nom + lien de réseau social : pas fusionnées");
+  }
+
   console.log("Profil restreint : pas de génération de file");
   {
     const saved = cookie;
