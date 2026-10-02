@@ -77,7 +77,11 @@ async function main() {
     const r = await get(`/today/session/${key}`, admin);
     check([307, 308].includes(r.status) && (await fetch(`${BASE}/today/session/${key}`, { headers: { cookie: admin }, redirect: "manual" })).headers.get("location")?.includes(`/prospecter?canal=${canal}`), `/today/session/${key} → cockpit de prospection`, `/today/session/${key} : ${r.status}`);
   }
-  await page("/calendar", admin, ["Calendrier"]);
+  await page("/calendar", admin, ["Calendrier", "Nouveau", "Prochains rendez-vous", "Légende"]);
+  await page("/calendar?view=day&who=me", admin, ["Calendrier", "Nouveau"]);
+  await page("/calendar?view=month&who=all", admin, ["Calendrier", "Nouveau"]);
+  await page("/messages", admin, ["Messages", "Équipe"]);
+  await page(`/companies/${company.id}`, admin, ["Partager"]);
   await page("/produits", admin, ["Produits"]);
   await page("/admin", admin);
   await page("/gestion", admin, ["Gestion"]);
@@ -443,6 +447,9 @@ async function main() {
   const mToday = await get("/today", restricted);
   check(mToday.status === 200 && mToday.html.includes("SmokeMgmt aujourd&#x27;hui"), "Aujourd'hui : la tâche de Management du jour apparaît chez Alexis (sans entreprise)", "Aujourd'hui : tâche de Management absente");
   const mCal = await get("/calendar", restricted);
+  check(mCal.status === 200 && !mCal.html.includes("Nouvel événement (N)") && !mCal.html.includes("Tout le monde"), "Calendrier d'Alexis : pas de création ni de choix de personne (lecture de son agenda)", "Calendrier d'Alexis : création ou choix de personne visibles");
+  const mMsg = await get("/messages", restricted);
+  check(mMsg.status === 200 && mMsg.html.includes("Équipe"), "Messages : accessibles au profil restreint", `Messages Alexis : ${mMsg.status}`);
   check(mCal.status === 200 && mCal.html.includes("SmokeMgmt aujourd&#x27;hui") && mCal.html.includes("SmokeMgmt plus tard"), "Calendrier : les tâches de Management apparaissent chez Alexis", "Calendrier : tâches de Management absentes");
   const mHome = await get("/", restricted);
   check(mHome.status === 200 && mHome.html.includes("SmokeMgmt plus tard") && mHome.html.includes("📅"), "Suivi d'Alexis : la date est affichée sur la tâche", "Suivi d'Alexis : date absente sur la tâche");

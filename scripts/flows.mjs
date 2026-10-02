@@ -479,6 +479,97 @@ async function main() {
     await act("revokeMyExtensionToken");
   }
 
+  console.log("Agenda : déplacer, reporter, créer depuis un créneau, noter");
+  {
+    const c = await company("Agenda Glisser");
+    const demo = await task(c, "DEMO", { date: day(1, 10, 0) });
+    const r = await act("scheduleEntry", demo.id, ymd(day(2)), "14:30");
+    const moved = await prisma.calendarEntry.findUnique({ where: { id: demo.id } });
+    check(r.ok && sameDay(moved.date, day(2)) && moved.date.getHours() === 14 && moved.date.getMinutes() === 30, "rendez-vous glissé sur la grille : nouveau jour et nouvelle heure", JSON.stringify(r));
+    await act("scheduleEntry", demo.id, ymd(day(3)), null);
+    const kept = await prisma.calendarEntry.findUnique({ where: { id: demo.id } });
+    check(sameDay(kept.date, day(3)) && kept.date.getHours() === 14 && kept.date.getMinutes() === 30, "déplacé sur un autre jour sans heure : l'heure est gardée");
+    const call = await task(c, "CALL", { date: day(1, 9, 0) });
+    await act("scheduleEntry", call.id, ymd(day(1)), "16:15");
+    const fixed = await prisma.calendarEntry.findUnique({ where: { id: call.id } });
+    check(fixed.date.getHours() === 16 && fixed.date.getMinutes() === 15 && fixed.date.getMilliseconds() === 7, "tâche de prospection posée à une heure : devient un rappel à heure fixe");
+    const bad = await act("scheduleEntry", demo.id, "demain", "25:00");
+    check(!bad.ok, "date invalide refusée");
+    await act("saveEntryNotes", demo.id, "  Ordre du jour : module IA  ");
+    check((await prisma.calendarEntry.findUnique({ where: { id: demo.id } })).notes === "Ordre du jour : module IA", "note enregistrée depuis la fiche de l'agenda");
+
+    const created = await act("quickAddEntry", form({ type: "DEMO", date: ymd(day(4)), time: "11:00", companyId: c.id, contactId: c.contacts[0].id }));
+    const q = created.ok ? await prisma.calendarEntry.findUnique({ where: { id: created.result.id } }) : null;
+    check(q && q.type === "DEMO" && q.companyId === c.id && q.ownerId === owner.id && q.date.getHours() === 11 && sameDay(q.date, day(4)), "créneau cliqué : démo créée au bon jour, à la bonne heure, pour moi", JSON.stringify(created));
+    const titled = await act("quickAddEntry", form({ type: "OTHER", date: ymd(day(4)), time: "15:00", title: "Flow Point d'équipe" }));
+    const t = titled.ok ? await prisma.calendarEntry.findUnique({ where: { id: titled.result.id } }) : null;
+    check(t && t.companyId === null && t.title === "Flow Point d'équipe", "rendez-vous sans entreprise : un titre suffit");
+    const rappel = await act("quickAddEntry", form({ type: "CALL", date: ymd(day(4)), time: "17:00", companyId: c.id }));
+    const rp = rappel.ok ? await prisma.calendarEntry.findUnique({ where: { id: rappel.result.id } }) : null;
+    check(rp && rp.date.getMilliseconds() === 7, "rappel créé dans l'agenda : à heure fixe");
+    check(!(await act("quickAddEntry", form({ type: "DEMO", date: ymd(day(4)), time: "11:00" }))).ok, "démo sans entreprise refusée");
+    check(!(await act("quickAddEntry", form({ type: "OTHER", date: ymd(day(4)), time: "11:00" }))).ok, "ni entreprise ni titre : refusé");
+    if (t) await prisma.calendarEntry.delete({ where: { id: t.id } });
+
+    const saved = cookie;
+    cookie = await sessionCookie("alexis");
+    check(!(await act("scheduleEntry", demo.id, ymd(day(5)), "10:00")).ok, "profil restreint : ne déplace pas la tâche d'un autre");
+    check(!(await act("quickAddEntry", form({ type: "OTHER", date: ymd(day(4)), time: "11:00", title: "Flow interdit" }))).ok, "profil restreint : pas de création");
+    cookie = saved;
+  }
+
+  console.log("Messagerie : fil d'équipe, conversation privée, non lus, fiche citée, suppression");
+  {
+    await prisma.setting.deleteMany({ where: { OR: [{ key: { startsWith: "msg:" } }, { key: { startsWith: "msgRead:" } }] } });
+    const vianney = await prisma.user.findUniqueOrThrow({ where: { name: "vianney" } });
+    const alexis = await prisma.user.findUniqueOrThrow({ where: { name: "alexis" } });
+    const c = await company("Message Citee");
+    const dm = `dm:${[owner.id, vianney.id].sort().join(":")}`;
+    const asUser = async (name, fn) => {
+      const saved = cookie;
+      cookie = await sessionCookie(name);
+      try {
+        return await fn();
+      } finally {
+        cookie = saved;
+      }
+    };
+    const api = async (path, name) => {
+      const res = await fetch(`${BASE}${path}`, { headers: { cookie: await sessionCookie(name) } });
+      return { status: res.status, body: await res.json() };
+    };
+    const sent = await act("postMessage", dm, "Salut, tu peux reprendre cette démo ?", { kind: "company", id: c.id });
+    check(sent.ok && sent.result.ref?.href === `/companies/${c.id}` && sent.result.ref?.label === c.name, "message privé envoyé, avec la fiche citée (lien construit par le serveur)", JSON.stringify(sent).slice(0, 200));
+    const vUnread = await api("/api/messages/unread", "vianney");
+    check(vUnread.body.total === 1, "le destinataire a 1 message non lu", JSON.stringify(vUnread.body));
+    const mineUnread = await api("/api/messages/unread", owner.name);
+    check(mineUnread.body.total === 0, "l'expéditeur n'a pas de non lu pour son propre message");
+    const notifs = (await api("/api/notifications", "vianney")).body;
+    check(Array.isArray(notifs) && notifs.some((n) => n.kind === "message" && n.href === `/messages?c=${encodeURIComponent(dm)}`), "le destinataire est notifié (cloche et alerte)", JSON.stringify(notifs).slice(0, 200));
+    const aView = await api(`/api/messages?conv=${encodeURIComponent(dm)}`, "alexis");
+    check(aView.status === 403, "une conversation privée est inaccessible aux autres");
+    check((await asUser("alexis", () => act("postMessage", dm, "intrus"))).ok === false, "impossible d'écrire dans la conversation des autres");
+    const opened = await api(`/api/messages?conv=${encodeURIComponent(dm)}&read=1`, "vianney");
+    check(opened.body.messages.length === 1 && opened.body.messages[0].text.startsWith("Salut") && !opened.body.messages[0].mine, "le destinataire lit le message");
+    check((await api("/api/messages/unread", "vianney")).body.total === 0, "ouvrir la conversation la marque comme lue");
+    const reply = await asUser("vianney", () => act("postMessage", dm, "Oui je m'en occupe 👍"));
+    check(reply.ok, "réponse envoyée");
+    const after = await api(`/api/messages?conv=${encodeURIComponent(dm)}&after=${sent.result.ts}`, owner.name);
+    check(after.body.messages.length === 1 && after.body.messages[0].fromName === vianney.displayName, "seuls les nouveaux messages arrivent (rafraîchissement du fil)");
+    await act("postMessage", "team", "Bravo pour la démo d'hier !");
+    check((await api("/api/messages/unread", "alexis")).body.total === 1 && (await api("/api/messages/unread", "vianney")).body.total === 1, "un message d'équipe arrive chez tout le monde", "");
+    const shared = await act("shareWithColleague", alexis.id, "à rappeler", { kind: "company", id: c.id });
+    check(shared.ok && shared.result.conv === `dm:${[owner.id, alexis.id].sort().join(":")}`, "« Partager » une fiche ouvre la conversation privée avec le collègue");
+    check(!(await act("postMessage", dm, "   ")).ok, "message vide refusé");
+    const del = await asUser("alexis", () => act("removeMessage", sent.result.key));
+    check(!del.ok, "on ne supprime pas le message d'un autre");
+    await act("removeMessage", sent.result.key);
+    check(!(await prisma.setting.findUnique({ where: { key: sent.result.key } })), "son propre message supprimé");
+    const convs = (await api("/api/messages", owner.name)).body.conversations;
+    check(convs[0]?.conv === "team" && convs.length === 3 && convs.every((x) => x.unread >= 0), "liste des conversations : Équipe puis chaque collègue");
+    await prisma.setting.deleteMany({ where: { OR: [{ key: { startsWith: "msg:" } }, { key: { startsWith: "msgRead:" } }] } });
+  }
+
   console.log("Profil restreint : pas de génération de file");
   {
     const saved = cookie;

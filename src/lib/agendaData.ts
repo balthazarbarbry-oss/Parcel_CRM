@@ -1,0 +1,172 @@
+import { format } from "date-fns";
+import { hasGoogleEvent } from "@/lib/calendarFlags";
+import { calendarEntryTypeLabels, entrySubject, hasTime } from "@/lib/labels";
+import { googleCalendarUrl } from "@/lib/gcal";
+import { isFixedTime } from "@/lib/outcomes";
+import { treatHref } from "@/lib/treat";
+import type { ExternalEvent } from "@/lib/google";
+import type { CalendarEntryStatus, CalendarEntryType, PipelineStatus, Volet } from "@/generated/prisma";
+
+/**
+ * Événements de la grille horaire de l'agenda (vues Jour et Semaine) : rendez-vous du CRM, rappels promis à heure fixe et événements
+ * Google. Les positions sont calculées ici (jour + minutes depuis minuit, heure de Paris) pour que l'affichage ne dépende pas du fuseau
+ * du navigateur.
+ */
+export type AgendaEvent = {
+  id: string;
+  source: "crm" | "google";
+  /** meeting : démo, visite, rendez-vous ; callback : rappel promis à heure fixe ; external : Google Agenda. */
+  kind: "meeting" | "callback" | "external";
+  type: CalendarEntryType | null;
+  typeLabel: string;
+  dayKey: string;
+  startMin: number;
+  endMin: number;
+  time: string;
+  endTime: string;
+  title: string;
+  companyId: string | null;
+  contact: string | null;
+  phone: string | null;
+  email: string | null;
+  ownerId: string | null;
+  ownerName: string | null;
+  notes: string | null;
+  status: CalendarEntryStatus;
+  synced: boolean;
+  gcalUrl: string | null;
+  treat: string | null;
+  volet: Volet | null;
+};
+
+export type AgendaAllDay = { id: string; dayKey: string; title: string; ownerName: string };
+
+type EntryInput = {
+  id: string;
+  date: Date;
+  type: CalendarEntryType;
+  status: CalendarEntryStatus;
+  notes: string | null;
+  googleEventId: string | null;
+  companyId: string | null;
+  company: { name: string; status?: PipelineStatus } | null;
+  title: string | null;
+  contact: { name: string; email: string | null; phone: string | null } | null;
+  ownerId: string | null;
+  owner: { displayName: string } | null;
+  volet: Volet;
+};
+
+/** Durée affichée (le CRM ne stocke pas de fin) : démo 45 min, visite 1 h, rappel promis 15 min, le reste 30 min. */
+export function entryMinutes(type: CalendarEntryType, fixed: boolean) {
+  if (fixed) return 15;
+  return type === "DEMO" ? 45 : type === "VISIT" ? 60 : 30;
+}
+
+const minutesOf = (d: Date) => d.getHours() * 60 + d.getMinutes();
+const hhmm = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+
+export function agendaEvents(entries: EntryInput[], external: ExternalEvent[]): { events: AgendaEvent[]; allDay: AgendaAllDay[] } {
+  const events: AgendaEvent[] = [];
+  for (const e of entries) {
+    if (e.status === "CANCELLED") continue;
+    const fixed = isFixedTime(e);
+    if (!hasTime(e.type) && !fixed) continue;
+    const startMin = minutesOf(e.date);
+    const endMin = Math.min(24 * 60, startMin + entryMinutes(e.type, fixed));
+    events.push({
+      id: e.id,
+      source: "crm",
+      kind: fixed ? "callback" : "meeting",
+      type: e.type,
+      typeLabel: fixed ? (e.type === "CALL" ? "Rappel promis" : `${calendarEntryTypeLabels[e.type]} à heure fixe`) : calendarEntryTypeLabels[e.type],
+      dayKey: format(e.date, "yyyy-MM-dd"),
+      startMin,
+      endMin,
+      time: hhmm(startMin),
+      endTime: hhmm(endMin),
+      title: e.company?.name ?? entrySubject(e),
+      companyId: e.companyId,
+      contact: e.contact?.name ?? null,
+      phone: e.contact?.phone ?? null,
+      email: e.contact?.email ?? null,
+      ownerId: e.ownerId,
+      ownerName: e.owner?.displayName ?? null,
+      notes: e.notes,
+      status: e.status,
+      synced: hasGoogleEvent(e.googleEventId),
+      gcalUrl: hasTime(e.type) ? googleCalendarUrl(e) : null,
+      treat: e.status === "PLANNED" ? treatHref(e) : null,
+      volet: e.volet,
+    });
+  }
+  const allDay: AgendaAllDay[] = [];
+  for (const x of external) {
+    if (x.allDay) {
+      allDay.push({ id: x.id, dayKey: x.start.slice(0, 10), title: x.title, ownerName: x.ownerName });
+      continue;
+    }
+    const start = new Date(x.start);
+    const end = x.end ? new Date(x.end) : new Date(start.getTime() + 30 * 60_000);
+    const startMin = minutesOf(start);
+    const sameDay = format(end, "yyyy-MM-dd") === format(start, "yyyy-MM-dd");
+    const endMin = Math.max(startMin + 15, sameDay ? minutesOf(end) : 24 * 60);
+    events.push({
+      id: `g:${x.id}`,
+      source: "google",
+      kind: "external",
+      type: null,
+      typeLabel: "Google Agenda",
+      dayKey: format(start, "yyyy-MM-dd"),
+      startMin,
+      endMin,
+      time: hhmm(startMin),
+      endTime: hhmm(endMin),
+      title: x.title,
+      companyId: null,
+      contact: null,
+      phone: null,
+      email: null,
+      ownerId: null,
+      ownerName: x.ownerName,
+      notes: null,
+      status: "PLANNED",
+      synced: true,
+      gcalUrl: null,
+      treat: null,
+      volet: null,
+    });
+  }
+  events.sort((a, b) => a.dayKey.localeCompare(b.dayKey) || a.startMin - b.startMin);
+  return { events, allDay };
+}
+
+/**
+ * Disposition des événements qui se chevauchent dans une colonne : chacun reçoit sa sous-colonne et le nombre de sous-colonnes de son
+ * groupe (comme Google Agenda), pour qu'aucun ne cache l'autre.
+ */
+export function layoutColumns<T extends { startMin: number; endMin: number }>(items: T[]): (T & { col: number; cols: number })[] {
+  const sorted = [...items].sort((a, b) => a.startMin - b.startMin || b.endMin - a.endMin);
+  const out: (T & { col: number; cols: number })[] = [];
+  let group: (T & { col: number; cols: number })[] = [];
+  let groupEnd = -1;
+  const flush = () => {
+    const cols = Math.max(1, ...group.map((g) => g.col + 1));
+    for (const g of group) g.cols = cols;
+    out.push(...group);
+    group = [];
+  };
+  for (const it of sorted) {
+    if (group.length && it.startMin >= groupEnd) {
+      flush();
+      groupEnd = -1;
+    }
+    const used = new Set(group.filter((g) => g.endMin > it.startMin).map((g) => g.col));
+    let col = 0;
+    while (used.has(col)) col++;
+    group.push({ ...it, col, cols: 1 });
+    groupEnd = Math.max(groupEnd, it.endMin);
+  }
+  if (group.length) flush();
+  return out;
+}

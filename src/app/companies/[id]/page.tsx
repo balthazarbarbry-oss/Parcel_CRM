@@ -35,6 +35,7 @@ import { MoreMenu } from "@/components/MoreMenu";
 import { QuickNote } from "@/components/QuickNote";
 import { preferredChannel } from "@/lib/contactPref";
 import Link from "next/link";
+import { ShareButton } from "@/components/ShareButton";
 import { phonesOf, pickForChannel, sortContacts } from "@/lib/contactPlan";
 import { CHANNEL_ENTRY_TYPES, type Channel } from "@/lib/outcomes";
 import { withBuiltinTemplates } from "@/lib/stageTemplates";
@@ -226,6 +227,7 @@ export default async function CompanyDetailPage({
               <RelevanceSelect companyId={company.id} relevance={company.relevance} />
               <CmsSelect companyId={company.id} cms={company.cms} />
             </div>
+            <ShareButton kind="company" id={company.id} />
             <MoreMenu>
               <Link href="/companies/duplicates" role="menuitem" className="rounded-md px-3 py-2 text-slate-700 hover:bg-slate-50">
                 Voir les doublons

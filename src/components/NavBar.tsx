@@ -6,6 +6,7 @@ import { CalendarDays, LogOut, Settings } from "lucide-react";
 import { NavModes, NavTabs } from "@/components/NavLinks";
 import { MailboxSyncer } from "@/components/MailboxSyncer";
 import { NotificationCenter } from "@/components/NotificationCenter";
+import { MessagesLink } from "@/components/messages/MessagesLink";
 import { CommandPalette, PaletteButton } from "@/components/CommandPalette";
 import { prisma } from "@/lib/prisma";
 import { getGoogleAccount, hasGmailAccess } from "@/lib/google";
@@ -103,6 +104,7 @@ export async function NavBar() {
           <div className="flex items-center gap-0.5">
             <PaletteButton />
             <NotificationCenter />
+            <MessagesLink className={iconLink} />
             <Link href="/calendar" title="Calendrier" aria-label="Calendrier" className={iconLink}>
               <CalendarDays aria-hidden className="h-5 w-5" />
             </Link>

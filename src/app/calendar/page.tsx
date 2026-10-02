@@ -19,29 +19,27 @@ import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
 import { disconnectGoogle, planWeek } from "@/app/actions";
 import { AddActionForm } from "@/components/AddActionForm";
-import { CalendarBoard } from "@/components/CalendarBoard";
+import { AgendaView, type AgendaBlock, type AgendaDay, type AgendaPerson } from "@/components/agenda/AgendaView";
+import { BLOCK_TONE, LEGEND, PEOPLE_COLORS, toneOf } from "@/components/agenda/agendaStyle";
+import { agendaEvents } from "@/lib/agendaData";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { buildDays } from "@/lib/calendarData";
 import { getGoogleAccount, googleConfig, hasGmailAccess, isGoogleConfigured, listConnectedAccounts, syncGoogle } from "@/lib/google";
 import { currentUser } from "@/lib/currentUser";
 import { getIcsToken } from "@/lib/settings";
-import { calendarEntryTypeLabels, entrySubject, hasTime, STAGE_STATUSES, pipelineStatusLabels } from "@/lib/labels";
-import { DayTimeline, type TimelineItem } from "@/components/DayTimeline";
+import { calendarEntryTypeLabels, STAGE_STATUSES, pipelineStatusLabels } from "@/lib/labels";
 import { suggestBlocks, type Busy } from "@/lib/agendaPlan";
 import { dueByChannel, getCapacity } from "@/lib/dayPlan";
-import { isFixedTime } from "@/lib/outcomes";
-import { treatHref } from "@/lib/treat";
 
 export const dynamic = "force-dynamic";
 
 const input = "border border-black/15 rounded-md px-3 py-2 text-sm";
 const primaryBtn = "rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900 transition-colors";
-const ghostBtn = "rounded-md border border-black/15 px-3 py-1.5 hover:bg-slate-50";
 
 export default async function CalendarPage({
   searchParams,
 }: {
-  searchParams: Promise<{ week?: string; date?: string; view?: string; google?: string; purpose?: string; msg?: string; who?: string }>;
+  searchParams: Promise<{ week?: string; date?: string; view?: string; google?: string; purpose?: string; msg?: string; who?: string; focus?: string }>;
 }) {
   const sp = await searchParams;
   const view = sp.view === "month" ? "month" : sp.view === "day" ? "day" : "week";
@@ -79,60 +77,46 @@ export default async function CalendarPage({
     who === "all"
       ? sync.external
       : sync.external.filter((x) => x.ownerName === (who === "me" ? user?.displayName : users.find((u) => u.id === who)?.displayName));
-  const boardDays = view === "day" ? [] : buildDays(days, view === "month" ? monthStart : null, entries, externalFiltered, view);
+  const boardDays = buildDays(days, view === "month" ? monthStart : null, entries, externalFiltered, view === "month" ? "month" : "week");
+  const { events, allDay } = agendaEvents(entries, externalFiltered);
 
-  // Vue « Jour » : la journée heure par heure, avec des créneaux de prospection conseillés dans le temps libre (pour son propre agenda).
-  let dayView: { items: TimelineItem[]; blocks: ReturnType<typeof suggestBlocks>; fromHour: number; toHour: number } | null = null;
-  if (view === "day") {
-    const ownView = !!user && (who === "me" || ownerId === user.uid);
-    const cap = user ? await getCapacity(user.uid) : null;
-    const items: TimelineItem[] = [];
-    for (const e of entries) {
-      if (e.status === "CANCELLED") continue;
-      const fixed = isFixedTime(e);
-      if (!hasTime(e.type) && !fixed) continue;
-      const minutes = e.type === "DEMO" ? 45 : fixed ? 15 : 30;
-      items.push({
-        id: e.id,
-        start: e.date,
-        end: new Date(e.date.getTime() + minutes * 60_000),
-        title: fixed ? `Rappel promis · ${entrySubject(e)}` : `${calendarEntryTypeLabels[e.type]} · ${entrySubject(e)}`,
-        subtitle: [e.contact?.name, who === "all" ? e.owner?.displayName : null].filter(Boolean).join(" · ") || null,
-        kind: fixed ? "callback" : "meeting",
-        href: (e.status === "PLANNED" ? treatHref(e) : null) ?? (e.companyId ? `/companies/${e.companyId}` : null),
-        done: e.status === "DONE",
-      });
-    }
-    for (const x of externalFiltered) {
-      if (x.allDay) continue;
-      const start = new Date(x.start);
-      const end = x.end ? new Date(x.end) : new Date(start.getTime() + 30 * 60_000);
-      items.push({ id: x.id, start, end, title: x.title, subtitle: who === "all" ? x.ownerName : null, kind: "external" });
-    }
-    items.sort((a, b) => a.start.getTime() - b.start.getTime());
-    const startH = cap ? Number(cap.dayStart.slice(0, 2)) : 9;
-    const endH = cap ? Math.ceil(Number(cap.dayEnd.slice(0, 2)) + Number(cap.dayEnd.slice(3)) / 60) : 18;
-    const fromHour = Math.min(startH, ...items.map((i) => i.start.getHours())) - (startH > 7 ? 1 : 0);
-    const toHour = Math.min(23, Math.max(endH, ...items.map((i) => i.end.getHours() + 1)));
-    let blocks: ReturnType<typeof suggestBlocks> = [];
-    if (ownView && cap && user) {
-      const isToday = format(anchor, "yyyy-MM-dd") === format(new Date(), "yyyy-MM-dd");
-      if (isToday || anchor > new Date()) {
-        const due = await dueByChannel(user.uid, anchor);
-        const from = new Date(anchor);
-        from.setHours(Number(cap.dayStart.slice(0, 2)), Number(cap.dayStart.slice(3)), 0, 0);
-        const to = new Date(anchor);
-        to.setHours(Number(cap.dayEnd.slice(0, 2)), Number(cap.dayEnd.slice(3)), 0, 0);
-        const busy: Busy[] = items.filter((i) => !i.done).map((i) => ({ start: i.start, end: i.end }));
-        // Pause déjeuner protégée.
-        const lunch = new Date(anchor);
-        lunch.setHours(12, 30, 0, 0);
-        busy.push({ start: lunch, end: new Date(lunch.getTime() + 60 * 60_000) });
-        blocks = suggestBlocks({ from, to, busy, due, now: isToday ? new Date() : undefined });
+  // Heures affichées : 7 h – 21 h, élargies si un événement tombe en dehors.
+  const inView = view === "month" ? [] : events;
+  const fromHour = Math.max(0, Math.min(7, ...inView.map((e) => Math.floor(e.startMin / 60))));
+  const toHour = Math.min(24, Math.max(21, ...inView.map((e) => Math.ceil(e.endMin / 60))));
+
+  // Créneaux de prospection conseillés (son propre agenda, aujourd'hui ou le jour affiché s'il est à venir) : posés dans le temps libre.
+  const ownView = !!user && (who === "me" || ownerId === user.uid);
+  const blocks: AgendaBlock[] = [];
+  if (ownView && user && view !== "month") {
+    const todayKey = format(new Date(), "yyyy-MM-dd");
+    const target = view === "day" ? (format(anchor, "yyyy-MM-dd") >= todayKey ? startOfDay(anchor) : null) : days.some((d) => format(d, "yyyy-MM-dd") === todayKey) ? new Date() : null;
+    if (target) {
+      const key = format(target, "yyyy-MM-dd");
+      const isToday = key === todayKey;
+      const [cap, due] = await Promise.all([getCapacity(user.uid), dueByChannel(user.uid, target)]);
+      const at = (hm: string) => {
+        const d = new Date(`${key}T00:00`);
+        d.setHours(Number(hm.slice(0, 2)), Number(hm.slice(3)), 0, 0);
+        return d;
+      };
+      const busy: Busy[] = events
+        .filter((e) => e.dayKey === key && e.status === "PLANNED")
+        .map((e) => ({ start: new Date(at("00:00").getTime() + e.startMin * 60_000), end: new Date(at("00:00").getTime() + e.endMin * 60_000) }));
+      busy.push({ start: at("12:30"), end: at("13:30") });
+      for (const b of suggestBlocks({ from: at(cap.dayStart), to: at(cap.dayEnd), busy, due, now: isToday ? new Date() : undefined })) {
+        blocks.push({ channel: b.channel, dayKey: key, startMin: b.start.getHours() * 60 + b.start.getMinutes(), endMin: b.end.getHours() * 60 + b.end.getMinutes(), count: b.count });
       }
     }
-    dayView = { items, blocks, fromHour: Math.max(0, fromHour), toHour };
   }
+
+  // Prochains rendez-vous (7 jours) de la personne affichée, pour la colonne de droite.
+  const upcoming = await prisma.calendarEntry.findMany({
+    where: { status: "PLANNED", type: { in: ["DEMO", "VISIT", "OTHER"] }, date: { gte: new Date(), lte: addDays(new Date(), 7) }, ...(ownerId ? { ownerId } : {}) },
+    orderBy: { date: "asc" },
+    take: 6,
+    include: { company: { select: { name: true } }, owner: { select: { displayName: true } } },
+  });
 
   const account = user ? await getGoogleAccount(user.uid, "CALENDAR") : null;
   const mailAccount = user ? await getGoogleAccount(user.uid, "MAIL") : null;
@@ -154,41 +138,25 @@ export default async function CalendarPage({
         ? format(anchor, "EEEE d MMMM", { locale: fr })
         : `${format(weekStart, "d MMM", { locale: fr })} – ${format(addDays(weekStart, 6), "d MMM yyyy", { locale: fr })}`;
   const typeOptions = Object.entries(calendarEntryTypeLabels);
+  const people: AgendaPerson[] = users.map((u, i) => ({ id: u.id, name: u.displayName, color: PEOPLE_COLORS[i % PEOPLE_COLORS.length] }));
+  const agendaDays: AgendaDay[] = boardDays.map((d, i) => ({
+    key: d.key,
+    weekday: d.weekday,
+    short: format(days[i], "EEE", { locale: fr }).replace(".", ""),
+    dayNum: d.dayNum,
+    isToday: d.isToday,
+    inMonth: d.inMonth,
+    sessions: d.sessions,
+  }));
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <h1 className="text-2xl font-semibold tracking-tight">Calendrier</h1>
-        <div className="flex items-center gap-2 text-sm flex-wrap">
-          <div className="inline-flex rounded-md border border-black/15 overflow-hidden">
-            <Link href={`/calendar?view=day&date=${format(anchor, "yyyy-MM-dd")}&who=${restricted ? "me" : (sp.who ?? "me")}`} className={`px-3 py-1.5 ${view === "day" ? "bg-blue-950 text-white" : "hover:bg-slate-50"}`}>Jour</Link>
-            <Link href={`/calendar?view=week&date=${format(anchor, "yyyy-MM-dd")}`} className={`px-3 py-1.5 ${view === "week" ? "bg-blue-950 text-white" : "hover:bg-slate-50"}`}>Semaine</Link>
-            <Link href={`/calendar?view=month&date=${format(anchor, "yyyy-MM-dd")}`} className={`px-3 py-1.5 ${view === "month" ? "bg-blue-950 text-white" : "hover:bg-slate-50"}`}>Mois</Link>
-          </div>
-          <Link href={nav(prev)} className={ghostBtn}>←</Link>
-          <Link href={`/calendar?view=${view}${whoParam}`} className={ghostBtn}>{view === "month" ? "Ce mois-ci" : view === "day" ? "Aujourd'hui" : "Cette semaine"}</Link>
-          <span className="text-slate-600 capitalize min-w-[150px] text-center">{label}</span>
-          <Link href={nav(next)} className={ghostBtn}>→</Link>
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Calendrier</h1>
+          <p className="text-sm text-slate-500">Démos, rappels promis, sessions de prospection et Google Agenda, au même endroit.</p>
         </div>
       </div>
-
-      {!restricted && (
-        <div className="inline-flex rounded-md border border-black/15 overflow-hidden self-start text-sm">
-          {[
-            { key: "all", label: "Tout le monde" },
-            ...(user ? [{ key: "me", label: `${user.displayName} (moi)` }] : []),
-            ...users.filter((u) => u.id !== user?.uid).map((u) => ({ key: u.id, label: u.displayName })),
-          ].map((t) => (
-            <Link
-              key={t.key}
-              href={`/calendar?view=${view}&date=${format(anchor, "yyyy-MM-dd")}&who=${t.key}`}
-              className={`px-3 py-1.5 ${who === t.key ? "bg-blue-950 text-white" : "hover:bg-slate-50"}`}
-            >
-              {t.label}
-            </Link>
-          ))}
-        </div>
-      )}
 
       {sp.google === "connected" && sp.purpose === "mail" && <Flash tone="ok">Compte Gmail connecté. Le bouton « Mail » crée maintenant un brouillon pré-rempli et les réponses de tes prospects sont détectées automatiquement.</Flash>}
       {sp.google === "connected" && sp.purpose !== "mail" && <Flash tone="ok">Google Agenda connecté. Les call de démo, visites et autres tâches horodatées y sont maintenant envoyés automatiquement.</Flash>}
@@ -200,23 +168,122 @@ export default async function CalendarPage({
       ))}
       {sync.updated > 0 && <Flash tone="ok">{sync.updated} tâche(s) mise(s) à jour depuis Google Agenda.</Flash>}
 
-      {dayView ? (
-        <DayTimeline
-          day={startOfDay(anchor)}
-          fromHour={dayView.fromHour}
-          toHour={dayView.toHour}
-          items={dayView.items}
-          blocks={dayView.blocks}
-          now={format(anchor, "yyyy-MM-dd") === format(new Date(), "yyyy-MM-dd") ? new Date() : null}
-          sessionHref={(c) => `/prospecter?canal=${c}`}
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_260px]">
+        <AgendaView
+          view={view}
+          label={label}
+          days={agendaDays}
+          events={events}
+          allDay={allDay}
+          blocks={blocks}
+          fromHour={fromHour}
+          toHour={toHour}
+          people={people}
+          showOwners={who === "all"}
+          canEdit={!restricted}
+          defaultOwnerId={who !== "all" && who !== "me" ? who : (user?.uid ?? null)}
+          focusId={sp.focus ?? null}
+          nav={{
+            prev: nav(prev),
+            next: nav(next),
+            today: `/calendar?view=${view}${whoParam}`,
+            day: `/calendar?view=day&date=${format(anchor, "yyyy-MM-dd")}&who=${restricted ? "me" : (sp.who ?? "me")}`,
+            week: `/calendar?view=week&date=${format(anchor, "yyyy-MM-dd")}${whoParam}`,
+            month: `/calendar?view=month&date=${format(anchor, "yyyy-MM-dd")}${whoParam}`,
+            dayBase: `/calendar?view=day${whoParam}`,
+          }}
+          whoLinks={
+            restricted
+              ? null
+              : [
+                  { key: "all", label: "Tout le monde", color: "bg-slate-700", initial: "" },
+                  ...(user ? [{ key: "me", label: `${user.displayName} (moi)`, color: people.find((x) => x.id === user.uid)?.color ?? "bg-blue-600", initial: user.displayName.charAt(0).toUpperCase() }] : []),
+                  ...people.filter((u) => u.id !== user?.uid).map((u) => ({ key: u.id, label: u.name, color: u.color, initial: u.name.charAt(0).toUpperCase() })),
+                ].map((t) => ({ ...t, href: `/calendar?view=${view}&date=${format(anchor, "yyyy-MM-dd")}&who=${t.key}`, active: who === t.key }))
+          }
         />
-      ) : (
-        <CalendarBoard days={boardDays} mode={view === "month" ? "month" : "week"} />
-      )}
 
+        <aside className="flex flex-col gap-4">
+          <MiniMonth anchor={anchor} rangeStart={rangeStart} rangeEnd={rangeEnd} hrefOf={(d) => `/calendar?view=day&date=${format(d, "yyyy-MM-dd")}${whoParam}`} />
+
+          <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+            <h2 className="text-sm font-semibold text-slate-900">Prochains rendez-vous</h2>
+            {upcoming.length === 0 ? (
+              <p className="mt-2 text-sm text-slate-500">Aucun rendez-vous dans les 7 jours. 📭</p>
+            ) : (
+              <ul className="mt-2 flex flex-col gap-2">
+                {upcoming.map((u) => {
+                  const tone = toneOf({ kind: "meeting", type: u.type });
+                  return (
+                    <li key={u.id}>
+                      <Link href={`/calendar?view=day&date=${format(u.date, "yyyy-MM-dd")}&focus=${u.id}${whoParam}`} className="flex items-start gap-2.5 rounded-lg p-1.5 -m-1.5 hover:bg-slate-50">
+                        <span className={`mt-1 h-2.5 w-2.5 shrink-0 rounded-full ${tone.dot}`} />
+                        <span className="min-w-0 text-sm">
+                          <span className="block truncate font-medium text-slate-900">{u.company?.name ?? u.title ?? calendarEntryTypeLabels[u.type]}</span>
+                          <span className="block text-xs text-slate-500 first-letter:uppercase">
+                            {format(u.date, "EEE d MMM · HH:mm", { locale: fr })} · {calendarEntryTypeLabels[u.type]}
+                            {who === "all" && u.owner ? ` · ${u.owner.displayName}` : ""}
+                          </span>
+                        </span>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+
+          {blocks.length > 0 && (
+            <section className="rounded-2xl border border-violet-200 bg-violet-50/60 p-4">
+              <h2 className="text-sm font-semibold text-violet-950">Créneaux conseillés</h2>
+              <ul className="mt-2 flex flex-col gap-1.5 text-sm">
+                {blocks.map((b, i) => (
+                  <li key={i} className="flex items-center justify-between gap-2">
+                    <span>
+                      <span className="font-semibold tabular-nums">{String(Math.floor(b.startMin / 60)).padStart(2, "0")}:{String(b.startMin % 60).padStart(2, "0")}</span>{" "}
+                      {BLOCK_TONE[b.channel].label.toLowerCase()} ({b.count})
+                    </span>
+                    <Link href={`/prospecter?canal=${b.channel}`} className="text-xs font-semibold text-violet-800 hover:underline">
+                      Lancer →
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-2 text-xs text-violet-900/60">Placés dans ton temps libre, entre démos, rappels promis et événements Google.</p>
+            </section>
+          )}
+
+          <section className="rounded-2xl border border-slate-200 bg-white p-4 text-xs text-slate-600 shadow-sm">
+            <p className="mb-2 text-sm font-semibold text-slate-900">Légende</p>
+            <ul className="flex flex-col gap-1.5">
+              {LEGEND.map((t) => (
+                <li key={t.label} className="flex items-center gap-2">
+                  <span className={`h-2.5 w-2.5 rounded-full ${t.dot}`} />
+                  {t.label}
+                </li>
+              ))}
+              <li className="flex items-center gap-2">
+                <span className="h-2.5 w-2.5 rounded-sm border border-dashed border-violet-400" />
+                Créneau de prospection conseillé
+              </li>
+              <li className="flex items-center gap-2">
+                <span className="h-2.5 w-2.5 rounded-sm bg-violet-200" />
+                Session du jour (appels, mails, LinkedIn)
+              </li>
+            </ul>
+          </section>
+        </aside>
+      </div>
+
+      <details className="group rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <summary className="flex cursor-pointer items-center justify-between gap-2 px-5 py-4 font-semibold text-slate-900">
+          <span>⚙️ Connexions (Google Agenda, Gmail, iCal) et outils de planification</span>
+          <span className="text-sm font-normal text-slate-400 group-open:hidden">Afficher</span>
+        </summary>
+        <div className="flex flex-col gap-4 border-t border-slate-100 p-5">
       {!restricted && (
         <section className="rounded-lg bg-blue-950 p-5">
-          <h2 className="font-semibold text-white mb-3">Ajouter une action</h2>
+          <h2 className="font-semibold text-white mb-3">Ajout détaillé</h2>
           <AddActionForm
             users={users.map((u) => ({ id: u.id, displayName: u.displayName }))}
             defaultOwnerId={user?.uid}
@@ -427,6 +494,8 @@ export default async function CalendarPage({
         </form>
       </details>
       )}
+        </div>
+      </details>
     </div>
   );
 }
@@ -447,4 +516,39 @@ function Flash({ tone, children }: { tone: "ok" | "warn" | "error"; children: Re
     error: "text-red-800 bg-red-50 border-red-200",
   }[tone];
   return <p className={`text-sm border rounded-md px-4 py-2 ${styles}`}>{children}</p>;
+}
+
+/** Petit calendrier du mois (colonne de droite) : un clic ouvre la journée ; la période affichée est surlignée. */
+function MiniMonth({ anchor, rangeStart, rangeEnd, hrefOf }: { anchor: Date; rangeStart: Date; rangeEnd: Date; hrefOf: (d: Date) => string }) {
+  const start = startOfWeek(startOfMonth(anchor), { weekStartsOn: 1 });
+  const end = endOfWeek(endOfMonth(anchor), { weekStartsOn: 1 });
+  const cells = eachDayOfInterval({ start, end });
+  const todayKey = format(new Date(), "yyyy-MM-dd");
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+      <p className="mb-2 text-sm font-semibold capitalize text-slate-900">{format(anchor, "MMMM yyyy", { locale: fr })}</p>
+      <div className="grid grid-cols-7 gap-y-0.5 text-center text-[11px]">
+        {["L", "M", "M", "J", "V", "S", "D"].map((d, i) => (
+          <span key={i} className="py-1 font-semibold text-slate-400">{d}</span>
+        ))}
+        {cells.map((d) => {
+          const key = format(d, "yyyy-MM-dd");
+          const inRange = d >= startOfDay(rangeStart) && d <= rangeEnd;
+          const isToday = key === todayKey;
+          const inMonth = d.getMonth() === anchor.getMonth();
+          return (
+            <Link
+              key={key}
+              href={hrefOf(d)}
+              className={`mx-auto flex h-7 w-7 items-center justify-center rounded-full tabular-nums transition-colors ${
+                isToday ? "bg-blue-950 font-bold text-white" : inRange ? "bg-blue-100 font-semibold text-blue-950" : inMonth ? "text-slate-700 hover:bg-slate-100" : "text-slate-300 hover:bg-slate-50"
+              }`}
+            >
+              {d.getDate()}
+            </Link>
+          );
+        })}
+      </div>
+    </section>
+  );
 }

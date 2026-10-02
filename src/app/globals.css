@@ -63,3 +63,13 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .anim-float-up, .anim-pop, .anim-confetti, .anim-pulse-once { animation-duration: 0.01s; }
 }
+
+/* Agenda et messagerie : apparition des panneaux, des fenêtres et des bulles. */
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes slideUp {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}

@@ -19,13 +19,15 @@ import {
   NEXT_STEP_NOTES,
   parseNextSteps,
   withFixedTime,
+  isFixedTime,
   type ActionResult,
   type Channel,
   type ExpressKind,
   type UndoToken,
 } from "@/lib/outcomes";
 import { parseCsv } from "@/lib/csv";
-import { ARCHIVED, hasTime, isFilterStatus, isProspectStatus, statusName } from "@/lib/labels";
+import { ARCHIVED, calendarEntryTypeLabels, hasTime, isFilterStatus, isProspectStatus, statusName } from "@/lib/labels";
+import { TEAM, deleteMessage, dmConv, markRead, sendMessage, type MessageRef } from "@/lib/messages";
 import { createMeetEvent, createMeetInvite, disconnectGoogleAccount, getGoogleAccount, hasGmailAccess, isGoogleConfigured, pushEntry, removeEvent } from "@/lib/google";
 import { GmailAuthError, getMessages, listMessageIds } from "@/lib/gmail";
 import { buildDirectory, classifyMessages, type MailEvent } from "@/lib/mailEvents";
@@ -1141,6 +1143,86 @@ export async function moveEntries(ids: string[], dayKey: string) {
   }
   await settle();
   return { moved: entries.length };
+}
+
+/** Un profil restreint ne touche qu'à ses propres tâches de l'agenda. */
+async function agendaEntryFor(entryId: string) {
+  const [me, entry] = await Promise.all([currentUser(), prisma.calendarEntry.findUnique({ where: { id: entryId } })]);
+  if (!me) throw new Error("Non connecté");
+  if (!entry) throw new Error("Tâche introuvable");
+  if (me.role === "RESTRICTED" && entry.ownerId !== me.uid) throw new Error("Action non autorisée pour ce compte");
+  return entry;
+}
+
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const TIME_RE = /^\d{2}:\d{2}$/;
+const PROSPECT_ENTRY_TYPES: CalendarEntryType[] = ["CALL", "EMAIL", "LINKEDIN", "FOLLOW_UP"];
+
+/**
+ * Agenda : déplacer une tâche à un jour et, si on la pose sur la grille horaire, à une heure précise.
+ * Un rendez-vous garde son statut d'événement horodaté (et suit dans Google Agenda) ; une tâche de prospection posée à une heure devient
+ * un rappel à heure fixe (elle passe en tête de la journée à cette heure-là) ; sans heure, elle garde la sienne.
+ */
+export async function scheduleEntry(entryId: string, dayKey: string, time?: string | null) {
+  if (!DAY_RE.test(dayKey) || (time && !TIME_RE.test(time))) throw new Error("Date invalide");
+  const entry = await agendaEntryFor(entryId);
+  const [y, m, d] = dayKey.split("-").map(Number);
+  let next = new Date(entry.date);
+  next.setFullYear(y, m - 1, d);
+  if (time) {
+    const [h, min] = time.split(":").map(Number);
+    next.setHours(h, min, 0, 0);
+    if (PROSPECT_ENTRY_TYPES.includes(entry.type)) next = withFixedTime(next);
+  }
+  await prisma.calendarEntry.update({ where: { id: entry.id }, data: { date: next } });
+  if (hasTime(entry.type)) await pushEntry(entry.id);
+  await settle();
+  return { date: next.toISOString() };
+}
+
+/** Agenda : notes d'une tâche, modifiées depuis sa fiche dans l'agenda. */
+export async function saveEntryNotes(entryId: string, notes: string) {
+  const entry = await agendaEntryFor(entryId);
+  await prisma.calendarEntry.update({ where: { id: entry.id }, data: { notes: notes.trim().slice(0, 2000) || null } });
+  if (hasTime(entry.type)) await pushEntry(entry.id);
+  await settle();
+}
+
+/**
+ * Agenda : création rapide depuis un créneau (clic sur la grille). Une entreprise ou un titre (rendez-vous interne, tâche perso) suffit.
+ * Une tâche de prospection avec une heure devient un rappel à heure fixe ; un rendez-vous part dans Google Agenda.
+ */
+export async function quickAddEntry(formData: FormData) {
+  await blockIfRestricted();
+  const user = await currentUser();
+  const companyId = emptyToNull(formData.get("companyId"));
+  const title = String(formData.get("title") ?? "").trim().slice(0, 200) || null;
+  const dateStr = String(formData.get("date") ?? "");
+  const timeStr = String(formData.get("time") ?? "");
+  const rawType = String(formData.get("type") ?? "DEMO") as CalendarEntryType;
+  const type: CalendarEntryType = ["DEMO", "VISIT", "OTHER", ...PROSPECT_ENTRY_TYPES].includes(rawType) ? rawType : "OTHER";
+  if (!companyId && !title) throw new Error("Choisis une entreprise ou donne un titre");
+  if (!DAY_RE.test(dateStr) || (timeStr && !TIME_RE.test(timeStr))) throw new Error("Date invalide");
+  if (!companyId && type !== "OTHER") throw new Error("Une démo, une visite ou une tâche de prospection concerne une entreprise");
+  if (companyId && !(await prisma.company.findUnique({ where: { id: companyId }, select: { id: true } }))) throw new Error("Entreprise introuvable");
+  const contactId = emptyToNull(formData.get("contactId"));
+  let date = combineDateTime(dateStr, timeStr || "09:00");
+  if (timeStr && PROSPECT_ENTRY_TYPES.includes(type)) date = withFixedTime(date);
+  const created = await prisma.calendarEntry.create({
+    data: {
+      companyId,
+      title: companyId ? null : title,
+      contactId: companyId ? (contactId ?? undefined) : undefined,
+      date,
+      type,
+      volet: parseVolet(formData.get("volet")),
+      notes: emptyToNull(formData.get("notes")) ?? (companyId && title ? title : null),
+      ownerId: emptyToNull(formData.get("ownerId")) ?? user?.uid ?? null,
+    },
+  });
+  if (hasTime(type)) await pushEntry(created.id);
+  await settle();
+  return { id: created.id };
 }
 
 // ---------- Cockpit Prospecter ----------
@@ -3148,4 +3230,51 @@ export async function mergeCompanies(formData: FormData) {
     await prisma.contact.update({ where: { id: contacts[0].id }, data: { isPrimary: true } });
   }
   await settle();
+}
+
+// ---------- Messagerie entre collaborateurs ----------
+
+/** Fiche citée dans un message : construite ici (jamais reprise telle quelle du navigateur), pour un lien toujours interne et à jour. */
+async function buildMessageRef(input: { kind?: string; id?: string } | null | undefined): Promise<MessageRef | null> {
+  if (!input?.id) return null;
+  if (input.kind === "company") {
+    const c = await prisma.company.findUnique({ where: { id: input.id }, select: { id: true, name: true, city: true, status: true } });
+    if (!c) throw new Error("Entreprise introuvable");
+    return { kind: "company", id: c.id, label: c.name, href: `/companies/${c.id}`, detail: [c.city, statusName(c.status)].filter(Boolean).join(" · ") || null };
+  }
+  if (input.kind === "entry") {
+    const e = await prisma.calendarEntry.findUnique({ where: { id: input.id }, include: { company: { select: { name: true } }, contact: { select: { name: true } } } });
+    if (!e) throw new Error("Tâche introuvable");
+    const label = `${calendarEntryTypeLabels[e.type]} · ${e.company?.name ?? e.title ?? ""}`.trim();
+    const when = format(e.date, hasTime(e.type) || isFixedTime(e) ? "EEE d MMM 'à' HH:mm" : "EEE d MMM", { locale: fr });
+    return { kind: "entry", id: e.id, label, href: `/calendar?view=day&date=${format(e.date, "yyyy-MM-dd")}&focus=${e.id}`, detail: [when, e.contact?.name].filter(Boolean).join(" · ") };
+  }
+  return null;
+}
+
+export async function postMessage(conv: string, text: string, ref?: { kind?: string; id?: string } | null) {
+  const me = await currentUser();
+  if (!me) throw new Error("Non connecté");
+  return sendMessage(me.uid, conv, String(text ?? ""), await buildMessageRef(ref));
+}
+
+/** Partager une fiche avec l'équipe ou un collègue (bouton « Partager »), avec un mot facultatif. */
+export async function shareWithColleague(to: string, text: string, ref: { kind?: string; id?: string }) {
+  const me = await currentUser();
+  if (!me) throw new Error("Non connecté");
+  const conv = to === TEAM ? TEAM : dmConv(me.uid, to);
+  const msg = await sendMessage(me.uid, conv, String(text ?? ""), await buildMessageRef(ref));
+  return { conv: msg.conv };
+}
+
+export async function removeMessage(key: string) {
+  const me = await currentUser();
+  if (!me) throw new Error("Non connecté");
+  await deleteMessage(me.uid, String(key));
+}
+
+export async function readConversation(conv: string) {
+  const me = await currentUser();
+  if (!me) throw new Error("Non connecté");
+  await markRead(me.uid, String(conv));
 }

@@ -55,7 +55,7 @@ export function NotificationCenter() {
     const canNotify = typeof Notification !== "undefined" && Notification.permission === "granted";
     for (const n of fresh) {
       mem[n.id] = { s: "shown", t: Date.now() };
-      if (canNotify && (n.urgent || n.kind === "brief")) {
+      if (canNotify && (n.urgent || n.kind === "brief") && !(n.kind === "message" && window.location.pathname.startsWith("/messages") && document.hasFocus())) {
         try {
           const notif = new Notification(n.title, { body: n.body, tag: n.id });
           notif.onclick = () => {
@@ -68,7 +68,9 @@ export function NotificationCenter() {
     saveMemory(mem);
     setItems(data);
     setUnread(data.filter((n) => mem[n.id]?.s !== "read").length);
-    if (fresh.length) setToasts((t) => [...fresh, ...t.filter((x) => !fresh.some((f) => f.id === x.id))].slice(0, 3));
+    // Sur la messagerie, les nouveaux messages s'affichent déjà dans le fil : pas d'alerte en plus.
+    const shown = window.location.pathname.startsWith("/messages") ? fresh.filter((n) => n.kind !== "message") : fresh;
+    if (shown.length) setToasts((t) => [...shown, ...t.filter((x) => !shown.some((f) => f.id === x.id))].slice(0, 3));
     setPermission(typeof Notification === "undefined" ? "unsupported" : Notification.permission);
   }, []);
 

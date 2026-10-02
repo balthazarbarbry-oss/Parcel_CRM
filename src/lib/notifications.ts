@@ -7,6 +7,7 @@ import { treatHref } from "@/lib/treat";
 import { ENTRY_IN_PIPELINE } from "@/lib/companyFilters";
 import { dueByChannel, getCapacity, readDayPlan } from "@/lib/dayPlan";
 import { dayStats } from "@/lib/stats";
+import { unreadMessages } from "@/lib/messages";
 
 /**
  * Notifications de la personne connectée (jamais celles des autres) : ce qui demande d'agir maintenant, et de quoi garder le rythme.
@@ -16,7 +17,7 @@ import { dayStats } from "@/lib/stats";
  */
 export type Notice = {
   id: string;
-  kind: "soon" | "missed" | "reply" | "brief" | "nudge" | "recap";
+  kind: "soon" | "missed" | "reply" | "message" | "brief" | "nudge" | "recap";
   title: string;
   body: string;
   href: string | null;
@@ -77,6 +78,25 @@ export async function buildNotifications(user: { uid: string; role?: string }, n
     });
   }
 
+  // Messages des collègues pas encore lus (les plus récents).
+  try {
+    const { latest } = await unreadMessages(user.uid, 3);
+    for (const m of latest) {
+      const preview = m.text || (m.ref ? `📎 ${m.ref.label}` : "");
+      out.push({
+        id: `message:${m.key}`,
+        kind: "message",
+        title: `💬 ${m.fromName}${m.conv === "team" ? " (équipe)" : ""}`,
+        body: preview.length > 120 ? `${preview.slice(0, 117)}…` : preview,
+        href: `/messages?c=${encodeURIComponent(m.conv)}`,
+        at: m.at,
+        urgent: true,
+      });
+    }
+  } catch (e) {
+    console.error("Notifications : messages indisponibles", e);
+  }
+
   // Le rythme de la journée (jours ouvrés, pas pour un profil restreint).
   const dow = now.getDay();
   if (!restricted && dow !== 0 && dow !== 6) {
@@ -122,6 +142,6 @@ export async function buildNotifications(user: { uid: string; role?: string }, n
     }
   }
 
-  const rank = { soon: 0, missed: 1, reply: 2, nudge: 3, brief: 4, recap: 5 } as const;
+  const rank = { soon: 0, missed: 1, reply: 2, message: 3, nudge: 4, brief: 5, recap: 6 } as const;
   return out.sort((a, b) => rank[a.kind] - rank[b.kind] || a.at.localeCompare(b.at));
 }
