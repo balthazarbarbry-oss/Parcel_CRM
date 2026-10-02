@@ -41,6 +41,7 @@ import { getMyVars, setMyVars } from "@/lib/myVars";
 import { saveProspectSession } from "@/lib/prospectSession";
 import { enqueueCandidates } from "@/lib/queue";
 import { saveCapacity } from "@/lib/dayPlan";
+import { createExtensionToken, revokeExtensionToken } from "@/lib/extensionAuth";
 import { MAX_STAGE_RELANCES, stageOutcomesFor } from "@/lib/stagePlaybook";
 import { getSectorExtras, setSectorExtras } from "@/lib/sectorSettings";
 import { buildLinks, type OpenLink } from "@/lib/openLinks";
@@ -2313,6 +2314,20 @@ export async function postponeEntryToTomorrow(entryId: string, tomorrow?: string
   // « Demain » vu du navigateur (le serveur est en UTC : entre minuit et 2 h à Paris, il croit encore être la veille).
   const day = tomorrow && /^\d{4}-\d{2}-\d{2}$/.test(tomorrow) ? tomorrow : format(addDays(new Date(), 1), "yyyy-MM-dd");
   return moveEntries([entryId], day);
+}
+
+/** Clé personnelle de l'extension Chrome LinkedIn : créée (et affichée) une seule fois, remplace la précédente. */
+export async function generateExtensionToken(): Promise<string> {
+  const user = await currentUser();
+  if (!user) throw new Error("Connecte-toi");
+  return createExtensionToken(user.uid);
+}
+
+export async function revokeMyExtensionToken() {
+  const user = await currentUser();
+  if (!user) throw new Error("Connecte-toi");
+  await revokeExtensionToken(user.uid);
+  revalidatePath("/gestion");
 }
 
 /** « Ma journée » (Gestion) : capacité quotidienne par canal, plage de travail, préparation automatique. */

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Parcel CRM</title>
+<style>
+  body { width: 320px; margin: 0; font: 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; }
+  header { background: #0a1029; color: #fff; padding: 12px 14px; font-weight: 700; font-size: 14px; }
+  main { padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+  label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; color: #334155; font-size: 12px; }
+  input { padding: 7px 9px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 13px; }
+  button { padding: 9px; border: 0; border-radius: 10px; background: #0a1029; color: #fff; font-weight: 700; cursor: pointer; }
+  p { margin: 0; }
+  .muted { color: #64748b; font-size: 12px; }
+  .ok { color: #065f46; background: #ecfdf5; padding: 8px; border-radius: 8px; }
+  .err { color: #991b1b; background: #fef2f2; padding: 8px; border-radius: 8px; }
+</style>
+</head>
+<body>
+<header>Parcel CRM — LinkedIn</header>
+<main>
+  <label>Adresse du CRM<input id="crmUrl" type="url" placeholder="https://ton-crm.vercel.app"></label>
+  <label>Ma clé<input id="token" type="password" placeholder="pcrm_…" autocomplete="off"></label>
+  <button id="save">Enregistrer et tester</button>
+  <p id="status" class="muted">Les deux se trouvent dans le CRM : Gestion › Extension LinkedIn.</p>
+  <p class="muted">Ensuite, ouvre un profil LinkedIn : le bouton « Ajouter au CRM » apparaît en bas à droite.</p>
+</main>
+<script src="popup.js"></script>
+</body>
+</html>

@@ -419,6 +419,45 @@ async function main() {
     check(late.length === 1 && late[0].start.getHours() === 16 && late[0].start.getMinutes() === 5, "rien avant l'heure actuelle (16 h 02 → 16 h 05)");
   }
 
+  console.log("Extension LinkedIn : clé personnelle, recherche, ajout d'un contact, doublon, révocation");
+  {
+    const gen = await act("generateExtensionToken");
+    check(gen.ok && /^pcrm_[0-9a-f]{48}$/.test(gen.result), "clé créée (affichée une seule fois)");
+    const key = gen.result;
+    const ext = (path, init = {}) =>
+      fetch(`${BASE}/api/extension/${path}`, { ...init, headers: { authorization: `Bearer ${key}`, "content-type": "application/json", ...(init.headers ?? {}) }, redirect: "manual" });
+    const me = await ext("me");
+    check(me.status === 200 && (await me.json()).user.name === "Balthazar", "clé reconnue, sans cookie de session");
+    check(me.headers.get("access-control-allow-origin") === "*", "appel possible depuis la page LinkedIn (CORS)");
+    const bad = await fetch(`${BASE}/api/extension/me`, { headers: { authorization: "Bearer pcrm_" + "0".repeat(48) }, redirect: "manual" });
+    check(bad.status === 401, "mauvaise clé refusée");
+    const pre = await fetch(`${BASE}/api/extension/contact`, { method: "OPTIONS" });
+    check(pre.status === 204, "pré-vérification CORS acceptée");
+
+    const existingCo = await company("ExtShop", { linkedin: "https://www.linkedin.com/company/extshop-paris/" });
+    const look = await (await ext(`lookup?${new URLSearchParams({ profile: "https://www.linkedin.com/in/claire-ext-123/?miniProfile=x", company: "Ext Shop", companyUrl: "https://www.linkedin.com/company/extshop-paris/about/" })}`)).json();
+    check(look.ok && !look.existing && look.matches[0]?.id === existingCo.id && look.matches[0].sameLinkedin, "entreprise retrouvée par sa page LinkedIn", JSON.stringify(look).slice(0, 200));
+
+    const add = await ext("contact", { method: "POST", body: JSON.stringify({ profile: "https://www.linkedin.com/in/Claire-Ext-123/", name: "Claire Ext", role: "CEO", isDecisionMaker: true, companyId: existingCo.id, email: "Claire <claire@ext.fr>" }) });
+    const added = await add.json();
+    check(add.status === 200 && added.ok && !added.created, "contact ajouté à l'entreprise existante", JSON.stringify(added));
+    const k = await prisma.contact.findUnique({ where: { id: added.contactId } });
+    check(k.linkedin === "https://www.linkedin.com/in/claire-ext-123" && k.email === "claire@ext.fr" && k.isDecisionMaker && k.role === "CEO", "profil normalisé, email nettoyé, décideur, poste");
+    check((await prisma.interaction.count({ where: { companyId: existingCo.id, content: { startsWith: "Contact ajouté depuis LinkedIn" } } })) === 1, "ajout noté dans l'historique");
+
+    const dup = await ext("contact", { method: "POST", body: JSON.stringify({ profile: "https://linkedin.com/in/claire-ext-123", name: "Claire Ext", companyId: existingCo.id }) });
+    check(dup.status === 409 && (await dup.json()).duplicate, "même profil : pas de doublon, lien vers la fiche");
+    const again = await (await ext(`lookup?${new URLSearchParams({ profile: "https://www.linkedin.com/in/claire-ext-123" })}`)).json();
+    check(again.existing?.companyId === existingCo.id, "profil déjà présent signalé dès l'ouverture");
+
+    const fresh = await (await ext("contact", { method: "POST", body: JSON.stringify({ profile: "https://www.linkedin.com/in/new-ext-456", name: "Paul Neuf", role: "Head of Growth", newCompany: { name: "Flow NeuveExt", linkedin: "https://www.linkedin.com/company/neuveext/" } }) })).json();
+    const newCo = fresh.ok ? await prisma.company.findUnique({ where: { id: fresh.companyId }, include: { contacts: true } }) : null;
+    check(fresh.created && newCo && newCo.relevance === null && newCo.linkedin === "https://www.linkedin.com/company/neuveext" && newCo.contacts[0].isPrimary, "nouvelle entreprise créée non classée (passe par Tri), contact principal", JSON.stringify(fresh));
+
+    const rev = await act("revokeMyExtensionToken");
+    check(rev.ok && (await ext("me")).status === 401, "clé révoquée : plus utilisable");
+  }
+
   console.log("Profil restreint : pas de génération de file");
   {
     const saved = cookie;
