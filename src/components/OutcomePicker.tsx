@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
 import { DateField, DatePresetChips, TimeInput } from "@/components/DateFields";
-import { localDay } from "@/lib/dates";
+import { localDay, localWorkday } from "@/lib/dates";
 import { recordCompanyOutcome, recordStageOutcome, undoProspectAction } from "@/app/actions";
 import { OUTCOMES, type Channel, type NextStep, type OutcomeDef, type UndoToken } from "@/lib/outcomes";
 import { NextStepsBar, defaultStep, serializeSteps } from "@/components/NextSteps";
@@ -108,9 +108,10 @@ function CallbackDialog({
   formRef?: RefObject<HTMLFormElement | null>;
 }) {
   // Les dates sont celles d'aujourd'hui au moment où le pop-up s'ouvre (pas celles du chargement de la page).
-  const [date, setDate] = useState(() => localDay(1));
+  // Par défaut, le prochain jour ouvré (un vendredi, « rappeler demain » tombe lundi).
+  const [date, setDate] = useState(() => localWorkday(1));
   const [time, setTime] = useState("10:00");
-  const [preset, setPreset] = useState<string | null>("tomorrow");
+  const [preset, setPreset] = useState<string | null>(() => (localWorkday(1) === localDay(1) ? "tomorrow" : null));
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onCancel();
     window.addEventListener("keydown", onKey);
@@ -391,20 +392,20 @@ const FOLLOW_COMBOS: { key: string; title: string; text: string; steps: () => Ne
     key: "mail-call",
     title: "Mail + rappel dans 3 jours",
     text: "Mail récap aujourd'hui, rappel à 10 h dans 3 jours",
-    steps: () => [defaultStep("EMAIL"), { ...defaultStep("CALL"), date: localDay(3) }],
+    steps: () => [defaultStep("EMAIL"), { ...defaultStep("CALL"), date: localWorkday(3) }],
   },
   {
     key: "docs-call",
     title: "Doc + rappel dans 3 jours",
     text: "Documentation aujourd'hui, rappel à 10 h dans 3 jours",
-    steps: () => [defaultStep("DOCS"), { ...defaultStep("CALL"), date: localDay(3) }],
+    steps: () => [defaultStep("DOCS"), { ...defaultStep("CALL"), date: localWorkday(3) }],
   },
   { key: "call", title: "Rappel à heure précise", text: "Il t'a donné un créneau : choisis le jour et l'heure", steps: () => [defaultStep("CALL")] },
   {
     key: "later",
     title: "Le recontacter plus tard",
     text: "Pas le bon moment : rappel dans 2 semaines",
-    steps: () => [{ ...defaultStep("CALL"), date: localDay(14), note: "Recontacter (pas le bon moment)" }],
+    steps: () => [{ ...defaultStep("CALL"), date: localWorkday(14), note: "Recontacter (pas le bon moment)" }],
   },
 ];
 

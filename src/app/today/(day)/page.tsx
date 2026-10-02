@@ -19,7 +19,7 @@ import { isStorageConfigured } from "@/lib/supabaseStorage";
 import { adminTaskCategoryLabels, adminTaskCategoryOrder } from "@/lib/labels";
 import type { CalendarEntryType, Prisma, Volet } from "@/generated/prisma";
 import { ENTRY_IN_PIPELINE, ENTRY_RATED } from "@/lib/companyFilters";
-import { REPLY_NOTE_PREFIX } from "@/lib/outcomes";
+import { LINKEDIN_REQUEST_NOTE, REPLY_NOTE_PREFIX } from "@/lib/outcomes";
 import { COCKPIT_TYPES, channelOf, treatHref } from "@/lib/treat";
 import { LANES, LANE_ORDER, laneOf, priorityRank, reasonOf, type Lane } from "@/lib/priority";
 import { ensureDayPlan } from "@/lib/dayPlan";
@@ -261,7 +261,7 @@ export default async function TodayPage({
             href={sessionParams(channel)}
             className={`group flex items-center justify-between gap-3 rounded-xl px-4 py-3 text-white transition-transform hover:-translate-y-0.5 ${def.header}`}
           >
-            <span className="flex flex-col">
+            <span className="flex min-w-0 flex-col">
               <span className="text-sm font-semibold opacity-90">{def.title}</span>
               <span className="text-2xl font-bold tabular-nums leading-tight">{total}</span>
               <span className="text-xs opacity-80">
@@ -269,7 +269,7 @@ export default async function TodayPage({
                 {late ? ` · dont ${late} en retard` : ""}
               </span>
             </span>
-            <span className="rounded-lg bg-white/90 px-3 py-1.5 text-sm font-semibold text-slate-900 group-hover:bg-white">Lancer la session →</span>
+            <span className="whitespace-nowrap rounded-lg bg-white/90 px-3 py-1.5 text-sm font-semibold text-slate-900 group-hover:bg-white">Lancer la session →</span>
           </Link>
         ))}
       </nav>
@@ -520,9 +520,9 @@ function dayHref(day: Date, who: string, volet: Volet | "all") {
 }
 
 const CHANNEL_DOT: Record<"CALL" | "EMAIL" | "LINKEDIN", { cls: string; label: string }> = {
-  CALL: { cls: "bg-violet-500", label: "Appel" },
-  EMAIL: { cls: "bg-red-500", label: "Mail" },
-  LINKEDIN: { cls: "bg-orange-500", label: "LinkedIn" },
+  CALL: { cls: "bg-violet-100 text-violet-800", label: "Appel" },
+  EMAIL: { cls: "bg-red-100 text-red-800", label: "Mail" },
+  LINKEDIN: { cls: "bg-orange-100 text-orange-800", label: "LinkedIn" },
 };
 
 function TaskRow({
@@ -552,9 +552,9 @@ function TaskRow({
   const dot = channelDot && COCKPIT_TYPES.includes(e.type) ? CHANNEL_DOT[channelOf(e.type)] : null;
   return (
     <li className={`flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-2.5 text-sm ${highlight ? "bg-amber-50" : ""}`}>
-      <VoletDot volet={e.volet} />
+      {!dot && <VoletDot volet={e.volet} />}
       {time && <span className={`w-20 shrink-0 font-semibold tabular-nums ${highlight ? "text-amber-700" : "text-slate-700"}`}>{time}</span>}
-      {dot && <span title={dot.label} aria-label={dot.label} className={`h-2.5 w-2.5 shrink-0 rounded-full ${dot.cls}`} />}
+      {dot && <span className={`w-16 shrink-0 rounded-full px-2 py-0.5 text-center text-xs font-semibold ${dot.cls}`}>{dot.label}</span>}
       <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
         {e.companyId ? (
           <Link href={`/companies/${e.companyId}`} className="font-semibold text-slate-900 hover:underline">
@@ -565,7 +565,7 @@ function TaskRow({
         )}
         {e.contact && <span className="text-slate-500">· {e.contact.name}</span>}
         {reason && <span className="text-slate-600">· {reason}</span>}
-        {e.notes && reason !== e.notes && e.type !== "DEMO" && <LinkedText text={e.notes} className="text-slate-400" />}
+        {e.notes && reason !== e.notes && e.type !== "DEMO" && e.notes !== LINKEDIN_REQUEST_NOTE && <LinkedText text={e.notes} className="text-slate-400" />}
       </span>
       <FollowUpBadge n={e.followUpNumber} />
       {late && (

@@ -2,7 +2,7 @@
 
 import { Check } from "lucide-react";
 import { DatePresetChips, TimePresetChips } from "@/components/DateFields";
-import { localDay } from "@/lib/dates";
+import { localDay, localWorkday } from "@/lib/dates";
 import { NEXT_STEP_LABELS, type NextStep, type NextStepKind } from "@/lib/outcomes";
 
 /**
@@ -18,7 +18,7 @@ const KINDS: { kind: NextStepKind; icon: string; on: string }[] = [
 
 /** Valeur par défaut d'une suite qu'on vient de cocher : rappel demain 10 h, le reste aujourd'hui. */
 export function defaultStep(kind: NextStepKind): NextStep {
-  return kind === "CALL" ? { kind, date: localDay(1), time: "10:00" } : { kind, date: localDay(0) };
+  return kind === "CALL" ? { kind, date: localWorkday(1), time: "10:00" } : { kind, date: localDay(0) };
 }
 
 export const serializeSteps = (steps: NextStep[]) => JSON.stringify(steps);

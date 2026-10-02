@@ -16,4 +16,4 @@ export GMAIL_API_BASE="http://localhost:54330/gmail/v1" GOOGLE_TOKEN_URL="http:/
 # Faux annuaire des entreprises et faux sites e-commerce (node scripts/fake-web.mjs) : remplissage automatique de la création de fiche sans réseau réel.
 export ENTREPRISES_API_BASE="http://localhost:54331" ALLOW_PRIVATE_FETCH_PORTS="54331,54332,54333,54335"
 export SESSION_SECRET="${SESSION_SECRET_TEST:-local-test-secret-not-for-production}"
-exec npx next dev -p 3100
+exec npx next dev -p "${PORT:-3100}"

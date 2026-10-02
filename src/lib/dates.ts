@@ -8,6 +8,14 @@ import { addDays, format, startOfWeek } from "date-fns";
 export const localDay = (offset = 0) => format(addDays(new Date(), offset), "yyyy-MM-dd");
 export const localTime = () => format(new Date(), "HH:mm");
 
+/** Jour ouvré à J+n (un samedi ou un dimanche passe au lundi) : pour les suites proposées par défaut (rappel demain, dans 3 jours…). */
+export const localWorkday = (offset = 0) => {
+  const d = addDays(new Date(), offset);
+  if (d.getDay() === 6) return format(addDays(d, 2), "yyyy-MM-dd");
+  if (d.getDay() === 0) return format(addDays(d, 1), "yyyy-MM-dd");
+  return format(d, "yyyy-MM-dd");
+};
+
 /** Raccourcis de date : chacun est calculé au moment du clic. « La semaine prochaine » = lundi de la semaine prochaine. */
 export const DATE_PRESETS: { key: string; label: string; day: () => string }[] = [
   { key: "today", label: "Aujourd'hui", day: () => localDay(0) },
