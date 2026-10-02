@@ -1,5 +1,6 @@
 "use client";
 
+import { Check, Plus } from "lucide-react";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { CompetitorDialog } from "@/components/CompetitorDialog";
@@ -15,11 +16,12 @@ export function CompetitorButton({ companyId, companyName, current, options }: {
         type="button"
         onClick={() => setOpen(true)}
         aria-pressed={on}
-        className={`inline-flex items-center gap-1.5 rounded-full border-2 px-3 py-1 text-xs font-bold transition-colors ${
-          on ? "border-amber-900 bg-amber-900 text-white hover:bg-amber-800" : "border-amber-900/40 bg-amber-50 text-amber-950 hover:bg-amber-100"
+        className={`inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold transition-colors ${
+          on ? "bg-amber-100 text-amber-900 ring-1 ring-inset ring-amber-300 hover:bg-amber-200" : "border border-dashed border-amber-400 bg-white text-amber-900 hover:bg-amber-50"
         }`}
       >
-        {on ? `✓ Concurrent : ${current.join(", ")}` : "☐ Utilise un concurrent"}
+        {on ? <Check aria-hidden className="h-3.5 w-3.5" /> : <Plus aria-hidden className="h-3.5 w-3.5" />}
+        {on ? `Concurrent : ${current.join(", ")}` : "Utilise un concurrent"}
       </button>
       {open && (
         <CompetitorDialog

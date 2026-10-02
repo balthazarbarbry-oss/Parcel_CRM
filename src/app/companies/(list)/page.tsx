@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { ChevronDown, ChevronLeft, ChevronRight, Columns3, Copy, Download, List, Plus, Tags, X } from "lucide-react";
+import { btn, card, field, pageTitle, textarea, toolPageInner, toolPageOuter } from "@/lib/ui";
 import { endOfDay, format, formatDistanceToNowStrict, startOfDay } from "date-fns";
 import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
@@ -28,7 +30,7 @@ import {
 
 export const dynamic = "force-dynamic";
 
-const input = "border border-black/15 rounded-md px-3 py-2 text-sm bg-white";
+const input = field;
 const DEFAULT_SORT: SortKey = "relevance";
 const DEFAULT_DIR: Record<SortKey, "asc" | "desc"> = {
   relevance: "asc",
@@ -296,54 +298,62 @@ export default async function CompaniesPage({
   ).toString();
 
   return (
-    <div className="mx-[calc(50%-50vw)] px-6 flex flex-col gap-5">
+    <div className={toolPageOuter}>
+    <div className={`${toolPageInner} flex flex-col gap-5`}>
       <RememberCompaniesUrl href={`/companies${currentQuery ? `?${currentQuery}` : ""}`} />
       <div className="flex items-center justify-between flex-wrap gap-3">
-        <div className="flex items-center gap-3 flex-wrap">
-          <h1 className="text-2xl font-semibold tracking-tight">Entreprises</h1>
-          <div className="flex items-center gap-1 rounded-md border border-black/15 bg-white p-1">
-            <Link
-              href={viewHref("liste")}
-              className={`rounded px-3 py-1.5 text-sm font-medium transition-colors ${view === "liste" ? "bg-blue-950 text-white" : "text-slate-600 hover:bg-slate-100"}`}
-            >
-              Liste
-            </Link>
-            <Link
-              href={viewHref("pipeline")}
-              className={`rounded px-3 py-1.5 text-sm font-medium transition-colors ${view === "pipeline" ? "bg-blue-950 text-white" : "text-slate-600 hover:bg-slate-100"}`}
-            >
-              Pipeline
-            </Link>
+        <div className="flex items-center gap-4 flex-wrap">
+          <h1 className={pageTitle}>Entreprises</h1>
+          <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1" role="group" aria-label="Affichage">
+            {(["liste", "pipeline"] as const).map((v) => (
+              <Link
+                key={v}
+                href={viewHref(v)}
+                aria-current={view === v ? "page" : undefined}
+                className={`inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-sm font-semibold transition-colors ${view === v ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-900"}`}
+              >
+                {v === "liste" ? <List aria-hidden className="h-4 w-4" /> : <Columns3 aria-hidden className="h-4 w-4" />}
+                {v === "liste" ? "Liste" : "Pipeline"}
+              </Link>
+            ))}
           </div>
         </div>
-        <div className="flex items-center gap-2 text-sm">
-          <Link href="/companies/duplicates" className="rounded-md border border-black/15 px-4 py-2 hover:bg-slate-50">
+        <div className="flex items-center gap-2">
+          <Link href="/companies/duplicates" className={btn("ghost")}>
+            <Copy aria-hidden className="h-4 w-4" />
             Doublons
           </Link>
           {!restricted && (
-            <Link href="/companies/secteurs" className="rounded-md border border-black/15 px-4 py-2 hover:bg-slate-50">
+            <Link href="/companies/secteurs" className={btn("ghost")}>
+              <Tags aria-hidden className="h-4 w-4" />
               Secteurs
             </Link>
           )}
-          <a href="/api/export" className="rounded-md border border-black/15 px-4 py-2 hover:bg-slate-50">
-            Exporter CSV
-          </a>
-          <a href="/api/export/xlsx" className="rounded-md border border-black/15 px-4 py-2 hover:bg-slate-50">
-            Exporter Excel
-          </a>
-          <Link href="/companies/new" className="rounded-md bg-blue-950 text-white px-4 py-2 hover:bg-blue-900 transition-colors">
-            + Nouvelle entreprise
+          <details className="relative">
+            <summary className={`${btn("secondary")} cursor-pointer list-none`}>
+              <Download aria-hidden className="h-4 w-4" />
+              Exporter
+              <ChevronDown aria-hidden className="h-4 w-4 text-slate-400" />
+            </summary>
+            <div className="absolute right-0 z-20 mt-1 flex min-w-[11rem] flex-col rounded-lg border border-slate-200 bg-white p-1.5 text-sm shadow-lg">
+              <a href="/api/export" className="rounded-md px-3 py-2 text-slate-700 hover:bg-slate-50">Fichier CSV</a>
+              <a href="/api/export/xlsx" className="rounded-md px-3 py-2 text-slate-700 hover:bg-slate-50">Fichier Excel</a>
+            </div>
+          </details>
+          <Link href="/companies/new" className={btn("primary")}>
+            <Plus aria-hidden className="h-4 w-4" />
+            Nouvelle entreprise
           </Link>
         </div>
       </div>
 
       {sp.imported !== undefined && (
-        <p className="text-sm text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md px-4 py-2">
+        <p className="text-sm text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-4 py-2">
           {sp.imported} entreprise(s) importée(s){Number(sp.skipped) > 0 ? `, ${sp.skipped} doublon(s) ignoré(s) (SIREN, site web ou nom déjà présents)` : ""}.
         </p>
       )}
       {sp.linkedinAdded !== undefined && (
-        <p className="text-sm text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md px-4 py-2">
+        <p className="text-sm text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-4 py-2">
           {sp.linkedinAdded} fiche(s) créée(s) depuis LinkedIn — complète-les manuellement.
         </p>
       )}
@@ -352,24 +362,25 @@ export default async function CompaniesPage({
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="text-slate-500">Vues :</span>
           {views.map((v) => (
-            <span key={v.id} className="inline-flex items-center rounded-full border border-black/15 bg-white overflow-hidden">
-              <Link href={`/companies${v.query ? `?${v.query}` : ""}`} className="px-3 py-1 hover:bg-slate-50">
+            <span key={v.id} className="inline-flex h-8 items-center overflow-hidden rounded-full bg-white ring-1 ring-inset ring-slate-300">
+              <Link href={`/companies${v.query ? `?${v.query}` : ""}`} className="px-3 font-medium text-slate-700 hover:bg-slate-50 h-full inline-flex items-center">
                 {v.name}
               </Link>
               <ConfirmButton
                 action={deleteView.bind(null, v.id)}
                 message={`Supprimer la vue « ${v.name} » ?`}
-                className="px-2 py-1 text-slate-400 hover:text-red-600 border-l border-black/10"
+                className="flex h-8 w-8 items-center justify-center border-l border-slate-200 text-slate-400 hover:text-red-600"
               >
-                ×
+                <X aria-hidden className="h-3.5 w-3.5" />
+                <span className="sr-only">Supprimer la vue</span>
               </ConfirmButton>
             </span>
           ))}
           {hasFilters && (
             <form action={saveView} className="inline-flex items-center gap-2">
               <input type="hidden" name="query" value={viewQuery} />
-              <input name="name" required placeholder="Nom de la vue" className={`${input} py-1`} />
-              <button className="rounded-md border border-black/15 px-3 py-1 hover:bg-slate-50">Enregistrer cette vue</button>
+              <input name="name" required placeholder="Nom de la vue" className={`${input} h-8`} />
+              <button className={btn("secondary", "sm")}>Enregistrer cette vue</button>
             </form>
           )}
         </div>
@@ -383,7 +394,7 @@ export default async function CompaniesPage({
           { name: "dir", value: dir !== DEFAULT_DIR[sortKey] ? dir : undefined },
           { name: "view", value: view === "pipeline" ? "pipeline" : undefined },
         ]}
-        inputClassName={`${input} w-full ${filters.q ? "border-emerald-800 ring-1 ring-emerald-800" : ""}`}
+        inputClassName={`${input} h-10 w-full ${filters.q ? "border-emerald-800 ring-1 ring-emerald-800" : ""}`}
       />
 
       {activeFilters.length > 0 && (
@@ -394,10 +405,10 @@ export default async function CompaniesPage({
               key={f.key}
               href={hrefFor({ [f.key]: undefined })}
               title="Retirer ce filtre"
-              className="group inline-flex items-center gap-2 rounded-full bg-emerald-800 text-white text-xs font-semibold pl-3.5 pr-2.5 py-1.5 shadow-sm hover:bg-emerald-900 transition-colors"
+              className="group inline-flex h-7 items-center gap-1.5 rounded-full bg-emerald-800 pl-3 pr-2 text-xs font-semibold text-white transition-colors hover:bg-emerald-900"
             >
               {f.label}
-              <span className="flex h-4 w-4 items-center justify-center rounded-full bg-white/20 text-[10px] group-hover:bg-white/35" aria-hidden>✕</span>
+              <X aria-hidden className="h-3.5 w-3.5 opacity-70 group-hover:opacity-100" />
             </Link>
           ))}
           <Link href={resetHref} className="text-xs font-medium text-slate-500 hover:text-red-600 transition-colors">
@@ -425,7 +436,7 @@ export default async function CompaniesPage({
             <KanbanBoard columns={kanbanColumns} archived={archivedCards} archivedTotal={archivedInView} perColumn={PER_COLUMN} />
           ) : (
             <>
-              <p className="text-sm text-slate-500">{total.toLocaleString("fr-FR")} résultat(s)</p>
+              <p className="text-sm text-slate-600"><span className="font-semibold tabular-nums text-slate-900">{total.toLocaleString("fr-FR")}</span> résultat(s)</p>
 
               <CompaniesTable rows={rows} columns={columns} total={total} filterQuery={filterQuery} users={users.map((u) => ({ id: u.id, displayName: u.displayName }))} canLaunch={!restricted} />
 
@@ -435,24 +446,26 @@ export default async function CompaniesPage({
                   {sortKey !== DEFAULT_SORT && <input type="hidden" name="sort" value={sortKey} />}
                   {dir !== DEFAULT_DIR[sortKey] && <input type="hidden" name="dir" value={dir} />}
                   <label className="text-slate-500">Par page</label>
-                  <select name="size" defaultValue={String(size)} className={`${input} py-1`}>
+                  <select name="size" defaultValue={String(size)} className={`${input} h-8`}>
                     {PAGE_SIZES.map((n) => (
                       <option key={n} value={n}>{n}</option>
                     ))}
                   </select>
-                  <button className="rounded-md border border-black/15 px-3 py-1 hover:bg-slate-50">OK</button>
+                  <button className={btn("secondary", "sm")}>OK</button>
                 </form>
 
                 <div className="flex items-center gap-3">
                   {page > 1 && (
-                    <Link href={link({ page: String(page - 1) })} className="rounded-md border border-black/15 px-3 py-1.5 hover:bg-slate-50">
-                      ← Précédent
+                    <Link href={link({ page: String(page - 1) })} className={btn("secondary", "sm")}>
+                      <ChevronLeft aria-hidden className="h-4 w-4" />
+                      Précédent
                     </Link>
                   )}
-                  <span className="text-slate-600">Page {page} / {pageCount}</span>
+                  <span className="tabular-nums text-slate-600">Page {page} / {pageCount}</span>
                   {page < pageCount && (
-                    <Link href={link({ page: String(page + 1) })} className="rounded-md border border-black/15 px-3 py-1.5 hover:bg-slate-50">
-                      Suivant →
+                    <Link href={link({ page: String(page + 1) })} className={btn("secondary", "sm")}>
+                      Suivant
+                      <ChevronRight aria-hidden className="h-4 w-4" />
                     </Link>
                   )}
                 </div>
@@ -463,8 +476,8 @@ export default async function CompaniesPage({
                   {dir !== DEFAULT_DIR[sortKey] && <input type="hidden" name="dir" value={dir} />}
                   {size !== 50 && <input type="hidden" name="size" value={size} />}
                   <label className="text-slate-500">Aller à la page</label>
-                  <input name="page" type="number" min={1} max={pageCount} defaultValue={page} className={`${input} w-20 py-1`} />
-                  <button className="rounded-md border border-black/15 px-3 py-1 hover:bg-slate-50">Aller</button>
+                  <input name="page" type="number" min={1} max={pageCount} defaultValue={page} className={`${input} h-8 w-20`} />
+                  <button className={btn("secondary", "sm")}>Aller</button>
                 </form>
               </div>
             </>
@@ -473,8 +486,8 @@ export default async function CompaniesPage({
       </div>
 
       {view === "liste" && users.length >= 2 && (
-        <details className="rounded-lg border border-black/10 bg-white p-5">
-          <summary className="font-medium cursor-pointer">Répartir les prospects « À contacter »</summary>
+        <details className={`${card} p-5`}>
+          <summary className="cursor-pointer font-semibold text-slate-900">Répartir les prospects « À contacter »</summary>
           <p className="text-sm text-slate-500 mt-3">
             Les autres statuts restent communs à tout le monde : cette répartition ne concerne que les prospects « À contacter » (ceux qui
             ont au moins un email). {toContactTotal.toLocaleString("fr-FR")} fiche(s), dont{" "}
@@ -492,7 +505,7 @@ export default async function CompaniesPage({
               <input type="checkbox" name="resetAll" />
               Réinitialiser et tout redistribuer (y compris les fiches déjà assignées)
             </label>
-            <button className="rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900">
+            <button className={btn("primary")}>
               Répartir maintenant à parts égales
             </button>
           </form>
@@ -500,8 +513,8 @@ export default async function CompaniesPage({
       )}
 
       {view === "liste" && (
-        <details className="rounded-lg border border-black/10 bg-white p-5">
-          <summary className="font-medium cursor-pointer">Importer un fichier CSV</summary>
+        <details className={`${card} p-5`}>
+          <summary className="cursor-pointer font-semibold text-slate-900">Importer un fichier CSV</summary>
           <p className="text-sm text-slate-500 mt-3">
             Colonnes reconnues (première ligne = en-têtes) : <code>name</code> (obligatoire), <code>legal_name</code>,{" "}
             <code>sector</code>, <code>website</code>, <code>size</code>, <code>city</code>, <code>score</code>,{" "}
@@ -512,14 +525,14 @@ export default async function CompaniesPage({
           </p>
           <form action={importCompaniesCsv} className="flex gap-2 mt-3 items-center">
             <input type="file" name="file" accept=".csv,text/csv" required className="text-sm" />
-            <button className="rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900">Importer</button>
+            <button className={btn("primary")}>Importer</button>
           </form>
         </details>
       )}
 
       {view === "liste" && (
-        <details className="rounded-lg border border-black/10 bg-white p-5">
-          <summary className="font-medium cursor-pointer">Ajout rapide depuis LinkedIn</summary>
+        <details className={`${card} p-5`}>
+          <summary className="cursor-pointer font-semibold text-slate-900">Ajout rapide depuis LinkedIn</summary>
           <p className="text-sm text-slate-500 mt-3">
             Colle une ou plusieurs URLs de profils LinkedIn (une par ligne). Une fiche est créée pour chacune (nom déduit de
             l&apos;URL, à corriger) — LinkedIn ne permet pas de récupérer automatiquement les infos, tout le reste est à
@@ -531,12 +544,13 @@ export default async function CompaniesPage({
               rows={4}
               required
               placeholder={"https://www.linkedin.com/in/jean-dupont\nhttps://www.linkedin.com/in/marie-martin"}
-              className={`${input} font-mono text-xs`}
+              className={`${textarea} font-mono text-xs`}
             />
-            <button className="self-start rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900">Ajouter</button>
+            <button className={`${btn("primary")} self-start`}>Ajouter</button>
           </form>
         </details>
       )}
+    </div>
     </div>
   );
 }

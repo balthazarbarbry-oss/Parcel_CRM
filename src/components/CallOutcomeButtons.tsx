@@ -3,9 +3,8 @@
 import { DateField } from "@/components/DateFields";
 import { useState, useTransition } from "react";
 import { completeCallOutcome, logCallOutcome } from "@/app/actions";
-
-const iconBtn =
-  "h-7 w-7 rounded flex items-center justify-center text-sm font-bold text-white transition-colors shrink-0 disabled:opacity-40";
+import { Check, PhoneMissed, X } from "lucide-react";
+import { iconBtn as iconButton } from "@/lib/ui";
 
 const labeledBtn =
   "inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold text-white transition-colors disabled:opacity-40 shrink-0";
@@ -109,9 +108,9 @@ export function CallOutcomeButtons(props: Props) {
         onClick={() => setMode("answered")}
         title="Répondu"
         aria-label="Répondu"
-        className={`${iconBtn} bg-emerald-500 hover:bg-emerald-600`}
+        className={iconButton("success")}
       >
-        ✓
+        <Check aria-hidden className="h-4 w-4" strokeWidth={2.5} />
       </button>
       <button
         type="button"
@@ -119,9 +118,9 @@ export function CallOutcomeButtons(props: Props) {
         onClick={fireNoAnswer}
         title="Pas de réponse (relance planifiée automatiquement)"
         aria-label="Pas de réponse"
-        className={`${iconBtn} bg-amber-500 hover:bg-amber-600`}
+        className={iconButton("warning")}
       >
-        ⟳
+        <PhoneMissed aria-hidden className="h-4 w-4" />
       </button>
       <button
         type="button"
@@ -129,9 +128,9 @@ export function CallOutcomeButtons(props: Props) {
         onClick={() => setMode("notInterested")}
         title="Pas intéressé"
         aria-label="Pas intéressé"
-        className={`${iconBtn} bg-red-500 hover:bg-red-600`}
+        className={iconButton("danger")}
       >
-        ✕
+        <X aria-hidden className="h-4 w-4" strokeWidth={2.5} />
       </button>
     </div>
   );

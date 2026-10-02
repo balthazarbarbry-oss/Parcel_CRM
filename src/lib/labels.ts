@@ -123,19 +123,45 @@ export const pipelineStatusChip: Record<PipelineStatus, string> = {
   LOST: "bg-slate-100 text-slate-600 border-slate-300 hover:bg-slate-200",
 };
 
-export const archivedSolid = { bg: "bg-slate-200 ring-1 ring-slate-400", text: "text-slate-700" };
 export const archivedChip = "bg-slate-50 text-slate-600 border-slate-300 border-dashed hover:bg-slate-100";
-export const noStatusSolid = { bg: "bg-white ring-1 ring-slate-300", text: "text-slate-500" };
 export const noStatusChip = "bg-white text-slate-500 border-slate-300 hover:bg-slate-50";
+
+/**
+ * Pastilles de statut en teinte claire (fond pâle, texte foncé de la même couleur). Prospects : la couleur de leur canal
+ * (Mail rouge, Appel violet) ; étapes : démo bleu, proposition turquoise, négo jaune, signé et déploiement vert ; perdu et archivée en gris.
+ */
+export const pipelineStatusTone: Record<PipelineStatus, string> = {
+  TO_CONTACT: "bg-red-50 text-red-700 ring-1 ring-inset ring-red-200",
+  TO_CALL: "bg-violet-50 text-violet-700 ring-1 ring-inset ring-violet-200",
+  DEMO_SCHEDULED: "bg-blue-50 text-blue-700 ring-1 ring-inset ring-blue-200",
+  PROPOSAL_TO_SEND: "bg-cyan-50 text-cyan-800 ring-1 ring-inset ring-cyan-200",
+  NEGOTIATION_CALL: "bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-200",
+  WON: "bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200",
+  DEPLOYMENT: "bg-teal-50 text-teal-700 ring-1 ring-inset ring-teal-200",
+  ON_HOLD: "bg-orange-50 text-orange-700 ring-1 ring-inset ring-orange-200",
+  LOST: "bg-slate-100 text-slate-600 ring-1 ring-inset ring-slate-300",
+};
+const NONE_TONE = "bg-white text-slate-600 ring-1 ring-inset ring-slate-300";
+const ARCHIVED_TONE = "border border-dashed border-slate-300 bg-slate-50 text-slate-500";
+/** Les deux moitiés de la pastille « Contacter | Appeler ». */
+export const SPLIT_TONES = { contact: "bg-red-50 text-red-700", call: "bg-violet-50 text-violet-700" };
 
 /** Libellé d'un statut affiché (« À contacter et à appeler » pour une entreprise qui a un email et un numéro). */
 export const statusLabel = (k: StatusKey) =>
   k === ARCHIVED ? ARCHIVED_LABEL : k === "NONE" ? "Sans statut" : k === "BOTH" ? "À contacter et à appeler" : pipelineStatusLabels[k];
-export const statusSolid = (k: StatusKey) =>
-  k === ARCHIVED ? archivedSolid : k === "NONE" ? noStatusSolid : k === "BOTH" ? pipelineStatusSolid.TO_CONTACT : pipelineStatusSolid[k];
+/** Teinte d'une pastille de statut. */
+export const statusTone = (k: StatusKey) => (k === ARCHIVED ? ARCHIVED_TONE : k === "NONE" ? NONE_TONE : k === "BOTH" ? pipelineStatusTone.TO_CONTACT : pipelineStatusTone[k]);
 /** Libellé d'une pastille de filtre. */
 export const filterStatusLabel = (k: FilterStatus) => statusLabel(k);
 export const filterStatusChip = (k: FilterStatus) => (k === ARCHIVED ? archivedChip : k === "NONE" ? noStatusChip : pipelineStatusChip[k]);
+
+/** Jauge de pertinence (nombre de barres pleines et leur couleur). */
+export const relevanceGauge: Record<CompanyRelevance, { bars: number; fill: string; text: string }> = {
+  EXTREMELY: { bars: 3, fill: "bg-emerald-500", text: "text-slate-800" },
+  VERY: { bars: 2, fill: "bg-emerald-500", text: "text-slate-800" },
+  MEDIUM: { bars: 1, fill: "bg-amber-400", text: "text-slate-800" },
+  LOW: { bars: 1, fill: "bg-red-500", text: "text-red-700" },
+};
 
 /** Un filtre activé est toujours en vert foncé, pour voir d'un coup d'œil ce qui restreint la liste. */
 export const FILTER_ACTIVE = "bg-emerald-800 text-white border-emerald-800 hover:bg-emerald-900";

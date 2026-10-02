@@ -1,4 +1,5 @@
-const base = "h-7 w-7 rounded flex items-center justify-center text-sm font-bold text-white transition-colors shrink-0";
+import { Check, X } from "lucide-react";
+import { iconBtn } from "@/lib/ui";
 
 export function DoneButton({
   action,
@@ -9,8 +10,8 @@ export function DoneButton({
 }) {
   return (
     <form action={action}>
-      <button type="submit" title={label} aria-label={label} className={`${base} bg-emerald-500 hover:bg-emerald-600`}>
-        ✓
+      <button type="submit" title={label} aria-label={label} className={iconBtn("success")}>
+        <Check aria-hidden className="h-4 w-4" strokeWidth={2.5} />
       </button>
     </form>
   );
@@ -25,8 +26,8 @@ export function NoResponseButton({
 }) {
   return (
     <form action={action}>
-      <button type="submit" title={label} aria-label={label} className={`${base} bg-red-500 hover:bg-red-600`}>
-        ✕
+      <button type="submit" title={label} aria-label={label} className={iconBtn("danger")}>
+        <X aria-hidden className="h-4 w-4" strokeWidth={2.5} />
       </button>
     </form>
   );

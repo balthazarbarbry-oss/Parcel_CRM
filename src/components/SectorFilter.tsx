@@ -27,7 +27,7 @@ export function SectorFilter({
         onChange={(e) => setQ(e.target.value)}
         placeholder="Rechercher un secteur…"
         aria-label="Rechercher un secteur"
-        className="w-full rounded-xl border border-black/10 bg-slate-50 px-3.5 py-2 text-sm outline-none focus:border-blue-400 focus:bg-white"
+        className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
       />
       <ul className="flex max-h-56 flex-col gap-0.5 overflow-y-auto pr-1">
         {current && (
@@ -51,7 +51,7 @@ export function SectorFilter({
             </li>
           );
         })}
-        {shown.length === 0 && <li className="px-3 py-1.5 text-xs text-slate-400">Aucun secteur ne correspond.</li>}
+        {shown.length === 0 && <li className="px-3 py-1.5 text-xs text-slate-500">Aucun secteur ne correspond.</li>}
       </ul>
     </div>
   );

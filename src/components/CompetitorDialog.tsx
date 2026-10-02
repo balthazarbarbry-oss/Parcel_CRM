@@ -66,8 +66,8 @@ export function CompetitorDialog({
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4 sm:p-8" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div role="dialog" aria-modal="true" aria-label="Concurrent" className="w-full max-w-md rounded-2xl bg-white shadow-2xl">
-        <div className="rounded-t-2xl border-b border-amber-900/20 bg-amber-900 px-6 py-4 text-white">
+      <div role="dialog" aria-modal="true" aria-label="Concurrent" className="w-full max-w-md rounded-xl bg-white shadow-2xl">
+        <div className="rounded-t-xl border-b border-amber-900/20 bg-amber-900 px-6 py-4 text-white">
           <h2 className="text-lg font-bold">Quel concurrent utilise-t-il ?</h2>
           <p className="text-sm text-amber-100">{companyName}</p>
         </div>
@@ -98,8 +98,8 @@ export function CompetitorDialog({
               add();
             }}
           >
-            <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Autre concurrent à ajouter à la liste" className="w-full rounded-md border border-black/15 px-3 py-2 text-sm" />
-            <button disabled={pending || !newName.trim()} className="shrink-0 rounded-md border border-black/15 px-4 py-2 text-sm font-medium hover:bg-slate-50 disabled:opacity-50">
+            <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Autre concurrent à ajouter à la liste" className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+            <button disabled={pending || !newName.trim()} className="shrink-0 rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium hover:bg-slate-50 disabled:opacity-50">
               Ajouter
             </button>
           </form>
@@ -109,7 +109,7 @@ export function CompetitorDialog({
               type="button"
               disabled={pending || selected.length === 0}
               onClick={() => save(selected)}
-              className="rounded-md bg-amber-900 px-5 py-2 text-sm font-semibold text-white hover:bg-amber-800 disabled:opacity-50"
+              className="rounded-lg bg-amber-900 px-5 py-2 text-sm font-semibold text-white hover:bg-amber-800 disabled:opacity-50"
             >
               {pending ? "Enregistrement…" : "Valider"}
             </button>

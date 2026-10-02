@@ -1,5 +1,7 @@
 "use client";
 
+import { Pencil } from "lucide-react";
+import { btn } from "@/lib/ui";
 import { useState, type ReactNode } from "react";
 import { CompanyFields, type CompanyFieldKey, type CompanyValues } from "@/components/CompanyFields";
 
@@ -28,7 +30,7 @@ export function CompanyInfoSection({
     return (
       <div className="flex flex-col gap-4">
         {view}
-        <div className="flex items-center gap-3 pt-3 border-t border-black/10">
+        <div className="flex items-center gap-3 pt-3 border-t border-slate-200">
           <span className="text-xs text-slate-500 flex items-center gap-1.5">
             <span aria-hidden>🔒</span> Informations verrouillées
           </span>
@@ -39,9 +41,10 @@ export function CompanyInfoSection({
               setError(null);
               setEditing(true);
             }}
-            className="ml-auto inline-flex items-center gap-2 rounded-md border border-blue-300 bg-blue-50 text-blue-900 text-sm font-semibold px-4 py-2 hover:bg-blue-100 transition-colors"
+            className={`${btn("secondary", "sm")} ml-auto`}
           >
-            ✎ Modifier les informations
+            <Pencil aria-hidden className="h-4 w-4" />
+            Modifier les informations
           </button>
         </div>
       </div>
@@ -61,14 +64,14 @@ export function CompanyInfoSection({
       }}
       className="flex flex-col gap-5"
     >
-      <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-3 py-2 flex items-center gap-1.5">
-        <span aria-hidden>✎</span> Modification en cours : rien n&apos;est enregistré tant que tu n&apos;as pas cliqué sur « Enregistrer ».
+      <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 flex items-center gap-1.5">
+        <Pencil aria-hidden className="h-3.5 w-3.5 shrink-0" /> Modification en cours : rien n&apos;est enregistré tant que tu n&apos;as pas cliqué sur « Enregistrer ».
       </p>
       <CompanyFields values={values} sectors={sectors} onChange={(k: CompanyFieldKey, v: string) => setValues((s) => ({ ...s, [k]: v }))} />
       {error && <p className="text-sm text-red-600">{error}</p>}
       <div className="flex items-center gap-3">
-        <button className="rounded-md bg-blue-950 text-white text-sm font-semibold px-5 py-2 hover:bg-blue-900 transition-colors">Enregistrer</button>
-        <button type="button" onClick={() => setEditing(false)} className="rounded-md border border-black/15 text-sm px-4 py-2 hover:bg-slate-50">
+        <button className="rounded-lg bg-blue-950 text-white text-sm font-semibold px-5 py-2 hover:bg-blue-900 transition-colors">Enregistrer</button>
+        <button type="button" onClick={() => setEditing(false)} className="rounded-lg border border-slate-300 text-sm px-4 py-2 hover:bg-slate-50">
           Annuler
         </button>
       </div>

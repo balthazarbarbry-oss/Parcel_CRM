@@ -26,8 +26,8 @@ const STATUS_HINTS: Partial<Record<FilterStatus, string>> = {
   [ARCHIVED]: ARCHIVED_HINT,
 };
 
-const sectionTitle = "text-[11px] font-bold uppercase tracking-wider text-slate-400";
-const chipBase = "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-all duration-150";
+const sectionTitle = "text-xs font-semibold uppercase tracking-wide text-slate-500";
+const chipBase = "inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold transition-colors";
 
 function Check() {
   return (
@@ -114,7 +114,7 @@ export function CompanyFilterPanel({
   const hrefs = (key: string, values: string[]) => Object.fromEntries([["", hrefFor({ [key]: undefined })], ...values.map((v) => [v, hrefFor({ [key]: v })])]);
 
   return (
-    <aside className="w-72 shrink-0 rounded-2xl border border-black/10 bg-white shadow-sm p-5 flex flex-col gap-6 sticky top-24 max-h-[calc(100vh-7rem)] overflow-y-auto">
+    <aside className="w-64 shrink-0 rounded-xl border border-slate-200 bg-white p-5 flex flex-col gap-6 sticky top-24 max-h-[calc(100vh-7rem)] overflow-y-auto">
       <div className="flex items-center gap-2.5">
         <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
           <svg viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4" aria-hidden>
@@ -122,7 +122,7 @@ export function CompanyFilterPanel({
           </svg>
         </span>
         <h2 className="font-semibold text-slate-800">Filtres</h2>
-        {activeCount > 0 && <span className="rounded-full bg-emerald-800 text-white text-[11px] font-bold px-2 py-0.5">{activeCount}</span>}
+        {activeCount > 0 && <span className="rounded-full bg-emerald-800 px-2 py-0.5 text-xs font-bold text-white">{activeCount}</span>}
         {activeCount > 0 && (
           <Link href={resetHref} className="ml-auto text-xs font-medium text-slate-500 hover:text-red-600 transition-colors">
             Tout effacer
@@ -132,7 +132,7 @@ export function CompanyFilterPanel({
 
       <FilterSection id="statut" title="Statut" forceOpen={!!filters.status}>
         <div className="flex flex-wrap gap-1.5">
-          <Chip href={hrefFor({ status: undefined })} active={false} className={!filters.status ? "bg-slate-800 text-white border-slate-800" : "border-black/10 bg-slate-50 text-slate-600 hover:bg-slate-100"}>
+          <Chip href={hrefFor({ status: undefined })} active={false} className={!filters.status ? "bg-slate-800 text-white border-slate-800" : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"}>
             Tous <Count n={total} />
           </Chip>
           {FILTER_STATUS_ORDER.map((s) => (
@@ -159,7 +159,7 @@ export function CompanyFilterPanel({
               className={
                 r === "LOW"
                   ? "border-red-200 bg-red-50 text-red-700 hover:bg-red-100"
-                  : "border-black/10 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                  : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
               }
               title={r === "LOW" ? "Hors pipeline : ni file de prospection, ni chiffres du tableau de bord" : undefined}
             >
@@ -194,10 +194,10 @@ export function CompanyFilterPanel({
               key={u.id}
               href={filters.assignedTo === u.id ? hrefFor({ assignedTo: undefined }) : hrefFor({ assignedTo: u.id })}
               active={filters.assignedTo === u.id}
-              className="border-black/10 bg-slate-50 text-slate-700 hover:bg-slate-100"
+              className="border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
             >
               {u.id !== "unassigned" && (
-                <span className={`flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-bold ${filters.assignedTo === u.id ? "bg-white/25 text-white" : "bg-slate-200 text-slate-600"}`}>
+                <span className={`flex h-4 w-4 items-center justify-center rounded-full text-xs font-bold ${filters.assignedTo === u.id ? "bg-white/25 text-white" : "bg-slate-200 text-slate-600"}`}>
                   {u.name.charAt(0).toUpperCase()}
                 </span>
               )}
@@ -223,7 +223,7 @@ export function CompanyFilterPanel({
               href={phone === value ? hrefFor({ phonePrefix: undefined }) : hrefFor({ phonePrefix: value })}
               active={phone === value}
               title={hint}
-              className="border-black/10 bg-slate-50 text-slate-700 hover:bg-slate-100 tabular-nums"
+              className="border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 tabular-nums"
             >
               {text}
             </Chip>

@@ -1,5 +1,6 @@
 "use client";
 
+import { ExternalLink } from "lucide-react";
 import { useState, useTransition, type ReactNode } from "react";
 import { saveContactDetail } from "@/app/actions";
 import { CopyButton } from "@/components/CopyButton";
@@ -71,12 +72,12 @@ function InlineAdd({ contactId, field, label, placeholder }: { contactId: string
           aria-label={label}
           placeholder={placeholder}
           inputMode={field === "phone" ? "tel" : field === "email" ? "email" : "url"}
-          className="min-w-0 flex-1 rounded-md border border-black/15 bg-white px-3 py-2 text-sm"
+          className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
         />
         <button
           type="submit"
           disabled={pending || !value.trim()}
-          className="shrink-0 rounded-md bg-blue-950 px-3.5 py-2 text-sm font-semibold text-white hover:bg-blue-900 disabled:opacity-50"
+          className="shrink-0 rounded-lg bg-blue-950 px-3.5 py-2 text-sm font-semibold text-white hover:bg-blue-900 disabled:opacity-50"
         >
           {pending ? "…" : "Ajouter"}
         </button>
@@ -98,7 +99,7 @@ function Missing({ title, children }: { title: string; children: ReactNode }) {
 
 function CopyRow({ value, children, big }: { value: string; children: ReactNode; big?: boolean }) {
   return (
-    <div className={`flex items-center gap-3 rounded-lg border border-black/10 bg-slate-50 px-3 ${big ? "py-2.5" : "py-2"}`}>
+    <div className={`flex items-center gap-3 rounded-lg border border-slate-200 bg-slate-50 px-3 ${big ? "py-2.5" : "py-2"}`}>
       <div className="flex min-w-0 flex-1 items-center gap-2 flex-wrap">{children}</div>
       <CopyButton value={value} />
     </div>
@@ -132,8 +133,8 @@ export function ContactCard({
   const searchUrl = `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(`${contact && hasRealName(contact.name) ? contact.name : ""} ${companyName}`.trim())}`;
 
   return (
-    <section className="overflow-hidden rounded-xl border border-black/10 bg-white">
-      <h3 className={`border-b px-4 py-2 text-[11px] font-bold uppercase tracking-wide ${theme.bar}`}>{theme.title}</h3>
+    <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+      <h3 className={`border-b px-4 py-2 text-xs font-bold uppercase tracking-wide ${theme.bar}`}>{theme.title}</h3>
       <div className="flex flex-col gap-3 p-4">
         {options && options.length > 1 && onChoose && (
           <label className="flex flex-col gap-1 text-xs">
@@ -166,7 +167,7 @@ export function ContactCard({
               <p className="flex flex-wrap items-center gap-2 text-lg font-bold leading-tight text-slate-900">
                 <span className={hasRealName(contact.name) ? "" : "italic font-medium text-slate-500"}>{displayName(contact)}</span>
                 {contact.isDecisionMaker && (
-                  <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">Décideur</span>
+                  <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">Décideur</span>
                 )}
               </p>
               {contact.role && <p className="text-sm text-slate-500">{contact.role}</p>}
@@ -192,7 +193,7 @@ export function ContactCard({
                     >
                       {formatPhone(p)}
                     </a>
-                    {isMobileNumber(p) && <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">Mobile</span>}
+                    {isMobileNumber(p) && <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800">Mobile</span>}
                   </CopyRow>
                 ))}
               </div>
@@ -215,7 +216,7 @@ export function ContactCard({
                   </a>
                   {(() => {
                     const kind = mailKindLabel(mailRank(m, { contactName: contact.name, companyName }));
-                    return kind ? <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${kind.className}`}>{kind.text}</span> : null;
+                    return kind ? <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${kind.className}`}>{kind.text}</span> : null;
                   })()}
                 </CopyRow>
               ))}
@@ -239,12 +240,12 @@ export function ContactCard({
                   <span className="block text-sm font-bold">Ouvrir le profil LinkedIn</span>
                   <span className="block truncate text-xs text-blue-800/80">{shortUrl(contact.linkedin)}</span>
                 </span>
-                <span aria-hidden>↗</span>
+                <ExternalLink aria-hidden className="h-4 w-4 shrink-0" />
               </a>
             ) : (
               <Missing title={`Pas de profil LinkedIn pour ${first ?? "ce contact"}`}>
                 <a href={searchUrl} target="_blank" rel="noopener noreferrer" className="text-sm font-semibold text-blue-800 hover:underline">
-                  {first ? `Chercher ${first} sur LinkedIn ↗` : "Chercher sur LinkedIn ↗"}
+                  {first ? `Chercher ${first} sur LinkedIn` : "Chercher sur LinkedIn"}
                 </a>
                 <InlineAdd contactId={contact.id} field="linkedin" label="Profil LinkedIn" placeholder="Coller l'URL du profil" />
               </Missing>
@@ -254,13 +255,13 @@ export function ContactCard({
                 href={cleanHref(companyLinkedin)}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex items-center justify-between gap-3 rounded-lg border border-black/10 bg-slate-50 px-3 py-2 text-sm hover:bg-slate-100"
+                className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm hover:bg-slate-100"
               >
                 <span className="min-w-0">
                   <span className="block font-semibold text-slate-800">Page LinkedIn de l&apos;entreprise</span>
                   <span className="block truncate text-xs text-slate-500">{shortUrl(companyLinkedin)}</span>
                 </span>
-                <span aria-hidden>↗</span>
+                <ExternalLink aria-hidden className="h-4 w-4 shrink-0" />
               </a>
             )}
           </>
@@ -274,8 +275,8 @@ export function ContactCard({
 export function OtherContacts({ channel, contacts, onPick }: { channel: Channel; contacts: ProspectContact[]; onPick?: (contactId: string) => void }) {
   if (contacts.length === 0) return null;
   return (
-    <section className="rounded-xl border border-black/10 bg-white">
-      <h3 className="border-b border-black/5 px-4 py-2 text-[11px] font-bold uppercase tracking-wide text-slate-500">Autres contacts ({contacts.length})</h3>
+    <section className="rounded-xl border border-slate-200 bg-white">
+      <h3 className="border-b border-slate-100 px-4 py-2 text-xs font-bold uppercase tracking-wide text-slate-500">Autres contacts ({contacts.length})</h3>
       <ul className="divide-y divide-black/5">
         {contacts.map((c) => {
           const value = channel === "CALL" ? c.phones[0] : channel === "EMAIL" ? c.emails[0] : c.linkedin;
@@ -284,12 +285,12 @@ export function OtherContacts({ channel, contacts, onPick }: { channel: Channel;
               <span className="min-w-0">
                 <span className="block truncate font-semibold text-slate-900">
                   {displayName(c)}
-                  {c.isDecisionMaker && <span className="ml-2 rounded-full bg-amber-100 px-1.5 py-0.5 align-middle text-[10px] font-semibold text-amber-800">Décideur</span>}
+                  {c.isDecisionMaker && <span className="ml-2 rounded-full bg-amber-100 px-1.5 py-0.5 align-middle text-xs font-semibold text-amber-800">Décideur</span>}
                 </span>
                 {c.role && <span className="block truncate text-xs text-slate-500">{c.role}</span>}
               </span>
               {onPick && (
-                <button type="button" onClick={() => onPick(c.id)} className="shrink-0 rounded-md border border-black/15 bg-white px-2 py-0.5 text-xs font-medium hover:bg-slate-100">
+                <button type="button" onClick={() => onPick(c.id)} className="shrink-0 rounded-lg border border-slate-300 bg-white px-2 py-0.5 text-xs font-medium hover:bg-slate-100">
                   Cibler
                 </button>
               )}
@@ -297,7 +298,7 @@ export function OtherContacts({ channel, contacts, onPick }: { channel: Channel;
                 <span className="flex shrink-0 items-center gap-2">
                   {channel === "LINKEDIN" ? (
                     <a href={cleanHref(value)} target="_blank" rel="noopener noreferrer" className="font-semibold text-blue-800 hover:underline">
-                      Profil ↗
+                      Profil
                     </a>
                   ) : (
                     <>
@@ -307,7 +308,7 @@ export function OtherContacts({ channel, contacts, onPick }: { channel: Channel;
                   )}
                 </span>
               ) : (
-                <span className="shrink-0 text-xs text-slate-400">{channel === "CALL" ? "pas de numéro" : channel === "EMAIL" ? "pas d'email" : "pas de profil"}</span>
+                <span className="shrink-0 text-xs text-slate-500">{channel === "CALL" ? "pas de numéro" : channel === "EMAIL" ? "pas d'email" : "pas de profil"}</span>
               )}
             </li>
           );
@@ -350,14 +351,14 @@ export function CompanyFacts({ data, title = "L'entreprise" }: { data: CompanyFa
   if (!facts.length && !hasLinks && !data.companyNotes && data.companyScore == null && competitors.length === 0) return null;
 
   return (
-    <section className="overflow-hidden rounded-xl border border-black/10 bg-white">
-      <div className="flex items-center justify-between gap-2 border-b border-black/5 bg-slate-50 px-4 py-2">
-        <h3 className="text-[11px] font-bold uppercase tracking-wide text-slate-500">{title}</h3>
+    <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+      <div className="flex items-center justify-between gap-2 border-b border-slate-100 bg-slate-50 px-4 py-2">
+        <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500">{title}</h3>
         {data.companyScore != null && <span className="rounded-full bg-blue-100 px-2 py-0.5 text-xs font-bold text-blue-900">Score {data.companyScore}</span>}
       </div>
       {competitors.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 px-4 pt-3">
-          <span className="text-[11px] font-bold uppercase tracking-wide text-amber-900">Concurrent en place</span>
+          <span className="text-xs font-bold uppercase tracking-wide text-amber-900">Concurrent en place</span>
           {competitors.map((c) => (
             <span key={c} className="rounded-full bg-amber-900 px-2.5 py-0.5 text-xs font-bold text-white">
               {c}
@@ -374,7 +375,7 @@ export function CompanyFacts({ data, title = "L'entreprise" }: { data: CompanyFa
             className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-sm font-semibold text-blue-900 hover:bg-blue-100"
           >
             <span className="truncate">{shortUrl(data.companyWebsite)}</span>
-            <span aria-hidden>↗</span>
+            <ExternalLink aria-hidden className="h-4 w-4 shrink-0" />
           </a>
         </div>
       )}
@@ -382,7 +383,7 @@ export function CompanyFacts({ data, title = "L'entreprise" }: { data: CompanyFa
         <dl className="grid grid-cols-2 gap-x-4 gap-y-3 p-4">
           {facts.map(([label, value]) => (
             <div key={label} className="min-w-0">
-              <dt className="text-[11px] uppercase tracking-wide text-slate-400">{label}</dt>
+              <dt className="text-xs uppercase tracking-wide text-slate-500">{label}</dt>
               <dd className="break-words text-sm font-semibold text-slate-900">{value}</dd>
             </div>
           ))}
@@ -390,7 +391,7 @@ export function CompanyFacts({ data, title = "L'entreprise" }: { data: CompanyFa
       )}
       {data.companyNotes && (
         <div className="mx-4 mb-4 mt-1 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2">
-          <p className="text-[11px] font-bold uppercase tracking-wide text-amber-700">Notes</p>
+          <p className="text-xs font-bold uppercase tracking-wide text-amber-700">Notes</p>
           <p className="max-h-40 overflow-auto whitespace-pre-wrap text-sm text-slate-800">{data.companyNotes}</p>
         </div>
       )}

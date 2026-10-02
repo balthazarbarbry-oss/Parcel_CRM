@@ -1,20 +1,20 @@
-import { statusLabel, statusSolid, type StatusKey } from "@/lib/labels";
+import { SPLIT_TONES, statusLabel, statusTone, type StatusKey } from "@/lib/labels";
 
 /**
- * Pastille de statut d'une entreprise. Un prospect à contacter ET à appeler (email et numéro) a une pastille coupée en deux :
+ * Pastille de statut d'une entreprise, en teinte claire. Un prospect à contacter ET à appeler (email et numéro) a une pastille coupée en deux :
  * moitié rouge « Contacter », moitié violette « Appeler ».
  */
-export function StatusPill({ k, compact = false, tiny = false, className = "" }: { k: StatusKey; compact?: boolean; /** Version minuscule des résultats de recherche. */ tiny?: boolean; className?: string }) {
-  const size = tiny ? "px-2 py-0.5 text-[10px] font-bold" : compact ? "px-3 py-1.5 text-xs font-bold shadow-sm" : "px-4 py-1.5 text-sm font-semibold";
+export function StatusPill({ k, compact = false, tiny = false, className = "" }: { k: StatusKey; compact?: boolean; /** Version des résultats de recherche. */ tiny?: boolean; className?: string }) {
+  const size = tiny ? "h-5 px-2 text-xs font-semibold" : compact ? "h-6 px-2.5 text-xs font-semibold" : "h-7 px-3 text-sm font-semibold";
   if (k === "BOTH") {
-    const half = tiny ? "px-1.5 py-0.5 text-[10px] font-bold" : compact ? "px-2.5 py-1.5 text-xs font-bold" : "px-3 py-1.5 text-sm font-semibold";
+    const half = tiny ? "px-1.5" : compact ? "px-2" : "px-2.5";
+    const h = tiny ? "h-5 text-xs" : compact ? "h-6 text-xs" : "h-7 text-sm";
     return (
-      <span title="À contacter (email) et à appeler (numéro)" className={`inline-flex overflow-hidden rounded-full shadow-sm ${className}`}>
-        <span className={`${half} bg-red-500 text-white`}>Contacter</span>
-        <span className={`${half} bg-violet-500 text-white`}>Appeler</span>
+      <span title="À contacter (email) et à appeler (numéro)" className={`inline-flex overflow-hidden rounded-full font-semibold ring-1 ring-inset ring-slate-200 ${h} ${className}`}>
+        <span className={`inline-flex items-center ${half} ${SPLIT_TONES.contact}`}>Contacter</span>
+        <span className={`inline-flex items-center ${half} ${SPLIT_TONES.call}`}>Appeler</span>
       </span>
     );
   }
-  const solid = statusSolid(k);
-  return <span className={`inline-block whitespace-nowrap rounded-full ${size} ${solid.bg} ${solid.text} ${className}`}>{statusLabel(k)}</span>;
+  return <span className={`inline-flex items-center whitespace-nowrap rounded-full ${size} ${statusTone(k)} ${className}`}>{statusLabel(k)}</span>;
 }

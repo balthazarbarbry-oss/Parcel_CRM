@@ -2,6 +2,7 @@
 
 import { useTransition } from "react";
 import { setCompanyAssignee } from "@/app/actions";
+import { field } from "@/lib/ui";
 
 export function AssigneeSelect({
   companyId,
@@ -24,7 +25,7 @@ export function AssigneeSelect({
           setCompanyAssignee(companyId, next);
         });
       }}
-      className="border border-black/15 rounded-md px-3 py-1.5 text-sm bg-white disabled:opacity-60"
+      className={`${field} disabled:opacity-60`}
       aria-label="Assigné à"
     >
       <option value="">Non assigné</option>

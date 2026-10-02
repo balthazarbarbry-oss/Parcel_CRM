@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import { DATE_PRESETS, TIME_PRESETS, localDay, localTime } from "@/lib/dates";
 
-const chipLight = "border-black/15 bg-white text-slate-700 hover:bg-slate-100";
+const chipLight = "border-slate-300 bg-white text-slate-700 hover:bg-slate-100";
 const chipDark = "border-white/30 bg-white/10 text-white hover:bg-white/20";
 
 /** Raccourcis « Aujourd'hui · Demain · Après-demain · La semaine prochaine » : la date est calculée au moment du clic. */

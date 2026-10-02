@@ -1,4 +1,7 @@
 import { notFound } from "next/navigation";
+import { CalendarClock, ChevronLeft, Pencil, Plus, Trash2, X } from "lucide-react";
+import { btn, card, field, iconBtn, pageTitle, sectionTitle, textarea } from "@/lib/ui";
+import type { CalendarEntryType } from "@/generated/prisma";
 import { format, formatDistanceToNowStrict } from "date-fns";
 import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
@@ -50,21 +53,31 @@ import { CompetitorButton } from "@/components/CompetitorButton";
 import { DateField, TimeField } from "@/components/DateFields";
 import { competitorsOf, isCompetitorTag, tagLabel } from "@/lib/competitors";
 import {
-  calendarEntryTypeColors,
   companyCmsLabels,
   calendarEntryTypeLabels,
   hasTime,
   interactionTypeLabels,
   isProspectStatus,
-  pipelineStatusColors,
   pipelineStatusLabels,
+  pipelineStatusTone,
   reachOf,
 } from "@/lib/labels";
 
 export const dynamic = "force-dynamic";
 
-const input = "border border-black/15 rounded-md px-3 py-2 text-sm";
-const primaryBtn = "rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900 transition-colors";
+/** Bandeau « Prochaine action » : la teinte claire du type de tâche (comme les pastilles), pas un aplat vif. */
+const NEXT_TONE: Record<CalendarEntryType, string> = {
+  DEMO: "border-blue-200 bg-blue-50 text-blue-800",
+  CALL: "border-violet-200 bg-violet-50 text-violet-800",
+  EMAIL: "border-red-200 bg-red-50 text-red-800",
+  LINKEDIN: "border-sky-200 bg-sky-50 text-sky-800",
+  VISIT: "border-emerald-200 bg-emerald-50 text-emerald-800",
+  FOLLOW_UP: "border-amber-200 bg-amber-50 text-amber-800",
+  OTHER: "border-slate-200 bg-slate-50 text-slate-700",
+};
+
+const input = field;
+const primaryBtn = btn("primary");
 const link = "text-blue-800 hover:underline break-all";
 
 export default async function CompanyDetailPage({
@@ -169,10 +182,13 @@ export default async function CompanyDetailPage({
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <LastCompaniesLink className="text-sm text-slate-500 hover:text-slate-900">← Entreprises</LastCompaniesLink>
+        <LastCompaniesLink className="inline-flex items-center gap-1 text-sm font-medium text-slate-500 hover:text-slate-900">
+          <ChevronLeft aria-hidden className="h-4 w-4" />
+          Entreprises
+        </LastCompaniesLink>
         <div className="mt-2 flex items-start justify-between flex-wrap gap-3">
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight">{company.name}</h1>
+            <h1 className={pageTitle}>{company.name}</h1>
             <p className="text-sm text-slate-500">
               {[company.sector, company.city].filter(Boolean).join(" · ") || "Secteur non renseigné"}
               {company.score != null && <span> · score {company.score}</span>}
@@ -180,10 +196,12 @@ export default async function CompanyDetailPage({
             <div className="flex flex-wrap items-center gap-1.5 mt-2">
               <CompetitorButton companyId={company.id} companyName={company.name} current={competitorsOf(company.tags)} options={competitorOptions} />
               {company.tags.filter((tag) => !isCompetitorTag(tag)).map((tag) => (
-                <span key={tag} className="inline-flex items-center gap-1 rounded-full bg-slate-100 text-slate-700 text-xs font-medium pl-2.5 pr-1 py-1">
+                <span key={tag} className="inline-flex h-7 items-center gap-1 rounded-full bg-slate-100 pl-2.5 pr-1 text-xs font-medium text-slate-700">
                   {tagLabel(tag)}
                   <form action={removeCompanyTag.bind(null, company.id, tag)}>
-                    <button className="h-4 w-4 rounded-full hover:bg-slate-300 flex items-center justify-center text-slate-500" title="Retirer le tag">✕</button>
+                    <button className="flex h-5 w-5 items-center justify-center rounded-full text-slate-500 hover:bg-slate-300" title="Retirer le tag" aria-label={`Retirer le tag ${tagLabel(tag)}`}>
+                      <X aria-hidden className="h-3 w-3" />
+                    </button>
                   </form>
                 </span>
               ))}
@@ -191,14 +209,14 @@ export default async function CompanyDetailPage({
                 <input
                   name="tag"
                   placeholder="+ tag"
-                  className="w-20 focus:w-32 transition-all rounded-full border border-black/15 px-2.5 py-1 text-xs outline-none focus:border-blue-400"
+                  className="h-7 w-20 rounded-full border border-dashed border-slate-300 px-2.5 text-xs outline-none transition-all placeholder:text-slate-500 focus:w-32 focus:border-solid focus:border-blue-600"
                 />
               </form>
             </div>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             {/* Qualification de la fiche : responsable, statut, pertinence, CMS (un seul bloc) ; les actions rares sont dans le menu « … ». */}
-            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-black/10 bg-slate-50 p-1.5">
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-1.5">
               {users.length > 0 && (
                 <AssigneeSelect
                   companyId={company.id}
@@ -264,23 +282,27 @@ export default async function CompanyDetailPage({
           />
         </div>
 
-        <div
-          className={`mt-4 rounded-lg px-4 py-4 text-sm flex items-center gap-3 flex-wrap shadow-sm ${
-            next ? `${calendarEntryTypeColors[next.type].bg} ${calendarEntryTypeColors[next.type].text}` : "border border-blue-200 bg-blue-50"
-          }`}
-        >
-          <span className="font-bold text-base uppercase tracking-wide">Prochaine action</span>
-          {next ? (
-            <span className="font-semibold text-base">
-              {calendarEntryTypeLabels[next.type]}
-              {next.contact ? ` — ${next.contact.name}` : ""} ·{" "}
-              <span className="capitalize">{format(next.date, hasTime(next.type) ? "EEE d MMM 'à' HH:mm" : "EEE d MMM", { locale: fr })}</span>
-              {next.notes ? ` · ${next.notes}` : ""}
-            </span>
-          ) : (
-            <span className="text-slate-600">Aucune action planifiée.</span>
-          )}
-          <a href="#taches" className={`ml-auto underline font-medium ${next ? "" : "text-blue-800"}`}>Planifier une action</a>
+        <div className={`mt-4 flex flex-wrap items-center gap-3 rounded-xl border px-4 py-3 text-sm ${next ? NEXT_TONE[next.type] : "border-slate-200 bg-slate-50"}`}>
+          <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${next ? "bg-white/70" : "bg-white"}`}>
+            <CalendarClock aria-hidden className="h-5 w-5" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase tracking-wide opacity-80">Prochaine action</p>
+            {next ? (
+              <p className="font-semibold text-slate-900">
+                {calendarEntryTypeLabels[next.type]}
+                {next.contact ? ` — ${next.contact.name}` : ""} ·{" "}
+                <span className="capitalize">{format(next.date, hasTime(next.type) ? "EEE d MMM 'à' HH:mm" : "EEE d MMM", { locale: fr })}</span>
+                {next.notes ? <span className="font-normal text-slate-600"> · {next.notes}</span> : ""}
+              </p>
+            ) : (
+              <p className="text-slate-600">Aucune action planifiée.</p>
+            )}
+          </div>
+          <a href="#taches" className={`${btn("secondary", "sm")} ml-auto`}>
+            <Plus aria-hidden className="h-4 w-4" />
+            Planifier une action
+          </a>
         </div>
 
         <div className="mt-3">
@@ -288,7 +310,7 @@ export default async function CompanyDetailPage({
         </div>
 
         {isProspectStatus(company.status) && (
-          <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50/70 px-4 py-2.5 text-xs text-amber-900">
+          <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs text-slate-700">
             <p className="mb-1 font-semibold">Suivi de prospection · {totalAttempts === 0 ? "jamais contactée" : `${totalAttempts} tentative(s)`}</p>
             <ul className="flex flex-col gap-0.5">
               {contactStats.map((s) => (
@@ -299,7 +321,7 @@ export default async function CompanyDetailPage({
                     {s.lastDate ? ` · dernière le ${format(s.lastDate, "dd/MM/yyyy")}` : ""}
                   </span>
                   {s.next && (
-                    <span className="inline-flex items-center gap-1 font-medium text-amber-700">
+                    <span className="inline-flex items-center gap-1 font-medium text-blue-800">
                       → <FollowUpBadge n={s.next.followUpNumber} />
                       {s.next.followUpNumber === 0 && "prévu"} le {format(s.next.date, "dd/MM/yyyy")}
                     </span>
@@ -369,12 +391,12 @@ export default async function CompanyDetailPage({
                           <Info label="Instagram" value={company.instagram && <a className={link} href={company.instagram} target="_blank" rel="noopener noreferrer">{company.instagram.replace(/^https?:\/\/(www\.)?/, "")}</a>} />
                           <Info label="Facebook" value={company.facebook && <a className={link} href={company.facebook} target="_blank" rel="noopener noreferrer">{company.facebook.replace(/^https?:\/\/(www\.)?/, "")}</a>} />
                         </dl>
-                        <div className="flex flex-wrap items-center gap-3 pt-4 border-t border-black/10">
+                        <div className="flex flex-wrap items-center gap-3 pt-4 border-t border-slate-200">
                           <span className="text-xs text-slate-500">Concurrent en place</span>
                           {competitorsOf(company.tags).length === 0 && <span className="text-sm text-slate-500">Aucun connu</span>}
                           <CompetitorButton companyId={company.id} companyName={company.name} current={competitorsOf(company.tags)} options={competitorOptions} />
                         </div>
-                        {company.notes && <p className="text-sm text-slate-700 whitespace-pre-wrap pt-4 border-t border-black/10">{company.notes}</p>}
+                        {company.notes && <p className="text-sm text-slate-700 whitespace-pre-wrap pt-4 border-t border-slate-200">{company.notes}</p>}
                       </>
                     }
                   />
@@ -382,24 +404,24 @@ export default async function CompanyDetailPage({
               </div>
               <div className="flex flex-col gap-6">
                 <Section title="Chiffres clés">
-                  <div className="grid grid-cols-2 border border-black/10 rounded-lg overflow-hidden">
+                  <div className="grid grid-cols-2 border border-slate-200 rounded-lg overflow-hidden">
                     <StatCell
                       label="Produits"
                       value={company.productCount != null ? company.productCount.toLocaleString("fr-FR") : "—"}
-                      className="border-r border-b border-black/10"
+                      className="border-r border-b border-slate-200"
                     />
                     <StatCell
                       label="Prix moyen"
                       value={company.avgPrice != null ? `${Math.round(company.avgPrice).toLocaleString("fr-FR")} €` : "—"}
-                      className="border-b border-black/10"
+                      className="border-b border-slate-200"
                     />
-                    <StatCell label="CA" value={revenue ?? "—"} className="border-r border-b border-black/10" />
+                    <StatCell label="CA" value={revenue ?? "—"} className="border-r border-b border-slate-200" />
                     <StatCell
                       label="Visites / mois"
                       value={company.monthlyVisits != null ? `~${company.monthlyVisits.toLocaleString("fr-FR")}` : "—"}
-                      className="border-b border-black/10"
+                      className="border-b border-slate-200"
                     />
-                    <StatCell label="Effectif" value={company.size ?? "—"} className="border-r border-black/10" />
+                    <StatCell label="Effectif" value={company.size ?? "—"} className="border-r border-slate-200" />
                     <StatCell label="Ville" value={company.city ? company.city.toUpperCase() : "—"} />
                   </div>
                 </Section>
@@ -418,33 +440,34 @@ export default async function CompanyDetailPage({
                     const chip = (channel: Channel, on: boolean, children: React.ReactNode) => (
                       <span
                         className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs ${
-                          pref?.channel === channel && on ? "border-emerald-500 bg-emerald-50 font-semibold text-emerald-900 ring-1 ring-emerald-500" : on ? "border-black/10 bg-white" : "border-dashed border-black/15 text-slate-400"
+                          pref?.channel === channel && on ? "border-emerald-500 bg-emerald-50 font-semibold text-emerald-900 ring-1 ring-emerald-500" : on ? "border-slate-200 bg-white" : "border-dashed border-slate-300 text-slate-500"
                         }`}
                         title={pref?.channel === channel && on ? `À privilégier : ${pref.why}` : undefined}
                       >
                         {children}
-                        {pref?.channel === channel && on && <span className="text-[10px] font-bold uppercase tracking-wide text-emerald-700">à privilégier</span>}
+                        {pref?.channel === channel && on && <span className="text-xs font-bold text-emerald-700">à privilégier</span>}
                       </span>
                     );
                     return (
-                      <li key={contact.id} className={`border rounded-lg px-4 py-3 text-sm ${contact.isDecisionMaker ? "border-amber-300 bg-amber-50/40" : contact.isPrimary ? "border-blue-300 bg-blue-50/50" : "border-black/10"}`}>
+                      <li key={contact.id} className={`border rounded-lg px-4 py-3 text-sm ${contact.isDecisionMaker ? "border-amber-300 bg-amber-50/40" : contact.isPrimary ? "border-blue-300 bg-blue-50/50" : "border-slate-200"}`}>
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-950 text-xs font-bold text-white">{contact.name.trim().charAt(0).toUpperCase() || "?"}</span>
                           <span className="text-base font-semibold">{contact.name}</span>
-                          {contact.isDecisionMaker && <span className="rounded-full bg-amber-100 text-amber-800 text-[11px] font-semibold px-2 py-0.5">Décideur</span>}
-                          {contact.isPrimary && <span className="rounded-full bg-blue-950 text-white text-[11px] px-2 py-0.5">Principal</span>}
+                          {contact.isDecisionMaker && <span className="inline-flex h-6 items-center rounded-full bg-amber-100 px-2.5 text-xs font-semibold text-amber-800">Décideur</span>}
+                          {contact.isPrimary && <span className="inline-flex h-6 items-center rounded-full bg-blue-50 px-2.5 text-xs font-semibold text-blue-800 ring-1 ring-inset ring-blue-200">Principal</span>}
                           {contact.role && <span className="text-slate-500">{contact.role}</span>}
                           <span className="ml-auto flex items-center gap-3">
                             {!contact.isPrimary && (
                               <form action={setPrimaryContact.bind(null, contact.id)}>
-                                <button className="text-xs text-blue-800 hover:underline">Définir comme principal</button>
+                                <button className={btn("ghost", "sm")}>Définir comme principal</button>
                               </form>
                             )}
                             <ConfirmButton
                               action={deleteContact.bind(null, contact.id)}
                               message={`Supprimer le contact ${contact.name} ?`}
-                              className="text-xs text-red-600 hover:underline"
+                              className={btn("danger", "sm")}
                             >
+                              <Trash2 aria-hidden className="h-4 w-4" />
                               Supprimer
                             </ConfirmButton>
                           </span>
@@ -465,7 +488,7 @@ export default async function CompanyDetailPage({
                           {pref && <span> · À privilégier : <span className="font-medium text-slate-700">{channelLabels[pref.channel]}</span> ({pref.why})</span>}
                         </p>
                         {contact.stoppedChannels.length > 0 && (
-                          <span className="mt-1 flex items-center gap-1.5 text-xs text-slate-400" title="Canaux de prospection arrêtés pour ce contact">
+                          <span className="mt-1 flex items-center gap-1.5 text-xs text-slate-500" title="Canaux de prospection arrêtés pour ce contact">
                             arrêté : {contact.stoppedChannels.map((c) => ({ CALL: "appel", EMAIL: "mail", LINKEDIN: "LinkedIn" })[c] ?? c).join(", ")}
                             <form action={resumeContact.bind(null, contact.id)}>
                               <button className="text-blue-800 hover:underline">reprendre</button>
@@ -473,7 +496,10 @@ export default async function CompanyDetailPage({
                           </span>
                         )}
                                 <details className="mt-2">
-                                  <summary className="text-xs cursor-pointer text-slate-500 hover:text-slate-900">Modifier</summary>
+                                  <summary className="mt-1 inline-flex cursor-pointer items-center gap-1 text-xs font-semibold text-slate-600 hover:text-slate-900">
+                                    <Pencil aria-hidden className="h-3.5 w-3.5" />
+                                    Modifier
+                                  </summary>
                                   <form action={updateContact.bind(null, contact.id)} className="flex flex-wrap gap-2 mt-2">
                                     <input name="name" required defaultValue={contact.name} placeholder="Nom" className={`${input} flex-1 min-w-[140px]`} />
                                     <input name="role" defaultValue={contact.role ?? ""} placeholder="Fonction" className={`${input} flex-1 min-w-[140px]`} />
@@ -518,13 +544,13 @@ export default async function CompanyDetailPage({
               <Section title={`Tâches planifiées (${planned.length})`} id="taches">
                 <ul className="flex flex-col gap-2">
                   {planned.map((e) => (
-                    <li key={e.id} className="border border-black/10 rounded-md px-3 py-2 text-sm flex items-center gap-3 flex-wrap">
+                    <li key={e.id} className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 px-3 py-2 text-sm">
                       <span className="text-slate-500 w-28 shrink-0">{format(e.date, hasTime(e.type) ? "dd/MM HH:mm" : "dd/MM/yyyy")}</span>
-                      <span className="rounded-full bg-blue-50 text-blue-900 text-xs px-2 py-1">{calendarEntryTypeLabels[e.type]}</span>
+                      <span className="inline-flex h-6 items-center rounded-full bg-blue-50 px-2.5 text-xs font-semibold text-blue-800 ring-1 ring-inset ring-blue-200">{calendarEntryTypeLabels[e.type]}</span>
                       <FollowUpBadge n={e.followUpNumber} />
                       {e.contact && <span className="text-slate-500">{e.contact.name}</span>}
                       {e.notes && <LinkedText text={e.notes} className="text-slate-500" />}
-                      <span className="ml-auto flex gap-3 text-xs">
+                      <span className="ml-auto flex items-center gap-2 text-xs">
                         {hasTime(e.type) && (
                           <a className="text-blue-800 hover:underline" target="_blank" rel="noopener noreferrer" href={googleCalendarUrl({ ...e, company: { name: company.name } })}>
                             + Google Agenda
@@ -541,7 +567,9 @@ export default async function CompanyDetailPage({
                           <DoneButton action={updateCalendarEntryStatus.bind(null, e.id, "DONE")} />
                         )}
                         <form action={deleteCalendarEntry.bind(null, e.id)}>
-                          <button className="text-red-600 hover:underline">Suppr.</button>
+                          <button className={iconBtn("danger")} title="Supprimer la tâche" aria-label="Supprimer la tâche">
+                            <Trash2 aria-hidden className="h-4 w-4" />
+                          </button>
                         </form>
                       </span>
                     </li>
@@ -571,7 +599,7 @@ export default async function CompanyDetailPage({
                 </form>
 
                 {done.length > 0 && (
-                  <div className="mt-4 pt-3 border-t border-black/10 text-xs text-slate-500">
+                  <div className="mt-4 pt-3 border-t border-slate-200 text-xs text-slate-500">
                     <p className="font-medium mb-1">Dernières tâches faites</p>
                     <ul className="flex flex-col gap-0.5">
                       {done.map((e) => (
@@ -594,10 +622,10 @@ export default async function CompanyDetailPage({
               <div className="lg:col-span-2 flex flex-col gap-6">
                 <Section title="Notes & historique">
                   <form action={createNote.bind(null, company.id)} className="flex flex-col gap-2">
-                    <textarea name="content" required rows={2} placeholder="Ajouter une note…" className={input} />
+                    <textarea name="content" required rows={2} placeholder="Ajouter une note…" className={textarea} />
                     <div className="flex items-center gap-2">
                       {company.contacts.length > 0 && (
-                        <select name="contactId" className="border border-black/15 rounded-md px-2 py-1.5 text-sm">
+                        <select name="contactId" className={field}>
                           <option value="">Note générale</option>
                           {company.contacts.map((c) => (
                             <option key={c.id} value={c.id}>{c.name}</option>
@@ -619,9 +647,10 @@ export default async function CompanyDetailPage({
                           <ConfirmButton
                             action={deleteInteraction.bind(null, interaction.id)}
                             message="Supprimer cette entrée de l'historique ?"
-                            className="text-red-600 hover:underline"
+                            className="inline-flex items-center gap-1 text-red-600 hover:underline"
                           >
-                            Suppr.
+                            <Trash2 aria-hidden className="h-3.5 w-3.5" />
+                            Supprimer
                           </ConfirmButton>
                         </div>
                         {interaction.subject && <p className="text-sm font-medium mt-0.5">{interaction.subject}</p>}
@@ -638,7 +667,7 @@ export default async function CompanyDetailPage({
                     {company.statusChanges.map((c) => (
                       <li key={c.id} className="flex items-center gap-2">
                         <span className="text-slate-500 text-xs w-24 shrink-0">{format(c.createdAt, "dd/MM/yyyy HH:mm")}</span>
-                        <span className={`rounded-full border px-2 py-0.5 text-xs font-medium ${pipelineStatusColors[c.status]}`}>
+                        <span className={`inline-flex h-6 items-center rounded-full px-2.5 text-xs font-semibold ${pipelineStatusTone[c.status]}`}>
                           {pipelineStatusLabels[c.status]}
                         </span>
                       </li>
@@ -660,8 +689,8 @@ export default async function CompanyDetailPage({
 
 function Section({ title, id, children }: { title: string; id?: string; children: React.ReactNode }) {
   return (
-    <section id={id} className="rounded-lg border border-black/10 bg-white p-5 scroll-mt-32">
-      <h2 className="font-medium mb-3">{title}</h2>
+    <section id={id} className={`${card} p-5 scroll-mt-32`}>
+      <h2 className={`${sectionTitle} mb-3`}>{title}</h2>
       {children}
     </section>
   );
@@ -671,7 +700,7 @@ function Info({ label, value }: { label: string; value: React.ReactNode }) {
   if (!value) return null;
   return (
     <div className="flex flex-col">
-      <dt className="text-xs text-slate-500">{label}</dt>
+      <dt className="text-xs font-medium text-slate-500">{label}</dt>
       <dd className="text-slate-800">{value}</dd>
     </div>
   );
@@ -680,7 +709,7 @@ function Info({ label, value }: { label: string; value: React.ReactNode }) {
 function StatCell({ label, value, className = "" }: { label: string; value: React.ReactNode; className?: string }) {
   return (
     <div className={`px-4 py-3 ${className}`}>
-      <div className="text-lg font-bold text-slate-900">{value}</div>
+      <div className="text-lg font-semibold tabular-nums text-slate-900">{value}</div>
       <div className="text-xs text-slate-500">{label}</div>
     </div>
   );

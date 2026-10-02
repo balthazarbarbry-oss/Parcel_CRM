@@ -83,8 +83,8 @@ export function KanbanBoard({
             }
             onDragLeave={droppable ? () => setDragOver(null) : undefined}
             onDrop={droppable ? (e) => drop(key, e.dataTransfer.getData("text/plain")) : undefined}
-            className={`w-72 shrink-0 rounded-lg border p-3 flex flex-col gap-2 min-h-[240px] transition-colors ${
-              dragOver === key ? "bg-blue-50 border-blue-400" : "bg-slate-50 border-black/10"
+            className={`w-72 shrink-0 rounded-xl border p-3 flex flex-col gap-2 min-h-[240px] transition-colors ${
+              dragOver === key ? "bg-blue-50 border-blue-400" : "bg-slate-50 border-slate-200"
             }`}
           >
             <div className="flex flex-col items-center gap-1 pb-2">
@@ -98,16 +98,16 @@ export function KanbanBoard({
                 href={`/companies/${card.id}`}
                 draggable
                 onDragStart={(e) => e.dataTransfer.setData("text/plain", card.id)}
-                className="block rounded-md border border-black/10 bg-white p-3 text-sm cursor-pointer shadow-sm transition-all hover:border-blue-400 hover:shadow-md active:cursor-grabbing"
+                className="block rounded-lg border border-slate-200 bg-white p-3 text-sm cursor-pointer transition-colors hover:border-blue-400 active:cursor-grabbing"
               >
-                <span className="font-medium">{card.name}</span>
+                <span className="font-semibold text-slate-900">{card.name}</span>
                 <p className="text-xs text-slate-500 mt-0.5">
                   {[card.sector, card.city].filter(Boolean).join(" · ")}
                   {card.score != null && <span className="ml-1 font-medium text-slate-700">· {card.score}</span>}
                 </p>
                 {card.nextTask && (
-                  <p className="text-[11px] text-blue-800 mt-1 font-medium">
-                    → {card.nextTask.label} · {card.nextTask.dateLabel}
+                  <p className="text-xs text-blue-800 mt-1 font-medium">
+                    {card.nextTask.label} · {card.nextTask.dateLabel}
                   </p>
                 )}
               </Link>
@@ -128,7 +128,7 @@ export function KanbanBoard({
           </div>
           {archived.map((card) => (
             <Link key={card.id} href={`/companies/${card.id}`} className="block rounded-md border border-black/10 bg-white/80 p-3 text-sm text-slate-600 shadow-sm transition-all hover:border-slate-400 hover:shadow-md">
-              <span className="font-medium">{card.name}</span>
+              <span className="font-semibold text-slate-900">{card.name}</span>
               <p className="text-xs text-slate-500 mt-0.5">{[card.sector, card.city].filter(Boolean).join(" · ")}</p>
             </Link>
           ))}

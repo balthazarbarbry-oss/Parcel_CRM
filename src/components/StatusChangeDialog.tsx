@@ -13,9 +13,9 @@ export const needsStatusDialog = (status: PipelineStatus) => DIALOG_STATUSES.inc
 
 type Data = Awaited<ReturnType<typeof statusDialogData>>;
 
-const field = "rounded-md border border-black/15 bg-white px-3 py-2 text-sm w-full";
+const field = "rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm w-full";
 const label = "flex flex-col gap-1 text-sm";
-const labelText = "text-[11px] font-bold uppercase tracking-wide text-slate-500";
+const labelText = "text-xs font-bold uppercase tracking-wide text-slate-500";
 
 function Check({ name, children, defaultChecked }: { name: string; children: ReactNode; defaultChecked?: boolean }) {
   return (
@@ -84,8 +84,8 @@ export function StatusChangeDialog({
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4 sm:p-8" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div role="dialog" aria-modal="true" aria-label="Changement de statut" className="w-full max-w-xl rounded-2xl bg-white shadow-2xl">
-        <div className={`rounded-t-2xl border-b px-6 py-4 ${isDemo ? "border-blue-200 bg-blue-50" : "border-amber-200 bg-amber-50"}`}>
+      <div role="dialog" aria-modal="true" aria-label="Changement de statut" className="w-full max-w-xl rounded-xl bg-white shadow-2xl">
+        <div className={`rounded-t-xl border-b px-6 py-4 ${isDemo ? "border-blue-200 bg-blue-50" : "border-amber-200 bg-amber-50"}`}>
           <h2 className="text-lg font-bold text-slate-900">{isDemo ? "Call de démo planifié" : "Proposition à envoyer"}</h2>
           <p className="text-sm text-slate-600">
             {companyName} · {isDemo ? "date, notes et actions à planifier pour la démo" : "deadline, adresse d'envoi, cadrage et responsable"}
@@ -100,7 +100,7 @@ export function StatusChangeDialog({
                 <li key={line}>{line}</li>
               ))}
             </ul>
-            <button type="button" onClick={onClose} className="self-start rounded-md bg-blue-950 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-900">
+            <button type="button" onClick={onClose} className="self-start rounded-lg bg-blue-950 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-900">
               Fermer
             </button>
           </div>
@@ -169,7 +169,7 @@ export function StatusChangeDialog({
                   <span className={labelText}>Notes</span>
                   <textarea name="demoNotes" rows={3} placeholder="Contexte, besoins évoqués, points à montrer, participants…" className={field} />
                 </label>
-                <fieldset className="flex flex-col gap-2 rounded-xl border border-black/10 bg-slate-50 p-4">
+                <fieldset className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-slate-50 p-4">
                   <legend className={`${labelText} px-1`}>Actions à planifier</legend>
                   <Check name="prepConfirm" defaultChecked>Mail de confirmation la veille</Check>
                   <Check name="prepCall" defaultChecked>Appel de rappel le matin de la démo</Check>
@@ -216,7 +216,7 @@ export function StatusChangeDialog({
                     ))}
                   </select>
                 </label>
-                <fieldset className="flex flex-col gap-3 rounded-xl border border-black/10 bg-slate-50 p-4">
+                <fieldset className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
                   <legend className={`${labelText} px-1`}>Actions à planifier</legend>
                   <label className="flex items-center gap-2 text-sm">
                     <input type="checkbox" name="framingCall" checked={framingCall} onChange={(e) => setFramingCall(e.target.checked)} className="h-4 w-4" />
@@ -235,7 +235,7 @@ export function StatusChangeDialog({
 
             {error && <p className="text-sm font-medium text-red-600">{error}</p>}
             <div className="flex items-center gap-3">
-              <button type="submit" disabled={pending} className="rounded-md bg-blue-950 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-900 disabled:opacity-60">
+              <button type="submit" disabled={pending} className="rounded-lg bg-blue-950 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-900 disabled:opacity-60">
                 {pending ? "Enregistrement…" : "Valider et changer de statut"}
               </button>
               <button type="button" onClick={onClose} className="text-sm text-slate-600 hover:underline">

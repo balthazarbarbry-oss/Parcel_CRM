@@ -24,14 +24,14 @@ export function FilterSelect({
   const active = current !== "";
   return (
     <label className="flex flex-col gap-1.5">
-      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">{label}</span>
+      <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">{label}</span>
       <span className="relative">
         <select
           value={current}
           disabled={pending}
           onChange={(e) => startTransition(() => router.push(hrefs[e.target.value] ?? hrefs[""]))}
-          className={`w-full appearance-none rounded-xl border pl-3.5 pr-9 py-2.5 text-sm font-medium cursor-pointer transition-colors disabled:opacity-60 ${
-            active ? `${FILTER_ACTIVE} shadow-sm` : "border-black/10 bg-slate-50 text-slate-700 hover:bg-white hover:border-black/20"
+          className={`w-full appearance-none rounded-lg border pl-3 pr-9 h-9 text-sm font-medium cursor-pointer transition-colors disabled:opacity-60 ${
+            active ? `${FILTER_ACTIVE} shadow-sm` : "border-slate-300 bg-white text-slate-700 hover:border-slate-400"
           }`}
         >
           <option value="" className="bg-white text-slate-900 font-normal">{allLabel}</option>

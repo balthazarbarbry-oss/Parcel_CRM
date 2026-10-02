@@ -8,11 +8,13 @@ import { RelevanceSelect } from "@/components/RelevanceSelect";
 import { DateField } from "@/components/DateFields";
 import { StatusSelect } from "@/components/StatusSelect";
 import { cleanHref, wwwHost } from "@/lib/format";
+import { btn as button, field } from "@/lib/ui";
+import { ChevronDown, Columns3, Globe, Mail, Phone, X } from "lucide-react";
+import { LinkedinIcon } from "@/components/ChannelIcons";
 import { isCompetitorTag, tagLabel } from "@/lib/competitors";
 import { MAX_TABS, buildLinks, chromeCommand, isChromeBrowser, type OpenKind, type OpenLink } from "@/lib/openLinks";
 import {
   calendarEntryTypeLabels,
-  companyCmsColors,
   companyCmsLabels,
   STAGE_STATUSES,
   pipelineStatusLabels,
@@ -61,11 +63,13 @@ const OPTIONAL_COLUMNS = [
 type OptionalColumn = (typeof OPTIONAL_COLUMNS)[number]["key"];
 const COLUMNS_KEY = "crm-company-columns";
 const columnListeners = new Set<() => void>();
+/** Par défaut, CA et Ville sont masqués (la ville s'affiche sous le secteur) : toute la ligne tient à l'écran. */
+const DEFAULT_HIDDEN = JSON.stringify(["revenue", "city"]);
 const readHidden = () => {
   try {
-    return window.localStorage.getItem(COLUMNS_KEY) ?? "[]";
+    return window.localStorage.getItem(COLUMNS_KEY) ?? DEFAULT_HIDDEN;
   } catch {
-    return "[]";
+    return DEFAULT_HIDDEN;
   }
 };
 const subscribeHidden = (notify: () => void) => {
@@ -77,7 +81,7 @@ const subscribeHidden = (notify: () => void) => {
   };
 };
 function useHiddenColumns() {
-  const raw = useSyncExternalStore(subscribeHidden, readHidden, () => "[]");
+  const raw = useSyncExternalStore(subscribeHidden, readHidden, () => DEFAULT_HIDDEN);
   const hidden = useMemo(() => {
     try {
       const list = JSON.parse(raw);
@@ -103,17 +107,19 @@ function useHiddenColumns() {
 function ColumnPicker({ hidden, toggle }: { hidden: Set<string>; toggle: (key: OptionalColumn) => void }) {
   return (
     <details className="relative">
-      <summary className="cursor-pointer list-none rounded-md border border-black/15 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50">
-        Colonnes <span className="text-slate-400">▾</span>
+      <summary className={`${button("secondary", "sm")} cursor-pointer list-none`}>
+        <Columns3 aria-hidden className="h-4 w-4" />
+        Colonnes
+        <ChevronDown aria-hidden className="h-4 w-4 text-slate-400" />
       </summary>
-      <div className="absolute right-0 z-20 mt-1 flex min-w-[13rem] flex-col gap-0.5 rounded-lg border border-black/10 bg-white p-2 text-sm shadow-lg">
+      <div className="absolute right-0 z-20 mt-1 flex min-w-[13rem] flex-col gap-0.5 rounded-lg border border-slate-200 bg-white p-2 text-sm shadow-lg">
         {OPTIONAL_COLUMNS.map((c) => (
           <label key={c.key} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 hover:bg-slate-50">
             <input type="checkbox" checked={!hidden.has(c.key)} onChange={() => toggle(c.key)} />
             {c.label}
           </label>
         ))}
-        <p className="px-2 pt-1 text-[11px] text-slate-400">Entreprise et Statut restent toujours affichés.</p>
+        <p className="px-2 pt-1 text-xs text-slate-500">Entreprise et Statut restent toujours affichés.</p>
       </div>
     </details>
   );
@@ -123,8 +129,8 @@ export type UserOption = { id: string; displayName: string };
 
 export type Column = { key: string; label: string; href: string; arrow: string };
 
-const input = "border border-black/15 rounded-md px-2 py-1.5 text-sm bg-white";
-const btn = "rounded-md bg-blue-950 text-white text-sm px-3 py-1.5 hover:bg-blue-900 disabled:opacity-50";
+const input = `${field} h-8`;
+const btn = button("secondary", "sm");
 
 function formatRevenue(n: number | null) {
   if (!n) return "—";
@@ -299,39 +305,41 @@ export function CompaniesTable({
   return (
     <div className="flex flex-col gap-3">
       {count > 0 && (
-        <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 flex flex-col gap-3 text-sm">
+        <div className="flex flex-col gap-3 rounded-xl border border-blue-200 bg-blue-50/60 p-3 text-sm">
           <div className="flex items-center gap-3 flex-wrap">
-            <span className="font-medium">
+            <span className="font-semibold text-slate-900">
               {count.toLocaleString("fr-FR")} fiche(s) sélectionnée(s)
               {allResults ? " (tous les résultats)" : ""}
             </span>
             {!allResults && allOnPage && total > selected.size && (
-              <button className="underline text-blue-900" onClick={() => setAllResults(true)}>
+              <button className="font-semibold text-blue-800 hover:underline" onClick={() => setAllResults(true)}>
                 Sélectionner les {total.toLocaleString("fr-FR")} résultats
               </button>
             )}
-            <button className="text-slate-600 underline ml-auto" onClick={reset}>
+            <button className={`${button("ghost", "sm")} ml-auto`} onClick={reset}>
+              <X aria-hidden className="h-4 w-4" />
               Tout désélectionner
             </button>
           </div>
 
           {canLaunch && (
-            <div className="flex items-center gap-3 flex-wrap rounded-lg border-2 border-violet-300 bg-violet-50 px-3 py-2.5">
-              <span className="font-semibold text-violet-950">Lancer une session avec ces entreprises</span>
+            <div className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2.5">
+              <span className="font-semibold text-slate-900">Lancer une session</span>
               {(
                 [
-                  ["EMAIL", "Mails", "bg-red-600 hover:bg-red-700"],
-                  ["LINKEDIN", "LinkedIn", "bg-blue-950 hover:bg-blue-900"],
-                  ["CALL", "Cold calls", "bg-violet-600 hover:bg-violet-700"],
+                  ["EMAIL", "Mails", "bg-red-600 hover:bg-red-700", <Mail key="i" aria-hidden className="h-4 w-4" />],
+                  ["LINKEDIN", "LinkedIn", "bg-blue-950 hover:bg-blue-900", <LinkedinIcon key="i" className="h-4 w-4" />],
+                  ["CALL", "Cold calls", "bg-violet-600 hover:bg-violet-700", <Phone key="i" aria-hidden className="h-4 w-4" />],
                 ] as const
-              ).map(([channel, label, color]) => (
+              ).map(([channel, label, color, icon]) => (
                 <button
                   key={channel}
                   type="button"
                   disabled={pending}
                   onClick={() => launch(channel)}
-                  className={`rounded-md text-white text-sm font-semibold px-3.5 py-1.5 disabled:opacity-60 ${color}`}
+                  className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold text-white disabled:opacity-60 ${color}`}
                 >
+                  {icon}
                   {pending ? "…" : label}
                 </button>
               ))}
@@ -341,23 +349,15 @@ export function CompaniesTable({
             </div>
           )}
 
-          <div className="flex flex-col gap-2 rounded-lg border-2 border-emerald-300 bg-emerald-50 px-3 py-2.5">
+          <div className="flex flex-col gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2.5">
             <div className="flex items-center gap-3 flex-wrap">
-              <span className="font-semibold text-emerald-950">Ouvrir dans Chrome</span>
-              <button
-                type="button"
-                disabled={pending}
-                onClick={() => openLinks("website")}
-                className="rounded-md bg-emerald-700 text-white text-sm font-semibold px-3.5 py-1.5 hover:bg-emerald-800 disabled:opacity-60"
-              >
+              <span className="font-semibold text-slate-900">Ouvrir dans Chrome</span>
+              <button type="button" disabled={pending} onClick={() => openLinks("website")} className={button("secondary", "sm")}>
+                <Globe aria-hidden className="h-4 w-4" />
                 Les sites web
               </button>
-              <button
-                type="button"
-                disabled={pending}
-                onClick={() => openLinks("linkedin")}
-                className="rounded-md bg-blue-950 text-white text-sm font-semibold px-3.5 py-1.5 hover:bg-blue-900 disabled:opacity-60"
-              >
+              <button type="button" disabled={pending} onClick={() => openLinks("linkedin")} className={button("secondary", "sm")}>
+                <LinkedinIcon className="h-4 w-4" />
                 Scraping téléphone · pages LinkedIn
               </button>
               <span className="text-xs text-slate-600">Un onglet par entreprise ({MAX_TABS} maximum à la fois).</span>
@@ -517,7 +517,7 @@ export function CompaniesTable({
             </div>
 
             <button
-              className="rounded-md border border-red-300 text-red-700 bg-white text-sm px-3 py-1.5 hover:bg-red-50 disabled:opacity-50"
+              className={button("danger", "sm")}
               disabled={pending}
               onClick={() => {
                 if (!confirm(`Supprimer définitivement ${count.toLocaleString("fr-FR")} fiche(s) et tout leur historique ?`)) return;
@@ -539,68 +539,72 @@ export function CompaniesTable({
       <div className="flex justify-end">
         <ColumnPicker hidden={hiddenColumns.hidden} toggle={hiddenColumns.toggle} />
       </div>
-      <div className="rounded-lg border border-black/10 bg-white overflow-x-auto">
+      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
         {rows.length === 0 ? (
           <p className="px-5 py-6 text-sm text-slate-500">Aucune entreprise pour ces filtres.</p>
         ) : (
           <table className="w-full text-sm">
-            <thead className="bg-slate-50 text-slate-500 text-left">
+            <thead className="border-b border-slate-200 bg-slate-50 text-left text-xs font-semibold text-slate-500">
               <tr>
-                <th className="pl-4 pr-1 py-3 w-8">
+                <th className="pl-4 pr-1 py-2.5 w-8">
                   <input type="checkbox" checked={allOnPage} onChange={toggleAllOnPage} aria-label="Tout sélectionner sur la page" />
                 </th>
                 {columns.slice(0, 1).map((c) => <Th key={c.key} c={c} />)}
-                {show("contact") && <th className="px-3 py-3 font-medium">Contact principal</th>}
-                {show("site") && <th className="px-3 py-3 font-medium">Site</th>}
-                {show("assignee") && <th className="px-3 py-3 font-medium">Assigné</th>}
-                {columns.slice(1, -1).map((c) => (show(c.key as OptionalColumn) ? <Th key={c.key} c={c} /> : null))}
-                {show("last") && <th className="px-3 py-3 font-medium whitespace-nowrap">Dernier contact</th>}
-                {show("next") && <th className="px-3 py-3 font-medium whitespace-nowrap">Prochaine action</th>}
                 {columns.slice(-1).map((c) => <Th key={c.key} c={c} />)}
+                {show("contact") && <th className="px-3 py-2.5 font-semibold">Contact principal</th>}
+                {show("site") && <th className="px-3 py-2.5 font-semibold">Site</th>}
+                {show("assignee") && <th className="px-3 py-2.5 font-semibold">Assigné</th>}
+                {columns.slice(1, -1).map((c) => (show(c.key as OptionalColumn) ? <Th key={c.key} c={c} /> : null))}
+                {show("last") && <th className="px-3 py-2.5 font-semibold whitespace-nowrap">Dernier contact</th>}
+                {show("next") && <th className="px-3 py-2.5 font-semibold whitespace-nowrap">Prochaine action</th>}
               </tr>
             </thead>
-            <tbody className="divide-y divide-black/10">
+            <tbody className="divide-y divide-slate-100">
               {rows.map((r) => (
                 <tr
                   key={r.id}
                   onClick={() => router.push(`/companies/${r.id}`)}
-                  className={`cursor-pointer ${selected.has(r.id) || allResults ? "bg-blue-50" : "hover:bg-slate-50"}`}
+                  className={`cursor-pointer transition-colors ${selected.has(r.id) || allResults ? "bg-blue-50" : "hover:bg-slate-50"}`}
                 >
-                  <td className="pl-4 pr-1 py-3" onClick={(e) => e.stopPropagation()}>
+                  <td className="pl-4 pr-1 py-2.5" onClick={(e) => e.stopPropagation()}>
                     <input type="checkbox" checked={allResults || selected.has(r.id)} onChange={() => toggle(r.id)} aria-label={`Sélectionner ${r.name}`} />
                   </td>
-                  <td className="px-3 py-3">
-                    <Link href={`/companies/${r.id}`} className="font-medium hover:underline" onClick={(e) => e.stopPropagation()}>{r.name}</Link>
-                    <div className="flex flex-wrap items-center gap-1 mt-1" onClick={stop}>
+                  <td className="px-3 py-2.5">
+                    <Link href={`/companies/${r.id}`} className="font-semibold text-slate-900 hover:underline" onClick={(e) => e.stopPropagation()}>{r.name}</Link>
+                    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1" onClick={stop}>
                       <RelevanceSelect companyId={r.id} relevance={r.relevance} table />
-                      {r.cms && (
-                        <span className={`rounded-full text-[10px] font-bold px-2 py-0.5 ${companyCmsColors[r.cms].bg} ${companyCmsColors[r.cms].text}`}>
-                          {companyCmsLabels[r.cms]}
-                        </span>
-                      )}
-                      {r.tags.map((tag) => (
+                      {r.cms && <span className="text-xs font-medium text-slate-500">{companyCmsLabels[r.cms]}</span>}
+                      {[...r.tags.filter(isCompetitorTag), ...r.tags.filter((t) => !isCompetitorTag(t))].slice(0, 2).map((tag) => (
                         <span
                           key={tag}
-                          className={isCompetitorTag(tag) ? "rounded-full bg-amber-900 text-white text-[10px] font-bold px-2 py-0.5" : "rounded-full bg-slate-100 text-slate-600 text-[10px] px-2 py-0.5"}
+                          className={
+                            isCompetitorTag(tag)
+                              ? "inline-flex h-5 items-center rounded-full bg-amber-100 px-2 text-xs font-semibold text-amber-900"
+                              : "inline-flex h-5 items-center rounded-full bg-slate-100 px-2 text-xs text-slate-600"
+                          }
                         >
                           {tagLabel(tag)}
                         </span>
                       ))}
+                      {r.tags.length > 2 && <span className="text-xs text-slate-500" title={r.tags.map(tagLabel).join(", ")}>+{r.tags.length - 2}</span>}
                     </div>
                   </td>
+                  <td className="px-3 py-2.5" onClick={stop}>
+                    <StatusSelect companyId={r.id} status={r.status} companyName={r.name} compact archived={r.relevance === "LOW"} contact={r.reachContact} call={r.reachCall} />
+                  </td>
                   {show("contact") && (
-                  <td className="px-3 py-3 text-slate-600">
+                  <td className="px-3 py-2.5 text-slate-600">
                     {r.contactName ? (
                       <>
-                        {r.contactName}
-                        {r.contactRole && <span className="block text-xs text-slate-400">{r.contactRole}</span>}
-                        {r.contactCount > 1 && <span className="text-xs text-slate-400"> +{r.contactCount - 1}</span>}
+                        <span className="whitespace-nowrap">{r.contactName}</span>
+                        {r.contactRole && <span className="block max-w-[11rem] truncate text-xs text-slate-500">{r.contactRole}</span>}
+                        {r.contactCount > 1 && <span className="text-xs text-slate-500"> +{r.contactCount - 1}</span>}
                       </>
                     ) : "—"}
                   </td>
                   )}
                   {show("site") && (
-                  <td className="px-3 py-3 text-slate-600 whitespace-nowrap">
+                  <td className="max-w-[11rem] truncate px-3 py-2.5 text-slate-600 whitespace-nowrap">
                     {r.website ? (
                       <a
                         href={cleanHref(r.website)}
@@ -617,7 +621,7 @@ export function CompaniesTable({
                   </td>
                   )}
                   {show("assignee") && (
-                  <td className="px-3 py-3">
+                  <td className="px-3 py-2.5">
                     {r.assignedToName ? (
                       <span
                         title={r.assignedToName}
@@ -631,27 +635,32 @@ export function CompaniesTable({
                     )}
                   </td>
                   )}
-                  {show("sector") && <td className="px-3 py-3 text-slate-600">{r.sector ?? "—"}</td>}
+                  {show("sector") && (
+                    <td className="max-w-[10rem] px-3 py-2.5 text-slate-600">
+                      <span className="line-clamp-2">{r.sector ?? "—"}</span>
+                      {!show("city") && r.city && <span className="block truncate text-xs text-slate-500">{r.city}</span>}
+                    </td>
+                  )}
                   {show("city") && (
-                  <td className="px-3 py-3 text-slate-600">
+                  <td className="whitespace-nowrap px-3 py-2.5 text-slate-600">
                     {r.city ?? "—"}
                   </td>
                   )}
-                  {show("revenue") && <td className="px-3 py-3 text-slate-600">{formatRevenue(r.revenue)}</td>}
+                  {show("revenue") && <td className="whitespace-nowrap px-3 py-2.5 tabular-nums text-slate-600">{formatRevenue(r.revenue)}</td>}
                   {show("last") && (
-                    <td className="px-3 py-3 whitespace-nowrap text-xs text-slate-600" title={r.lastContact?.day}>
+                    <td className="px-3 py-2.5 whitespace-nowrap text-xs text-slate-600" title={r.lastContact?.day}>
                       {r.lastContact ? (
                         <>
                           <span className="font-medium text-slate-800">{r.lastContact.label}</span>
-                          <span className="block text-slate-400">{r.lastContact.ago}</span>
+                          <span className="block text-slate-500">{r.lastContact.ago}</span>
                         </>
                       ) : (
-                        <span className="text-slate-400">Jamais</span>
+                        <span className="text-slate-500">Jamais</span>
                       )}
                     </td>
                   )}
                   {show("next") && (
-                    <td className="px-3 py-3 whitespace-nowrap text-xs">
+                    <td className="px-3 py-2.5 whitespace-nowrap text-xs">
                       {r.nextAction ? (
                         <span className={r.nextAction.overdue ? "font-semibold text-red-600" : r.nextAction.today ? "font-semibold text-sky-700" : "text-slate-600"}>
                           {r.nextAction.label}
@@ -661,13 +670,10 @@ export function CompaniesTable({
                           </span>
                         </span>
                       ) : (
-                        <span className="text-slate-400">Aucune</span>
+                        <span className="text-slate-500">Aucune</span>
                       )}
                     </td>
                   )}
-                  <td className="px-3 py-3" onClick={stop}>
-                    <StatusSelect companyId={r.id} status={r.status} companyName={r.name} compact archived={r.relevance === "LOW"} contact={r.reachContact} call={r.reachCall} />
-                  </td>
                 </tr>
               ))}
             </tbody>
@@ -683,9 +689,9 @@ const stop = (e: React.SyntheticEvent) => e.stopPropagation();
 
 function Th({ c }: { c: Column }) {
   return (
-    <th className="px-3 py-3 font-medium whitespace-nowrap">
-      <Link href={c.href} className="hover:text-slate-900">
-        {c.label} <span className="text-slate-400">{c.arrow}</span>
+    <th className="px-3 py-2.5 font-semibold whitespace-nowrap">
+      <Link href={c.href} className="inline-flex items-center gap-1 hover:text-slate-900">
+        {c.label} <span className="text-slate-500">{c.arrow}</span>
       </Link>
     </th>
   );

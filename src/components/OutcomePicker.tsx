@@ -41,7 +41,7 @@ function ToneIcon({ kind }: { kind: ToneStyle["icon"] }) {
   );
 }
 
-const field = "rounded-md border border-black/15 bg-white px-3 py-2 text-sm";
+const field = "rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm";
 
 /** Boutons de résultat d'une action de prospection (mêmes réponses que le cockpit, propres à chaque canal). */
 export function OutcomeGrid({
@@ -81,8 +81,8 @@ export function OutcomeGrid({
           >
             <ToneIcon kind={t.icon} />
             <span className="leading-tight">{o.label}</span>
-            <span className="line-clamp-3 text-[11px] font-medium leading-tight opacity-80" title={o.hint}>{o.input === "demo" && googleReady ? "Démo + invitation Google Meet" : o.hint}</span>
-            {withKeys && <span className="text-[10px] font-medium opacity-70">touche {i + 1}</span>}
+            <span className="line-clamp-3 text-xs font-medium leading-tight opacity-80" title={o.hint}>{o.input === "demo" && googleReady ? "Démo + invitation Google Meet" : o.hint}</span>
+            {withKeys && <span className="text-xs font-medium opacity-70">touche {i + 1}</span>}
           </button>
         );
       })}
@@ -122,7 +122,7 @@ function CallbackDialog({
   const chosen = new Date(`${date}T${time || "10:00"}`);
   const valid = !Number.isNaN(chosen.getTime());
   const chip = (on: boolean) =>
-    `rounded-full border px-3 py-1 text-sm font-semibold transition-colors ${on ? "border-slate-700 bg-slate-700 text-white" : "border-black/15 bg-white text-slate-700 hover:bg-slate-50"}`;
+    `rounded-full border px-3 py-1 text-sm font-semibold transition-colors ${on ? "border-slate-700 bg-slate-700 text-white" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"}`;
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4 sm:p-8" onMouseDown={(e) => e.target === e.currentTarget && onCancel()}>
@@ -135,9 +135,9 @@ function CallbackDialog({
           e.preventDefault();
           onSubmit(new FormData(e.currentTarget));
         }}
-        className="w-full max-w-md rounded-2xl bg-white shadow-2xl"
+        className="w-full max-w-md rounded-xl bg-white shadow-2xl"
       >
-        <div className="rounded-t-2xl border-b border-slate-200 bg-slate-100 px-6 py-4">
+        <div className="rounded-t-xl border-b border-slate-200 bg-slate-100 px-6 py-4">
           <h2 className="text-lg font-bold text-slate-900">{title}</h2>
           <p className="text-sm text-slate-600">{isCall ? "L'appel sera dans ta file du jour choisi, et dans ton calendrier." : "La tâche sera dans ta file du jour choisi, et dans ton calendrier."}</p>
         </div>
@@ -151,7 +151,7 @@ function CallbackDialog({
           />
           <div className="grid grid-cols-2 gap-3">
             <label className="flex flex-col gap-1 text-sm">
-              <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Jour</span>
+              <span className="text-xs font-bold uppercase tracking-wide text-slate-500">Jour</span>
               <input
                 type="date"
                 name="date"
@@ -166,7 +166,7 @@ function CallbackDialog({
               />
             </label>
             <label className="flex flex-col gap-1 text-sm">
-              <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Heure</span>
+              <span className="text-xs font-bold uppercase tracking-wide text-slate-500">Heure</span>
               <input type="time" name="time" required value={time} onChange={(e) => setTime(e.target.value)} className={field} />
             </label>
           </div>
@@ -184,7 +184,7 @@ function CallbackDialog({
           )}
           <textarea value={note} onChange={(e) => onNoteChange(e.target.value)} rows={2} placeholder="Note (optionnelle) : ce qu'il faut lui dire, l'interlocuteur…" className={field} />
           <div className="flex items-center gap-3">
-            <button type="submit" className="rounded-md bg-slate-800 px-5 py-2 text-sm font-semibold text-white hover:bg-slate-900">
+            <button type="submit" className="rounded-lg bg-slate-800 px-5 py-2 text-sm font-semibold text-white hover:bg-slate-900">
               {isCall ? "Reprogrammer l'appel" : "Valider"} <span className="font-normal opacity-60">⌘↵</span>
             </button>
             <button type="button" onClick={onCancel} className="text-sm text-slate-600 hover:underline">
@@ -229,7 +229,7 @@ function DemoFields({ email, googleReady, onMeetNow }: { email: string | null; g
             <button
               type="button"
               onClick={(e) => onMeetNow(new FormData(e.currentTarget.form ?? undefined))}
-              className="self-start rounded-md border border-sky-300 bg-white px-3 py-1.5 font-semibold text-sky-800 hover:bg-sky-50"
+              className="self-start rounded-lg border border-sky-300 bg-white px-3 py-1.5 font-semibold text-sky-800 hover:bg-sky-50"
             >
               Réunion Meet maintenant
             </button>
@@ -318,9 +318,9 @@ function InterestedDialog({
           e.preventDefault();
           if (choice === "demo") onSubmit(new FormData(e.currentTarget));
         }}
-        className="w-full max-w-lg rounded-2xl bg-white shadow-2xl"
+        className="w-full max-w-lg rounded-xl bg-white shadow-2xl"
       >
-        <div className="rounded-t-2xl border-b border-emerald-200 bg-emerald-50 px-6 py-4">
+        <div className="rounded-t-xl border-b border-emerald-200 bg-emerald-50 px-6 py-4">
           <h2 className="text-lg font-bold text-emerald-950">Intéressé : quelle suite ?</h2>
           <p className="text-sm text-emerald-900/80">Choisis ce qu&apos;il a demandé.</p>
         </div>
@@ -330,7 +330,7 @@ function InterestedDialog({
               type="button"
               disabled={busy}
               onClick={() => setChoice("demo")}
-              className={`${card} ${choice === "demo" ? "border-sky-500 bg-sky-50" : "border-black/10 bg-white hover:border-sky-300 hover:bg-sky-50/50"}`}
+              className={`${card} ${choice === "demo" ? "border-sky-500 bg-sky-50" : "border-slate-200 bg-white hover:border-sky-300 hover:bg-sky-50/50"}`}
             >
               <span className="text-base font-bold text-slate-900">Démo Google Meet</span>
               <span className="text-xs text-slate-600">Choisir la date : invitation Google Meet, statut « Call de démo planifié ».</span>
@@ -339,7 +339,7 @@ function InterestedDialog({
               type="button"
               disabled={busy}
               onClick={() => (choice === "docs" ? sendDocs(formRef?.current ?? null) : setChoice("docs"))}
-              className={`${card} ${choice === "docs" ? "border-red-400 bg-red-50" : "border-black/10 bg-white hover:border-red-300 hover:bg-red-50/50"}`}
+              className={`${card} ${choice === "docs" ? "border-red-400 bg-red-50" : "border-slate-200 bg-white hover:border-red-300 hover:bg-red-50/50"}`}
             >
               <span className="text-base font-bold text-slate-900">Documentation par mail</span>
               <span className="text-xs text-slate-600">Mail d&apos;envoi de la documentation (brouillon prêt) et rappel d&apos;appel dans 3 jours.</span>
@@ -352,7 +352,7 @@ function InterestedDialog({
               <DemoFields email={email} googleReady={googleReady} onMeetNow={onMeetNow} />
               <textarea value={note} onChange={(e) => onNoteChange(e.target.value)} rows={2} placeholder="Note (optionnelle)" className={field} />
               <div className="flex items-center gap-3">
-                <button type="submit" className="rounded-md bg-blue-950 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-900">
+                <button type="submit" className="rounded-lg bg-blue-950 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-900">
                   Valider la démo <span className="font-normal opacity-60">⌘↵</span>
                 </button>
               </div>
@@ -367,7 +367,7 @@ function InterestedDialog({
               </p>
               <textarea value={note} onChange={(e) => onNoteChange(e.target.value)} rows={2} placeholder="Note (optionnelle)" className={field} />
               <div className="flex items-center gap-3">
-                <button type="button" disabled={busy} onClick={() => sendDocs(formRef?.current ?? null)} className="rounded-md bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60">
+                <button type="button" disabled={busy} onClick={() => sendDocs(formRef?.current ?? null)} className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60">
                   {busy ? "Préparation du mail…" : "Valider et préparer le mail"}
                 </button>
               </div>
@@ -454,7 +454,7 @@ export function OutcomeForm({
         />
       )}
       <div className="flex items-center gap-3">
-        <button type="submit" className="rounded-md bg-blue-950 text-white text-sm font-semibold px-4 py-2 hover:bg-blue-900">
+        <button type="submit" className="rounded-lg bg-blue-950 text-white text-sm font-semibold px-4 py-2 hover:bg-blue-900">
           Valider {withKeys && <span className="opacity-60 font-normal">⌘↵</span>}
         </button>
         <button type="button" onClick={onCancel} className="text-sm text-slate-600 hover:underline">
@@ -524,7 +524,7 @@ export function OutcomePicker({
 
   return (
     <div className="flex flex-col gap-2">
-      <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">Résultat</span>
+      <span className="text-xs font-bold text-slate-500 uppercase tracking-wide">Résultat</span>
       <OutcomeGrid
         outcomes={outcomes}
         active={active}
@@ -551,7 +551,7 @@ export function OutcomePicker({
           onChange={(e) => setNote(e.target.value)}
           rows={2}
           placeholder="Note (optionnelle) — ajoutée à l'historique avec le résultat"
-          className="rounded-lg border border-black/15 px-3 py-2 text-sm"
+          className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
         />
       )}
       {pending && <p className="text-sm text-slate-500">Enregistrement…</p>}
@@ -572,7 +572,7 @@ export function OutcomePicker({
             </a>
           )}
           {result.undo && (
-            <button type="button" onClick={undo} className="rounded-md border border-emerald-300 bg-white px-2 py-0.5 font-semibold hover:bg-emerald-100">
+            <button type="button" onClick={undo} className="rounded-lg border border-emerald-300 bg-white px-2 py-0.5 font-semibold hover:bg-emerald-100">
               Annuler
             </button>
           )}

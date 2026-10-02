@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { updateCompanyStatus } from "@/app/actions";
 import { StatusChangeDialog, needsStatusDialog } from "@/components/StatusChangeDialog";
+import { ChevronDown } from "lucide-react";
 import { StatusPill } from "@/components/StatusPill";
 import { ARCHIVED, ARCHIVED_HINT, STAGE_STATUSES, isProspectStatus, pipelineStatusLabels, statusKey } from "@/lib/labels";
 import type { PipelineStatus } from "@/generated/prisma";
@@ -51,8 +52,9 @@ export function StatusSelect({
 
   return (
     <>
-      <span className={`relative inline-flex rounded-full focus-within:ring-2 focus-within:ring-blue-500 ${isPending ? "opacity-60" : ""}`}>
+      <span className={`group relative inline-flex items-center gap-1 rounded-full focus-within:ring-2 focus-within:ring-blue-600 ${isPending ? "opacity-60" : ""}`}>
         <StatusPill k={key} compact={compact} />
+        <ChevronDown aria-hidden className={`h-3.5 w-3.5 text-slate-400 ${compact ? "opacity-0 group-hover:opacity-100" : ""}`} />
         <select
           value={value}
           disabled={isPending}

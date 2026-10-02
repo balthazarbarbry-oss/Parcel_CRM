@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { StatusPill } from "@/components/StatusPill";
+import { Search } from "lucide-react";
+import { btn } from "@/lib/ui";
 import type { StatusKey } from "@/lib/labels";
 
 type Result = { id: string; name: string; city: string | null; sector: string | null; score: number | null; status: StatusKey };
@@ -68,7 +70,7 @@ export function CompanySearchBar({
           className={inputClassName}
         />
         {open && results.length > 0 && (
-          <ul className="absolute top-full left-0 z-20 mt-1 w-full max-h-80 overflow-y-auto rounded-md border border-black/15 bg-white shadow-lg text-sm">
+          <ul className="absolute top-full left-0 z-20 mt-1 w-full max-h-80 overflow-y-auto rounded-lg border border-slate-200 bg-white shadow-lg text-sm">
             {results.map((r) => (
               <li key={r.id}>
                 <Link
@@ -89,7 +91,10 @@ export function CompanySearchBar({
           </ul>
         )}
       </div>
-      <button className="rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900 shrink-0">Rechercher</button>
+      <button className={btn("secondary")}>
+        <Search aria-hidden className="h-4 w-4" />
+        Rechercher
+      </button>
     </form>
   );
 }

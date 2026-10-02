@@ -63,9 +63,9 @@ export function FilterSection({
   return (
     <div className="flex flex-col gap-2.5">
       <button type="button" onClick={toggle} aria-expanded={open} aria-controls={`filter-${id}`} className="flex w-full items-center justify-between gap-2 text-left">
-        <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">{title}</span>
+        <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">{title}</span>
         <span className="flex items-center gap-1.5">
-          {badge && <span className="rounded-full bg-emerald-800 px-1.5 py-0.5 text-[10px] font-bold text-white">{badge}</span>}
+          {badge && <span className="rounded-full bg-emerald-800 px-1.5 py-0.5 text-xs font-bold text-white">{badge}</span>}
           <svg viewBox="0 0 20 20" fill="currentColor" className={`h-4 w-4 text-slate-400 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden>
             <path fillRule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.17l3.71-3.94a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clipRule="evenodd" />
           </svg>

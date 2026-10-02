@@ -51,8 +51,10 @@ async function page(path, cookie, mustContain = []) {
 }
 
 const resultCount = (html) => {
-  const m = html.match(/([\d\s  ]+)<!-- --> résultat\(s\)|([\d\s  ]+) résultat\(s\)/);
-  const raw = (m?.[1] ?? m?.[2] ?? "").replace(/[\s  ]/g, "");
+  // Le nombre est mis en valeur dans sa propre balise : on lit le texte sans les balises.
+  const text = html.replace(/<!-- -->/g, "").replace(/<\/?span[^>]*>/g, "");
+  const m = text.match(/>([\d\s\u00a0\u202f]+) résultat\(s\)/);
+  const raw = (m?.[1] ?? "").replace(/[\s\u00a0\u202f]/g, "");
   return raw ? Number(raw) : NaN;
 };
 
@@ -518,7 +520,7 @@ async function main() {
   check(/aria-label="Plus d&#x27;actions"|aria-label="Plus d'actions"/.test(flat) && !/>Supprimer<\/button>\s*<\/form>\s*<\/div>\s*<\/div>\s*<div class="mt-3">/.test(flat), "fiche : « Supprimer » rangé dans le menu « … »", "fiche : menu « … » absent");
   check(flat.includes("Chiffres clés") && !/<h2[^>]*>Infos<\/h2>/.test(flat), "fiche : « Infos » devient « Chiffres clés » (plus de titres en double)", "fiche : titres Infos / Informations encore en double");
   check(flat.includes('aria-label="Note rapide"'), "fiche : note rapide toujours visible (touche N)", "fiche : note rapide absente");
-  check(!flat.includes("border-amber-300 bg-amber-50 px-5 py-4") && (flat.includes("Suivi de prospection") ? flat.includes("border-amber-200 bg-amber-50/70") : true), "fiche : encadré « Suivi de prospection » compact", "fiche : encadré « Suivi de prospection » encore volumineux");
+  check(!flat.includes("border-amber-300 bg-amber-50 px-5 py-4") && (flat.includes("Suivi de prospection") ? flat.includes("rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5") : true), "fiche : encadré « Suivi de prospection » compact", "fiche : encadré « Suivi de prospection » encore volumineux");
   check(flat.includes("Dernier échange") || flat.includes("Aucun échange pour le moment"), "fiche : contacts avec dernier échange et canal à privilégier", "fiche : contacts non enrichis");
   check(flat.includes("Fin de journée") && flat.includes(">14 h<"), "fiche : raccourcis d'heure (9 h, 11 h, 14 h, 16 h, fin de journée)", "fiche : raccourcis d'heure absents");
   const gestionTabs = (await get("/gestion", admin)).html.replace(/<!-- -->/g, "");
@@ -534,7 +536,7 @@ async function main() {
   await prisma.company.deleteMany({ where: { name: { startsWith: "SmokeStage" } } });
   const stageButtons = async (id) => {
     const html = (await get(`/companies/${id}`, admin)).html.replace(/<!-- -->/g, "");
-    return [...html.matchAll(/rounded-full px-4 py-2[^"]*"[^>]*>(?:<svg[\s\S]*?<\/svg>)([^<]*)/g)].map((m) => m[1].trim());
+    return [...html.matchAll(/h-9 items-center gap-2 rounded-lg px-4[^"]*"[^>]*>(?:<svg[\s\S]*?<\/svg>)([^<]*)/g)].map((m) => m[1].trim());
   };
   const stageExpect = {
     TO_CONTACT: ["Appel", "Mail", "Message"],
@@ -642,13 +644,13 @@ async function main() {
     return { co, html: flatHtml((await get(`/companies?q=${encodeURIComponent(co.name)}`, admin)).html) };
   };
   const rowG = await rowOf("G");
-  check(/bg-red-500 text-white">Contacter<\/span><span[^>]*bg-violet-500 text-white">Appeler</.test(rowG.html), "liste : pastille coupée en deux (rouge « Contacter », violette « Appeler ») pour un prospect avec email et numéro", "liste : pastille coupée en deux absente");
+  check(/bg-red-50 text-red-700">Contacter<\/span><span[^>]*bg-violet-50 text-violet-700">Appeler</.test(rowG.html), "liste : pastille coupée en deux (rouge « Contacter », violette « Appeler ») pour un prospect avec email et numéro", "liste : pastille coupée en deux absente");
   const rowF = await rowOf("F");
   check(rowF.html.includes(">Sans statut<"), "liste : « Sans statut » quand il n'y a ni email ni numéro", "liste : « Sans statut » absent");
   const rowE = await rowOf("E");
   check(rowE.html.includes("Statut : archivée") && rowE.html.includes("Archivée"), "liste : « Archivée » à la place du statut", "liste : « Archivée » absent");
   const rowA = await rowOf("A");
-  check(/bg-red-500[^"]*"[^>]*>À contacter</.test(rowA.html) && !/>Appeler</.test(rowA.html), "liste : prospect avec un email seul = « À contacter » (rouge)", "liste : pastille « À contacter » incorrecte");
+  check(/bg-red-50 text-red-700[^"]*"[^>]*>À contacter</.test(rowA.html) && !/>Appeler</.test(rowA.html), "liste : prospect avec un email seul = « À contacter » (rouge)", "liste : pastille « À contacter » incorrecte");
   check(/<select[^>]*aria-label="Statut"[^>]*>[\s\S]*?Prospect \(selon email et numéro\)[\s\S]*?Call de démo planifié[\s\S]*?Perdu/.test(rowA.html) && !/<option[^>]*>(À contacter|À appeler|En attente)</.test(rowA.html), "menu de statut : Prospect, les étapes et Perdu (plus de choix À contacter / À appeler / En attente)", "menu de statut : options incorrectes");
   const searchOf = async (q) => fetch(`${BASE}/api/search?q=${encodeURIComponent(q)}`, { headers: { cookie: admin } }).then((r) => r.json());
   check((await searchOf("SmokePool E")).companies?.[0]?.status === "ARCHIVED" && (await searchOf("SmokePool G")).companies?.[0]?.status === "BOTH" && (await searchOf("SmokePool F")).companies?.[0]?.status === "NONE", "recherche : Archivée, les deux, sans statut", "recherche : statuts incorrects");
@@ -697,7 +699,7 @@ async function main() {
   check(/<a[^>]*draggable="true"[^>]*href="\/companies\/[^"]+"/.test(kanbanAll) || /<a[^>]*href="\/companies\/[^"]+"[^>]*draggable="true"/.test(kanbanAll), "pipeline : toute la carte de l'entreprise est un lien vers la fiche", "pipeline : les cartes ne sont pas des liens");
 
   const nav = flatHtml((await get("/", admin)).html);
-  const triLink = nav.match(/<a[^>]*href="\/tri"[^>]*>Tri</)?.[0] ?? "";
+  const triLink = nav.match(/<a[^>]*href="\/tri"[^>]*>(?:<svg[\s\S]*?<\/svg>)?Tri</)?.[0] ?? "";
   check(triLink.includes("bg-amber-800"), "barre du haut : bouton marron « Tri » à gauche de Prospecter", "barre du haut : bouton « Tri » absent");
   const triCount = Number(flatHtml((await get("/tri", admin)).html).match(/Pertinence<span[^>]*>([\d\s  ]+)</)?.[1]?.replace(/[\s  ]/g, ""));
   check(triCount === unrated, `Tri : ${unrated} fiche(s) sans critère de pertinence à trier`, `Tri : compteur ${triCount} au lieu de ${unrated}`);
@@ -761,7 +763,7 @@ async function main() {
   check(overview.includes("SmokeSuivi Client") && !overview.includes("SmokeSuivi Prospect") && overview.includes("Call de démo planifié"), "Suivre : affiche directement tous les clients par étape", "Suivre : vue d'ensemble incorrecte");
   check(!/Appels\s*<span/.test(overview) && !overview.includes("Ma file") && !overview.includes("Toute l&#x27;équipe") && !overview.includes("Mes clients"), "Suivre : ni files Appels / Mails / LinkedIn, ni « ma file / équipe »", "Suivre : files ou choix ma file / équipe encore affichés");
   check(!/Appels\s*<span/.test(inSuivre) && !inSuivre.includes("Ma file") && inSuivre.includes("Tous les clients"), "Clients (cockpit d'une action) : sans onglets ni choix d'équipe, avec retour aux clients", "Suivre : cockpit avec onglets");
-  const navSuivre = flatHtml((await get("/", admin)).html).match(/<a[^>]*href="\/suivre[^"]*"[^>]*>Clients/)?.[0] ?? "";
+  const navSuivre = flatHtml((await get("/", admin)).html).match(/<a[^>]*href="\/suivre[^"]*"[^>]*>(?:<svg[\s\S]*?<\/svg>)?Clients/)?.[0] ?? "";
   check(navSuivre.includes("bg-sky-300"), "barre du haut : bouton bleu clair « Clients » entre Prospecter et Aujourd'hui", "barre du haut : bouton « Clients » absent");
   await page("/suivre", restricted, ["Clients"]);
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { Pencil, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { fillTemplate, fillTemplateNodes, templateVarsFrom } from "@/lib/templateVars";
 import { gmailComposeUrl } from "@/lib/gmailCompose";
@@ -22,7 +23,7 @@ function pickDefault(templates: TemplateData[], family: keyof typeof FAMILY_PATT
   return templates.find((t) => FAMILY_PATTERN.FIRST.test(t.name) && !t.id.startsWith("builtin:"))?.id ?? templates.find((t) => !t.id.startsWith("builtin:"))?.id ?? "";
 }
 
-const buttonBase = "inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold text-white transition-colors shrink-0";
+const buttonBase = "inline-flex h-9 items-center gap-2 rounded-lg px-4 text-sm font-semibold text-white transition-colors shrink-0";
 
 export type QuickContact = ProspectContact & { email: string | null; phone: string | null };
 
@@ -172,8 +173,9 @@ export function QuickLaunch({
   const templateSelect = open && list.length > 0 && (
     <span className="flex items-center gap-2">
       {canEditTemplates && template && (
-        <button type="button" onClick={() => setEditingTemplate(true)} title="Modifier ce modèle" className="rounded-md border border-black/15 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50">
-          ✎ Modifier
+        <button type="button" onClick={() => setEditingTemplate(true)} title="Modifier ce modèle" className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50">
+          <Pencil aria-hidden className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />
+          Modifier
         </button>
       )}
     <label className="flex items-center gap-2 text-xs">
@@ -181,7 +183,7 @@ export function QuickLaunch({
       <select
         value={templateId}
         onChange={(e) => setPicked((p) => ({ ...p, [pickKey]: e.target.value }))}
-        className="max-w-[12rem] rounded-md border border-black/15 bg-white px-2 py-1 text-xs"
+        className="max-w-[12rem] rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs"
       >
         {list.map((t) => (
           <option key={t.id} value={t.id}>{t.name}</option>
@@ -209,7 +211,7 @@ export function QuickLaunch({
         ))}
       </div>
 
-      <div ref={miniBar} aria-hidden={!stuck} className={`fixed inset-x-0 z-[9] border-b border-black/10 bg-white/95 shadow-sm backdrop-blur ${stuck ? "" : "hidden"}`} data-testid="quick-actions-sticky">
+      <div ref={miniBar} aria-hidden={!stuck} className={`fixed inset-x-0 z-[9] border-b border-slate-200 bg-white/95 shadow-sm backdrop-blur ${stuck ? "" : "hidden"}`} data-testid="quick-actions-sticky">
         <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center gap-2 px-6 py-2">
           <span className="mr-2 min-w-0 max-w-[16rem] truncate text-sm font-bold text-slate-800">{company.name}</span>
           {buttons.map((b) => (
@@ -223,7 +225,7 @@ export function QuickLaunch({
                 setOpen(b.key);
                 mainBar.current?.scrollIntoView({ block: "start", behavior: "smooth" });
               }}
-              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-white transition-colors ${b.className}`}
+              className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold text-white transition-colors ${b.className}`}
             >
               {b.icon}
               {plays[b.key].pill}
@@ -233,7 +235,7 @@ export function QuickLaunch({
       </div>
 
       {open && play && (
-        <div className="overflow-hidden rounded-2xl border border-black/10 bg-white shadow-sm">
+        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
           <div className={`flex items-center justify-between gap-3 border-b px-5 py-3 ${PANEL_HEAD[open]}`}>
             <p className="flex min-w-0 items-baseline gap-2">
               <span className="text-base font-bold">{play.title}</span>
@@ -244,13 +246,13 @@ export function QuickLaunch({
               onClick={() => setOpen(null)}
               aria-label="Fermer"
               title="Fermer"
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm hover:bg-black/10"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg hover:bg-black/5"
             >
-              ✕
+              <X aria-hidden className="h-4 w-4" />
             </button>
           </div>
           {isStageStatus(status) && (
-            <p className="border-b border-black/5 bg-slate-50 px-5 py-2 text-sm text-slate-700">{STAGE_GOALS[status]}</p>
+            <p className="border-b border-slate-100 bg-slate-50 px-5 py-2 text-sm text-slate-700">{STAGE_GOALS[status]}</p>
           )}
 
           <div className="grid gap-5 p-5 text-sm lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
@@ -274,17 +276,17 @@ export function QuickLaunch({
               {open === "EMAIL" && (
                 <div className="flex flex-col gap-3 rounded-xl border-2 border-red-200 bg-red-50/40 p-4">
                   <div className="flex items-center justify-between gap-3">
-                    <h3 className="text-[11px] font-bold uppercase tracking-wide text-red-700">Le mail</h3>
+                    <h3 className="text-xs font-bold uppercase tracking-wide text-red-700">Le mail</h3>
                     {templateSelect}
                   </div>
                   {template ? (
                     <>
                       <div className="flex flex-col gap-1">
-                        <span className="text-[11px] font-bold uppercase tracking-wide text-slate-400">Objet</span>
+                        <span className="text-xs font-bold uppercase tracking-wide text-slate-500">Objet</span>
                         <p className="text-base font-semibold text-slate-900">{fillTemplateNodes(template.subject, vars)}</p>
                       </div>
-                      <div className="rounded-lg border border-black/10 bg-white p-3">
-                        <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-400">Message</p>
+                      <div className="rounded-lg border border-slate-200 bg-white p-3">
+                        <p className="mb-1.5 text-xs font-bold uppercase tracking-wide text-slate-500">Message</p>
                         <p className="whitespace-pre-wrap leading-relaxed text-slate-800">{fillTemplateNodes(template.body, vars)}</p>
                       </div>
                     </>
@@ -335,7 +337,7 @@ export function QuickLaunch({
                   className={`overflow-hidden rounded-xl border-2 ${open === "CALL" ? "border-violet-200 bg-violet-50" : "border-slate-200 bg-slate-50"}`}
                 >
                   <div className="flex items-center justify-between gap-3 px-4 pt-3">
-                    <h3 className={`text-[11px] font-bold uppercase tracking-wide ${open === "CALL" ? "text-violet-700" : "text-slate-500"}`}>
+                    <h3 className={`text-xs font-bold uppercase tracking-wide ${open === "CALL" ? "text-violet-700" : "text-slate-500"}`}>
                       {open === "CALL" && play.kind !== "stage" ? "Pitch" : "Script"}
                     </h3>
                     {templateSelect}

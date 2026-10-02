@@ -31,10 +31,10 @@ export function RememberCompaniesUrl({ href }: { href: string }) {
 }
 
 /** Lien vers la dernière liste Entreprises consultée, avec ses filtres. */
-export function LastCompaniesLink({ className, children }: { className?: string; children: React.ReactNode }) {
+export function LastCompaniesLink({ className, children, ariaCurrent = false }: { className?: string; children: React.ReactNode; ariaCurrent?: boolean }) {
   const href = useSyncExternalStore(subscribe, read, () => "/companies");
   return (
-    <Link href={href} className={className}>
+    <Link href={href} className={className} aria-current={ariaCurrent ? "page" : undefined}>
       {children}
     </Link>
   );

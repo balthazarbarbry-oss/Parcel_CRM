@@ -37,7 +37,7 @@ export function Tabs({ tabs, panels, initial, label = "Sections de la fiche" }: 
 
   return (
     <div ref={root} className="scroll-mt-28">
-      <div role="tablist" aria-label={label} className="flex gap-1 overflow-x-auto border-b border-black/10">
+      <div role="tablist" aria-label={label} className="flex gap-1 overflow-x-auto border-b border-slate-200">
         {tabs.map((t) => {
           const on = t.id === active;
           return (
@@ -55,7 +55,7 @@ export function Tabs({ tabs, panels, initial, label = "Sections de la fiche" }: 
             >
               {t.label}
               {t.count != null && (
-                <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums ${on ? "bg-blue-950 text-white" : "bg-slate-100 text-slate-600"}`}>{t.count}</span>
+                <span className={`rounded-full px-2 py-0.5 text-xs font-bold tabular-nums ${on ? "bg-blue-950 text-white" : "bg-slate-100 text-slate-600"}`}>{t.count}</span>
               )}
             </button>
           );

@@ -1,5 +1,6 @@
 "use client";
 
+import { Pencil } from "lucide-react";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { createNote } from "@/app/actions";
 
@@ -33,8 +34,8 @@ export function QuickNote({ companyId }: { companyId: string }) {
   }
 
   return (
-    <form action={submit} className="flex items-center gap-2 rounded-lg border border-black/10 bg-white px-3 py-1.5">
-      <span aria-hidden className="text-slate-400">✎</span>
+    <form action={submit} className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-1.5 focus-within:border-blue-600 focus-within:ring-2 focus-within:ring-blue-600/20">
+      <Pencil aria-hidden className="h-4 w-4 shrink-0 text-slate-500" />
       <input
         ref={field}
         name="content"
@@ -44,7 +45,7 @@ export function QuickNote({ companyId }: { companyId: string }) {
         aria-label="Note rapide"
         className="min-w-0 flex-1 bg-transparent py-1 text-sm outline-none placeholder:text-slate-400"
       />
-      <span className="hidden rounded border border-black/15 px-1.5 text-[11px] font-semibold text-slate-400 sm:inline" title="Raccourci : touche N">N</span>
+      <span className="hidden rounded border border-slate-300 px-1.5 text-xs font-semibold text-slate-500 sm:inline" title="Raccourci : touche N">N</span>
       {saved && <span className="text-xs font-semibold text-emerald-700">Note ajoutée</span>}
     </form>
   );
