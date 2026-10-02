@@ -1,5 +1,7 @@
 import { hasGoogleEvent } from "@/lib/calendarFlags";
 import Link from "next/link";
+import { Tabs } from "@/components/Tabs";
+import { TemplateForm } from "@/components/TemplateForm";
 import { redirect } from "next/navigation";
 import { addMonths, addWeeks, format, subMonths, subWeeks } from "date-fns";
 import { fr } from "date-fns/locale";
@@ -25,9 +27,9 @@ import {
 } from "@/app/actions";
 import { getMyVars } from "@/lib/myVars";
 import { currentUser } from "@/lib/currentUser";
-import { TEMPLATE_HELP } from "@/lib/templateVars";
+import { TEMPLATE_HELP, sampleTemplateVars } from "@/lib/templateVars";
 import { TemplateEditButton } from "@/components/TemplateEditButton";
-import { DateField } from "@/components/DateFields";
+import { DateField, TimeInput } from "@/components/DateFields";
 import { goalsWithProgress, metricOptions } from "@/lib/goals";
 import { GoalBars } from "@/components/GoalBars";
 import { voletOrder, voletLabels, voletColors, taskPriorityOrder, taskPriorityLabels, taskPriorityColors } from "@/lib/labels";
@@ -121,6 +123,7 @@ export default async function GestionPage({
   const myVars = await getMyVars(me.uid);
 
   const restrictedUsers = users.filter((u) => u.role === "RESTRICTED");
+  const sampleVars = sampleTemplateVars(me.displayName, myVars);
 
   const goalHref = (v: Volet, month: boolean, d?: Date) =>
     `/gestion?gv=${v}&gp=${month ? "month" : "week"}${d ? `&gdate=${format(d, "yyyy-MM-dd")}` : ""}#objectifs`;
@@ -132,424 +135,436 @@ export default async function GestionPage({
 
   const templateHref = (v: Volet, c: TemplateChannel) => `/gestion?tv=${v}&tc=${c}#modeles`;
 
+  const tabs = [
+    ...(restrictedUsers.length > 0 ? [{ id: "equipe", label: "Équipe", count: assignedTasks.filter((t) => restrictedUsers.some((u) => u.id === t.ownerId)).length }] : []),
+    { id: "objectifs", label: "Objectifs" },
+    { id: "modeles", label: "Modèles", count: templateCounts.reduce((n, t) => n + t._count, 0) },
+    { id: "variables", label: "Mes variables" },
+    { id: "repartition", label: "Répartition" },
+    ...(isBalthazar ? [{ id: "idees", label: "Idées CRM", count: suggestions.length }] : []),
+  ];
+
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-6">
       <h1 className="text-2xl font-semibold tracking-tight">Gestion</h1>
 
-      {/* ---------- Management des profils restreints ---------- */}
-      {restrictedUsers.map((ru) => (
-        <section key={ru.id} className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-4">
-          <h2 className="font-medium text-lg">Management {ru.displayName}</h2>
+      <Tabs
+        label="Sections de la gestion"
+        initial="objectifs"
+        tabs={tabs}
+        panels={{
+          equipe: (
+            <div className="flex flex-col gap-8">
+                    {restrictedUsers.map((ru) => (
+                      <section key={ru.id} className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-4">
+                        <h2 className="font-medium text-lg">Management {ru.displayName}</h2>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {voletOrder.map((v) => {
-              const items = assignedTasks.filter((t) => t.ownerId === ru.id && t.volet === v);
-              const colors = voletColors[v];
-              return (
-                <div key={v} className={`rounded-lg border-2 ${colors.border} ${colors.bg} p-3 flex flex-col gap-2 min-h-[380px]`}>
-                  <h3 className="font-bold px-1">{voletLabels[v]}</h3>
-                  {items.map((t) => (
-                    <div key={t.id} className="rounded-md border border-black/10 bg-white p-3 text-sm flex flex-col gap-1">
-                      <div className="flex items-start justify-between gap-2">
-                        <span className="font-medium">{t.title}</span>
-                        <form action={deleteAssignedTask.bind(null, t.id)}>
-                          <button className="text-red-600 text-xs hover:underline shrink-0">Suppr.</button>
-                        </form>
-                      </div>
-                      {t.description && <p className="text-slate-600 whitespace-pre-wrap">{t.description}</p>}
-                      <CalendarSlot task={t} ownerName={ru.displayName} />
-                    </div>
-                  ))}
-                  {items.length === 0 && <p className="text-xs text-slate-500 px-1">Rien ici.</p>}
-                </div>
-              );
-            })}
-          </div>
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                          {voletOrder.map((v) => {
+                            const items = assignedTasks.filter((t) => t.ownerId === ru.id && t.volet === v);
+                            const colors = voletColors[v];
+                            return (
+                              <div key={v} className={`rounded-lg border-2 ${colors.border} ${colors.bg} p-3 flex flex-col gap-2 min-h-[380px]`}>
+                                <h3 className="font-bold px-1">{voletLabels[v]}</h3>
+                                {items.map((t) => (
+                                  <div key={t.id} className="rounded-md border border-black/10 bg-white p-3 text-sm flex flex-col gap-1">
+                                    <div className="flex items-start justify-between gap-2">
+                                      <span className="font-medium">{t.title}</span>
+                                      <form action={deleteAssignedTask.bind(null, t.id)}>
+                                        <button className="text-red-600 text-xs hover:underline shrink-0">Suppr.</button>
+                                      </form>
+                                    </div>
+                                    {t.description && <p className="text-slate-600 whitespace-pre-wrap">{t.description}</p>}
+                                    <CalendarSlot task={t} ownerName={ru.displayName} />
+                                  </div>
+                                ))}
+                                {items.length === 0 && <p className="text-xs text-slate-500 px-1">Rien ici.</p>}
+                              </div>
+                            );
+                          })}
+                        </div>
 
-          <form action={createAssignedTask} className="rounded-lg bg-blue-950 p-4 flex flex-col gap-2">
-            <input type="hidden" name="ownerId" value={ru.id} />
-            <h3 className="text-white font-semibold mb-1">Ajouter une tâche pour {ru.displayName}</h3>
-            <input name="title" required placeholder="Titre" className="rounded-md bg-white text-slate-900 placeholder:text-slate-400 border-0 px-3 py-2 text-sm" />
-            <textarea name="description" rows={2} placeholder="Description (optionnel)" className="rounded-md bg-white text-slate-900 placeholder:text-slate-400 border-0 px-3 py-2 text-sm" />
-            <div className="flex flex-wrap gap-2 items-end">
-              <select name="volet" defaultValue="SALES" className="rounded-md bg-white text-slate-900 border-0 px-3 py-2 text-sm">
-                {voletOrder.map((v) => (
-                  <option key={v} value={v}>{voletLabels[v]}</option>
-                ))}
-              </select>
-              <label className="flex flex-col gap-1 text-xs text-blue-100">
-                <span>Ajouter aussi à son calendrier (optionnel)</span>
-                <span className="flex gap-2">
-                  <DateField name="date" offsetDays={null} dark className="rounded-md bg-white text-slate-900 border-0 px-3 py-2 text-sm" />
-                  <input type="time" name="time" defaultValue="09:00" className="rounded-md bg-white text-slate-900 border-0 px-3 py-2 text-sm" />
-                </span>
-              </label>
-              <button className="rounded-md bg-white text-blue-950 font-semibold text-sm px-4 py-2 hover:bg-blue-50">Ajouter</button>
-            </div>
-          </form>
-        </section>
-      ))}
-
-      {/* ---------- Objectifs ---------- */}
-      <section id="objectifs" className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-4">
-        <h2 className="font-medium text-lg">Objectifs</h2>
-
-        <div className="flex gap-2 flex-wrap">
-          {voletOrder.map((v) => (
-            <Link
-              key={v}
-              href={goalHref(v, isMonth)}
-              className={`px-3 py-1.5 rounded-full text-sm font-semibold border transition-colors ${
-                v === goalVolet
-                  ? `${voletColors[v].bg} ${voletColors[v].text} ${voletColors[v].border}`
-                  : "border-black/10 text-slate-500 hover:bg-slate-50"
-              }`}
-            >
-              {voletLabels[v]}
-            </Link>
-          ))}
-        </div>
-
-        <div className="flex gap-2 text-sm border-b border-black/10">
-          {[{ key: "week", label: "Semaine" }, { key: "month", label: "Mois" }].map((t) => (
-            <Link
-              key={t.key}
-              href={`/gestion?gv=${goalVolet}&gp=${t.key}#objectifs`}
-              className={`px-4 py-2 -mb-px border-b-2 transition-colors ${
-                (t.key === "month") === isMonth
-                  ? "border-blue-950 font-medium text-blue-950"
-                  : "border-transparent text-slate-500 hover:text-slate-900"
-              }`}
-            >
-              {t.label}
-            </Link>
-          ))}
-        </div>
-
-        <div className="flex items-center gap-2 text-sm">
-          <Link href={goalHref(goalVolet, isMonth, prevGoal)} className="rounded-md border border-black/15 px-3 py-1.5 hover:bg-slate-50">←</Link>
-          <Link href={goalHref(goalVolet, isMonth)} className="rounded-md border border-black/15 px-3 py-1.5 hover:bg-slate-50">
-            {isMonth ? "Ce mois-ci" : "Cette semaine"}
-          </Link>
-          <Link href={goalHref(goalVolet, isMonth, nextGoal)} className="rounded-md border border-black/15 px-3 py-1.5 hover:bg-slate-50">→</Link>
-          <span className="text-slate-600 capitalize ml-2">{periodLabel}</span>
-        </div>
-
-        {goalVolet === "SALES" ? (
-          <>
-            <div className={`rounded-lg border p-4 ${voletColors[goalVolet].bg} ${voletColors[goalVolet].border}`}>
-              {goals.length === 0 ? (
-                <p className="text-sm text-slate-600">
-                  Aucun objectif {isMonth ? "mensuel" : "hebdomadaire"} pour {voletLabels[goalVolet]}.
-                </p>
-              ) : (
-                <GoalBars goals={goals}>
-                  {(g) => (
-                    <form action={deleteGoal.bind(null, g.id)}>
-                      <button className="text-xs text-red-600 hover:underline">Suppr.</button>
-                    </form>
-                  )}
-                </GoalBars>
-              )}
-            </div>
-
-            <form action={createGoal} className="rounded-lg border border-black/10 p-4 flex flex-wrap gap-2 items-end">
-              <input type="hidden" name="period" value={period} />
-              <input type="hidden" name="volet" value={goalVolet} />
-              <label className="flex flex-col gap-1 text-xs flex-1 min-w-[220px]">
-                <span className="font-medium text-slate-700">
-                  Objectif {isMonth ? "du mois" : "de la semaine"} ({voletLabels[goalVolet]})
-                </span>
-                <select name="metric" className={input}>
-                  {metricOptions().map((m) => (
-                    <option key={m.value} value={m.value}>{m.label}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="flex flex-col gap-1 text-xs">
-                <span className="font-medium text-slate-700">Cible</span>
-                <input type="number" name="target" min={1} defaultValue={10} required className={`${input} w-24`} />
-              </label>
-              <button className="rounded-md bg-blue-950 text-white text-sm px-4 py-2 h-[38px] hover:bg-blue-900">Ajouter</button>
-            </form>
-          </>
-        ) : (
-          <>
-            <div className={`rounded-lg border p-4 ${voletColors[goalVolet].bg} ${voletColors[goalVolet].border}`}>
-              {freeObjectives.length === 0 ? (
-                <p className="text-sm text-slate-600">Aucun objectif pour {voletLabels[goalVolet]}.</p>
-              ) : (
-                <ul className="flex flex-col gap-2">
-                  {freeObjectives.map((o) => {
-                    const pColors = taskPriorityColors[o.priority];
-                    return (
-                      <li key={o.id} className="rounded-md border border-black/10 bg-white p-3 flex items-start justify-between gap-3">
-                        <div className="flex flex-col gap-1">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className={`font-medium ${o.done ? "line-through text-slate-400" : ""}`}>{o.name}</span>
-                            <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${pColors.bg} ${pColors.text}`}>
-                              {taskPriorityLabels[o.priority]}
-                            </span>
-                            {o.dueDate && (
-                              <span className="text-xs text-slate-500">📅 {format(o.dueDate, "dd/MM/yy")}</span>
-                            )}
+                        <form action={createAssignedTask} className="rounded-lg bg-blue-950 p-4 flex flex-col gap-2">
+                          <input type="hidden" name="ownerId" value={ru.id} />
+                          <h3 className="text-white font-semibold mb-1">Ajouter une tâche pour {ru.displayName}</h3>
+                          <input name="title" required placeholder="Titre" className="rounded-md bg-white text-slate-900 placeholder:text-slate-400 border-0 px-3 py-2 text-sm" />
+                          <textarea name="description" rows={2} placeholder="Description (optionnel)" className="rounded-md bg-white text-slate-900 placeholder:text-slate-400 border-0 px-3 py-2 text-sm" />
+                          <div className="flex flex-wrap gap-2 items-end">
+                            <select name="volet" defaultValue="SALES" className="rounded-md bg-white text-slate-900 border-0 px-3 py-2 text-sm">
+                              {voletOrder.map((v) => (
+                                <option key={v} value={v}>{voletLabels[v]}</option>
+                              ))}
+                            </select>
+                            <label className="flex flex-col gap-1 text-xs text-blue-100">
+                              <span>Ajouter aussi à son calendrier (optionnel)</span>
+                              <span className="flex gap-2">
+                                <DateField name="date" offsetDays={null} dark className="rounded-md bg-white text-slate-900 border-0 px-3 py-2 text-sm" />
+                                <TimeInput name="time" defaultValue="09:00" dark className="rounded-md bg-white text-slate-900 border-0 px-3 py-2 text-sm" />
+                              </span>
+                            </label>
+                            <button className="rounded-md bg-white text-blue-950 font-semibold text-sm px-4 py-2 hover:bg-blue-50">Ajouter</button>
                           </div>
-                          {o.description && <p className="text-sm text-slate-600">{o.description}</p>}
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <form action={toggleProductObjectiveDone.bind(null, o.id, !o.done)}>
-                            <button className="text-xs text-emerald-700 hover:underline">{o.done ? "Réouvrir" : "Fait"}</button>
-                          </form>
-                          <form action={deleteProductObjective.bind(null, o.id)}>
-                            <button className="text-xs text-red-600 hover:underline">Suppr.</button>
-                          </form>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </div>
-
-            <form action={createProductObjective} className="rounded-lg border border-black/10 p-4 flex flex-wrap gap-2 items-end">
-              <input type="hidden" name="volet" value={goalVolet} />
-              <label className="flex flex-col gap-1 text-xs flex-1 min-w-[200px]">
-                <span className="font-medium text-slate-700">Nouvel objectif ({voletLabels[goalVolet]})</span>
-                <input name="name" required placeholder="Nom de l'objectif" className={input} />
-              </label>
-              <label className="flex flex-col gap-1 text-xs flex-1 min-w-[180px]">
-                <span className="font-medium text-slate-700">Détail (optionnel)</span>
-                <input name="description" placeholder="Détail" className={input} />
-              </label>
-              <label className="flex flex-col gap-1 text-xs">
-                <span className="font-medium text-slate-700">Priorité</span>
-                <select name="priority" defaultValue="NORMAL" className={input}>
-                  {taskPriorityOrder.map((p) => (
-                    <option key={p} value={p}>{taskPriorityLabels[p]}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="flex flex-col gap-1 text-xs">
-                <span className="font-medium text-slate-700">Date de fin</span>
-                <input type="date" name="dueDate" className={input} />
-              </label>
-              <button className="rounded-md bg-blue-950 text-white text-sm px-4 py-2 h-[38px] hover:bg-blue-900">Ajouter</button>
-            </form>
-          </>
-        )}
-      </section>
-
-      {/* ---------- Améliorations CRM (Balthazar uniquement) ---------- */}
-      {isBalthazar && (
-        <section className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-3">
-          <h2 className="font-medium text-lg">Améliorations CRM proposées</h2>
-          {suggestions.length === 0 ? (
-            <p className="text-sm text-slate-500">Rien pour l&apos;instant.</p>
-          ) : (
-            <ul className="flex flex-col gap-2">
-              {suggestions.map((s) => (
-                <li key={s.id} className="rounded-md border border-black/10 bg-slate-50 p-3 flex items-start justify-between gap-3 text-sm">
-                  <div>
-                    <p className="text-slate-800 whitespace-pre-wrap">{s.content}</p>
-                    <p className="text-xs text-slate-500 mt-1">
-                      {s.authorName ?? "Anonyme"} · {format(s.createdAt, "d MMM 'à' HH:mm", { locale: fr })}
-                    </p>
-                  </div>
-                  <form action={deleteCrmSuggestion.bind(null, s.id)}>
-                    <button className="text-red-600 text-xs hover:underline shrink-0">Suppr.</button>
-                  </form>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      )}
-
-      {/* ---------- Modèles ---------- */}
-      <section id="modeles" className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-4">
-        <h2 className="font-medium text-lg">Modèles</h2>
-
-        <div className="flex gap-2 flex-wrap">
-          {voletOrder.map((v) => (
-            <Link
-              key={v}
-              href={templateHref(v, activeChannel.key)}
-              className={`px-3 py-1.5 rounded-full text-sm font-semibold border transition-colors ${
-                v === templateVolet
-                  ? `${voletColors[v].bg} ${voletColors[v].text} ${voletColors[v].border}`
-                  : "border-black/10 text-slate-500 hover:bg-slate-50"
-              }`}
-            >
-              {voletLabels[v]}
-            </Link>
-          ))}
-        </div>
-
-        <div className="flex gap-2 text-sm border-b border-black/10">
-          {channels.map((c) => {
-            const n = templateCounts.filter((x) => x.channel === c.key && x.volet === templateVolet).reduce((s, x) => s + x._count, 0);
-            return (
-              <Link
-                key={c.key}
-                href={templateHref(templateVolet, c.key)}
-                className={`px-4 py-2 -mb-px border-b-2 transition-colors ${
-                  c.key === activeChannel.key
-                    ? "border-blue-950 font-medium text-blue-950"
-                    : "border-transparent text-slate-500 hover:text-slate-900"
-                }`}
-              >
-                {c.label} <span className="text-xs text-slate-400">({n})</span>
-              </Link>
-            );
-          })}
-        </div>
-
-        <p className="text-sm text-slate-500">{activeChannel.hint}</p>
-
-        <form action={createEmailTemplate} className="flex flex-col gap-2 rounded-lg border border-black/10 p-4">
-          <input type="hidden" name="channel" value={activeChannel.key} />
-          <input type="hidden" name="volet" value={templateVolet} />
-          <input name="name" required placeholder="Nom du modèle (ex : Premier contact)" className={input} />
-          {activeChannel.key === "EMAIL" && <input name="subject" required placeholder="Objet" className={input} />}
-          <textarea
-            name="body"
-            required
-            rows={6}
-            placeholder={
-              activeChannel.key === "CALL"
-                ? "Bonjour, [Mon prénom] de Parcel. Je souhaiterais parler à [Nom prospect]…"
-                : "Bonjour [Prénom],\n\nJ'ai découvert [Entreprise]…\n\n[Signature]"
-            }
-            className={input}
-          />
-          <p className="text-xs text-slate-500">
-            Personnalisation automatique : écris entre crochets, remplacé par les infos de la fiche client —{" "}
-            {TEMPLATE_HELP.map((v) => (
-              <code key={v} className="mr-1.5 rounded bg-slate-100 px-1 text-slate-700">{v}</code>
-            ))}
-            Un crochet sans info sur la fiche reste surligné en orange pour le compléter.
-          </p>
-          <button className="self-start rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900">
-            Enregistrer le modèle
-          </button>
-        </form>
-
-        <ul className="flex flex-col gap-3">
-          {templates.map((t) => (
-            <li key={t.id} className="rounded-lg border border-black/10 p-4 text-sm">
-              <div className="flex items-center justify-between">
-                <span className="font-medium">{t.name}</span>
-                <div className="flex items-center gap-4">
-                  <TemplateEditButton template={{ id: t.id, name: t.name, subject: t.subject, body: t.body }} channel={activeChannel.key} />
-                  <form action={deleteEmailTemplate.bind(null, t.id)}>
-                    <button className="text-red-600 text-xs hover:underline">Supprimer</button>
-                  </form>
-                </div>
-              </div>
-              {t.subject && <p className="text-slate-500 mt-1">Objet : {t.subject}</p>}
-              <p className="whitespace-pre-wrap text-slate-700 mt-2">{t.body}</p>
-            </li>
-          ))}
-          {templates.length === 0 && (
-            <p className="text-sm text-slate-500">Aucun modèle {activeChannel.label} pour {voletLabels[templateVolet]}.</p>
-          )}
-        </ul>
-      </section>
-
-      {/* ---------- Mes variables ---------- */}
-      <section id="variables" className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-4">
-        <h2 className="font-medium text-lg">Mes variables</h2>
-        <p className="text-sm text-slate-500">
-          Tes propres informations à insérer dans les modèles, pour que les brouillons de mail arrivent complets : un modèle qui contient{" "}
-          <code className="rounded bg-slate-100 px-1 text-slate-700">[Lien Calendly]</code> ou{" "}
-          <code className="rounded bg-slate-100 px-1 text-slate-700">[Signature]</code> les remplit avec ce que tu saisis ici (une variable
-          « Signature » remplace ton simple nom). Propre à ton compte.
-        </p>
-        <form action={saveMyVar} className="flex flex-col gap-2 rounded-lg border border-black/10 p-4">
-          <input name="name" required maxLength={40} placeholder="Nom de la variable (ex : Lien Calendly)" className={input} />
-          <textarea name="value" required rows={3} placeholder="Valeur (ex : https://calendly.com/toi/demo)" className={input} />
-          <button className="self-start rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900">Enregistrer la variable</button>
-        </form>
-        <ul className="flex flex-col gap-2">
-          {Object.entries(myVars).map(([name, value]) => (
-            <li key={name} className="rounded-lg border border-black/10 p-3 text-sm flex items-start justify-between gap-3">
-              <div>
-                <code className="rounded bg-slate-100 px-1 text-slate-700">[{name}]</code>
-                <p className="whitespace-pre-wrap text-slate-700 mt-1">{value}</p>
-              </div>
-              <form action={deleteMyVar.bind(null, name)}>
-                <button className="text-red-600 text-xs hover:underline">Supprimer</button>
-              </form>
-            </li>
-          ))}
-          {Object.keys(myVars).length === 0 && <p className="text-sm text-slate-500">Aucune variable personnelle pour l&apos;instant.</p>}
-        </ul>
-      </section>
-
-      {/* ---------- Répartition ---------- */}
-      <section id="repartition" className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-4">
-        <h2 className="font-medium text-lg">Répartition des utilisateurs</h2>
-        <ul className="flex flex-col gap-2">
-          {users.map((u) => (
-            <li key={u.id} className="flex items-center justify-between gap-3 rounded-md border border-black/10 px-4 py-2.5 text-sm flex-wrap">
-              <span className="font-medium">
-                {u.displayName}
-                {u.role === "RESTRICTED" && (
-                  <span className="ml-2 rounded-full bg-slate-100 text-slate-600 text-[11px] px-2 py-0.5 align-middle">Accès restreint</span>
-                )}
-              </span>
-              <div className="flex items-center gap-2 flex-wrap">
-                <form action={updateUserVolet.bind(null, u.id)} className="flex items-center gap-2">
-                  <select name="volet" defaultValue={u.volet ?? ""} className={input}>
-                    <option value="">— Non assigné —</option>
-                    {voletOrder.map((v) => (
-                      <option key={v} value={v}>{voletLabels[v]}</option>
+                        </form>
+                      </section>
                     ))}
-                  </select>
-                  <button className="rounded-md border border-black/15 px-3 py-1.5 text-xs hover:bg-slate-50">Enregistrer</button>
-                </form>
-                <form action={updateUserEmail.bind(null, u.id)} className="flex items-center gap-2">
-                  <input name="email" type="email" defaultValue={u.email ?? ""} placeholder="Email (rapport hebdo)" className={`${input} w-48`} />
-                  <button className="rounded-md border border-black/15 px-3 py-1.5 text-xs hover:bg-slate-50">Enregistrer</button>
-                </form>
-              </div>
-            </li>
-          ))}
-          {users.length === 0 && <p className="text-sm text-slate-500">Aucun utilisateur.</p>}
-        </ul>
+            </div>
+          ),
+          objectifs: (
+                  <section className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-4">
+                    <h2 className="font-medium text-lg">Objectifs</h2>
 
-        <form action={createUser} className="rounded-lg border border-black/10 p-4 flex flex-wrap gap-2 items-end">
-          <label className="flex flex-col gap-1 text-xs">
-            <span className="font-medium text-slate-700">Prénom</span>
-            <input name="displayName" required placeholder="Prénom" className={input} />
-          </label>
-          <label className="flex flex-col gap-1 text-xs">
-            <span className="font-medium text-slate-700">Mot de passe</span>
-            <input name="password" type="password" required minLength={4} placeholder="4 caractères min." className={input} />
-          </label>
-          <label className="flex flex-col gap-1 text-xs">
-            <span className="font-medium text-slate-700">Email (optionnel)</span>
-            <input name="email" type="email" placeholder="Pour le rapport hebdo" className={input} />
-          </label>
-          <label className="flex flex-col gap-1 text-xs">
-            <span className="font-medium text-slate-700">Type de compte</span>
-            <select name="role" defaultValue="RESTRICTED" className={input}>
-              <option value="RESTRICTED">Accès restreint</option>
-              <option value="ADMIN">Accès complet</option>
-            </select>
-          </label>
-          <label className="flex flex-col gap-1 text-xs">
-            <span className="font-medium text-slate-700">Volet</span>
-            <select name="volet" defaultValue="" className={input}>
-              <option value="">— Non assigné —</option>
-              {voletOrder.map((v) => (
-                <option key={v} value={v}>{voletLabels[v]}</option>
-              ))}
-            </select>
-          </label>
-          <button className="rounded-md bg-blue-950 text-white text-sm px-4 py-2 h-[38px] hover:bg-blue-900">Ajouter un utilisateur</button>
-        </form>
-      </section>
+                    <div className="flex gap-2 flex-wrap">
+                      {voletOrder.map((v) => (
+                        <Link
+                          key={v}
+                          href={goalHref(v, isMonth)}
+                          className={`px-3 py-1.5 rounded-full text-sm font-semibold border transition-colors ${
+                            v === goalVolet
+                              ? `${voletColors[v].bg} ${voletColors[v].text} ${voletColors[v].border}`
+                              : "border-black/10 text-slate-500 hover:bg-slate-50"
+                          }`}
+                        >
+                          {voletLabels[v]}
+                        </Link>
+                      ))}
+                    </div>
+
+                    <div className="flex gap-2 text-sm border-b border-black/10">
+                      {[{ key: "week", label: "Semaine" }, { key: "month", label: "Mois" }].map((t) => (
+                        <Link
+                          key={t.key}
+                          href={`/gestion?gv=${goalVolet}&gp=${t.key}#objectifs`}
+                          className={`px-4 py-2 -mb-px border-b-2 transition-colors ${
+                            (t.key === "month") === isMonth
+                              ? "border-blue-950 font-medium text-blue-950"
+                              : "border-transparent text-slate-500 hover:text-slate-900"
+                          }`}
+                        >
+                          {t.label}
+                        </Link>
+                      ))}
+                    </div>
+
+                    <div className="flex items-center gap-2 text-sm">
+                      <Link href={goalHref(goalVolet, isMonth, prevGoal)} className="rounded-md border border-black/15 px-3 py-1.5 hover:bg-slate-50">←</Link>
+                      <Link href={goalHref(goalVolet, isMonth)} className="rounded-md border border-black/15 px-3 py-1.5 hover:bg-slate-50">
+                        {isMonth ? "Ce mois-ci" : "Cette semaine"}
+                      </Link>
+                      <Link href={goalHref(goalVolet, isMonth, nextGoal)} className="rounded-md border border-black/15 px-3 py-1.5 hover:bg-slate-50">→</Link>
+                      <span className="text-slate-600 capitalize ml-2">{periodLabel}</span>
+                    </div>
+
+                    {goalVolet === "SALES" ? (
+                      <>
+                        <div className={`rounded-lg border p-4 ${voletColors[goalVolet].bg} ${voletColors[goalVolet].border}`}>
+                          {goals.length === 0 ? (
+                            <p className="text-sm text-slate-600">
+                              Aucun objectif {isMonth ? "mensuel" : "hebdomadaire"} pour {voletLabels[goalVolet]}.
+                            </p>
+                          ) : (
+                            <GoalBars goals={goals}>
+                              {(g) => (
+                                <form action={deleteGoal.bind(null, g.id)}>
+                                  <button className="text-xs text-red-600 hover:underline">Suppr.</button>
+                                </form>
+                              )}
+                            </GoalBars>
+                          )}
+                        </div>
+
+                        <form action={createGoal} className="rounded-lg border border-black/10 p-4 flex flex-wrap gap-2 items-end">
+                          <input type="hidden" name="period" value={period} />
+                          <input type="hidden" name="volet" value={goalVolet} />
+                          <label className="flex flex-col gap-1 text-xs flex-1 min-w-[220px]">
+                            <span className="font-medium text-slate-700">
+                              Objectif {isMonth ? "du mois" : "de la semaine"} ({voletLabels[goalVolet]})
+                            </span>
+                            <select name="metric" className={input}>
+                              {metricOptions().map((m) => (
+                                <option key={m.value} value={m.value}>{m.label}</option>
+                              ))}
+                            </select>
+                          </label>
+                          <label className="flex flex-col gap-1 text-xs">
+                            <span className="font-medium text-slate-700">Cible</span>
+                            <input type="number" name="target" min={1} defaultValue={10} required className={`${input} w-24`} />
+                          </label>
+                          <button className="rounded-md bg-blue-950 text-white text-sm px-4 py-2 h-[38px] hover:bg-blue-900">Ajouter</button>
+                        </form>
+                      </>
+                    ) : (
+                      <>
+                        <div className={`rounded-lg border p-4 ${voletColors[goalVolet].bg} ${voletColors[goalVolet].border}`}>
+                          {freeObjectives.length === 0 ? (
+                            <p className="text-sm text-slate-600">Aucun objectif pour {voletLabels[goalVolet]}.</p>
+                          ) : (
+                            <ul className="flex flex-col gap-2">
+                              {freeObjectives.map((o) => {
+                                const pColors = taskPriorityColors[o.priority];
+                                return (
+                                  <li key={o.id} className="rounded-md border border-black/10 bg-white p-3 flex items-start justify-between gap-3">
+                                    <div className="flex flex-col gap-1">
+                                      <div className="flex items-center gap-2 flex-wrap">
+                                        <span className={`font-medium ${o.done ? "line-through text-slate-400" : ""}`}>{o.name}</span>
+                                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${pColors.bg} ${pColors.text}`}>
+                                          {taskPriorityLabels[o.priority]}
+                                        </span>
+                                        {o.dueDate && (
+                                          <span className="text-xs text-slate-500">📅 {format(o.dueDate, "dd/MM/yy")}</span>
+                                        )}
+                                      </div>
+                                      {o.description && <p className="text-sm text-slate-600">{o.description}</p>}
+                                    </div>
+                                    <div className="flex items-center gap-2 shrink-0">
+                                      <form action={toggleProductObjectiveDone.bind(null, o.id, !o.done)}>
+                                        <button className="text-xs text-emerald-700 hover:underline">{o.done ? "Réouvrir" : "Fait"}</button>
+                                      </form>
+                                      <form action={deleteProductObjective.bind(null, o.id)}>
+                                        <button className="text-xs text-red-600 hover:underline">Suppr.</button>
+                                      </form>
+                                    </div>
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          )}
+                        </div>
+
+                        <form action={createProductObjective} className="rounded-lg border border-black/10 p-4 flex flex-wrap gap-2 items-end">
+                          <input type="hidden" name="volet" value={goalVolet} />
+                          <label className="flex flex-col gap-1 text-xs flex-1 min-w-[200px]">
+                            <span className="font-medium text-slate-700">Nouvel objectif ({voletLabels[goalVolet]})</span>
+                            <input name="name" required placeholder="Nom de l'objectif" className={input} />
+                          </label>
+                          <label className="flex flex-col gap-1 text-xs flex-1 min-w-[180px]">
+                            <span className="font-medium text-slate-700">Détail (optionnel)</span>
+                            <input name="description" placeholder="Détail" className={input} />
+                          </label>
+                          <label className="flex flex-col gap-1 text-xs">
+                            <span className="font-medium text-slate-700">Priorité</span>
+                            <select name="priority" defaultValue="NORMAL" className={input}>
+                              {taskPriorityOrder.map((p) => (
+                                <option key={p} value={p}>{taskPriorityLabels[p]}</option>
+                              ))}
+                            </select>
+                          </label>
+                          <label className="flex flex-col gap-1 text-xs">
+                            <span className="font-medium text-slate-700">Date de fin</span>
+                            <input type="date" name="dueDate" className={input} />
+                          </label>
+                          <button className="rounded-md bg-blue-950 text-white text-sm px-4 py-2 h-[38px] hover:bg-blue-900">Ajouter</button>
+                        </form>
+                      </>
+                    )}
+                  </section>
+          ),
+          idees: (
+                  isBalthazar ? (
+                    <section className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-3">
+                      <h2 className="font-medium text-lg">Améliorations CRM proposées</h2>
+                      {suggestions.length === 0 ? (
+                        <p className="text-sm text-slate-500">Rien pour l&apos;instant.</p>
+                      ) : (
+                        <ul className="flex flex-col gap-2">
+                          {suggestions.map((s) => (
+                            <li key={s.id} className="rounded-md border border-black/10 bg-slate-50 p-3 flex items-start justify-between gap-3 text-sm">
+                              <div>
+                                <p className="text-slate-800 whitespace-pre-wrap">{s.content}</p>
+                                <p className="text-xs text-slate-500 mt-1">
+                                  {s.authorName ?? "Anonyme"} · {format(s.createdAt, "d MMM 'à' HH:mm", { locale: fr })}
+                                </p>
+                              </div>
+                              <form action={deleteCrmSuggestion.bind(null, s.id)}>
+                                <button className="text-red-600 text-xs hover:underline shrink-0">Suppr.</button>
+                              </form>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </section>
+                  ) : null
+          ),
+          modeles: (
+                  <section className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-4">
+                    <h2 className="font-medium text-lg">Modèles</h2>
+
+                    <div className="flex gap-2 flex-wrap">
+                      {voletOrder.map((v) => (
+                        <Link
+                          key={v}
+                          href={templateHref(v, activeChannel.key)}
+                          className={`px-3 py-1.5 rounded-full text-sm font-semibold border transition-colors ${
+                            v === templateVolet
+                              ? `${voletColors[v].bg} ${voletColors[v].text} ${voletColors[v].border}`
+                              : "border-black/10 text-slate-500 hover:bg-slate-50"
+                          }`}
+                        >
+                          {voletLabels[v]}
+                        </Link>
+                      ))}
+                    </div>
+
+                    <div className="flex gap-2 text-sm border-b border-black/10">
+                      {channels.map((c) => {
+                        const n = templateCounts.filter((x) => x.channel === c.key && x.volet === templateVolet).reduce((s, x) => s + x._count, 0);
+                        return (
+                          <Link
+                            key={c.key}
+                            href={templateHref(templateVolet, c.key)}
+                            className={`px-4 py-2 -mb-px border-b-2 transition-colors ${
+                              c.key === activeChannel.key
+                                ? "border-blue-950 font-medium text-blue-950"
+                                : "border-transparent text-slate-500 hover:text-slate-900"
+                            }`}
+                          >
+                            {c.label} <span className="text-xs text-slate-400">({n})</span>
+                          </Link>
+                        );
+                      })}
+                    </div>
+
+                    <p className="text-sm text-slate-500">{activeChannel.hint}</p>
+
+                    <TemplateForm
+                      action={createEmailTemplate}
+                      channel={activeChannel.key}
+                      volet={templateVolet}
+                      sample={sampleVars}
+                      placeholder={
+                        activeChannel.key === "CALL"
+                          ? "Bonjour, [Mon prénom] de Parcel. Je souhaiterais parler à [Nom prospect]…"
+                          : "Bonjour [Prénom],\n\nJ'ai découvert [Entreprise]…\n\n[Signature]"
+                      }
+                      help={
+                        <p className="text-xs text-slate-500">
+                          Personnalisation automatique : écris entre crochets, remplacé par les infos de la fiche client —{" "}
+                          {TEMPLATE_HELP.map((v) => (
+                            <code key={v} className="mr-1.5 rounded bg-slate-100 px-1 text-slate-700">{v}</code>
+                          ))}
+                          Un crochet sans info sur la fiche reste surligné en orange pour le compléter.
+                        </p>
+                      }
+                    />
+
+                    <ul className="flex flex-col gap-3">
+                      {templates.map((t) => (
+                        <li key={t.id} className="rounded-lg border border-black/10 p-4 text-sm">
+                          <div className="flex items-center justify-between">
+                            <span className="font-medium">{t.name}</span>
+                            <div className="flex items-center gap-4">
+                              <TemplateEditButton template={{ id: t.id, name: t.name, subject: t.subject, body: t.body }} channel={activeChannel.key} previewVars={sampleVars} />
+                              <form action={deleteEmailTemplate.bind(null, t.id)}>
+                                <button className="text-red-600 text-xs hover:underline">Supprimer</button>
+                              </form>
+                            </div>
+                          </div>
+                          {t.subject && <p className="text-slate-500 mt-1">Objet : {t.subject}</p>}
+                          <p className="whitespace-pre-wrap text-slate-700 mt-2">{t.body}</p>
+                        </li>
+                      ))}
+                      {templates.length === 0 && (
+                        <p className="text-sm text-slate-500">Aucun modèle {activeChannel.label} pour {voletLabels[templateVolet]}.</p>
+                      )}
+                    </ul>
+                  </section>
+          ),
+          variables: (
+                  <section className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-4">
+                    <h2 className="font-medium text-lg">Mes variables</h2>
+                    <p className="text-sm text-slate-500">
+                      Tes propres informations à insérer dans les modèles, pour que les brouillons de mail arrivent complets : un modèle qui contient{" "}
+                      <code className="rounded bg-slate-100 px-1 text-slate-700">[Lien Calendly]</code> ou{" "}
+                      <code className="rounded bg-slate-100 px-1 text-slate-700">[Signature]</code> les remplit avec ce que tu saisis ici (une variable
+                      « Signature » remplace ton simple nom). Propre à ton compte.
+                    </p>
+                    <form action={saveMyVar} className="flex flex-col gap-2 rounded-lg border border-black/10 p-4">
+                      <input name="name" required maxLength={40} placeholder="Nom de la variable (ex : Lien Calendly)" className={input} />
+                      <textarea name="value" required rows={3} placeholder="Valeur (ex : https://calendly.com/toi/demo)" className={input} />
+                      <button className="self-start rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900">Enregistrer la variable</button>
+                    </form>
+                    <ul className="flex flex-col gap-2">
+                      {Object.entries(myVars).map(([name, value]) => (
+                        <li key={name} className="rounded-lg border border-black/10 p-3 text-sm flex items-start justify-between gap-3">
+                          <div>
+                            <code className="rounded bg-slate-100 px-1 text-slate-700">[{name}]</code>
+                            <p className="whitespace-pre-wrap text-slate-700 mt-1">{value}</p>
+                          </div>
+                          <form action={deleteMyVar.bind(null, name)}>
+                            <button className="text-red-600 text-xs hover:underline">Supprimer</button>
+                          </form>
+                        </li>
+                      ))}
+                      {Object.keys(myVars).length === 0 && <p className="text-sm text-slate-500">Aucune variable personnelle pour l&apos;instant.</p>}
+                    </ul>
+                  </section>
+          ),
+          repartition: (
+                  <section className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-4">
+                    <h2 className="font-medium text-lg">Répartition des utilisateurs</h2>
+                    <ul className="flex flex-col gap-2">
+                      {users.map((u) => (
+                        <li key={u.id} className="flex items-center justify-between gap-3 rounded-md border border-black/10 px-4 py-2.5 text-sm flex-wrap">
+                          <span className="font-medium">
+                            {u.displayName}
+                            {u.role === "RESTRICTED" && (
+                              <span className="ml-2 rounded-full bg-slate-100 text-slate-600 text-[11px] px-2 py-0.5 align-middle">Accès restreint</span>
+                            )}
+                          </span>
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <form action={updateUserVolet.bind(null, u.id)} className="flex items-center gap-2">
+                              <select name="volet" defaultValue={u.volet ?? ""} className={input}>
+                                <option value="">— Non assigné —</option>
+                                {voletOrder.map((v) => (
+                                  <option key={v} value={v}>{voletLabels[v]}</option>
+                                ))}
+                              </select>
+                              <button className="rounded-md border border-black/15 px-3 py-1.5 text-xs hover:bg-slate-50">Enregistrer</button>
+                            </form>
+                            <form action={updateUserEmail.bind(null, u.id)} className="flex items-center gap-2">
+                              <input name="email" type="email" defaultValue={u.email ?? ""} placeholder="Email (rapport hebdo)" className={`${input} w-48`} />
+                              <button className="rounded-md border border-black/15 px-3 py-1.5 text-xs hover:bg-slate-50">Enregistrer</button>
+                            </form>
+                          </div>
+                        </li>
+                      ))}
+                      {users.length === 0 && <p className="text-sm text-slate-500">Aucun utilisateur.</p>}
+                    </ul>
+
+                    <form action={createUser} className="rounded-lg border border-black/10 p-4 flex flex-wrap gap-2 items-end">
+                      <label className="flex flex-col gap-1 text-xs">
+                        <span className="font-medium text-slate-700">Prénom</span>
+                        <input name="displayName" required placeholder="Prénom" className={input} />
+                      </label>
+                      <label className="flex flex-col gap-1 text-xs">
+                        <span className="font-medium text-slate-700">Mot de passe</span>
+                        <input name="password" type="password" required minLength={4} placeholder="4 caractères min." className={input} />
+                      </label>
+                      <label className="flex flex-col gap-1 text-xs">
+                        <span className="font-medium text-slate-700">Email (optionnel)</span>
+                        <input name="email" type="email" placeholder="Pour le rapport hebdo" className={input} />
+                      </label>
+                      <label className="flex flex-col gap-1 text-xs">
+                        <span className="font-medium text-slate-700">Type de compte</span>
+                        <select name="role" defaultValue="RESTRICTED" className={input}>
+                          <option value="RESTRICTED">Accès restreint</option>
+                          <option value="ADMIN">Accès complet</option>
+                        </select>
+                      </label>
+                      <label className="flex flex-col gap-1 text-xs">
+                        <span className="font-medium text-slate-700">Volet</span>
+                        <select name="volet" defaultValue="" className={input}>
+                          <option value="">— Non assigné —</option>
+                          {voletOrder.map((v) => (
+                            <option key={v} value={v}>{voletLabels[v]}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <button className="rounded-md bg-blue-950 text-white text-sm px-4 py-2 h-[38px] hover:bg-blue-900">Ajouter un utilisateur</button>
+                    </form>
+                  </section>
+          ),
+        }}
+      />
     </div>
   );
 }

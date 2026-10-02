@@ -15,3 +15,12 @@ export const DATE_PRESETS: { key: string; label: string; day: () => string }[] =
   { key: "after", label: "Après-demain", day: () => localDay(2) },
   { key: "week", label: "La semaine prochaine", day: () => format(startOfWeek(addDays(new Date(), 7), { weekStartsOn: 1 }), "yyyy-MM-dd") },
 ];
+
+/** Raccourcis d'heure pour une démo, un appel ou un rappel. */
+export const TIME_PRESETS: { label: string; value: string }[] = [
+  { label: "9 h", value: "09:00" },
+  { label: "11 h", value: "11:00" },
+  { label: "14 h", value: "14:00" },
+  { label: "16 h", value: "16:00" },
+  { label: "Fin de journée", value: "17:30" },
+];

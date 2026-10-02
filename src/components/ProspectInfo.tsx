@@ -39,13 +39,16 @@ const displayName = (c: { name: string }) => (hasRealName(c.name) ? c.name : "Co
 function InlineAdd({ contactId, field, label, placeholder }: { contactId: string; field: "phone" | "email" | "linkedin"; label: string; placeholder: string }) {
   const [value, setValue] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
   function save() {
     setError(null);
+    setWarning(null);
     startTransition(async () => {
       try {
-        await saveContactDetail(contactId, field, value);
+        const r = await saveContactDetail(contactId, field, value);
+        setWarning(r.warning);
         setValue("");
       } catch (e) {
         setError(e instanceof Error ? e.message : "Enregistrement impossible");
@@ -79,6 +82,7 @@ function InlineAdd({ contactId, field, label, placeholder }: { contactId: string
         </button>
       </div>
       {error && <p className="text-xs text-red-600">{error}</p>}
+      {warning && <p className="text-xs font-medium text-amber-700">Enregistré. Attention : {warning}</p>}
     </form>
   );
 }

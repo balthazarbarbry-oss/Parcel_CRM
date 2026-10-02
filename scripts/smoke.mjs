@@ -506,6 +506,24 @@ async function main() {
   check(!flat.includes("Action réalisée") && !flat.includes("Envoyer un email"), "fiche : blocs « Action réalisée » et « Envoyer un email » supprimés", "fiche : anciens blocs encore présents");
   check(flat.includes("Modifier les informations") && flat.includes("Informations verrouillées") && !flat.includes('name="legalName"') && !flat.includes('name="siren"'), "fiche : informations verrouillées (aucun champ modifiable) avec le bouton « Modifier les informations »", "fiche : informations modifiables sans verrou");
 
+  console.log("Fiche en onglets, en-tête regroupé, note rapide, contacts enrichis ; Gestion en onglets ; saisie des coordonnées ; raccourcis d'heure");
+  check(/role="tablist"/.test(flat) && ["apercu", "contacts", "taches", "historique"].every((id) => flat.includes(`id="tab-${id}"`) && flat.includes(`id="${id}"`)), "fiche : onglets Aperçu, Contacts, Tâches, Historique (tout le contenu est dans la page)", "fiche : onglets absents");
+  check(flat.includes('data-testid="quick-actions-sticky"') && flat.includes('id="quick-actions"'), "fiche : barre d'actions (Appel, Mail, Message) qui reste visible en descendant", "fiche : barre d'actions fixe absente");
+  check(/aria-label="Plus d&#x27;actions"|aria-label="Plus d'actions"/.test(flat) && !/>Supprimer<\/button>\s*<\/form>\s*<\/div>\s*<\/div>\s*<div class="mt-3">/.test(flat), "fiche : « Supprimer » rangé dans le menu « … »", "fiche : menu « … » absent");
+  check(flat.includes("Chiffres clés") && !/<h2[^>]*>Infos<\/h2>/.test(flat), "fiche : « Infos » devient « Chiffres clés » (plus de titres en double)", "fiche : titres Infos / Informations encore en double");
+  check(flat.includes('aria-label="Note rapide"'), "fiche : note rapide toujours visible (touche N)", "fiche : note rapide absente");
+  check(!flat.includes("border-amber-300 bg-amber-50 px-5 py-4") && (flat.includes("Suivi de prospection") ? flat.includes("border-amber-200 bg-amber-50/70") : true), "fiche : encadré « Suivi de prospection » compact", "fiche : encadré « Suivi de prospection » encore volumineux");
+  check(flat.includes("Dernier échange") || flat.includes("Aucun échange pour le moment"), "fiche : contacts avec dernier échange et canal à privilégier", "fiche : contacts non enrichis");
+  check(flat.includes("Fin de journée") && flat.includes(">14 h<"), "fiche : raccourcis d'heure (9 h, 11 h, 14 h, 16 h, fin de journée)", "fiche : raccourcis d'heure absents");
+  const gestionTabs = (await get("/gestion", admin)).html.replace(/<!-- -->/g, "");
+  check(/role="tablist"/.test(gestionTabs) && ["objectifs", "modeles", "variables", "repartition"].every((id) => gestionTabs.includes(`id="tab-${id}"`)), "Gestion : onglets Objectifs, Modèles, Mes variables, Répartition", "Gestion : onglets absents");
+  check(gestionTabs.includes("Enregistrer le modèle") && gestionTabs.includes("Mes variables"), "Gestion : formulaire de modèle et variables toujours présents", "Gestion : contenu manquant");
+  const { parsePhone, parseEmail } = await import("../src/lib/contactInput.ts");
+  const phoneCases = [["+33 (0)6 12 34 56 78", "06 12 34 56 78"], ["0612345678", "06 12 34 56 78"], ["Tél : 06-12-34-56-78 (direct)", "06 12 34 56 78"], ["0033612345678", "06 12 34 56 78"], ["01 23 45", null]];
+  const phoneBad = phoneCases.filter(([raw, want]) => { const r = parsePhone(raw); return ("value" in r ? r.value : null) !== want; }).map(([raw]) => raw);
+  const mailOk = parseEmail("Léa Martin <Lea.Martin@Maison-Lumiere.FR>").value === "lea.martin@maison-lumiere.fr" && "error" in parseEmail("pas un mail");
+  check(phoneBad.length === 0 && mailOk, "saisie : numéros (+33, espaces, texte collé) et adresses (Nom <adresse>) reconnus et mis au même format", `saisie : ${phoneBad.join(", ")}`);
+
   console.log("Boutons Appel / Mail / Message adaptés à l'étape de la pipeline");
   await prisma.company.deleteMany({ where: { name: { startsWith: "SmokeStage" } } });
   const stageButtons = async (id) => {

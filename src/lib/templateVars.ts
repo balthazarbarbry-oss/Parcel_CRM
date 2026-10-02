@@ -165,3 +165,20 @@ export const TEMPLATE_HELP = [
   "[Mon prénom]",
   "[Signature]",
 ];
+
+/** Exemple de fiche pour l'aperçu des modèles hors d'une fiche (Gestion) : tes propres variables et ton prénom sont ceux de ton compte. */
+export const sampleTemplateVars = (meName: string | null | undefined, custom: Record<string, string> = {}): TemplateVars =>
+  templateVarsFrom({
+    contactName: "Léa Martin",
+    contactRole: "Responsable e-commerce",
+    contactEmail: "lea.martin@maison-lumiere.fr",
+    contactPhone: "06 12 34 56 78",
+    companyName: "Maison Lumière",
+    city: "Lyon",
+    sector: "Maison & déco",
+    website: "https://www.maison-lumiere.fr",
+    productCount: 320,
+    cms: "Shopify",
+    meName,
+    custom,
+  });

@@ -4,7 +4,7 @@ import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { changeStatusWithDetails, statusDialogData } from "@/app/actions";
-import { DateField } from "@/components/DateFields";
+import { DateField, TimeInput } from "@/components/DateFields";
 import type { PipelineStatus } from "@/generated/prisma";
 
 /** Statuts qui ouvrent un pop-up quand on y déplace une entreprise. */
@@ -130,7 +130,7 @@ export function StatusChangeDialog({
                   </label>
                   <label className={label}>
                     <span className={labelText}>Heure</span>
-                    <input type="time" name="time" required defaultValue="10:00" className={field} />
+                    <TimeInput name="time" required defaultValue="10:00" className={field} />
                   </label>
                   <label className={label}>
                     <span className={labelText}>Durée</span>
@@ -225,7 +225,7 @@ export function StatusChangeDialog({
                   {framingCall && (
                     <div className="grid grid-cols-2 gap-3">
                       <DateField name="framingDate" required offsetDays={1} className={field} ariaLabel="Date du call de cadrage" />
-                      <input type="time" name="framingTime" required defaultValue="10:00" className={field} aria-label="Heure du call de cadrage" />
+                      <TimeInput name="framingTime" required defaultValue="10:00" className={field} ariaLabel="Heure du call de cadrage" />
                     </div>
                   )}
                   <p className="text-xs text-slate-500">La tâche « Envoyer la proposition » est créée à la deadline choisie, au nom de la personne assignée.</p>

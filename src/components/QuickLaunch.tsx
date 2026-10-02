@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { fillTemplate, fillTemplateNodes, templateVarsFrom } from "@/lib/templateVars";
 import { gmailComposeUrl } from "@/lib/gmailCompose";
 import { GoogleMeetButton } from "@/components/SessionRunner";
@@ -119,6 +119,29 @@ export function QuickLaunch({
     { key: "LINKEDIN", className: "bg-blue-950 hover:bg-blue-900", icon: <LinkedinIcon /> },
   ];
 
+  // Barre d'actions qui reste visible sous la barre du haut quand on descend dans la fiche (Appel, Mail, Message à portée de clic).
+  const mainBar = useRef<HTMLDivElement>(null);
+  const miniBar = useRef<HTMLDivElement>(null);
+  const [stuck, setStuck] = useState(false);
+  useEffect(() => {
+    const bar = mainBar.current;
+    const header = document.querySelector("header");
+    if (!bar) return;
+    const offset = () => header?.getBoundingClientRect().height ?? 0;
+    const place = () => {
+      if (miniBar.current) miniBar.current.style.top = `${offset()}px`;
+    };
+    place();
+    const seen = new IntersectionObserver(([e]) => setStuck(!e.isIntersecting && e.boundingClientRect.top < offset()), { rootMargin: `-${Math.round(offset())}px 0px 0px 0px` });
+    seen.observe(bar);
+    const resized = header ? new ResizeObserver(place) : null;
+    if (header) resized?.observe(header);
+    return () => {
+      seen.disconnect();
+      resized?.disconnect();
+    };
+  }, []);
+
   const play = open ? plays[open] : null;
   // Chaque canal cible le meilleur contact de l'entreprise (décideur, donnée disponible), pas forcément le contact principal.
   const chosenContact = open ? contacts.find((c) => c.id === targeted[open]) : undefined;
@@ -170,7 +193,7 @@ export function QuickLaunch({
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-2">
+      <div ref={mainBar} id="quick-actions" className="flex flex-wrap items-center gap-2 scroll-mt-28">
         {buttons.map((b) => (
           <button
             key={b.key}
@@ -184,6 +207,29 @@ export function QuickLaunch({
             {plays[b.key].pill}
           </button>
         ))}
+      </div>
+
+      <div ref={miniBar} aria-hidden={!stuck} className={`fixed inset-x-0 z-[9] border-b border-black/10 bg-white/95 shadow-sm backdrop-blur ${stuck ? "" : "hidden"}`} data-testid="quick-actions-sticky">
+        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center gap-2 px-6 py-2">
+          <span className="mr-2 min-w-0 max-w-[16rem] truncate text-sm font-bold text-slate-800">{company.name}</span>
+          {buttons.map((b) => (
+            <button
+              key={b.key}
+              type="button"
+              tabIndex={stuck ? 0 : -1}
+              title={plays[b.key].label}
+              aria-label={plays[b.key].label}
+              onClick={() => {
+                setOpen(b.key);
+                mainBar.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-white transition-colors ${b.className}`}
+            >
+              {b.icon}
+              {plays[b.key].pill}
+            </button>
+          ))}
+        </div>
       </div>
 
       {open && play && (

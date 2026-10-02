@@ -58,16 +58,20 @@ function Counter({ label, n }: { label: string; n: number }) {
 }
 
 /** Ajout rapide d'un numéro, d'un email ou d'un profil LinkedIn à un contact déjà là. */
-function QuickField({ onSave, placeholder, label }: { onSave: (value: string) => Promise<void>; placeholder: string; label: string }) {
+function QuickField({ onSave, placeholder, label }: { onSave: (value: string) => Promise<string | null | void>; placeholder: string; label: string }) {
   const [open, setOpen] = useState(false);
   const [value, setValue] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   if (!open) {
     return (
-      <button type="button" onClick={() => setOpen(true)} className="rounded-full border border-dashed border-black/25 px-2.5 py-0.5 text-xs font-medium text-slate-600 hover:bg-slate-50">
-        + {label}
-      </button>
+      <>
+        <button type="button" onClick={() => setOpen(true)} className="rounded-full border border-dashed border-black/25 px-2.5 py-0.5 text-xs font-medium text-slate-600 hover:bg-slate-50">
+          + {label}
+        </button>
+        {warning && <span className="text-xs font-medium text-amber-700">Attention : {warning}</span>}
+      </>
     );
   }
   return (
@@ -78,7 +82,7 @@ function QuickField({ onSave, placeholder, label }: { onSave: (value: string) =>
         setError(null);
         startTransition(async () => {
           try {
-            await onSave(value);
+            setWarning((await onSave(value)) ?? null);
             setValue("");
             setOpen(false);
           } catch (err) {
@@ -439,8 +443,9 @@ export function TriSession({ mode, items, total, competitorOptions }: { mode: Tr
                             label="numéro"
                             placeholder="06 12 34 56 78"
                             onSave={async (v) => {
-                              const updated = await triSaveContactDetail(c.id, "phone", v);
+                              const { warning, ...updated } = await triSaveContactDetail(c.id, "phone", v);
                               patchCurrent(current.id, (list) => list.map((x) => (x.id === c.id ? updated : x)));
+                              return warning;
                             }}
                           />
                         )}
@@ -449,8 +454,9 @@ export function TriSession({ mode, items, total, competitorOptions }: { mode: Tr
                             label="email"
                             placeholder="prenom@entreprise.fr"
                             onSave={async (v) => {
-                              const updated = await triSaveContactDetail(c.id, "email", v);
+                              const { warning, ...updated } = await triSaveContactDetail(c.id, "email", v);
                               patchCurrent(current.id, (list) => list.map((x) => (x.id === c.id ? updated : x)));
+                              return warning;
                             }}
                           />
                         )}
@@ -459,8 +465,9 @@ export function TriSession({ mode, items, total, competitorOptions }: { mode: Tr
                             label="LinkedIn"
                             placeholder="Lien du profil"
                             onSave={async (v) => {
-                              const updated = await triSaveContactDetail(c.id, "linkedin", v);
+                              const { warning, ...updated } = await triSaveContactDetail(c.id, "linkedin", v);
                               patchCurrent(current.id, (list) => list.map((x) => (x.id === c.id ? updated : x)));
+                              return warning;
                             }}
                           />
                         )}

@@ -28,6 +28,7 @@ import { buildDirectory, classifyMessages, type MailEvent } from "@/lib/mailEven
 import { deleteProductTaskFile, isStorageConfigured, uploadProductTaskFile } from "@/lib/supabaseStorage";
 import { buildWhere, pickFilters, queueWhere, statusWhere, type BulkTarget } from "@/lib/companyFilters";
 import { mailRank } from "@/lib/mailKind";
+import { cleanEmail, cleanPhone, parseEmail, parsePhone } from "@/lib/contactInput";
 import { currentUser } from "@/lib/currentUser";
 import { FOLLOW_UP_DELAYS } from "@/lib/followUps";
 import { hashPassword } from "@/lib/auth";
@@ -284,11 +285,11 @@ export async function triAddContact(companyId: string, formData: FormData): Prom
 }
 
 /** Ajoute un numéro, un email ou un profil LinkedIn à un contact existant depuis « Tri ». */
-export async function triSaveContactDetail(contactId: string, field: "phone" | "email" | "linkedin", value: string): Promise<TriContact> {
+export async function triSaveContactDetail(contactId: string, field: "phone" | "email" | "linkedin", value: string): Promise<TriContact & { warning: string | null }> {
   if (!(await currentUser())) throw new Error("Non connecté");
-  await applyContactDetail(contactId, field, value);
+  const { warning } = await applyContactDetail(contactId, field, value);
   const contact = await prisma.contact.findUniqueOrThrow({ where: { id: contactId } });
-  return triContact(contact);
+  return { ...triContact(contact), warning };
 }
 
 /**
@@ -658,10 +659,10 @@ export async function createContact(companyId: string, formData: FormData) {
   await prisma.contact.create({
     data: {
       name,
-      email: emptyToNull(formData.get("email")),
-      email2: emptyToNull(formData.get("email2")),
-      phone: emptyToNull(formData.get("phone")),
-      phone2: emptyToNull(formData.get("phone2")),
+      email: cleanEmail(formData.get("email") as string | null),
+      email2: cleanEmail(formData.get("email2") as string | null),
+      phone: cleanPhone(formData.get("phone") as string | null),
+      phone2: cleanPhone(formData.get("phone2") as string | null),
       linkedin: emptyToNull(formData.get("linkedin")),
       role: emptyToNull(formData.get("role")),
       isDecisionMaker: formData.get("isDecisionMaker") === "on",
@@ -727,15 +728,17 @@ export async function updateContact(contactId: string, formData: FormData) {
 
   // Les champs absents du formulaire (ex. formulaire simplifié) sont laissés tels quels.
   const optional = (key: string) => (formData.has(key) ? emptyToNull(formData.get(key)) : undefined);
+  const optionalPhone = (key: string) => (formData.has(key) ? cleanPhone(formData.get(key) as string | null) : undefined);
+  const optionalEmail = (key: string) => (formData.has(key) ? cleanEmail(formData.get(key) as string | null) : undefined);
   await prisma.contact.update({
     where: { id: contactId },
     data: {
       name,
-      email: emptyToNull(formData.get("email")),
-      phone: emptyToNull(formData.get("phone")),
+      email: cleanEmail(formData.get("email") as string | null),
+      phone: cleanPhone(formData.get("phone") as string | null),
       role: emptyToNull(formData.get("role")),
-      email2: optional("email2"),
-      phone2: optional("phone2"),
+      email2: optionalEmail("email2"),
+      phone2: optionalPhone("phone2"),
       linkedin: optional("linkedin"),
       isDecisionMaker: formData.has("decisionField") ? formData.get("isDecisionMaker") === "on" : undefined,
     },
@@ -743,7 +746,29 @@ export async function updateContact(contactId: string, formData: FormData) {
   await settle();
 }
 
-/** Valide et applique une coordonnée à un contact (téléphone, email ou profil LinkedIn) sans toucher au reste du contact. */
+/** Un autre contact (d'une autre fiche ou de la même) a déjà ce numéro ou cet email ? Sert à prévenir, pas à refuser. */
+async function findDuplicateDetail(field: "phone" | "email", value: string, excludeContactId: string): Promise<string | null> {
+  if (field === "email") {
+    const dup = await prisma.contact.findFirst({
+      where: { id: { not: excludeContactId }, OR: [{ email: { equals: value, mode: "insensitive" } }, { email2: { equals: value, mode: "insensitive" } }] },
+      select: { name: true, company: { select: { name: true } } },
+    });
+    return dup ? `Cette adresse est déjà enregistrée chez ${dup.name} (${dup.company.name}).` : null;
+  }
+  const tail = value.replace(/\D/g, "").slice(-9);
+  if (tail.length < 8) return null;
+  const rows = await prisma.$queryRaw<{ name: string; companyName: string }[]>`
+    SELECT k."name", c."name" AS "companyName" FROM "Contact" k JOIN "Company" c ON c."id" = k."companyId"
+    WHERE k."id" <> ${excludeContactId}
+      AND (RIGHT(regexp_replace(COALESCE(k."phone", ''), '\D', '', 'g'), 9) = ${tail} OR RIGHT(regexp_replace(COALESCE(k."phone2", ''), '\D', '', 'g'), 9) = ${tail})
+    LIMIT 1`;
+  return rows[0] ? `Ce numéro est déjà enregistré chez ${rows[0].name} (${rows[0].companyName}).` : null;
+}
+
+/**
+ * Valide et applique une coordonnée à un contact (téléphone, email ou profil LinkedIn) sans toucher au reste du contact.
+ * Le numéro ou l'adresse est retrouvé dans ce qui est collé et écrit au même format ; un doublon chez un autre contact est signalé (`warning`).
+ */
 async function applyContactDetail(contactId: string, field: "phone" | "email" | "linkedin", value: string) {
   const v = String(value ?? "").trim();
   if (!v) throw new Error("Rien à enregistrer");
@@ -754,29 +779,38 @@ async function applyContactDetail(contactId: string, field: "phone" | "email" | 
   if (!contact) throw new Error("Contact introuvable");
 
   let data: { phone?: string; phone2?: string; email?: string; email2?: string; linkedin?: string };
+  let warning: string | null = null;
   if (field === "phone") {
-    if (v.replace(/\D/g, "").length < 6) throw new Error("Numéro de téléphone invalide");
-    if (!contact.phone?.trim()) data = { phone: v };
-    else if (!contact.phone2?.trim()) data = { phone2: v };
+    const parsed = parsePhone(v);
+    if ("error" in parsed) throw new Error(parsed.error);
+    const same = (stored: string | null) => !!stored && stored.replace(/\D/g, "").slice(-9) === parsed.value.replace(/\D/g, "").slice(-9);
+    if (same(contact.phone) || same(contact.phone2)) throw new Error("Ce numéro est déjà enregistré pour ce contact");
+    if (!contact.phone?.trim()) data = { phone: parsed.value };
+    else if (!contact.phone2?.trim()) data = { phone2: parsed.value };
     else throw new Error("Ce contact a déjà deux numéros : modifie-le depuis la fiche");
+    warning = await findDuplicateDetail("phone", parsed.value, contactId);
   } else if (field === "email") {
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) throw new Error("Adresse email invalide");
-    if (!contact.email?.trim()) data = { email: v };
-    else if (!contact.email2?.trim()) data = { email2: v };
+    const parsed = parseEmail(v);
+    if ("error" in parsed) throw new Error(parsed.error);
+    if (contact.email?.toLowerCase() === parsed.value || contact.email2?.toLowerCase() === parsed.value) throw new Error("Cette adresse est déjà enregistrée pour ce contact");
+    if (!contact.email?.trim()) data = { email: parsed.value };
+    else if (!contact.email2?.trim()) data = { email2: parsed.value };
     else throw new Error("Ce contact a déjà deux adresses : modifie-le depuis la fiche");
+    warning = await findDuplicateDetail("email", parsed.value, contactId);
   } else if (field === "linkedin") {
     data = { linkedin: /^https?:\/\//i.test(v) ? v : `https://${v}` };
   } else {
     throw new Error("Champ inconnu");
   }
   await prisma.contact.update({ where: { id: contactId }, data });
-  return contact.companyId;
+  return { companyId: contact.companyId, warning };
 }
 
 /** Complète une coordonnée d'un contact (téléphone, email ou profil LinkedIn) depuis la fiche, sans toucher au reste du contact. */
-export async function saveContactDetail(contactId: string, field: "phone" | "email" | "linkedin", value: string) {
-  await applyContactDetail(contactId, field, value);
+export async function saveContactDetail(contactId: string, field: "phone" | "email" | "linkedin", value: string): Promise<{ warning: string | null }> {
+  const { warning } = await applyContactDetail(contactId, field, value);
   await settle();
+  return { warning };
 }
 
 /** Remet un contact arrêté dans la séquence : ses canaux sont réactivés et le moteur peut le relancer. */

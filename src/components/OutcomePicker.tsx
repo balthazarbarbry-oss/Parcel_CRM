@@ -5,7 +5,7 @@ import { useEffect, useState, useTransition, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
-import { DateField, DatePresetChips } from "@/components/DateFields";
+import { DateField, DatePresetChips, TimeInput } from "@/components/DateFields";
 import { localDay } from "@/lib/dates";
 import { recordCompanyOutcome, recordStageOutcome, undoProspectAction } from "@/app/actions";
 import { OUTCOMES, type Channel, type OutcomeDef, type UndoToken } from "@/lib/outcomes";
@@ -242,7 +242,7 @@ export function OutcomeForm({
       {def.input === "demo" && (
         <div className="flex items-center gap-2 flex-wrap">
           <DateField name="date" required autoFocus offsetDays={2} className={field} />
-          <input type="time" name="time" required defaultValue="10:00" className={field} />
+          <TimeInput name="time" required defaultValue="10:00" className={field} />
           <select name="minutes" defaultValue="30" className={field} aria-label="Durée">
             <option value="30">30 min</option>
             <option value="45">45 min</option>
