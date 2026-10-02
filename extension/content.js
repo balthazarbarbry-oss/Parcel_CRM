@@ -86,6 +86,19 @@
       const link = top.querySelector('a[href*="/company/"]');
       if (link) companyUrl = link.href;
     }
+    // Lien ou logo d'entreprise ailleurs sur le profil (encart du haut, expérience) : son texte ou l'attribut alt du logo.
+    if (!companyName) {
+      const links = [...document.querySelectorAll('main a[href*="/company/"]')];
+      for (const a of links) {
+        const label = text(a.querySelector('span[aria-hidden="true"]')) || a.querySelector("img[alt]")?.getAttribute("alt") || text(a);
+        const clean = (label || "").replace(/^(logo|logo de|logo of)\s+/i, "").split(" · ")[0].trim();
+        if (clean && clean.length <= 80) {
+          companyName = clean;
+          if (!companyUrl) companyUrl = a.href;
+          break;
+        }
+      }
+    }
     // À défaut : le titre « Poste chez Entreprise » / « Role at Company », puis le titre de l'onglet.
     if (!role) role = headline.split(/\s+[|•]\s+/)[0] || title.role || "";
     if (!companyName && title.company) companyName = title.company;
@@ -199,13 +212,15 @@
 
   function form(data, matches) {
     const missing = !data.name;
-    const preselect = matches.find((m) => m.sameLinkedin) || matches.find((m) => m.sameName) || null;
-    const options = matches
-      .map(
-        (m) => `<label class="opt${preselect && preselect.id === m.id ? " on" : ""}"><input type="radio" name="co" value="${esc(m.id)}" ${preselect && preselect.id === m.id ? "checked" : ""}>
-          <span>${esc(m.name)}${m.sameLinkedin ? '<span class="tag">même page LinkedIn</span>' : ""}<small>${esc([m.city, m.status, `${m.contacts} contact(s)`].filter(Boolean).join(" · "))}</small></span></label>`
-      )
-      .join("");
+    const preselect = matches.find((m) => m.sameLinkedin) || matches.find((m) => m.sameName) || matches.find((m) => m.best) || null;
+    const optionHtml = (list, chosen) =>
+      list
+        .map(
+          (m) => `<label class="opt${chosen && chosen.id === m.id ? " on" : ""}"><input type="radio" name="co" value="${esc(m.id)}" ${chosen && chosen.id === m.id ? "checked" : ""}>
+          <span>${esc(m.name)}${m.sameLinkedin ? '<span class="tag">même page LinkedIn</span>' : m.sameName ? '<span class="tag">même nom</span>' : ""}<small>${esc([m.city, m.status, `${m.contacts} contact(s)`].filter(Boolean).join(" · "))}</small></span></label>`
+        )
+        .join("");
+    const options = optionHtml(matches, preselect);
     panel(`
       ${missing ? '<div class="warn">Je n\'ai pas pu lire le nom sur cette page : complète-le avant d\'ajouter.</div>' : ""}
       <label>Nom<input type="text" name="name" value="${esc(data.name)}" placeholder="Prénom Nom"></label>
@@ -214,9 +229,11 @@
       <button class="more" type="button">+ Email / téléphone</button>
       <div class="row extra" style="display:none"><label>Email<input type="email" name="email"></label><label>Téléphone<input type="text" name="phone"></label></div>
       <div>
-        <p style="margin:0 0 6px;font-weight:700;color:#334155;font-size:12px">Entreprise</p>
+        <p style="margin:0 0 4px;font-weight:700;color:#334155;font-size:12px">Entreprise</p>
+        <p class="muted" style="margin:0 0 6px">${data.companyName ? `Lue sur le profil : <b>${esc(data.companyName)}</b>` : "Pas d'entreprise lue sur le profil : cherche-la ci-dessous."}</p>
+        <input type="text" name="search" placeholder="🔎 Chercher dans le CRM…" style="margin-bottom:6px">
         <div class="opts">
-          ${options}
+          <div class="found">${options || (data.companyName ? '<p class="muted" style="margin:0">Aucune fiche du CRM ne correspond.</p>' : "")}</div>
           <label class="opt${preselect ? "" : " on"}"><input type="radio" name="co" value="__new" ${preselect ? "" : "checked"}>
             <span>Nouvelle entreprise<small>Créée non classée : elle passera par Tri</small></span></label>
           <input type="text" name="newName" placeholder="Nom de l'entreprise" value="${esc(data.companyName)}" ${preselect ? 'style="display:none"' : ""}>
@@ -230,12 +247,31 @@
       $(".extra").style.display = "flex";
       $(".more").style.display = "none";
     });
-    root.querySelectorAll('input[name="co"]').forEach((el) =>
-      el.addEventListener("change", () => {
+    const bindRadios = () =>
+      root.querySelectorAll('input[name="co"]').forEach((el) =>
+        el.addEventListener("change", () => {
+          root.querySelectorAll(".opt").forEach((o) => o.classList.toggle("on", o.querySelector("input").checked));
+          $('input[name="newName"]').style.display = el.value === "__new" ? "block" : "none";
+        })
+      );
+    bindRadios();
+    // Recherche dans le CRM : pour retrouver la bonne fiche quand le nom sur LinkedIn diffère de celui du CRM.
+    let searchTimer = null;
+    $('input[name="search"]').addEventListener("input", (e) => {
+      clearTimeout(searchTimer);
+      const q = e.target.value.trim();
+      searchTimer = setTimeout(async () => {
+        if (q.length < 2) return;
+        const r = await api(`/api/extension/lookup?${new URLSearchParams({ company: q })}`);
+        const list = (r && r.matches) || [];
+        const first = list[0] || null;
+        $(".found").innerHTML = list.length ? optionHtml(list, first) : '<p class="muted" style="margin:0">Aucune fiche trouvée.</p>';
+        if (first) $('input[name="newName"]').style.display = "none";
+        else if (!root.querySelector('input[name="co"]:checked')) root.querySelector('input[value="__new"]').checked = true;
         root.querySelectorAll(".opt").forEach((o) => o.classList.toggle("on", o.querySelector("input").checked));
-        $('input[name="newName"]').style.display = el.value === "__new" ? "block" : "none";
-      })
-    );
+        bindRadios();
+      }, 300);
+    });
     $(".btn").addEventListener("click", async () => {
       const btn = $(".btn");
       const choice = root.querySelector('input[name="co"]:checked')?.value;

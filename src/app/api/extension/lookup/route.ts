@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { extJson, extOptions, normalizeLinkedinCompany, normalizeLinkedinProfile, userFromExtensionRequest } from "@/lib/extensionAuth";
 import { pipelineStatusLabels } from "@/lib/labels";
+import { matchCompanies } from "@/lib/companyMatch";
 
 export const dynamic = "force-dynamic";
 
@@ -26,30 +27,20 @@ export async function GET(request: Request) {
       })
     : null;
 
-  const companySlug = companyUrl?.split("/company/")[1];
-  const firstWord = companyName.split(/\s+/).find((w) => w.length >= 3) ?? companyName;
-  const matches = await prisma.company.findMany({
-    where: {
-      OR: [
-        ...(companySlug ? [{ linkedin: { contains: `/company/${companySlug}`, mode: "insensitive" as const } }] : []),
-        ...(companyName.length >= 2 ? [{ name: { contains: companyName, mode: "insensitive" as const } }, { name: { contains: firstWord, mode: "insensitive" as const } }] : []),
-      ],
-    },
-    orderBy: [{ score: { sort: "desc", nulls: "last" } }, { name: "asc" }],
-    take: 8,
-    select: { id: true, name: true, city: true, status: true, linkedin: true, _count: { select: { contacts: true } } },
-  });
-  const ranked = matches
-    .map((c) => ({
-      id: c.id,
-      name: c.name,
-      city: c.city,
-      status: pipelineStatusLabels[c.status],
-      contacts: c._count.contacts,
-      sameLinkedin: !!companySlug && (c.linkedin ?? "").toLowerCase().includes(`/company/${companySlug}`),
-      sameName: c.name.trim().toLowerCase() === companyName.toLowerCase(),
-    }))
-    .sort((a, b) => Number(b.sameLinkedin) - Number(a.sameLinkedin) || Number(b.sameName) - Number(a.sameName));
+  // Rapprochement tolérant (accents, forme juridique, mots en plus, page LinkedIn, site) : voir lib/companyMatch.
+  const found = await matchCompanies({ name: companyName, linkedinUrl: companyUrl ?? sp.get("companyUrl"), limit: 6 });
+  const ranked = found.map((m, i) => ({
+    id: m.id,
+    name: m.name,
+    city: m.city,
+    status: pipelineStatusLabels[m.status as keyof typeof pipelineStatusLabels] ?? m.status,
+    contacts: m.contacts,
+    sameLinkedin: m.sameLinkedin,
+    sameName: m.score >= 95,
+    // Proposée d'office : la meilleure, si la correspondance est nette.
+    best: i === 0 && m.score >= 75,
+    score: m.score,
+  }));
 
   return extJson({ ok: true, existing: existing ? { id: existing.id, name: existing.name, role: existing.role, companyId: existing.company.id, companyName: existing.company.name } : null, matches: ranked });
 }

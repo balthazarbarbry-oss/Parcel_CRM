@@ -458,6 +458,27 @@ async function main() {
     check(rev.ok && (await ext("me")).status === 401, "clé révoquée : plus utilisable");
   }
 
+  console.log("Extension LinkedIn : entreprise retrouvée malgré les écarts d'écriture");
+  {
+    const key = (await act("generateExtensionToken")).result;
+    const look = async (params) =>
+      (await fetch(`${BASE}/api/extension/lookup?${new URLSearchParams(params)}`, { headers: { authorization: `Bearer ${key}` } })).json();
+    const lumiere = await company("VERRERIE AURELIENNE SAS");
+    const bleu = await company("Atelier Bleu Créations", { website: "https://www.atelierbleu.fr" });
+    const kiwi = await company("Kiwi Shop Paris");
+    const r1 = await look({ company: "Flow Verrerie Aurélienne" });
+    check(r1.matches[0]?.id === lumiere.id && r1.matches[0].best && r1.matches[0].sameName, "accents, majuscules et « SAS » : « Verrerie Aurélienne » retrouve « VERRERIE AURELIENNE SAS »", JSON.stringify(r1.matches?.slice(0, 2)));
+    const r1b = await look({ company: "Verrerie Aurélienne" });
+    check(r1b.matches[0]?.id === lumiere.id, "nom partiel retrouvé aussi (« Verrerie Aurélienne »)");
+    const r2 = await look({ companyUrl: "https://www.linkedin.com/company/atelierbleu/" });
+    check(r2.matches[0]?.id === bleu.id, "page LinkedIn « atelierbleu » rapprochée du site atelierbleu.fr", JSON.stringify(r2.matches?.slice(0, 2)));
+    const r3 = await look({ company: "Kiwi Shop" });
+    check(r3.matches.some((m) => m.id === kiwi.id), "nom plus court sur LinkedIn : « Kiwi Shop » retrouve « Kiwi Shop Paris »");
+    const r4 = await look({ company: "Zzyzx Industries" });
+    check(r4.matches.length === 0 || !r4.matches.some((m) => [lumiere.id, bleu.id, kiwi.id].includes(m.id)), "aucun faux rapprochement pour un nom sans rapport");
+    await act("revokeMyExtensionToken");
+  }
+
   console.log("Profil restreint : pas de génération de file");
   {
     const saved = cookie;
