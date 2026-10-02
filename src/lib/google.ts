@@ -382,7 +382,7 @@ export async function busySlots(userId: string, start: Date, end: Date): Promise
       .filter((ev) => ev.status !== "cancelled" && ev.transparency !== "transparent" && ev.start?.dateTime && ev.end?.dateTime)
       .map((ev) => ({ start: new Date(ev.start!.dateTime!), end: new Date(ev.end!.dateTime!) }));
   } catch (err) {
-    console.error("[google] busy", (err as Error).message);
+    console.warn("[google] busy", (err as Error).message);
     return [];
   }
 }

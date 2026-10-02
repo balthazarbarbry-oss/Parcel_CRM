@@ -1,0 +1,127 @@
+import { endOfDay, format, startOfDay } from "date-fns";
+import type { Prisma } from "@/generated/prisma";
+import { prisma } from "@/lib/prisma";
+import { entrySubject } from "@/lib/labels";
+import { REPLY_NOTE_PREFIX, isFixedTime } from "@/lib/outcomes";
+import { treatHref } from "@/lib/treat";
+import { ENTRY_IN_PIPELINE } from "@/lib/companyFilters";
+import { dueByChannel, getCapacity, readDayPlan } from "@/lib/dayPlan";
+import { dayStats } from "@/lib/stats";
+
+/**
+ * Notifications de la personne connectée (jamais celles des autres) : ce qui demande d'agir maintenant, et de quoi garder le rythme.
+ * - urgent : apparaît à l'écran et en notification du navigateur (rappel promis, démo, réponse d'un prospect) ;
+ * - les autres : dans la cloche, et une fois à l'écran (journée prête, coup de pouce, bilan).
+ * Chaque notification a un identifiant stable : le navigateur se souvient de celles déjà vues.
+ */
+export type Notice = {
+  id: string;
+  kind: "soon" | "missed" | "reply" | "brief" | "nudge" | "recap";
+  title: string;
+  body: string;
+  href: string | null;
+  at: string;
+  urgent: boolean;
+};
+
+const SOON_MS = 15 * 60_000;
+
+export async function buildNotifications(user: { uid: string; role?: string }, now = new Date()): Promise<Notice[]> {
+  const restricted = user.role === "RESTRICTED";
+  const mine: Prisma.CalendarEntryWhereInput = restricted ? { ownerId: user.uid } : { OR: [{ ownerId: user.uid }, { ownerId: null }] };
+  const dayStart = startOfDay(now);
+  const include = { company: { select: { name: true, status: true } }, contact: { select: { name: true } } } as const;
+
+  const [timed, replies] = await Promise.all([
+    // Rendez-vous et tâches à heure fixe du jour (les tâches à heure fixe sont repérées ensuite d'après leur marque).
+    prisma.calendarEntry.findMany({
+      where: { status: "PLANNED", date: { gte: dayStart, lte: endOfDay(now) }, ...mine, AND: [ENTRY_IN_PIPELINE] },
+      orderBy: { date: "asc" },
+      take: 300,
+      include,
+    }),
+    prisma.calendarEntry.findMany({
+      where: { status: "PLANNED", type: "EMAIL", notes: { startsWith: REPLY_NOTE_PREFIX }, createdAt: { gte: new Date(now.getTime() - 24 * 3600_000) }, ...mine },
+      orderBy: { createdAt: "desc" },
+      take: 10,
+      include,
+    }),
+  ]);
+
+  const out: Notice[] = [];
+  const t = now.getTime();
+  for (const e of timed) {
+    const meeting = e.type === "DEMO" || e.type === "VISIT" || e.type === "OTHER";
+    if (!meeting && !isFixedTime(e)) continue;
+    const at = e.date.getTime();
+    const hhmm = format(e.date, "HH:mm");
+    const who = [entrySubject(e), e.contact?.name].filter(Boolean).join(" · ");
+    const href = treatHref(e) ?? (e.companyId ? `/companies/${e.companyId}` : "/today");
+    if (at >= t - 5 * 60_000 && at <= t + SOON_MS) {
+      const label = e.type === "DEMO" ? "🎥 Démo" : e.type === "CALL" ? "📞 Rappel promis" : e.type === "VISIT" ? "📍 Visite" : meeting ? "📌 Rendez-vous" : "⏰ À faire";
+      out.push({ id: `soon:${e.id}`, kind: "soon", title: `${label} à ${hhmm}`, body: who, href, at: e.date.toISOString(), urgent: true });
+    } else if (!meeting && at < t - SOON_MS) {
+      out.push({ id: `missed:${e.id}`, kind: "missed", title: `⚠️ Rappel promis à ${hhmm} pas encore fait`, body: who, href, at: e.date.toISOString(), urgent: true });
+    }
+  }
+  for (const r of replies) {
+    const from = (r.notes ?? "").replace(REPLY_NOTE_PREFIX, "").replace(/^ de /, "").trim();
+    out.push({
+      id: `reply:${r.id}`,
+      kind: "reply",
+      title: `↩ ${from || "Un prospect"} a répondu`,
+      body: r.company?.name ?? "",
+      href: treatHref(r),
+      at: r.createdAt.toISOString(),
+      urgent: true,
+    });
+  }
+
+  // Le rythme de la journée (jours ouvrés, pas pour un profil restreint).
+  const dow = now.getDay();
+  if (!restricted && dow !== 0 && dow !== 6) {
+    const day = format(now, "yyyy-MM-dd");
+    const [cap, plan, due, stats] = await Promise.all([getCapacity(user.uid), readDayPlan(user.uid, day), dueByChannel(user.uid, now), dayStats(user.uid, now)]);
+    const remaining = due.CALL + due.EMAIL + due.LINKEDIN;
+    const minutes = due.CALL * 5 + due.EMAIL + due.LINKEDIN;
+    const hm = format(now, "HH:mm");
+    const promised = out.filter((n) => n.kind === "soon" || n.kind === "missed").length;
+    if (hm >= cap.dayStart && (plan || remaining > 0)) {
+      out.push({
+        id: `brief:${day}`,
+        kind: "brief",
+        title: "☀️ Ta journée est prête",
+        body: `${remaining} tâche${remaining > 1 ? "s" : ""} de prospection${promised ? `, dont ${promised} à heure fixe` : ""}${replies.length ? `, ${replies.length} réponse${replies.length > 1 ? "s" : ""}` : ""}. ≈ ${Math.max(1, Math.round(minutes))} min.`,
+        href: "/today",
+        at: now.toISOString(),
+        urgent: false,
+      });
+    }
+    const total = stats.actions + remaining;
+    if (hm >= "14:00" && hm < cap.dayEnd && remaining >= 5 && total > 0 && stats.actions / total < 0.4) {
+      out.push({
+        id: `nudge:${day}`,
+        kind: "nudge",
+        title: "⏳ Encore un effort",
+        body: `Il te reste ${remaining} tâches (≈ ${Math.round(minutes)} min). Une session maintenant et la journée est pliée.`,
+        href: "/today",
+        at: now.toISOString(),
+        urgent: false,
+      });
+    }
+    if (hm >= "17:30" && stats.actions > 0) {
+      out.push({
+        id: `recap:${day}`,
+        kind: "recap",
+        title: "🏁 Bilan du jour",
+        body: `${stats.actions} action${stats.actions > 1 ? "s" : ""}, ${stats.points} pts${stats.demos ? `, ${stats.demos} démo${stats.demos > 1 ? "s" : ""} décrochée${stats.demos > 1 ? "s" : ""}` : ""} · série de ${stats.streak} jour${stats.streak > 1 ? "s" : ""} 🔥`,
+        href: "/today",
+        at: now.toISOString(),
+        urgent: false,
+      });
+    }
+  }
+
+  const rank = { soon: 0, missed: 1, reply: 2, nudge: 3, brief: 4, recap: 5 } as const;
+  return out.sort((a, b) => rank[a.kind] - rank[b.kind] || a.at.localeCompare(b.at));
+}

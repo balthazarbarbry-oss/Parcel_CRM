@@ -331,6 +331,31 @@ async function main() {
     owner = savedOwner;
   }
 
+  console.log("Notifications : rappel promis qui approche, rappel manqué, réponse ; jamais celles d'un collègue");
+  {
+    const c = await company("Notify");
+    const soonAt = new Date(Date.now() + 5 * 60_000);
+    soonAt.setSeconds(0, 7);
+    const soon = await task(c, "CALL", { date: soonAt, notes: "Rappel promis au téléphone" });
+    const reply = await task(c, "EMAIL", { notes: "↩ Réponse reçue de Jean Test" });
+    const other = await prisma.user.findUniqueOrThrow({ where: { name: "vianney" } });
+    const theirs = await prisma.calendarEntry.create({ data: { companyId: c.id, ownerId: other.id, type: "DEMO", date: new Date(Date.now() + 6 * 60_000) } });
+    const startToday = new Date();
+    startToday.setHours(0, 0, 0, 0);
+    const missedAt = new Date(Math.max(startToday.getTime() + 60_000, Date.now() - 60 * 60_000));
+    missedAt.setSeconds(0, 7);
+    const canMiss = Date.now() - missedAt.getTime() > 15 * 60_000;
+    const missed = await task(c, "CALL", { date: missedAt, notes: "Rappel manqué" });
+    const list = await fetch(`${BASE}/api/notifications`, { headers: { cookie } }).then((r) => r.json());
+    const ids = list.map((n) => n.id);
+    check(ids.includes(`soon:${soon.id}`) && list.find((n) => n.id === `soon:${soon.id}`).urgent, "rappel promis dans 5 min : notification urgente");
+    check(ids.includes(`reply:${reply.id}`), "réponse d'un prospect notifiée");
+    if (canMiss) check(ids.includes(`missed:${missed.id}`), "rappel promis passé de plus de 15 min : signalé");
+    check(!ids.includes(`soon:${theirs.id}`), "la démo d'un collègue n'est pas notifiée");
+    const legacy = await fetch(`${BASE}/api/reminders`, { headers: { cookie } }).then((r) => r.json());
+    check(!legacy.some((r) => r.id === theirs.id), "ancien point d'accès des rappels : plus les rendez-vous des collègues");
+  }
+
   console.log("Profil restreint : pas de génération de file");
   {
     const saved = cookie;

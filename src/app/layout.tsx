@@ -3,7 +3,6 @@ import { Inter, Geist_Mono } from "next/font/google";
 import { Suspense } from "react";
 import { NavBar } from "@/components/NavBar";
 import { NavProgress } from "@/components/NavProgress";
-import { ReminderWatcher } from "@/components/ReminderWatcher";
 import "./globals.css";
 
 const inter = Inter({
@@ -35,7 +34,6 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <main className="flex-1 mx-auto w-full max-w-6xl px-6 py-8">
           {children}
         </main>
-        <ReminderWatcher />
       </body>
     </html>
   );
