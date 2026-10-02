@@ -143,7 +143,7 @@ function Wave({
           <label className="flex items-center gap-2 text-sm">
             <span className="text-slate-600">Modèle</span>
             <select
-              className="border border-black/15 rounded-md px-3 py-1.5 text-sm"
+              className="border border-slate-300 rounded-md px-3 py-1.5 text-sm"
               value={templateId}
               onChange={(e) => onTemplateChange(e.target.value)}
             >
@@ -174,7 +174,7 @@ function Wave({
             <li
               key={entry.id}
               className={`rounded-lg border p-4 text-sm flex flex-col gap-2 transition-opacity ${
-                isDone ? "border-black/5 bg-slate-50 opacity-50" : "border-black/10 bg-white"
+                isDone ? "border-slate-100 bg-slate-50 opacity-50" : "border-slate-200 bg-white"
               }`}
             >
               <div className="flex items-center justify-between gap-3 flex-wrap">
@@ -232,7 +232,7 @@ function Wave({
 
               <div className="grid md:grid-cols-2 gap-4">
                 <div className="flex flex-col gap-3">
-                  <div className="rounded-xl border border-black/10 bg-white p-3.5 flex flex-col gap-2">
+                  <div className="rounded-xl border border-slate-200 bg-white p-3.5 flex flex-col gap-2">
                     <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">
                       {type === "call" ? "Contact" : type === "mail" ? "Destinataire" : "Profil LinkedIn"}
                     </span>
@@ -293,7 +293,7 @@ function Wave({
                   {template && (
                     <div
                       className={`rounded-lg border-2 p-3 flex-1 ${
-                        type === "call" ? "border-violet-200 bg-violet-50" : "border-black/10 bg-slate-50"
+                        type === "call" ? "border-violet-200 bg-violet-50" : "border-slate-200 bg-slate-50"
                       }`}
                     >
                       <p
@@ -321,7 +321,7 @@ function Wave({
                           href={gmailComposeUrl({ to: entry.contactEmail, subject, body, authuser: gmailAccountEmail })}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="text-sm rounded-md bg-blue-950 text-white px-3 py-1.5 hover:bg-blue-900"
+                          className="text-sm rounded-lg bg-blue-950 text-white shadow-sm px-3 py-1.5 hover:bg-blue-900"
                         >
                           Ouvrir dans Gmail →
                         </a>

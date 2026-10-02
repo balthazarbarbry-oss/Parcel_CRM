@@ -375,7 +375,7 @@ export function CompaniesTable({
                       <button type="button" onClick={() => copyChromeCommand(job.all)} className="rounded-md bg-emerald-700 px-3.5 py-1.5 font-semibold text-white hover:bg-emerald-800">
                         {copied ? "Commande copiée ✓" : "Copier la commande pour Chrome"}
                       </button>
-                      <button type="button" onClick={() => openBatch({ ...job, nonChrome: false }, job.all)} className="rounded-md border border-black/15 bg-white px-3.5 py-1.5 font-medium hover:bg-slate-50">
+                      <button type="button" onClick={() => openBatch({ ...job, nonChrome: false }, job.all)} className="rounded-md border border-slate-300 bg-white px-3.5 py-1.5 font-medium hover:bg-slate-50">
                         Ouvrir quand même ici
                       </button>
                     </div>

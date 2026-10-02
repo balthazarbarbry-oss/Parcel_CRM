@@ -39,9 +39,9 @@ const circleColors: Partial<Record<PipelineStatus, string>> = {
 
 /** « À contacter » = mes prospects avec un email (les mails se répartissent par responsable) ; « À appeler » = ceux de toute l'équipe avec un numéro (une seule file d'appels). */
 const leftTiles: { status: PipelineStatus; label: string; className: string; title?: string }[] = [
-  { status: "TO_CONTACT", label: "À contacter (moi)", className: "bg-red-500 text-white hover:bg-red-600", title: "Mes prospects d'avant le call de démo qui ont au moins un email" },
-  { status: "TO_CALL", label: "À appeler (équipe)", className: "bg-violet-500 text-white hover:bg-violet-600", title: "Prospects de l'équipe d'avant le call de démo qui ont au moins un numéro de téléphone" },
-  { status: "PROPOSAL_TO_SEND", label: "Proposition", className: "bg-sky-400 text-white hover:bg-sky-500" },
+  { status: "TO_CONTACT", label: "À contacter (moi)", className: "text-rose-600 before:bg-rose-500", title: "Mes prospects d'avant le call de démo qui ont au moins un email" },
+  { status: "TO_CALL", label: "À appeler (équipe)", className: "text-violet-600 before:bg-violet-500", title: "Prospects de l'équipe d'avant le call de démo qui ont au moins un numéro de téléphone" },
+  { status: "PROPOSAL_TO_SEND", label: "Proposition", className: "text-sky-600 before:bg-sky-400" },
 ];
 
 /** Nom de la tâche : lien vers l'entreprise, ou simple titre pour une tâche sans entreprise (ex. Management). */
@@ -90,14 +90,14 @@ function ObjectivesPanel({ volet, goals, freeObjectives }: { volet: Volet; goals
 
 function SuggestionBox() {
   return (
-    <section className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-3">
-      <h2 className="font-medium">Améliorations CRM</h2>
+    <section className="rounded-2xl border border-slate-200/80 bg-white shadow-sm p-5 flex flex-col gap-3">
+      <h2 className="font-semibold text-slate-900">Améliorations CRM</h2>
       <p className="text-xs text-slate-500">
         Une idée, un bug, une amélioration à proposer ? Note-la ici, elle part directement à Balthazar.
       </p>
       <form action={createCrmSuggestion} className="flex flex-col gap-2">
-        <textarea name="content" rows={2} required placeholder="Ton idée…" className="rounded-md border border-black/15 px-3 py-2 text-sm" />
-        <button className="self-start rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900">Envoyer</button>
+        <textarea name="content" rows={2} required placeholder="Ton idée…" className="rounded-md border border-slate-300 px-3 py-2 text-sm" />
+        <button className="self-start rounded-lg bg-blue-950 text-white shadow-sm text-sm px-4 py-2 hover:bg-blue-900">Envoyer</button>
       </form>
     </section>
   );
@@ -120,10 +120,10 @@ function Tile({
     <Link
       href={href}
       title={title}
-      className={`h-24 w-full rounded-lg flex flex-col items-center justify-center gap-1 text-center px-1 transition-colors ${className}`}
+      className={`relative h-24 w-full overflow-hidden rounded-2xl border border-slate-200 bg-white flex flex-col items-center justify-center gap-1.5 text-center px-1 shadow-sm transition-all before:absolute before:inset-x-0 before:top-0 before:h-1 hover:-translate-y-0.5 hover:shadow-md ${className}`}
     >
-      <span className="text-2xl font-semibold leading-none">{count}</span>
-      <span className="text-xs font-medium leading-tight">{label}</span>
+      <span className="text-3xl font-bold leading-none tabular-nums">{count}</span>
+      <span className="text-xs font-semibold leading-tight text-slate-600">{label}</span>
     </Link>
   );
 }
@@ -162,10 +162,13 @@ export default async function Home() {
   return (
     <div className="flex flex-col gap-8">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-semibold tracking-tight">Suivi</h1>
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Suivi</h1>
+          <p className="text-sm text-slate-500">Ce qui t&apos;attend, ta pipe et les objectifs de l&apos;équipe.</p>
+        </div>
         <Link
           href="/companies/new"
-          className="rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900 transition-colors"
+          className="whitespace-nowrap rounded-lg bg-blue-950 text-white shadow-sm text-sm font-semibold px-4 py-2 hover:bg-blue-900 transition-colors"
         >
           + Nouvelle entreprise
         </Link>
@@ -173,8 +176,8 @@ export default async function Home() {
 
       {user && <NowPanel userId={user.uid} />}
 
-      <section className="rounded-lg border border-black/10 bg-white p-5">
-        <h2 className="font-medium">Parcours de prospection</h2>
+      <section className="rounded-2xl border border-slate-200/80 bg-white shadow-sm p-5">
+        <h2 className="font-semibold text-slate-900">Parcours de prospection</h2>
         <p className="mb-4 mt-1 text-xs text-slate-500">
           Un prospect d&apos;avant le call de démo est <strong>à contacter</strong> dès qu&apos;il a un email et <strong>à appeler</strong> dès qu&apos;il a un numéro : il peut être
           les deux. Sans email ni numéro, il n&apos;a pas encore de statut. Les entreprises de pertinence « Peu » sont hors pipeline.
@@ -197,14 +200,14 @@ export default async function Home() {
             <ol className="flex items-start min-w-[760px]">
               {mainSteps.map((status, i) => (
                 <li key={status} className="flex-1 flex flex-col items-center relative">
-                  {i > 0 && <span className="absolute top-7 right-1/2 w-full h-px bg-black/40" />}
+                  {i > 0 && <span className="absolute top-7 right-1/2 w-full h-0.5 rounded-full bg-gradient-to-r from-slate-200 to-slate-300" />}
                   <Link
                     href={hrefFor(status)}
                     title={leftTiles.find((t) => t.status === status)?.title}
                     className="relative z-10 flex flex-col items-center gap-2 group"
                   >
                     <span
-                      className={`h-14 w-14 rounded-full flex items-center justify-center text-lg font-semibold border-2 transition-colors ${
+                      className={`h-14 w-14 rounded-full flex items-center justify-center text-lg font-bold tabular-nums border-2 shadow-sm ring-4 ring-white transition-all group-hover:scale-105 ${
                         circleColors[status] ?? "bg-white border-blue-200 text-slate-500"
                       } ${displayCount(status) === 0 ? "opacity-60" : ""} group-hover:border-blue-700`}
                     >
@@ -222,10 +225,10 @@ export default async function Home() {
         </div>
       </section>
 
-      <section className="rounded-lg border border-black/10 bg-white p-5">
+      <section className="rounded-2xl border border-slate-200/80 bg-white shadow-sm p-5">
         <div className="flex items-center justify-between mb-4">
           <div>
-            <h2 className="font-medium">Objectifs de la semaine</h2>
+            <h2 className="font-semibold text-slate-900">Objectifs de la semaine</h2>
             <p className="text-xs text-slate-500">
               {format(weekly.start, "d MMM", { locale: fr })} – {format(weekly.end, "d MMM", { locale: fr })}
             </p>
@@ -238,7 +241,7 @@ export default async function Home() {
           {voletOrder.map((v) => {
             const goals = weekly.goals.filter((g) => g.volet === v);
             return (
-              <div key={v} className={`rounded-md border p-4 ${voletColors[v].border}`}>
+              <div key={v} className={`rounded-xl border bg-slate-50/40 p-4 ${voletColors[v].border}`}>
                 <VoletBadge volet={v} className="mb-3" />
                 <ObjectivesPanel volet={v} goals={goals} freeObjectives={freeObjectives.filter((o) => o.volet === v)} />
               </div>
@@ -249,14 +252,14 @@ export default async function Home() {
 
       <SuggestionBox />
 
-      <section className="rounded-lg border border-black/10 bg-white">
-        <div className="px-5 py-4 border-b border-black/10 flex items-center justify-between">
-          <h2 className="font-medium">Prochaines actions de prospection</h2>
+      <section className="rounded-2xl border border-slate-200/80 bg-white shadow-sm">
+        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+          <h2 className="font-semibold text-slate-900">Prochaines actions de prospection</h2>
           <Link href="/calendar" className="text-sm text-slate-600 hover:text-slate-900">
             Voir le calendrier →
           </Link>
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-black/10">
+        <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-slate-100">
           {voletOrder.map((v) => {
             const entries = upcomingEntries.filter((e) => e.volet === v);
             return (
@@ -287,7 +290,7 @@ export default async function Home() {
           })}
         </div>
         {upcomingEntries.length === 0 && (
-          <p className="px-5 py-6 text-sm text-slate-500 border-t border-black/10">
+          <p className="px-5 py-6 text-sm text-slate-500 border-t border-slate-200">
             Aucune action planifiée. Ajoute des créneaux depuis le{" "}
             <Link href="/calendar" className="underline">
               calendrier
@@ -330,14 +333,14 @@ async function RestrictedDashboard({ userId, now }: { userId: string; now: Date 
 
       <NowPanel userId={userId} restricted />
 
-      <section className="rounded-lg border border-black/10 bg-white">
-        <div className="px-5 py-4 border-b border-black/10 flex items-center justify-between">
-          <h2 className="font-medium">Prochaines actions</h2>
+      <section className="rounded-2xl border border-slate-200/80 bg-white shadow-sm">
+        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+          <h2 className="font-semibold text-slate-900">Prochaines actions</h2>
           <Link href="/calendar" className="text-sm text-slate-600 hover:text-slate-900">
             Voir le calendrier →
           </Link>
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-black/10">
+        <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-slate-100">
           {voletOrder.map((v) => {
             const voletEntries = entries.filter((e) => e.volet === v);
             const voletTasks = tasks.filter((t) => t.volet === v);
@@ -385,9 +388,9 @@ async function RestrictedDashboard({ userId, now }: { userId: string; now: Date 
         </div>
       </section>
 
-      <section className="rounded-lg border border-black/10 bg-white p-5">
+      <section className="rounded-2xl border border-slate-200/80 bg-white shadow-sm p-5">
         <div className="mb-4">
-          <h2 className="font-medium">Objectifs de la semaine</h2>
+          <h2 className="font-semibold text-slate-900">Objectifs de la semaine</h2>
           <p className="text-xs text-slate-500">
             {format(weekly.start, "d MMM", { locale: fr })} – {format(weekly.end, "d MMM", { locale: fr })}
           </p>
@@ -396,7 +399,7 @@ async function RestrictedDashboard({ userId, now }: { userId: string; now: Date 
           {voletOrder.map((v) => {
             const goals = weekly.goals.filter((g) => g.volet === v);
             return (
-              <div key={v} className={`rounded-md border p-4 ${voletColors[v].border}`}>
+              <div key={v} className={`rounded-xl border bg-slate-50/40 p-4 ${voletColors[v].border}`}>
                 <VoletBadge volet={v} className="mb-3" />
                 <ObjectivesPanel volet={v} goals={goals} freeObjectives={freeObjectives.filter((o) => o.volet === v)} />
               </div>

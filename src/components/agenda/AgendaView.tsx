@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { ChevronLeft, ChevronRight, Plus, Users } from "lucide-react";
+import { format } from "date-fns";
+import { fr } from "date-fns/locale";
 import { moveEntries, scheduleEntry, updateCalendarEntryStatus } from "@/app/actions";
 import { layoutColumns, type AgendaAllDay, type AgendaEvent } from "@/lib/agendaData";
 import type { BoardSession } from "@/lib/calendarData";
@@ -35,7 +37,10 @@ type Props = {
   whoLinks: { key: string; label: string; color: string; initial: string; href: string; active: boolean }[] | null;
 };
 
-type Drag = { kind: "event"; id: string; durMin: number } | { kind: "session"; ids: string[]; from: string };
+type Drag =
+  | { kind: "event"; id: string; durMin: number; grabMin: number; label: string; dot: string; fromDay: string; fromMin: number }
+  | { kind: "session"; ids: string[]; from: string; label: string; dot: string };
+type Target = { dayKey: string; min: number | null };
 type Toast = { id: number; text: string; undo?: () => void };
 
 const SNAP = 15;
@@ -47,10 +52,16 @@ export function AgendaView(p: Props) {
   const [optimistic, setOptimistic] = useState<{ base: AgendaEvent[]; moved: Record<string, { dayKey: string; startMin: number }> }>({ base: p.events, moved: {} });
   const moved = useMemo(() => (optimistic.base === p.events ? optimistic.moved : {}), [optimistic, p.events]);
   const [openId, setOpenId] = useState<string | null>(p.focusId);
+  const [openEdit, setOpenEdit] = useState(false);
   const [create, setCreate] = useState<{ dayKey: string; time: string } | null>(null);
   const [openSession, setOpenSession] = useState<string | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
-  const [hover, setHover] = useState<{ dayKey: string; min: number | null } | null>(null);
+  const [hover, setHover] = useState<Target | null>(null);
+  const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null);
+  const hoverRef = useRef<Target | null>(null);
+  const dragRef = useRef<{ payload: Drag; x0: number; y0: number; active: boolean } | null>(null);
+  // Un glisser se termine par un « clic » du navigateur : on l'ignore pour ne pas ouvrir la fiche ou la création par erreur.
+  const suppressClick = useRef(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [now, setNow] = useState<Date | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -71,11 +82,11 @@ export function AgendaView(p: Props) {
   );
   const opened = events.find((e) => e.id === openId) ?? null;
 
-  const toast = useCallback((text: string, undo?: () => void) => {
+  function toast(text: string, undo?: () => void) {
     const id = ++toastSeq.current;
     setToasts((t) => [...t.slice(-2), { id, text, undo }]);
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), undo ? 6000 : 3500);
-  }, []);
+  }
 
   // L'heure actuelle (ligne rouge), calculée dans le navigateur et mise à jour chaque minute.
   useEffect(() => {
@@ -196,25 +207,88 @@ export function AgendaView(p: Props) {
     });
   }
 
-  const startDrag = (d: Drag) => (e: React.DragEvent) => {
-    e.dataTransfer.setData("text/plain", JSON.stringify(d));
-    e.dataTransfer.effectAllowed = "move";
-    setDrag(d);
-  };
-  const endDrag = () => {
-    setDrag(null);
-    setHover(null);
-  };
-  const readDrag = (e: React.DragEvent): Drag | null => {
-    if (drag) return drag;
-    try {
-      return JSON.parse(e.dataTransfer.getData("text/plain")) as Drag;
-    } catch {
-      return null;
+  /** Où tombe le pointeur : une colonne de la grille horaire (jour + heure) ou une case de jour (vue Mois, bandeau des sessions). */
+  const locate = (x: number, y: number, d: Drag): Target | null => {
+    const el = document.elementsFromPoint(x, y).find((n) => (n as HTMLElement).dataset?.dropDay) as HTMLElement | undefined;
+    if (!el) return null;
+    const dayKey = el.dataset.dropDay!;
+    if (el.dataset.grid === "1" && d.kind === "event") {
+      const raw = p.fromHour * 60 + ((y - el.getBoundingClientRect().top) / HOUR_PX) * 60 - d.grabMin;
+      return { dayKey, min: Math.max(p.fromHour * 60, Math.min(p.toHour * 60 - SNAP, Math.round(raw / SNAP) * SNAP)) };
     }
+    return { dayKey, min: null };
   };
 
-  const minuteAt = (e: React.MouseEvent | React.DragEvent, el: HTMLElement, durMin = 0) => {
+  function drop(d: Drag, t: Target) {
+    if (d.kind === "session") return dropSession(d.ids, d.from, t.dayKey);
+    if (t.min !== null) {
+      if (t.dayKey === d.fromDay && t.min === d.fromMin) return;
+      return dropEvent(d.id, t.dayKey, t.min);
+    }
+    dropMonthEvent(d.id, t.dayKey);
+  }
+
+  /**
+   * Glisser à la souris (ou au stylet) : on attrape un événement ou une session, un fantôme suit le pointeur et montre l'heure d'arrivée,
+   * la grille défile toute seule près des bords ; Échap annule. Au doigt, un appui ouvre simplement la fiche (le défilement reste libre).
+   */
+  const beginDrag = (payload: Drag) => (e: React.PointerEvent) => {
+    if (!p.canEdit || e.button !== 0 || e.pointerType === "touch") return;
+    dragRef.current = { payload, x0: e.clientX, y0: e.clientY, active: false };
+    const finish = (commit: boolean) => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("keydown", esc);
+      const d = dragRef.current;
+      dragRef.current = null;
+      document.body.style.userSelect = "";
+      document.body.style.cursor = "";
+      if (d?.active) {
+        suppressClick.current = true;
+        setTimeout(() => (suppressClick.current = false), 0);
+        if (commit && hoverRef.current) drop(d.payload, hoverRef.current);
+      }
+      hoverRef.current = null;
+      setDrag(null);
+      setHover(null);
+      setCursor(null);
+    };
+    const move = (ev: PointerEvent) => {
+      const d = dragRef.current;
+      if (!d) return;
+      if (!d.active) {
+        if (Math.hypot(ev.clientX - d.x0, ev.clientY - d.y0) < 5) return;
+        d.active = true;
+        setDrag(d.payload);
+        setOpenSession(null);
+        document.body.style.userSelect = "none";
+        document.body.style.cursor = "grabbing";
+      }
+      setCursor({ x: ev.clientX, y: ev.clientY });
+      const t = locate(ev.clientX, ev.clientY, d.payload);
+      hoverRef.current = t;
+      setHover((h) => (h?.dayKey === t?.dayKey && h?.min === t?.min ? h : t));
+      const sc = scroller.current;
+      if (sc) {
+        const r = sc.getBoundingClientRect();
+        if (ev.clientX >= r.left && ev.clientX <= r.right) {
+          if (ev.clientY < r.top + 36) sc.scrollTop -= 14;
+          else if (ev.clientY > r.bottom - 36) sc.scrollTop += 14;
+        }
+      }
+    };
+    const up = () => finish(true);
+    const esc = (ev: KeyboardEvent) => ev.key === "Escape" && finish(false);
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("keydown", esc);
+  };
+  const clicked = (fn: () => void) => () => {
+    if (suppressClick.current) return;
+    fn();
+  };
+
+  const minuteAt = (e: React.MouseEvent, el: HTMLElement, durMin = 0) => {
     const y = e.clientY - el.getBoundingClientRect().top;
     const raw = p.fromHour * 60 + (y / HOUR_PX) * 60 - durMin / 2;
     return Math.max(p.fromHour * 60, Math.min(p.toHour * 60 - SNAP, Math.round(raw / SNAP) * SNAP));
@@ -254,10 +328,8 @@ export function AgendaView(p: Props) {
       <div key={s.key} data-session className="relative">
         <button
           type="button"
-          draggable={p.canEdit}
-          onDragStart={startDrag({ kind: "session", ids: s.ids, from: day.key })}
-          onDragEnd={endDrag}
-          onClick={() => setOpenSession(open ? null : id)}
+          onPointerDown={beginDrag({ kind: "session", ids: s.ids, from: day.key, label: `${s.title} · ${s.ids.length}`, dot: tone.dot })}
+          onClick={clicked(() => setOpenSession(open ? null : id))}
           title={`${s.title} · ${s.ids.length} tâche(s) · ≈ ${formatDuration(s.ids.length * s.minutesPerTask)}`}
           className={`group relative flex w-full items-center gap-1.5 overflow-hidden rounded-md px-1.5 text-left font-medium ring-1 transition-colors ${compact ? "py-0.5 text-[11px]" : "py-1 text-xs"} ${tone.pill} ${p.canEdit ? "cursor-grab active:cursor-grabbing" : ""}`}
         >
@@ -266,7 +338,7 @@ export function AgendaView(p: Props) {
           <span className="ml-auto shrink-0 tabular-nums opacity-70">{s.doneCount > 0 ? `${s.doneCount}/${s.ids.length}` : s.ids.length}</span>
           <span className={`absolute inset-x-0 bottom-0 h-0.5 ${tone.bar} opacity-60`} style={{ width: `${pct}%` }} />
         </button>
-        <div className={`${open ? "block" : "hidden"} absolute left-0 top-full z-30 mt-1 w-72 max-w-[85vw] rounded-xl bg-white p-3 text-xs shadow-2xl ring-1 ring-black/10`}>
+        <div className={`${open ? "block" : "hidden"} absolute left-0 top-full z-30 mt-1 w-72 max-w-[85vw] rounded-xl bg-white p-3 text-xs shadow-2xl ring-1 ring-slate-900/10`}>
           <div className="mb-2 flex items-center justify-between gap-2">
             <p className="text-sm font-semibold text-slate-900">
               {s.title} · {s.ids.length}
@@ -311,12 +383,10 @@ export function AgendaView(p: Props) {
       <button
         key={e.id}
         type="button"
-        draggable={p.canEdit && e.source === "crm" && e.status === "PLANNED"}
-        onDragStart={startDrag({ kind: "event", id: e.id, durMin: e.endMin - e.startMin })}
-        onDragEnd={endDrag}
-        onClick={() => setOpenId(e.id)}
+        onPointerDown={e.source === "crm" && e.status === "PLANNED" ? beginDrag({ kind: "event", id: e.id, durMin: e.endMin - e.startMin, grabMin: 0, label: e.title, dot: tone.dot, fromDay: e.dayKey, fromMin: e.startMin }) : undefined}
+        onClick={clicked(() => setOpenId(e.id))}
         title={`${e.time} ${e.typeLabel} · ${e.title}`}
-        className={`flex w-full items-center gap-1 truncate rounded px-1.5 py-0.5 text-left text-[11px] hover:bg-slate-100 ${e.status === "DONE" ? "text-slate-400 line-through" : "text-slate-700"}`}
+        className={`flex w-full touch-manipulation select-none items-center gap-1 truncate rounded px-1.5 py-0.5 text-left text-[11px] hover:bg-slate-100 ${drag?.kind === "event" && drag.id === e.id ? "opacity-40" : ""} ${e.status === "DONE" ? "text-slate-400 line-through" : "text-slate-700"}`}
       >
         <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${tone.dot}`} />
         <span className="shrink-0 tabular-nums text-slate-500">{e.time}</span>
@@ -418,20 +488,9 @@ export function AgendaView(p: Props) {
               return (
                 <div
                   key={d.key}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    setHover({ dayKey: d.key, min: null });
-                  }}
-                  onDragLeave={() => setHover((h) => (h?.dayKey === d.key ? null : h))}
-                  onDrop={(e) => {
-                    const dd = readDrag(e);
-                    endDrag();
-                    if (!dd) return;
-                    if (dd.kind === "session") dropSession(dd.ids, dd.from, d.key);
-                    else dropMonthEvent(dd.id, d.key);
-                  }}
+                  data-drop-day={d.key}
                   onDoubleClick={(e) => p.canEdit && e.target === e.currentTarget && setCreate({ dayKey: d.key, time: "10:00" })}
-                  className={`group flex min-h-[118px] flex-col gap-0.5 border-b border-r border-slate-100 p-1.5 transition-colors [&:nth-child(7n)]:border-r-0 ${isOver ? "bg-blue-50" : d.inMonth ? "bg-white hover:bg-slate-50/60" : "bg-slate-50/70"}`}
+                  className={`group flex min-h-[118px] flex-col gap-0.5 border-b border-r border-slate-100 p-1.5 transition-colors [&:nth-child(7n)]:border-r-0 ${isOver && drag ? "bg-blue-50 ring-2 ring-inset ring-blue-400" : d.inMonth ? "bg-white hover:bg-slate-50/60" : "bg-slate-50/70"}`}
                 >
                   <div className="flex items-center justify-between">
                     <Link
@@ -504,17 +563,8 @@ export function AgendaView(p: Props) {
                 return (
                   <div
                     key={d.key}
-                    onDragOver={(e) => {
-                      if (drag?.kind !== "session") return;
-                      e.preventDefault();
-                      setHover({ dayKey: d.key, min: null });
-                    }}
-                    onDrop={(e) => {
-                      const dd = readDrag(e);
-                      endDrag();
-                      if (dd?.kind === "session") dropSession(dd.ids, dd.from, d.key);
-                    }}
-                    className={`flex min-w-0 flex-col gap-1 border-r border-slate-100 p-1.5 last:border-r-0 ${isOver ? "bg-blue-50" : ""}`}
+                    data-drop-day={d.key}
+                    className={`flex min-w-0 flex-col gap-1 border-r border-slate-100 p-1.5 last:border-r-0 ${isOver && drag ? "bg-blue-50 ring-2 ring-inset ring-blue-400" : ""}`}
                   >
                     <Link href={`${p.nav.dayBase}&date=${d.key}`} className="flex items-center gap-1.5 self-start rounded-lg px-1 py-0.5 hover:bg-slate-50" title="Voir la journée">
                       <span className={`text-[11px] font-semibold uppercase tracking-wide ${d.isToday ? "text-blue-900" : "text-slate-500"}`}>{p.view === "day" ? d.weekday : d.short}</span>
@@ -554,23 +604,12 @@ export function AgendaView(p: Props) {
                   return (
                     <div
                       key={d.key}
-                      className={`relative border-r border-slate-100 last:border-r-0 ${d.isToday ? "bg-blue-50/30" : ""} ${p.canEdit ? "cursor-cell" : ""}`}
+                      data-drop-day={d.key}
+                      data-grid="1"
+                      className={`group/col relative border-r border-slate-100 last:border-r-0 ${d.isToday ? "bg-blue-50/30" : ""} ${hover?.dayKey === d.key && drag?.kind === "session" ? "bg-blue-50" : ""} ${p.canEdit ? "cursor-cell" : ""}`}
                       onClick={(e) => {
-                        if (!p.canEdit || e.target !== e.currentTarget) return;
+                        if (suppressClick.current || !p.canEdit || e.target !== e.currentTarget) return;
                         setCreate({ dayKey: d.key, time: hhmm(minuteAt(e, e.currentTarget)) });
-                      }}
-                      onDragOver={(e) => {
-                        if (drag?.kind === "session") return;
-                        e.preventDefault();
-                        const m = minuteAt(e, e.currentTarget, drag?.kind === "event" ? drag.durMin : 0);
-                        if (hover?.dayKey !== d.key || hover.min !== m) setHover({ dayKey: d.key, min: m });
-                      }}
-                      onDrop={(e) => {
-                        const dd = readDrag(e);
-                        const m = minuteAt(e, e.currentTarget, dd?.kind === "event" ? dd.durMin : 0);
-                        endDrag();
-                        if (dd?.kind === "event") dropEvent(dd.id, d.key, m);
-                        else if (dd?.kind === "session") dropSession(dd.ids, dd.from, d.key);
                       }}
                     >
                       {hours.map((h) => (
@@ -607,12 +646,31 @@ export function AgendaView(p: Props) {
                           <button
                             key={e.id}
                             type="button"
-                            draggable={draggable}
-                            onDragStart={startDrag({ kind: "event", id: e.id, durMin: e.endMin - e.startMin })}
-                            onDragEnd={endDrag}
-                            onClick={() => setOpenId(e.id)}
+                            onPointerDown={
+                              draggable
+                                ? (ev) =>
+                                    beginDrag({
+                                      kind: "event",
+                                      id: e.id,
+                                      durMin: e.endMin - e.startMin,
+                                      grabMin: Math.max(0, ((ev.clientY - ev.currentTarget.getBoundingClientRect().top) / HOUR_PX) * 60),
+                                      label: e.title,
+                                      dot: tone.dot,
+                                      fromDay: e.dayKey,
+                                      fromMin: e.startMin,
+                                    })(ev)
+                                : undefined
+                            }
+                            onClick={clicked(() => {
+                              setOpenEdit(false);
+                              setOpenId(e.id);
+                            })}
+                            onDoubleClick={() => {
+                              setOpenEdit(true);
+                              setOpenId(e.id);
+                            }}
                             title={`${e.time}–${e.endTime} · ${e.typeLabel} · ${e.title}${e.ownerName ? ` · ${e.ownerName}` : ""}`}
-                            className={`absolute z-10 flex flex-col overflow-hidden rounded-md border-l-[3px] px-1.5 text-left shadow-sm ring-1 ring-black/5 transition-[box-shadow,transform,opacity] hover:z-20 hover:shadow-md ${tone.card} ${e.status === "DONE" ? "opacity-55" : ""} ${dragging ? "opacity-40" : ""} ${draggable ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"} ${e.kind === "external" ? "bg-[repeating-linear-gradient(135deg,transparent,transparent_6px,rgba(148,163,184,.12)_6px,rgba(148,163,184,.12)_12px)]" : ""} ${tiny ? "justify-center py-0" : "py-1"}`}
+                            className={`absolute z-10 flex flex-col overflow-hidden rounded-md border-l-[3px] px-1.5 text-left shadow-sm ring-1 ring-slate-900/5 transition-[box-shadow,transform,opacity] hover:z-20 hover:shadow-md ${tone.card} ${e.status === "DONE" ? "opacity-55" : ""} ${dragging ? "opacity-40" : ""} ${draggable ? "cursor-grab select-none active:cursor-grabbing" : "cursor-pointer"} ${e.kind === "external" ? "bg-[repeating-linear-gradient(135deg,transparent,transparent_6px,rgba(148,163,184,.12)_6px,rgba(148,163,184,.12)_12px)]" : ""} ${tiny ? "justify-center py-0" : "py-1"}`}
                             style={{
                               top: top(e.startMin) + 1,
                               height: h,
@@ -637,8 +695,8 @@ export function AgendaView(p: Props) {
                       })}
 
                       {ghost !== null && drag?.kind === "event" && (
-                        <div className="pointer-events-none absolute inset-x-1 z-30 rounded-md border-2 border-dashed border-blue-500 bg-blue-100/60 px-1.5 text-[11px] font-bold text-blue-900" style={{ top: top(ghost), height: Math.max(18, (drag.durMin / 60) * HOUR_PX) }}>
-                          {hhmm(ghost)}
+                        <div className="pointer-events-none absolute inset-x-1 z-30 rounded-md border-2 border-dashed border-blue-500 bg-blue-100/70 px-1.5 py-0.5 text-[11px] font-bold text-blue-900 shadow-lg" style={{ top: top(ghost), height: Math.max(18, (drag.durMin / 60) * HOUR_PX) }}>
+                          {hhmm(ghost)} – {hhmm(ghost + drag.durMin)}
                         </div>
                       )}
 
@@ -658,11 +716,24 @@ export function AgendaView(p: Props) {
       )}
 
       <p className="text-xs text-slate-400">
-        {p.canEdit ? "Clique sur un créneau pour créer · glisse un événement ou une session pour le déplacer · " : ""}
+        {p.canEdit ? "Clique sur un créneau pour créer · clique sur un événement pour le voir et le modifier · glisse-le pour le déplacer (Échap annule) · " : ""}
         Raccourcis : ← → naviguer · T aujourd&apos;hui · J/S/M vue{p.canEdit ? " · N nouveau" : ""}
       </p>
 
-      {opened && <EventDrawer key={opened.id} event={opened} canEdit={p.canEdit} onClose={closeDrawer} onToast={toast} onMoved={(id, dayKey, startMin) => moveEvent(id, dayKey, startMin)} />}
+      {drag && cursor && (
+        <div className="pointer-events-none fixed z-[70] flex max-w-[260px] items-center gap-1.5 rounded-full bg-slate-900/90 px-3 py-1.5 text-xs font-semibold text-white shadow-xl" style={{ left: cursor.x + 14, top: cursor.y + 14 }}>
+          <span className={`h-2 w-2 shrink-0 rounded-full ${drag.dot}`} />
+          <span className="truncate">{drag.label}</span>
+          {hover && (
+            <span className="shrink-0 text-sky-300">
+              → {format(new Date(`${hover.dayKey}T12:00`), "EEE d", { locale: fr })}
+              {hover.min !== null ? ` · ${hhmm(hover.min)}` : ""}
+            </span>
+          )}
+        </div>
+      )}
+
+      {opened && <EventDrawer key={`${opened.id}:${openEdit}`} event={opened} canEdit={p.canEdit} people={p.people} startEditing={openEdit} onClose={closeDrawer} onToast={toast} onMoved={(id, dayKey, startMin) => moveEvent(id, dayKey, startMin)} />}
       {create && <QuickCreate dayKey={create.dayKey} time={create.time} users={p.people} defaultOwnerId={p.defaultOwnerId} onClose={closeCreate} onCreated={(t) => toast(`✓ ${t}`)} />}
 
       {toasts.length > 0 && (

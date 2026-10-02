@@ -4,11 +4,13 @@ import Link from "next/link";
 import { useEffect, useState, useTransition } from "react";
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
-import { CalendarClock, Check, ExternalLink, Mail, Phone, X } from "lucide-react";
+import { CalendarClock, Check, ExternalLink, Mail, Pencil, Phone, X } from "lucide-react";
 import { saveEntryNotes, scheduleEntry, updateCalendarEntryStatus } from "@/app/actions";
 import { ShareButton } from "@/components/ShareButton";
 import type { AgendaEvent } from "@/lib/agendaData";
 import { hhmm, toneOf } from "./agendaStyle";
+import { EventEditForm } from "./EventEditForm";
+import type { AgendaPerson } from "./AgendaView";
 
 const dayOf = (key: string) => new Date(`${key}T12:00`);
 const keyOf = (d: Date) => format(d, "yyyy-MM-dd");
@@ -32,27 +34,39 @@ function nextMonday(key: string) {
 export function EventDrawer({
   event,
   canEdit,
+  people,
+  startEditing = false,
   onClose,
   onMoved,
   onToast,
 }: {
   event: AgendaEvent;
   canEdit: boolean;
+  people: AgendaPerson[];
+  startEditing?: boolean;
   onClose: () => void;
   onMoved: (id: string, dayKey: string, startMin: number, undo: { dayKey: string; startMin: number }) => void;
   onToast: (text: string, undo?: () => void) => void;
 }) {
   const tone = toneOf(event);
   const [notes, setNotes] = useState(event.notes ?? "");
+  // Notes modifiées ailleurs (mode « Modifier ») : le champ reprend la nouvelle valeur.
+  const [syncedNotes, setSyncedNotes] = useState(event.notes);
+  if (syncedNotes !== event.notes) {
+    setSyncedNotes(event.notes);
+    setNotes(event.notes ?? "");
+  }
   const [pending, start] = useTransition();
   const crm = event.source === "crm";
+  const editable = crm && canEdit && event.status !== "CANCELLED";
+  const [editing, setEditing] = useState(startEditing && editable);
   const planned = event.status === "PLANNED";
   const date = format(dayOf(event.dayKey), "EEEE d MMMM", { locale: fr });
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
-      if (e.key === "Escape" && !(t && ["INPUT", "TEXTAREA"].includes(t.tagName))) onClose();
+      if (e.key === "Escape" && !(t && ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName))) onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -88,7 +102,7 @@ export function EventDrawer({
       <aside
         role="dialog"
         aria-label={event.title}
-        className="fixed inset-x-0 bottom-0 z-50 max-h-[85vh] overflow-y-auto rounded-t-2xl bg-white shadow-2xl ring-1 ring-black/10 sm:inset-x-auto sm:top-4 sm:bottom-auto sm:right-4 sm:max-h-[calc(100vh-2rem)] sm:w-[400px] sm:rounded-2xl animate-[slideUp_.2s_ease-out]"
+        className="fixed inset-x-0 bottom-0 z-50 max-h-[85vh] overflow-y-auto rounded-t-2xl bg-white shadow-2xl ring-1 ring-slate-900/10 sm:inset-x-auto sm:top-4 sm:bottom-auto sm:right-4 sm:max-h-[calc(100vh-2rem)] sm:w-[400px] sm:rounded-2xl animate-[slideUp_.2s_ease-out]"
       >
         <div className={`h-1.5 w-full ${tone.dot}`} />
         <div className="flex flex-col gap-4 p-5">
@@ -98,15 +112,43 @@ export function EventDrawer({
                 <span className={`h-2 w-2 rounded-full ${tone.dot}`} />
                 {event.typeLabel}
               </span>
-              <h2 className="mt-2 text-lg font-semibold leading-snug text-slate-900">{event.title}</h2>
+              <h2 className="mt-2 text-lg font-semibold leading-snug text-slate-900">
+                {editable && !editing ? (
+                  <button type="button" onClick={() => setEditing(true)} className="text-left hover:text-blue-900" title="Modifier">
+                    {event.title}
+                  </button>
+                ) : (
+                  event.title
+                )}
+              </h2>
               <p className="mt-0.5 text-sm capitalize text-slate-500">
                 {date} · {event.time}–{event.endTime}
               </p>
             </div>
-            <button type="button" onClick={onClose} aria-label="Fermer" className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700">
-              <X aria-hidden className="h-5 w-5" />
-            </button>
+            <div className="flex shrink-0 items-center gap-1">
+              {editable && !editing && (
+                <button type="button" onClick={() => setEditing(true)} className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900" title="Modifier l'événement">
+                  <Pencil aria-hidden className="h-4 w-4" /> Modifier
+                </button>
+              )}
+              <button type="button" onClick={onClose} aria-label="Fermer" className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700">
+                <X aria-hidden className="h-5 w-5" />
+              </button>
+            </div>
           </div>
+
+          {editing ? (
+            <EventEditForm
+              event={event}
+              people={people}
+              onCancel={() => setEditing(false)}
+              onSaved={(t) => {
+                onToast(t);
+                setEditing(false);
+              }}
+            />
+          ) : (
+            <>
 
           {event.status !== "PLANNED" && (
             <p className={`rounded-lg px-3 py-2 text-sm font-medium ${event.status === "DONE" ? "bg-emerald-50 text-emerald-800" : "bg-slate-100 text-slate-600"}`}>
@@ -229,6 +271,8 @@ export function EventDrawer({
               </button>
             )}
           </div>
+          </>
+          )}
         </div>
       </aside>
     </>

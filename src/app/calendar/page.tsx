@@ -33,8 +33,8 @@ import { dueByChannel, getCapacity } from "@/lib/dayPlan";
 
 export const dynamic = "force-dynamic";
 
-const input = "border border-black/15 rounded-md px-3 py-2 text-sm";
-const primaryBtn = "rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900 transition-colors";
+const input = "border border-slate-300 rounded-md px-3 py-2 text-sm";
+const primaryBtn = "rounded-lg bg-blue-950 text-white shadow-sm text-sm px-4 py-2 hover:bg-blue-900 transition-colors";
 
 export default async function CalendarPage({
   searchParams,
@@ -293,13 +293,13 @@ export default async function CalendarPage({
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <details className="rounded-lg border border-black/10 bg-white p-5" open={!account}>
+        <details className="rounded-2xl border border-slate-200/80 bg-white shadow-sm p-5" open={!account}>
           <summary className="font-medium cursor-pointer flex items-center gap-2">
             Google Agenda — {user?.displayName ?? "toi"}
             {account ? (
               <span className="text-xs font-normal rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5">Connecté</span>
             ) : (
-              <span className="text-xs font-normal rounded-full bg-slate-100 text-slate-600 border border-black/10 px-2 py-0.5">Non connecté</span>
+              <span className="text-xs font-normal rounded-full bg-slate-100 text-slate-600 border border-slate-200 px-2 py-0.5">Non connecté</span>
             )}
           </summary>
 
@@ -350,7 +350,7 @@ export default async function CalendarPage({
           )}
         </details>
 
-        <details className="rounded-lg border border-black/10 bg-white p-5" open={!hasGmailAccess(mailAccount)}>
+        <details className="rounded-2xl border border-slate-200/80 bg-white shadow-sm p-5" open={!hasGmailAccess(mailAccount)}>
           <summary className="font-medium cursor-pointer flex items-center gap-2">
             Gmail (brouillons et réponses) — {user?.displayName ?? "toi"}
             {mailAccount && hasGmailAccess(mailAccount) ? (
@@ -358,7 +358,7 @@ export default async function CalendarPage({
             ) : mailAccount ? (
               <span className="text-xs font-normal rounded-full bg-amber-50 text-amber-700 border border-amber-200 px-2 py-0.5">À reconnecter</span>
             ) : (
-              <span className="text-xs font-normal rounded-full bg-slate-100 text-slate-600 border border-black/10 px-2 py-0.5">Non connecté</span>
+              <span className="text-xs font-normal rounded-full bg-slate-100 text-slate-600 border border-slate-200 px-2 py-0.5">Non connecté</span>
             )}
           </summary>
 
@@ -433,7 +433,7 @@ export default async function CalendarPage({
           )}
         </details>
 
-        <details className="rounded-lg border border-black/10 bg-white p-5">
+        <details className="rounded-2xl border border-slate-200/80 bg-white shadow-sm p-5">
           <summary className="font-medium cursor-pointer">Flux iCal (Apple Calendrier, Outlook, Google)</summary>
           <div className="mt-3 flex flex-col gap-2 text-sm">
             <p className="text-slate-600">
@@ -450,7 +450,7 @@ export default async function CalendarPage({
       </div>
 
       {!restricted && (
-      <details className="rounded-lg border border-black/10 bg-white p-5">
+      <details className="rounded-2xl border border-slate-200/80 bg-white shadow-sm p-5">
         <summary className="font-medium cursor-pointer">Planifier toute la semaine d&apos;un coup</summary>
         <p className="text-sm text-slate-500 mt-2">
           Choisis un statut et un nombre d&apos;entreprises : les mieux scorées (sans action déjà planifiée de ce type) sont

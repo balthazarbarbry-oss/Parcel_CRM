@@ -1180,6 +1180,56 @@ export async function scheduleEntry(entryId: string, dayKey: string, time?: stri
   return { date: next.toISOString() };
 }
 
+/** Agenda : ce qu'il faut pour modifier un événement (contacts de son entreprise). */
+export async function agendaEntryOptions(entryId: string) {
+  const entry = await agendaEntryFor(entryId);
+  const contacts = entry.companyId
+    ? await prisma.contact.findMany({ where: { companyId: entry.companyId }, orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }], select: { id: true, name: true, role: true } })
+    : [];
+  return { contacts, contactId: entry.contactId, title: entry.title, type: entry.type, ownerId: entry.ownerId };
+}
+
+/**
+ * Agenda : modifier un événement depuis sa fiche (jour, heure, type, titre, contact, responsable, notes).
+ * Un rendez-vous reste un rendez-vous (Démo, Visite, Autre) ; une tâche de prospection garde son type et devient à heure fixe.
+ * Changer de responsable déplace l'événement Google dans son agenda à lui.
+ */
+export async function updateAgendaEntry(entryId: string, formData: FormData) {
+  await blockIfRestricted();
+  const entry = await agendaEntryFor(entryId);
+  const dateStr = String(formData.get("date") ?? "");
+  const timeStr = String(formData.get("time") ?? "");
+  if (!DAY_RE.test(dateStr) || !TIME_RE.test(timeStr)) throw new Error("Date ou heure invalide");
+  const timed = hasTime(entry.type);
+  const rawType = String(formData.get("type") ?? entry.type) as CalendarEntryType;
+  const type: CalendarEntryType = timed && ["DEMO", "VISIT", "OTHER"].includes(rawType) ? rawType : entry.type;
+  if (!entry.companyId && type !== "OTHER") throw new Error("Une démo ou une visite concerne une entreprise");
+  let date = combineDateTime(dateStr, timeStr);
+  if (PROSPECT_ENTRY_TYPES.includes(entry.type)) date = withFixedTime(date);
+
+  const data: Prisma.CalendarEntryUncheckedUpdateInput = { date, type };
+  if (!entry.companyId) {
+    const title = String(formData.get("title") ?? "").trim().slice(0, 200);
+    if (!title) throw new Error("Donne un titre");
+    data.title = title;
+  }
+  if (formData.has("contactId") && entry.companyId) {
+    const contactId = emptyToNull(formData.get("contactId"));
+    if (contactId && !(await prisma.contact.findFirst({ where: { id: contactId, companyId: entry.companyId }, select: { id: true } }))) throw new Error("Contact introuvable");
+    data.contactId = contactId;
+  }
+  if (formData.has("ownerId")) {
+    const ownerId = emptyToNull(formData.get("ownerId"));
+    if (ownerId && !(await prisma.user.findUnique({ where: { id: ownerId }, select: { id: true } }))) throw new Error("Personne introuvable");
+    if (ownerId !== entry.ownerId && entry.googleEventId) await removeEvent(entry.ownerId, entry.googleEventId, entry.id);
+    data.ownerId = ownerId;
+  }
+  if (formData.has("notes")) data.notes = String(formData.get("notes") ?? "").trim().slice(0, 2000) || null;
+  await prisma.calendarEntry.update({ where: { id: entry.id }, data });
+  if (hasTime(type)) await pushEntry(entry.id);
+  await settle();
+}
+
 /** Agenda : notes d'une tâche, modifiées depuis sa fiche dans l'agenda. */
 export async function saveEntryNotes(entryId: string, notes: string) {
   const entry = await agendaEntryFor(entryId);

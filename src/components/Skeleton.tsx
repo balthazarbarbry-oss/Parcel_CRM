@@ -19,7 +19,7 @@ export function CardsSkeleton({ rows = 3 }: { rows?: number }) {
   return (
     <div className="flex flex-col gap-4">
       {Array.from({ length: rows }, (_, i) => (
-        <div key={i} className="flex flex-col gap-3 rounded-lg border border-black/10 bg-white p-5">
+        <div key={i} className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white shadow-sm p-5">
           <Bar className="h-5 w-40" />
           <Bar className="h-4 w-full" />
           <Bar className="h-4 w-4/5" />
@@ -31,14 +31,14 @@ export function CardsSkeleton({ rows = 3 }: { rows?: number }) {
 
 export function TableSkeleton({ rows = 8 }: { rows?: number }) {
   return (
-    <div className="overflow-hidden rounded-lg border border-black/10 bg-white">
-      <div className="flex gap-4 border-b border-black/10 bg-slate-50 px-4 py-3">
+    <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
+      <div className="flex gap-4 border-b border-slate-200 bg-slate-50 px-4 py-3">
         {[28, 12, 16, 10, 12, 14].map((w, i) => (
           <Bar key={i} className="h-4" />
         ))}
       </div>
       {Array.from({ length: rows }, (_, i) => (
-        <div key={i} className="flex items-center gap-4 border-b border-black/5 px-4 py-3.5 last:border-0">
+        <div key={i} className="flex items-center gap-4 border-b border-slate-100 px-4 py-3.5 last:border-0">
           <Bar className="h-4 w-4" />
           <Bar className="h-4 w-48" />
           <Bar className="h-4 w-28" />

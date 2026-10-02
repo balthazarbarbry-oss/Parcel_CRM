@@ -83,7 +83,11 @@ async function main() {
   await page("/messages", admin, ["Messages", "Équipe"]);
   await page(`/companies/${company.id}`, admin, ["Partager"]);
   await page("/produits", admin, ["Produits"]);
-  await page("/admin", admin);
+  {
+    const r = await get("/admin", admin);
+    check([307, 308].includes(r.status) && (await fetch(`${BASE}/admin`, { headers: { cookie: admin }, redirect: "manual" })).headers.get("location")?.includes("/gestion#admin"), "Admin : la page mène à l'onglet « Admin & Compta » de Gestion", `/admin : ${r.status}`);
+    await page("/gestion", admin, ["Admin &amp; Compta", "Compta &amp; Finance", "Ajouter une tâche"]);
+  }
   await page("/gestion", admin, ["Gestion"]);
   await page("/companies/duplicates", admin);
   await page("/companies/new", admin);
@@ -448,6 +452,8 @@ async function main() {
   check(mToday.status === 200 && mToday.html.includes("SmokeMgmt aujourd&#x27;hui"), "Aujourd'hui : la tâche de Management du jour apparaît chez Alexis (sans entreprise)", "Aujourd'hui : tâche de Management absente");
   const mCal = await get("/calendar", restricted);
   check(mCal.status === 200 && !mCal.html.includes("Nouvel événement (N)") && !mCal.html.includes("Tout le monde"), "Calendrier d'Alexis : pas de création ni de choix de personne (lecture de son agenda)", "Calendrier d'Alexis : création ou choix de personne visibles");
+  const mAdmin2 = await get("/admin", restricted);
+  check(mAdmin2.status === 200 && mAdmin2.html.includes("Compta &amp; Finance"), "Admin : toujours accessible au profil restreint (sans Gestion)", `Admin Alexis : ${mAdmin2.status}`);
   const mMsg = await get("/messages", restricted);
   check(mMsg.status === 200 && mMsg.html.includes("Équipe"), "Messages : accessibles au profil restreint", `Messages Alexis : ${mMsg.status}`);
   check(mCal.status === 200 && mCal.html.includes("SmokeMgmt aujourd&#x27;hui") && mCal.html.includes("SmokeMgmt plus tard"), "Calendrier : les tâches de Management apparaissent chez Alexis", "Calendrier : tâches de Management absentes");

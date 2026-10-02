@@ -22,7 +22,7 @@ export function ObjectiveList({ objectives, users }: { objectives: Objective[]; 
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="rounded-lg border border-black/10 overflow-hidden bg-white">
+      <div className="rounded-lg border border-slate-200 overflow-hidden bg-white">
         <table className="w-full text-sm">
           <thead className="bg-slate-50 text-slate-500 text-left">
             <tr>
@@ -35,7 +35,7 @@ export function ObjectiveList({ objectives, users }: { objectives: Objective[]; 
               <th className="px-3 py-2 w-10" />
             </tr>
           </thead>
-          <tbody className="divide-y divide-black/10">
+          <tbody className="divide-y divide-slate-100">
             {objectives.map((o) => {
               const pColors = taskPriorityColors[o.priority];
               return (
@@ -61,7 +61,7 @@ export function ObjectiveList({ objectives, users }: { objectives: Objective[]; 
                       onClick={() => setConverting(o)}
                       title="Transformer en tâche"
                       aria-label="Transformer en tâche"
-                      className="h-7 w-7 rounded-md bg-blue-950 text-white flex items-center justify-center hover:bg-blue-900"
+                      className="h-7 w-7 rounded-lg bg-blue-950 text-white shadow-sm flex items-center justify-center hover:bg-blue-900"
                     >
                       →
                     </button>

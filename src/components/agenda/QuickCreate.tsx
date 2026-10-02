@@ -104,7 +104,7 @@ export function QuickCreate({
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/30 p-0 backdrop-blur-[1px] sm:items-center sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <form onSubmit={submit} className="flex max-h-[92vh] w-full max-w-md flex-col gap-4 overflow-y-auto rounded-t-2xl bg-white p-5 shadow-2xl ring-1 ring-black/10 sm:rounded-2xl animate-[slideUp_.2s_ease-out]">
+      <form onSubmit={submit} className="flex max-h-[92vh] w-full max-w-md flex-col gap-4 overflow-y-auto rounded-t-2xl bg-white p-5 shadow-2xl ring-1 ring-slate-900/10 sm:rounded-2xl animate-[slideUp_.2s_ease-out]">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">Nouvel événement</h2>
           <button type="button" onClick={onClose} aria-label="Fermer" className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100">
@@ -142,7 +142,7 @@ export function QuickCreate({
             <>
               <input ref={search} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Rechercher une entreprise ou un contact…" className={field} />
               {query.trim().length >= 2 && results.length > 0 && (
-                <ul className="absolute inset-x-0 z-10 mt-1 overflow-hidden rounded-lg bg-white shadow-xl ring-1 ring-black/10">
+                <ul className="absolute inset-x-0 z-10 mt-1 overflow-hidden rounded-lg bg-white shadow-xl ring-1 ring-slate-900/10">
                   {results.map((c) => (
                     <li key={c.id}>
                       <button

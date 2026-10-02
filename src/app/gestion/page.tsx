@@ -29,6 +29,7 @@ import {
 import { getCapacity, readDayPlan } from "@/lib/dayPlan";
 import { extensionTokenInfo } from "@/lib/extensionAuth";
 import { ExtensionKeyPanel } from "@/components/ExtensionKeyPanel";
+import { AdminSection } from "@/components/admin/AdminSection";
 import { headers } from "next/headers";
 import { getMyVars } from "@/lib/myVars";
 import { currentUser } from "@/lib/currentUser";
@@ -48,7 +49,7 @@ const channels: { key: TemplateChannel; label: string; hint: string }[] = [
   { key: "CALL", label: "Call", hint: "Script d'appel et trame de questions." },
 ];
 
-const input = "border border-black/15 rounded-md px-3 py-2 text-sm";
+const input = "border border-slate-300 rounded-md px-3 py-2 text-sm";
 
 /** Date d'une tâche de Management dans le calendrier de son responsable : ajout, changement de date ou retrait. */
 function CalendarSlot({
@@ -61,9 +62,9 @@ function CalendarSlot({
   const entry = task.calendarEntries[0];
   // Élision : « d'Alexis », « de Vianney ».
   const de = /^[aeiouyhéèêAEIOUYHÉÈÊ]/.test(ownerName) ? `d'${ownerName}` : `de ${ownerName}`;
-  const field = "rounded-md border border-black/15 bg-white px-2 py-1 text-xs";
+  const field = "rounded-md border border-slate-300 bg-white px-2 py-1 text-xs";
   return (
-    <div className="mt-1 flex flex-col gap-1.5 border-t border-black/10 pt-2">
+    <div className="mt-1 flex flex-col gap-1.5 border-t border-slate-200 pt-2">
       {entry && (
         <p className="text-xs font-medium text-blue-900 flex items-center gap-2 flex-wrap">
           <span>📅 Au calendrier {de} : <span className="inline-block first-letter:uppercase">{format(entry.date, "EEE d MMM 'à' HH:mm", { locale: fr })}</span></span>
@@ -75,7 +76,7 @@ function CalendarSlot({
         <form action={scheduleAssignedTask.bind(null, task.id)} className="mt-2 flex flex-wrap items-center gap-2">
           <DateField name="date" required offsetDays={1} defaultValue={entry ? format(entry.date, "yyyy-MM-dd") : undefined} className={field} />
           <input type="time" name="time" defaultValue={entry ? format(entry.date, "HH:mm") : "09:00"} className={field} />
-          <button className="rounded-md bg-blue-950 text-white text-xs font-semibold px-3 py-1.5 hover:bg-blue-900">{entry ? "Enregistrer" : "Ajouter au calendrier"}</button>
+          <button className="rounded-lg bg-blue-950 text-white shadow-sm text-xs font-semibold px-3 py-1.5 hover:bg-blue-900">{entry ? "Enregistrer" : "Ajouter au calendrier"}</button>
         </form>
       </details>
       {entry && (
@@ -151,6 +152,7 @@ export default async function GestionPage({
     { id: "modeles", label: "Modèles", count: templateCounts.reduce((n, t) => n + t._count, 0) },
     { id: "variables", label: "Mes variables" },
     { id: "extension", label: "Extension LinkedIn" },
+    { id: "admin", label: "Admin & Compta" },
     { id: "repartition", label: "Répartition" },
     ...(isBalthazar ? [{ id: "idees", label: "Idées CRM", count: suggestions.length }] : []),
   ];
@@ -164,8 +166,9 @@ export default async function GestionPage({
         initial="objectifs"
         tabs={tabs}
         panels={{
+          admin: <AdminSection />,
           extension: (
-            <section className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-4 max-w-3xl">
+            <section className="rounded-2xl border border-slate-200/80 bg-white shadow-sm p-5 flex flex-col gap-4 max-w-3xl">
               <div>
                 <h2 className="font-medium text-lg">Extension Chrome : ajouter un contact depuis LinkedIn</h2>
                 <p className="text-sm text-slate-600 mt-1">
@@ -189,7 +192,7 @@ export default async function GestionPage({
             </section>
           ),
           journee: (
-            <section className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-4 max-w-3xl">
+            <section className="rounded-2xl border border-slate-200/80 bg-white shadow-sm p-5 flex flex-col gap-4 max-w-3xl">
               <div>
                 <h2 className="font-medium text-lg">Ma journée de prospection</h2>
                 <p className="text-sm text-slate-600 mt-1">
@@ -228,7 +231,7 @@ export default async function GestionPage({
                     Préparer ma journée automatiquement
                   </label>
                 </div>
-                <button className="self-start rounded-md bg-blue-950 text-white text-sm font-semibold px-4 py-2 hover:bg-blue-900">Enregistrer</button>
+                <button className="self-start rounded-lg bg-blue-950 text-white shadow-sm text-sm font-semibold px-4 py-2 hover:bg-blue-900">Enregistrer</button>
               </form>
               {todayPlan && !todayPlan.pending && (
                 <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">
@@ -242,7 +245,7 @@ export default async function GestionPage({
           equipe: (
             <div className="flex flex-col gap-8">
                     {restrictedUsers.map((ru) => (
-                      <section key={ru.id} className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-4">
+                      <section key={ru.id} className="rounded-2xl border border-slate-200/80 bg-white shadow-sm p-5 flex flex-col gap-4">
                         <h2 className="font-medium text-lg">Management {ru.displayName}</h2>
 
                         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -253,7 +256,7 @@ export default async function GestionPage({
                               <div key={v} className={`rounded-lg border-2 ${colors.border} ${colors.bg} p-3 flex flex-col gap-2 min-h-[380px]`}>
                                 <h3 className="font-bold px-1">{voletLabels[v]}</h3>
                                 {items.map((t) => (
-                                  <div key={t.id} className="rounded-md border border-black/10 bg-white p-3 text-sm flex flex-col gap-1">
+                                  <div key={t.id} className="rounded-md border border-slate-200 bg-white p-3 text-sm flex flex-col gap-1">
                                     <div className="flex items-start justify-between gap-2">
                                       <span className="font-medium">{t.title}</span>
                                       <form action={deleteAssignedTask.bind(null, t.id)}>
@@ -296,7 +299,7 @@ export default async function GestionPage({
             </div>
           ),
           objectifs: (
-                  <section className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-4">
+                  <section className="rounded-2xl border border-slate-200/80 bg-white shadow-sm p-5 flex flex-col gap-4">
                     <h2 className="font-medium text-lg">Objectifs</h2>
 
                     <div className="flex gap-2 flex-wrap">
@@ -307,7 +310,7 @@ export default async function GestionPage({
                           className={`px-3 py-1.5 rounded-full text-sm font-semibold border transition-colors ${
                             v === goalVolet
                               ? `${voletColors[v].bg} ${voletColors[v].text} ${voletColors[v].border}`
-                              : "border-black/10 text-slate-500 hover:bg-slate-50"
+                              : "border-slate-200 text-slate-500 hover:bg-slate-50"
                           }`}
                         >
                           {voletLabels[v]}
@@ -315,7 +318,7 @@ export default async function GestionPage({
                       ))}
                     </div>
 
-                    <div className="flex gap-2 text-sm border-b border-black/10">
+                    <div className="flex gap-2 text-sm border-b border-slate-200">
                       {[{ key: "week", label: "Semaine" }, { key: "month", label: "Mois" }].map((t) => (
                         <Link
                           key={t.key}
@@ -332,11 +335,11 @@ export default async function GestionPage({
                     </div>
 
                     <div className="flex items-center gap-2 text-sm">
-                      <Link href={goalHref(goalVolet, isMonth, prevGoal)} className="rounded-md border border-black/15 px-3 py-1.5 hover:bg-slate-50">←</Link>
-                      <Link href={goalHref(goalVolet, isMonth)} className="rounded-md border border-black/15 px-3 py-1.5 hover:bg-slate-50">
+                      <Link href={goalHref(goalVolet, isMonth, prevGoal)} className="rounded-md border border-slate-300 px-3 py-1.5 hover:bg-slate-50">←</Link>
+                      <Link href={goalHref(goalVolet, isMonth)} className="rounded-md border border-slate-300 px-3 py-1.5 hover:bg-slate-50">
                         {isMonth ? "Ce mois-ci" : "Cette semaine"}
                       </Link>
-                      <Link href={goalHref(goalVolet, isMonth, nextGoal)} className="rounded-md border border-black/15 px-3 py-1.5 hover:bg-slate-50">→</Link>
+                      <Link href={goalHref(goalVolet, isMonth, nextGoal)} className="rounded-md border border-slate-300 px-3 py-1.5 hover:bg-slate-50">→</Link>
                       <span className="text-slate-600 capitalize ml-2">{periodLabel}</span>
                     </div>
 
@@ -358,7 +361,7 @@ export default async function GestionPage({
                           )}
                         </div>
 
-                        <form action={createGoal} className="rounded-lg border border-black/10 p-4 flex flex-wrap gap-2 items-end">
+                        <form action={createGoal} className="rounded-lg border border-slate-200 p-4 flex flex-wrap gap-2 items-end">
                           <input type="hidden" name="period" value={period} />
                           <input type="hidden" name="volet" value={goalVolet} />
                           <label className="flex flex-col gap-1 text-xs flex-1 min-w-[220px]">
@@ -375,7 +378,7 @@ export default async function GestionPage({
                             <span className="font-medium text-slate-700">Cible</span>
                             <input type="number" name="target" min={1} defaultValue={10} required className={`${input} w-24`} />
                           </label>
-                          <button className="rounded-md bg-blue-950 text-white text-sm px-4 py-2 h-[38px] hover:bg-blue-900">Ajouter</button>
+                          <button className="rounded-lg bg-blue-950 text-white shadow-sm text-sm px-4 py-2 h-[38px] hover:bg-blue-900">Ajouter</button>
                         </form>
                       </>
                     ) : (
@@ -388,7 +391,7 @@ export default async function GestionPage({
                               {freeObjectives.map((o) => {
                                 const pColors = taskPriorityColors[o.priority];
                                 return (
-                                  <li key={o.id} className="rounded-md border border-black/10 bg-white p-3 flex items-start justify-between gap-3">
+                                  <li key={o.id} className="rounded-md border border-slate-200 bg-white p-3 flex items-start justify-between gap-3">
                                     <div className="flex flex-col gap-1">
                                       <div className="flex items-center gap-2 flex-wrap">
                                         <span className={`font-medium ${o.done ? "line-through text-slate-400" : ""}`}>{o.name}</span>
@@ -416,7 +419,7 @@ export default async function GestionPage({
                           )}
                         </div>
 
-                        <form action={createProductObjective} className="rounded-lg border border-black/10 p-4 flex flex-wrap gap-2 items-end">
+                        <form action={createProductObjective} className="rounded-lg border border-slate-200 p-4 flex flex-wrap gap-2 items-end">
                           <input type="hidden" name="volet" value={goalVolet} />
                           <label className="flex flex-col gap-1 text-xs flex-1 min-w-[200px]">
                             <span className="font-medium text-slate-700">Nouvel objectif ({voletLabels[goalVolet]})</span>
@@ -438,7 +441,7 @@ export default async function GestionPage({
                             <span className="font-medium text-slate-700">Date de fin</span>
                             <input type="date" name="dueDate" className={input} />
                           </label>
-                          <button className="rounded-md bg-blue-950 text-white text-sm px-4 py-2 h-[38px] hover:bg-blue-900">Ajouter</button>
+                          <button className="rounded-lg bg-blue-950 text-white shadow-sm text-sm px-4 py-2 h-[38px] hover:bg-blue-900">Ajouter</button>
                         </form>
                       </>
                     )}
@@ -446,14 +449,14 @@ export default async function GestionPage({
           ),
           idees: (
                   isBalthazar ? (
-                    <section className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-3">
+                    <section className="rounded-2xl border border-slate-200/80 bg-white shadow-sm p-5 flex flex-col gap-3">
                       <h2 className="font-medium text-lg">Améliorations CRM proposées</h2>
                       {suggestions.length === 0 ? (
                         <p className="text-sm text-slate-500">Rien pour l&apos;instant.</p>
                       ) : (
                         <ul className="flex flex-col gap-2">
                           {suggestions.map((s) => (
-                            <li key={s.id} className="rounded-md border border-black/10 bg-slate-50 p-3 flex items-start justify-between gap-3 text-sm">
+                            <li key={s.id} className="rounded-md border border-slate-200 bg-slate-50 p-3 flex items-start justify-between gap-3 text-sm">
                               <div>
                                 <p className="text-slate-800 whitespace-pre-wrap">{s.content}</p>
                                 <p className="text-xs text-slate-500 mt-1">
@@ -471,7 +474,7 @@ export default async function GestionPage({
                   ) : null
           ),
           modeles: (
-                  <section className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-4">
+                  <section className="rounded-2xl border border-slate-200/80 bg-white shadow-sm p-5 flex flex-col gap-4">
                     <h2 className="font-medium text-lg">Modèles</h2>
 
                     <div className="flex gap-2 flex-wrap">
@@ -482,7 +485,7 @@ export default async function GestionPage({
                           className={`px-3 py-1.5 rounded-full text-sm font-semibold border transition-colors ${
                             v === templateVolet
                               ? `${voletColors[v].bg} ${voletColors[v].text} ${voletColors[v].border}`
-                              : "border-black/10 text-slate-500 hover:bg-slate-50"
+                              : "border-slate-200 text-slate-500 hover:bg-slate-50"
                           }`}
                         >
                           {voletLabels[v]}
@@ -490,7 +493,7 @@ export default async function GestionPage({
                       ))}
                     </div>
 
-                    <div className="flex gap-2 text-sm border-b border-black/10">
+                    <div className="flex gap-2 text-sm border-b border-slate-200">
                       {channels.map((c) => {
                         const n = templateCounts.filter((x) => x.channel === c.key && x.volet === templateVolet).reduce((s, x) => s + x._count, 0);
                         return (
@@ -534,7 +537,7 @@ export default async function GestionPage({
 
                     <ul className="flex flex-col gap-3">
                       {templates.map((t) => (
-                        <li key={t.id} className="rounded-lg border border-black/10 p-4 text-sm">
+                        <li key={t.id} className="rounded-lg border border-slate-200 p-4 text-sm">
                           <div className="flex items-center justify-between">
                             <span className="font-medium">{t.name}</span>
                             <div className="flex items-center gap-4">
@@ -555,7 +558,7 @@ export default async function GestionPage({
                   </section>
           ),
           variables: (
-                  <section className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-4">
+                  <section className="rounded-2xl border border-slate-200/80 bg-white shadow-sm p-5 flex flex-col gap-4">
                     <h2 className="font-medium text-lg">Mes variables</h2>
                     <p className="text-sm text-slate-500">
                       Tes propres informations à insérer dans les modèles, pour que les brouillons de mail arrivent complets : un modèle qui contient{" "}
@@ -563,14 +566,14 @@ export default async function GestionPage({
                       <code className="rounded bg-slate-100 px-1 text-slate-700">[Signature]</code> les remplit avec ce que tu saisis ici (une variable
                       « Signature » remplace ton simple nom). Propre à ton compte.
                     </p>
-                    <form action={saveMyVar} className="flex flex-col gap-2 rounded-lg border border-black/10 p-4">
+                    <form action={saveMyVar} className="flex flex-col gap-2 rounded-lg border border-slate-200 p-4">
                       <input name="name" required maxLength={40} placeholder="Nom de la variable (ex : Lien Calendly)" className={input} />
                       <textarea name="value" required rows={3} placeholder="Valeur (ex : https://calendly.com/toi/demo)" className={input} />
-                      <button className="self-start rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900">Enregistrer la variable</button>
+                      <button className="self-start rounded-lg bg-blue-950 text-white shadow-sm text-sm px-4 py-2 hover:bg-blue-900">Enregistrer la variable</button>
                     </form>
                     <ul className="flex flex-col gap-2">
                       {Object.entries(myVars).map(([name, value]) => (
-                        <li key={name} className="rounded-lg border border-black/10 p-3 text-sm flex items-start justify-between gap-3">
+                        <li key={name} className="rounded-lg border border-slate-200 p-3 text-sm flex items-start justify-between gap-3">
                           <div>
                             <code className="rounded bg-slate-100 px-1 text-slate-700">[{name}]</code>
                             <p className="whitespace-pre-wrap text-slate-700 mt-1">{value}</p>
@@ -585,11 +588,11 @@ export default async function GestionPage({
                   </section>
           ),
           repartition: (
-                  <section className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-4">
+                  <section className="rounded-2xl border border-slate-200/80 bg-white shadow-sm p-5 flex flex-col gap-4">
                     <h2 className="font-medium text-lg">Répartition des utilisateurs</h2>
                     <ul className="flex flex-col gap-2">
                       {users.map((u) => (
-                        <li key={u.id} className="flex items-center justify-between gap-3 rounded-md border border-black/10 px-4 py-2.5 text-sm flex-wrap">
+                        <li key={u.id} className="flex items-center justify-between gap-3 rounded-md border border-slate-200 px-4 py-2.5 text-sm flex-wrap">
                           <span className="font-medium">
                             {u.displayName}
                             {u.role === "RESTRICTED" && (
@@ -604,11 +607,11 @@ export default async function GestionPage({
                                   <option key={v} value={v}>{voletLabels[v]}</option>
                                 ))}
                               </select>
-                              <button className="rounded-md border border-black/15 px-3 py-1.5 text-xs hover:bg-slate-50">Enregistrer</button>
+                              <button className="rounded-md border border-slate-300 px-3 py-1.5 text-xs hover:bg-slate-50">Enregistrer</button>
                             </form>
                             <form action={updateUserEmail.bind(null, u.id)} className="flex items-center gap-2">
                               <input name="email" type="email" defaultValue={u.email ?? ""} placeholder="Email (rapport hebdo)" className={`${input} w-48`} />
-                              <button className="rounded-md border border-black/15 px-3 py-1.5 text-xs hover:bg-slate-50">Enregistrer</button>
+                              <button className="rounded-md border border-slate-300 px-3 py-1.5 text-xs hover:bg-slate-50">Enregistrer</button>
                             </form>
                           </div>
                         </li>
@@ -616,7 +619,7 @@ export default async function GestionPage({
                       {users.length === 0 && <p className="text-sm text-slate-500">Aucun utilisateur.</p>}
                     </ul>
 
-                    <form action={createUser} className="rounded-lg border border-black/10 p-4 flex flex-wrap gap-2 items-end">
+                    <form action={createUser} className="rounded-lg border border-slate-200 p-4 flex flex-wrap gap-2 items-end">
                       <label className="flex flex-col gap-1 text-xs">
                         <span className="font-medium text-slate-700">Prénom</span>
                         <input name="displayName" required placeholder="Prénom" className={input} />
@@ -645,7 +648,7 @@ export default async function GestionPage({
                           ))}
                         </select>
                       </label>
-                      <button className="rounded-md bg-blue-950 text-white text-sm px-4 py-2 h-[38px] hover:bg-blue-900">Ajouter un utilisateur</button>
+                      <button className="rounded-lg bg-blue-950 text-white shadow-sm text-sm px-4 py-2 h-[38px] hover:bg-blue-900">Ajouter un utilisateur</button>
                     </form>
                   </section>
           ),

@@ -509,6 +509,26 @@ async function main() {
     check(rp && rp.date.getMilliseconds() === 7, "rappel créé dans l'agenda : à heure fixe");
     check(!(await act("quickAddEntry", form({ type: "DEMO", date: ymd(day(4)), time: "11:00" }))).ok, "démo sans entreprise refusée");
     check(!(await act("quickAddEntry", form({ type: "OTHER", date: ymd(day(4)), time: "11:00" }))).ok, "ni entreprise ni titre : refusé");
+    const c2 = await company("Agenda Contact Deux", { contacts: [{ name: "Premier", isPrimary: true }, { name: "Second" }] });
+    const ed = await task(c2, "DEMO", { date: day(1, 10, 0) });
+    const vianney = await prisma.user.findUniqueOrThrow({ where: { name: "vianney" } });
+    const upd = await act("updateAgendaEntry", ed.id, form({ date: ymd(day(2)), time: "15:30", type: "VISIT", contactId: c2.contacts[1].id, ownerId: vianney.id, notes: "Apporter la démo" }));
+    const e2 = await prisma.calendarEntry.findUnique({ where: { id: ed.id } });
+    check(upd.ok && e2.type === "VISIT" && sameDay(e2.date, day(2)) && e2.date.getHours() === 15 && e2.date.getMinutes() === 30 && e2.contactId === c2.contacts[1].id && e2.ownerId === vianney.id && e2.notes === "Apporter la démo", "fiche de l'agenda : jour, heure, type, contact, responsable et notes modifiés", JSON.stringify(upd));
+    const opts = await act("agendaEntryOptions", ed.id);
+    check(opts.ok && opts.result.contacts.length === 2 && opts.result.contacts[0].name === "Premier", "fiche de l'agenda : contacts de l'entreprise proposés (principal d'abord)");
+    check(!(await act("updateAgendaEntry", ed.id, form({ date: ymd(day(2)), time: "15:30", contactId: c.contacts[0].id }))).ok, "contact d'une autre entreprise refusé");
+    if (t) {
+      const u2 = await act("updateAgendaEntry", t.id, form({ date: ymd(day(4)), time: "16:00", title: "Flow Point renommé", type: "DEMO" }));
+      const t2 = await prisma.calendarEntry.findUnique({ where: { id: t.id } });
+      check(!u2.ok && t2.title === "Flow Point d'équipe", "rendez-vous sans entreprise : pas de démo possible");
+      await act("updateAgendaEntry", t.id, form({ date: ymd(day(4)), time: "16:00", title: "Flow Point renommé" }));
+      check((await prisma.calendarEntry.findUnique({ where: { id: t.id } })).title === "Flow Point renommé", "rendez-vous sans entreprise : titre modifié");
+    }
+    const cb = await task(c, "CALL", { date: day(1, 9, 0) });
+    await act("updateAgendaEntry", cb.id, form({ date: ymd(day(1)), time: "11:45", type: "DEMO" }));
+    const cb2 = await prisma.calendarEntry.findUnique({ where: { id: cb.id } });
+    check(cb2.type === "CALL" && cb2.date.getMilliseconds() === 7 && cb2.date.getHours() === 11, "tâche de prospection modifiée : reste un appel, à heure fixe");
     if (t) await prisma.calendarEntry.delete({ where: { id: t.id } });
 
     const saved = cookie;

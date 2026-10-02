@@ -127,7 +127,7 @@ export function KanbanBoard({
             <span className="text-xs text-slate-500 font-medium">{archivedTotal} entreprise(s) · hors pipeline</span>
           </div>
           {archived.map((card) => (
-            <Link key={card.id} href={`/companies/${card.id}`} className="block rounded-md border border-black/10 bg-white/80 p-3 text-sm text-slate-600 shadow-sm transition-all hover:border-slate-400 hover:shadow-md">
+            <Link key={card.id} href={`/companies/${card.id}`} className="block rounded-md border border-slate-200 bg-white/80 p-3 text-sm text-slate-600 shadow-sm transition-all hover:border-slate-400 hover:shadow-md">
               <span className="font-semibold text-slate-900">{card.name}</span>
               <p className="text-xs text-slate-500 mt-0.5">{[card.sector, card.city].filter(Boolean).join(" · ")}</p>
             </Link>

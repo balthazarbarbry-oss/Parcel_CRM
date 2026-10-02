@@ -22,7 +22,7 @@ export function ExtensionKeyPanel({ crmUrl, active }: { crmUrl: string; active: 
         <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">Adresse du CRM</span>
         <div className="flex items-center gap-2">
           <code className="rounded-md border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm">{crmUrl}</code>
-          <button type="button" onClick={() => copy("url", crmUrl)} className="rounded-md border border-black/15 px-2.5 py-1 text-sm hover:bg-slate-50">
+          <button type="button" onClick={() => copy("url", crmUrl)} className="rounded-md border border-slate-300 px-2.5 py-1 text-sm hover:bg-slate-50">
             {copied === "url" ? "Copiée" : "Copier"}
           </button>
         </div>

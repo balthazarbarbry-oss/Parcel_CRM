@@ -10,8 +10,8 @@ type ButtonSize = "sm" | "md" | "lg";
 
 const BUTTON_VARIANT: Record<ButtonVariant, string> = {
   // Une seule action principale par écran.
-  primary: "bg-blue-950 text-white shadow-sm hover:bg-blue-900",
-  secondary: "bg-white text-slate-800 ring-1 ring-inset ring-slate-300 hover:bg-slate-50",
+  primary: "bg-blue-950 text-white shadow-sm shadow-blue-950/20 hover:bg-blue-900",
+  secondary: "bg-white text-slate-800 shadow-sm ring-1 ring-inset ring-slate-200 hover:bg-slate-50 hover:ring-slate-300",
   ghost: "text-slate-600 hover:bg-slate-100 hover:text-slate-900",
   // Réservé aux suppressions.
   danger: "text-red-700 hover:bg-red-50",
@@ -38,8 +38,8 @@ export const iconBtn = (tone: "neutral" | "success" | "warning" | "danger" = "ne
           : "text-slate-600 hover:bg-slate-50 hover:ring-slate-300"
   }`;
 
-/** Carte posée dans la page : bordure fine, pas d'ombre (l'ombre est réservée à ce qui flotte : menus, pop-ups). */
-export const card = "rounded-xl border border-slate-200 bg-white";
+/** Carte posée dans la page : bordure fine et ombre très légère (les ombres marquées sont réservées à ce qui flotte : menus, pop-ups). */
+export const card = "rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]";
 
 /** Champ de saisie et liste déroulante. */
 export const field =

@@ -84,18 +84,18 @@ export default async function DuplicatesPage({
       </div>
 
       {shown.length === 0 && (
-        <p className="rounded-lg border border-black/10 p-6 text-sm text-slate-600">Aucun doublon détecté.</p>
+        <p className="rounded-lg border border-slate-200 p-6 text-sm text-slate-600">Aucun doublon détecté.</p>
       )}
 
       {shown.map((g) => (
-        <form key={g.items[0].id} action={mergeCompanies} className="rounded-lg border border-black/10 bg-white overflow-hidden">
-          <div className="px-4 py-2 bg-slate-50 border-b border-black/10 text-xs text-slate-600 flex flex-wrap gap-2">
+        <form key={g.items[0].id} action={mergeCompanies} className="rounded-2xl border border-slate-200/80 bg-white shadow-sm overflow-hidden">
+          <div className="px-4 py-2 bg-slate-50 border-b border-slate-200 text-xs text-slate-600 flex flex-wrap gap-2">
             {g.why.map((w) => (
-              <span key={w} className="rounded-full bg-white border border-black/10 px-2 py-0.5">{w}</span>
+              <span key={w} className="rounded-full bg-white border border-slate-200 px-2 py-0.5">{w}</span>
             ))}
           </div>
           <table className="w-full text-sm">
-            <tbody className="divide-y divide-black/10">
+            <tbody className="divide-y divide-slate-100">
               {g.items.map((r, i) => (
                 <tr key={r.id}>
                   <td className="pl-4 pr-2 py-2 w-24">
@@ -123,8 +123,8 @@ export default async function DuplicatesPage({
               ))}
             </tbody>
           </table>
-          <div className="px-4 py-2 border-t border-black/10 bg-slate-50">
-            <button className="rounded-md bg-blue-950 text-white text-sm px-4 py-1.5 hover:bg-blue-900">
+          <div className="px-4 py-2 border-t border-slate-200 bg-slate-50">
+            <button className="rounded-lg bg-blue-950 text-white shadow-sm text-sm px-4 py-1.5 hover:bg-blue-900">
               Fusionner ces {g.items.length} fiches
             </button>
           </div>
@@ -133,9 +133,9 @@ export default async function DuplicatesPage({
 
       {pageCount > 1 && (
         <div className="flex items-center justify-center gap-3 text-sm">
-          {page > 1 && <Link href={`/companies/duplicates?page=${page - 1}`} className="rounded-md border border-black/15 px-3 py-1.5 hover:bg-slate-50">← Précédent</Link>}
+          {page > 1 && <Link href={`/companies/duplicates?page=${page - 1}`} className="rounded-md border border-slate-300 px-3 py-1.5 hover:bg-slate-50">← Précédent</Link>}
           <span className="text-slate-600">Page {page} / {pageCount}</span>
-          {page < pageCount && <Link href={`/companies/duplicates?page=${page + 1}`} className="rounded-md border border-black/15 px-3 py-1.5 hover:bg-slate-50">Suivant →</Link>}
+          {page < pageCount && <Link href={`/companies/duplicates?page=${page + 1}`} className="rounded-md border border-slate-300 px-3 py-1.5 hover:bg-slate-50">Suivant →</Link>}
         </div>
       )}
     </div>

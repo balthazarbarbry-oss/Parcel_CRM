@@ -292,7 +292,7 @@ export function OtherContacts({ channel, contacts, onPick }: { channel: Channel;
   return (
     <section className="rounded-xl border border-slate-200 bg-white">
       <h3 className="border-b border-slate-100 px-4 py-2 text-xs font-bold uppercase tracking-wide text-slate-500">Autres contacts ({contacts.length})</h3>
-      <ul className="divide-y divide-black/5">
+      <ul className="divide-y divide-slate-100">
         {contacts.map((c) => {
           const value = channel === "CALL" ? c.phones[0] : channel === "EMAIL" ? c.emails[0] : c.linkedin;
           return (

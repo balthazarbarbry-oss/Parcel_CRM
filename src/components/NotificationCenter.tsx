@@ -149,7 +149,7 @@ export function NotificationCenter() {
           role="dialog"
           aria-label="Notifications"
           style={pos ? { top: pos.top, left: pos.left, width: pos.width } : undefined}
-          className="fixed z-50 overflow-hidden rounded-xl bg-white text-slate-900 shadow-2xl ring-1 ring-black/10"
+          className="fixed z-50 overflow-hidden rounded-xl bg-white text-slate-900 shadow-2xl ring-1 ring-slate-900/10"
         >
           <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
             <p className="font-semibold">Notifications</p>
@@ -190,7 +190,7 @@ export function NotificationCenter() {
       {toasts.length > 0 && (
         <div className="fixed bottom-4 right-4 z-40 flex w-[min(92vw,360px)] flex-col gap-2" aria-live="polite">
           {toasts.map((n) => (
-            <div key={n.id} className={`rounded-xl px-4 py-3 text-sm shadow-xl ring-1 ${n.urgent ? "bg-blue-950 text-white ring-blue-900" : "bg-white text-slate-900 ring-black/10"}`}>
+            <div key={n.id} className={`rounded-xl px-4 py-3 text-sm shadow-xl ring-1 ${n.urgent ? "bg-blue-950 text-white ring-blue-900" : "bg-white text-slate-900 ring-slate-900/10"}`}>
               <div className="flex items-start justify-between gap-2">
                 <p className="font-semibold">{n.title}</p>
                 <button type="button" onClick={() => dismiss(n.id)} aria-label="Fermer" className={`-mr-1 -mt-0.5 rounded p-0.5 ${n.urgent ? "text-blue-200 hover:bg-white/10" : "text-slate-400 hover:bg-slate-100"}`}>

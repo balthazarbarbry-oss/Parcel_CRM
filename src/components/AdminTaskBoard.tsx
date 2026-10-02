@@ -23,7 +23,7 @@ type Task = {
   ownerName: string | null;
 };
 
-const formInput = "border border-black/15 rounded-md px-3 py-2 text-sm";
+const formInput = "border border-slate-300 rounded-md px-3 py-2 text-sm";
 
 export function AdminTaskBoard({
   tasks,
@@ -68,7 +68,7 @@ export function AdminTaskBoard({
               }}
               onDragLeave={() => setDragOver((o) => (o === status ? null : o))}
               onDrop={(e) => drop(status, e.dataTransfer.getData("text/plain"))}
-              className={`rounded-lg border-2 p-3 flex flex-col gap-2 min-h-[420px] transition-colors ${
+              className={`rounded-xl border p-3 flex flex-col gap-2 min-h-[180px] transition-colors ${
                 dragOver === status ? "bg-blue-50 border-blue-400" : `${colors.bg} ${colors.border}`
               }`}
             >
@@ -83,7 +83,7 @@ export function AdminTaskBoard({
                     draggable
                     onDragStart={(e) => e.dataTransfer.setData("text/plain", t.id)}
                     onClick={() => setSelectedId(t.id)}
-                    className="rounded-md border border-black/10 bg-white p-3 text-sm flex flex-col gap-1.5 cursor-pointer hover:shadow-sm active:cursor-grabbing"
+                    className="rounded-md border border-slate-200 bg-white p-3 text-sm flex flex-col gap-1.5 cursor-pointer hover:shadow-sm active:cursor-grabbing"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <span className="font-medium">{t.title}</span>
@@ -128,7 +128,7 @@ function TaskDetail({
   const [pending, startTransition] = useTransition();
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-[2px] p-4" onClick={onClose}>
       <div
         className="bg-white rounded-lg shadow-xl max-w-lg w-full max-h-[85vh] overflow-y-auto p-5 flex flex-col gap-3"
         onClick={(e) => e.stopPropagation()}
@@ -163,7 +163,7 @@ function TaskDetail({
               ))}
             </select>
           </div>
-          <button disabled={pending} className="self-start rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900 disabled:opacity-60">
+          <button disabled={pending} className="self-start rounded-lg bg-blue-950 text-white shadow-sm text-sm px-4 py-2 hover:bg-blue-900 disabled:opacity-60">
             Enregistrer
           </button>
         </form>
@@ -174,7 +174,7 @@ function TaskDetail({
           </a>
         )}
 
-        <form action={deleteAdminTask.bind(null, task.id)} className="pt-2 border-t border-black/10">
+        <form action={deleteAdminTask.bind(null, task.id)} className="pt-2 border-t border-slate-200">
           <button className="text-red-600 text-sm hover:underline">Supprimer la tâche</button>
         </form>
       </div>

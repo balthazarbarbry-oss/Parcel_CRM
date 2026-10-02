@@ -124,7 +124,7 @@ type LastAction = { token: UndoToken; restoreId?: string; companyName: string };
 
 const pill = "inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold";
 const expressBtn = "inline-flex items-center gap-1.5 rounded-lg px-3 py-2.5 text-sm font-semibold transition-colors";
-const field = "rounded-md border border-black/15 bg-white px-3 py-2 text-sm";
+const field = "rounded-md border border-slate-300 bg-white px-3 py-2 text-sm";
 
 const cleanUrl = shortUrl;
 const euros = (n: number) => `${Math.round(n).toLocaleString("fr-FR")} €`;
@@ -745,7 +745,7 @@ export function Cockpit({
               </Link>
             )}
             {mode !== "follow" && (
-            <nav className="flex items-center gap-1 rounded-lg border border-black/10 bg-white p-1">
+            <nav className="flex items-center gap-1 rounded-2xl border border-slate-200/80 bg-white shadow-sm p-1">
               {(Object.keys(CHANNEL_LABELS) as Channel[]).map((c) => (
                 <Link
                   key={c}
@@ -760,7 +760,7 @@ export function Cockpit({
             </nav>
             )}
             {mode !== "follow" && canSeeAll && !session && (
-              <nav className="flex items-center gap-1 rounded-lg border border-black/10 bg-white p-1 text-sm">
+              <nav className="flex items-center gap-1 rounded-2xl border border-slate-200/80 bg-white shadow-sm p-1 text-sm">
                 {(["me", "all"] as const).map((w) => (
                   <Link
                     key={w}
@@ -810,7 +810,7 @@ export function Cockpit({
               </span>
             )}
             {lastAction && (
-              <button type="button" onClick={undoLast} className="rounded-md border border-black/15 bg-white px-2.5 py-1 text-slate-700 hover:bg-slate-50" title={`Annuler la dernière action (${lastAction.companyName})`}>
+              <button type="button" onClick={undoLast} className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-slate-700 hover:bg-slate-50" title={`Annuler la dernière action (${lastAction.companyName})`}>
                 ↶ Annuler <Kbd>Z</Kbd>
               </button>
             )}
@@ -818,7 +818,7 @@ export function Cockpit({
               <button
                 type="button"
                 onClick={checkMailbox}
-                className="rounded-md border border-black/15 bg-white px-2.5 py-1 text-slate-700 hover:bg-slate-50"
+                className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-slate-700 hover:bg-slate-50"
                 title="Regarde dans Gmail : réponses des prospects, mails envoyés, mails rejetés"
               >
                 ↻ Gmail
@@ -921,7 +921,7 @@ export function Cockpit({
         )}
 
         {!current ? (
-          <section className="rounded-2xl border border-black/10 bg-white p-10 flex flex-col items-center gap-4 text-center">
+          <section className="rounded-2xl border border-slate-200 bg-white p-10 flex flex-col items-center gap-4 text-center">
             <h2 className="text-xl font-semibold">{session ? "Session terminée 🏁" : `File ${CHANNEL_LABELS[channel].toLowerCase()} terminée 🏁`}</h2>
             {processed > 0 && (
               <div className="flex flex-wrap justify-center gap-2 text-sm">
@@ -954,7 +954,7 @@ export function Cockpit({
                   : "Plus rien à traiter aujourd'hui sur ce canal. Remplis ta file avec tes meilleurs prospects (score le plus élevé) :"}
             </p>
             {session && (
-              <LastCompaniesLink className="rounded-md bg-blue-950 text-white text-sm font-semibold px-4 py-2 hover:bg-blue-900">
+              <LastCompaniesLink className="rounded-lg bg-blue-950 text-white shadow-sm text-sm font-semibold px-4 py-2 hover:bg-blue-900">
                 ← Retour à la liste des entreprises
               </LastCompaniesLink>
             )}
@@ -966,7 +966,7 @@ export function Cockpit({
                   max={100}
                   value={fillCount}
                   onChange={(e) => setFillCount(Number(e.target.value))}
-                  className="w-20 rounded-md border border-black/15 px-3 py-2 text-sm"
+                  className="w-20 rounded-md border border-slate-300 px-3 py-2 text-sm"
                   aria-label="Nombre de prospects"
                 />
                 <button
@@ -983,7 +983,7 @@ export function Cockpit({
                       }
                     })
                   }
-                  className="rounded-md bg-blue-950 text-white text-sm font-semibold px-4 py-2 hover:bg-blue-900 disabled:opacity-60"
+                  className="rounded-lg bg-blue-950 text-white shadow-sm text-sm font-semibold px-4 py-2 hover:bg-blue-900 disabled:opacity-60"
                 >
                   Remplir ma file
                 </button>
@@ -1001,7 +1001,7 @@ export function Cockpit({
           </section>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-4 items-start">
-            <section className="rounded-2xl border border-black/10 bg-white p-5 sm:p-6 flex flex-col gap-5">
+            <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 flex flex-col gap-5">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
@@ -1027,7 +1027,7 @@ export function Cockpit({
                 <Link
                   href={`/companies/${current.company.id}`}
                   target="_blank"
-                  className="shrink-0 rounded-md border border-black/15 px-3 py-1.5 text-sm hover:bg-slate-50"
+                  className="shrink-0 rounded-md border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-50"
                 >
                   Fiche complète ↗
                 </Link>
@@ -1052,7 +1052,7 @@ export function Cockpit({
               )}
               {replyText && <p className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm text-emerald-950 whitespace-pre-wrap">{replyText}</p>}
 
-              <div className="rounded-xl border border-black/10 p-4 flex flex-col gap-3">
+              <div className="rounded-xl border border-slate-200 p-4 flex flex-col gap-3">
                 {editingContact ? (
                   <form
                     onSubmit={(e) => {
@@ -1074,7 +1074,7 @@ export function Cockpit({
                       Décideur (un « pas intéressé » de sa part passe l&apos;entreprise en Perdu)
                     </label>
                     <div className="sm:col-span-2 flex items-center gap-3">
-                      <button className="rounded-md bg-blue-950 text-white text-sm font-semibold px-4 py-2 hover:bg-blue-900">Enregistrer le contact</button>
+                      <button className="rounded-lg bg-blue-950 text-white shadow-sm text-sm font-semibold px-4 py-2 hover:bg-blue-900">Enregistrer le contact</button>
                       <button type="button" onClick={() => setEditingContact(false)} className="text-sm text-slate-600 hover:underline">
                         Annuler <span className="opacity-60">Échap</span>
                       </button>
@@ -1134,7 +1134,7 @@ export function Cockpit({
                           Cibler ce contact pour la tâche en cours
                         </label>
                         <div className="sm:col-span-2 flex items-center gap-3">
-                          <button className="rounded-md bg-blue-950 text-white text-sm font-semibold px-4 py-2 hover:bg-blue-900">Ajouter le contact</button>
+                          <button className="rounded-lg bg-blue-950 text-white shadow-sm text-sm font-semibold px-4 py-2 hover:bg-blue-900">Ajouter le contact</button>
                           <button type="button" onClick={() => setAddingContact(false)} className="text-sm text-slate-600 hover:underline">
                             Annuler <span className="opacity-60">Échap</span>
                           </button>
@@ -1146,7 +1146,7 @@ export function Cockpit({
                       {phone ? (
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className={`${channel === "CALL" ? "text-3xl" : "text-xl"} font-bold tracking-tight tabular-nums`}>{phone}</span>
-                          <button type="button" onClick={() => flash("phone", phone)} className="rounded-md border border-black/15 px-2.5 py-1 text-sm hover:bg-slate-50">
+                          <button type="button" onClick={() => flash("phone", phone)} className="rounded-md border border-slate-300 px-2.5 py-1 text-sm hover:bg-slate-50">
                             {copied === "phone" ? "Copié" : "Copier"}
                           </button>
                           {isMobileNumber(phone) && <span className="text-xs text-slate-500">mobile</span>}
@@ -1157,7 +1157,7 @@ export function Cockpit({
                       {otherPhone && (
                         <div className="flex items-center gap-2 flex-wrap text-sm text-slate-600">
                           <a href={`tel:${otherPhone.replace(/\s/g, "")}`} className="hover:underline">{otherPhone}</a>
-                          <button type="button" onClick={() => flash("phone2", otherPhone)} className="rounded-md border border-black/15 px-2 py-0.5 text-xs hover:bg-slate-50">
+                          <button type="button" onClick={() => flash("phone2", otherPhone)} className="rounded-md border border-slate-300 px-2 py-0.5 text-xs hover:bg-slate-50">
                             {copied === "phone2" ? "Copié" : "Copier"}
                           </button>
                           {isMobileNumber(otherPhone) && <span className="text-xs text-slate-500">mobile</span>}
@@ -1171,7 +1171,7 @@ export function Cockpit({
                               {mailKind.text}
                             </span>
                           )}
-                          <button type="button" onClick={() => flash("email", email)} className="rounded-md border border-black/15 px-2.5 py-1 text-xs hover:bg-slate-50">
+                          <button type="button" onClick={() => flash("email", email)} className="rounded-md border border-slate-300 px-2.5 py-1 text-xs hover:bg-slate-50">
                             {copied === "email" ? "Copié" : "Copier"}
                           </button>
                         </div>
@@ -1187,7 +1187,7 @@ export function Cockpit({
                     </div>
 
                     {current.others.length > 0 && (
-                      <div className="flex flex-col gap-1.5 rounded-lg bg-slate-50 border border-black/5 px-3 py-2">
+                      <div className="flex flex-col gap-1.5 rounded-lg bg-slate-50 border border-slate-100 px-3 py-2">
                         <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">
                           Autres contacts ({current.others.length})
                         </span>
@@ -1208,7 +1208,7 @@ export function Cockpit({
                               )}
                             </span>
                             {!o.stoppedHere && (
-                              <button type="button" onClick={() => switchContact(o.id, o.name)} className="shrink-0 rounded-md border border-black/15 bg-white px-2 py-0.5 text-xs font-medium hover:bg-slate-100">
+                              <button type="button" onClick={() => switchContact(o.id, o.name)} className="shrink-0 rounded-md border border-slate-300 bg-white px-2 py-0.5 text-xs font-medium hover:bg-slate-100">
                                 Cibler
                               </button>
                             )}
@@ -1294,7 +1294,7 @@ export function Cockpit({
                 )}
               </div>
 
-              <dl className="grid grid-cols-3 rounded-xl border border-black/10 overflow-hidden">
+              <dl className="grid grid-cols-3 rounded-xl border border-slate-200 overflow-hidden">
                 <Stat label="Produits" value={current.company.productCount?.toLocaleString("fr-FR")} />
                 <Stat label="Prix moyen" value={current.company.avgPrice != null ? euros(current.company.avgPrice) : null} />
                 <Stat label="CA" value={current.company.revenue != null ? shortRevenue(current.company.revenue) : null} last />
@@ -1320,7 +1320,7 @@ export function Cockpit({
                             <button
                             type="button"
                             onClick={() => setEditingTemplate(true)}
-                            className="rounded-md border border-black/15 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                            className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
                             title="Modifier ce modèle"
                           >
                             ✎ Modifier
@@ -1331,7 +1331,7 @@ export function Cockpit({
                           <select
                             value={templateId}
                             onChange={(e) => setTemplateChoice(e.target.value)}
-                            className="rounded-md border border-black/15 bg-white px-2 py-1 text-sm max-w-[55%]"
+                            className="rounded-md border border-slate-300 bg-white px-2 py-1 text-sm max-w-[55%]"
                             aria-label="Modèle"
                           >
                             {channelTemplates.map((t) => (
@@ -1344,13 +1344,13 @@ export function Cockpit({
                         <span className="text-slate-500">Objet : </span>
                         <span className="font-semibold">{fillTemplateNodes(template.subject, vars)}</span>
                       </p>
-                      <div className="rounded-xl bg-white border border-black/10 p-4 text-[15px] leading-relaxed whitespace-pre-wrap text-slate-800">
+                      <div className="rounded-xl bg-white border border-slate-200 p-4 text-[15px] leading-relaxed whitespace-pre-wrap text-slate-800">
                         {fillTemplateNodes(template.body, vars)}
                       </div>
                       <button
                         type="button"
                         onClick={() => flash("body", fillTemplate(template.body, vars))}
-                        className="self-start rounded-md border border-black/15 bg-white px-3 py-1.5 text-sm hover:bg-slate-50"
+                        className="self-start rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm hover:bg-slate-50"
                       >
                         {copied === "body" ? "Message copié" : "Copier le message"}
                       </button>
@@ -1384,7 +1384,7 @@ export function Cockpit({
               )}
 
               {channel !== "EMAIL" && (
-              <section className="rounded-2xl border border-black/10 bg-white p-5 flex flex-col gap-3">
+              <section className="rounded-2xl border border-slate-200 bg-white p-5 flex flex-col gap-3">
                 <div className="flex items-center justify-between gap-3">
                   <span className="flex items-center gap-2">
                     <h3 className="text-lg font-bold">{channel === "CALL" ? "Script d'appel" : "Message"}</h3>
@@ -1392,7 +1392,7 @@ export function Cockpit({
                       <button
                             type="button"
                             onClick={() => setEditingTemplate(true)}
-                            className="rounded-md border border-black/15 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                            className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
                             title="Modifier ce modèle"
                           >
                             ✎ Modifier
@@ -1403,7 +1403,7 @@ export function Cockpit({
                     <select
                       value={templateId}
                       onChange={(e) => setTemplateChoice(e.target.value)}
-                      className="rounded-md border border-black/15 px-2 py-1 text-sm max-w-[55%]"
+                      className="rounded-md border border-slate-300 px-2 py-1 text-sm max-w-[55%]"
                       aria-label="Modèle"
                     >
                       {channelTemplates.map((t) => (
@@ -1414,11 +1414,11 @@ export function Cockpit({
                 </div>
                 {template ? (
                   <>
-                    <div className="rounded-xl bg-slate-50 border border-black/5 p-5 text-[17px] leading-relaxed whitespace-pre-wrap text-slate-900">
+                    <div className="rounded-xl bg-slate-50 border border-slate-100 p-5 text-[17px] leading-relaxed whitespace-pre-wrap text-slate-900">
                       {fillTemplateNodes(template.body, vars)}
                     </div>
                     {channel !== "CALL" && (
-                      <button type="button" onClick={() => flash("body", fillTemplate(template.body, vars))} className="self-start rounded-md border border-black/15 px-3 py-1.5 text-sm hover:bg-slate-50">
+                      <button type="button" onClick={() => flash("body", fillTemplate(template.body, vars))} className="self-start rounded-md border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-50">
                         {copied === "body" ? "Message copié" : "Copier le message"}
                       </button>
                     )}
@@ -1432,7 +1432,7 @@ export function Cockpit({
               </section>
               )}
 
-              <section className="rounded-2xl border border-black/10 bg-white p-5 flex flex-col gap-3">
+              <section className="rounded-2xl border border-slate-200 bg-white p-5 flex flex-col gap-3">
                 <h3 className="text-xs font-bold tracking-widest text-slate-400 uppercase">Résultat</h3>
                 <OutcomeGrid outcomes={outcomes} active={active} googleReady={googleReady} columns={3} singleRow={mode === "prospect" && outcomes.length <= 6} onChoose={choose} />
 
@@ -1462,21 +1462,21 @@ export function Cockpit({
                     onChange={(e) => setNote(e.target.value)}
                     rows={2}
                     placeholder="Note (optionnelle) — ajoutée à l'historique avec le résultat"
-                    className="rounded-lg border border-black/15 px-3 py-2 text-sm"
+                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
                   />
                 )}
 
                 <div className="flex items-center gap-2 text-sm">
-                  <button type="button" onClick={skip} disabled={queue.length < 2} className="rounded-md border border-black/15 px-3 py-1.5 hover:bg-slate-50 disabled:opacity-40">
+                  <button type="button" onClick={skip} disabled={queue.length < 2} className="rounded-md border border-slate-300 px-3 py-1.5 hover:bg-slate-50 disabled:opacity-40">
                     Passer <Kbd>S</Kbd>
                   </button>
-                  <button type="button" onClick={postpone} className="rounded-md border border-black/15 px-3 py-1.5 hover:bg-slate-50">
+                  <button type="button" onClick={postpone} className="rounded-md border border-slate-300 px-3 py-1.5 hover:bg-slate-50">
                     Reporter à demain <Kbd>D</Kbd>
                   </button>
                 </div>
               </section>
 
-              <section className="rounded-2xl border border-black/10 bg-white p-5 flex flex-col gap-3">
+              <section className="rounded-2xl border border-slate-200 bg-white p-5 flex flex-col gap-3">
                 <h3 className="font-semibold">Historique</h3>
                 {current.company.notes && <p className="text-sm text-slate-600 italic">{current.company.notes}</p>}
                 {current.history.length === 0 ? (
@@ -1497,7 +1497,7 @@ export function Cockpit({
               </section>
 
               {queue.length > 1 && (
-                <section className="rounded-2xl border border-black/10 bg-white p-5 flex flex-col gap-2">
+                <section className="rounded-2xl border border-slate-200 bg-white p-5 flex flex-col gap-2">
                   <h3 className="font-semibold">Ensuite</h3>
                   <ol className="flex flex-col gap-1 text-sm">
                     {queue.slice(1, 6).map((q) => (
@@ -1523,7 +1523,7 @@ export function Cockpit({
 
 function Stat({ label, value, bottom = false, last = false }: { label: string; value: string | null | undefined; bottom?: boolean; last?: boolean }) {
   return (
-    <div className={`px-4 py-3 ${last ? "" : "border-r"} ${bottom ? "" : "border-b"} border-black/10`}>
+    <div className={`px-4 py-3 ${last ? "" : "border-r"} ${bottom ? "" : "border-b"} border-slate-200`}>
       <dd className="text-lg font-bold text-slate-900 tabular-nums">{value || "—"}</dd>
       <dt className="text-xs text-slate-500">{label}</dt>
     </div>
