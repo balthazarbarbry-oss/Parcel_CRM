@@ -31,6 +31,7 @@ import {
   type UndoToken,
 } from "@/lib/outcomes";
 import { NextStepsBar, serializeSteps } from "@/components/NextSteps";
+import { LANES, laneOf, reasonOf } from "@/lib/priority";
 import { Kbd } from "@/components/Kbd";
 import { intlNumber, isMobileNumber, phonesOf } from "@/lib/contactPlan";
 import { LinkedText } from "@/components/LinkedText";
@@ -902,6 +903,11 @@ export function Cockpit({
                     {replyTask && <span className={`${pill} bg-emerald-600 text-white`}>Réponse reçue</span>}
                     {current.overdue && <span className={`${pill} bg-red-100 text-red-700`}>En retard</span>}
                     {current.followUpNumber > 0 && <span className={`${pill} bg-blue-100 text-blue-800`}>Relance n°{current.followUpNumber}</span>}
+                    {mode === "prospect" && !replyTask && (
+                      <span className={`${pill} text-white ${LANES[laneOf(current)].header}`} title={LANES[laneOf(current)].hint}>
+                        {reasonOf(current)}
+                      </span>
+                    )}
                   </div>
                   {current.company.website && (
                     <a href={current.company.website} target="_blank" rel="noopener noreferrer" className="text-blue-800 hover:underline text-sm">

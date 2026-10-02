@@ -1,0 +1,65 @@
+import { format } from "date-fns";
+import { DOCS_NOTE, LINKEDIN_MESSAGE_NOTE, LINKEDIN_REQUEST_NOTE, isFixedTime, isReplyTask } from "@/lib/outcomes";
+
+/**
+ * Ordre de la journée : ce qui ne peut pas attendre d'abord, les nouveaux prospects pour finir.
+ * - fixed : rappels promis et rendez-vous à heure fixe ;
+ * - reply : un prospect a répondu ;
+ * - hot : suite d'un vrai échange (doc à envoyer, mail promis, point à faire) ;
+ * - retry : appel sans réponse la dernière fois, à retenter ;
+ * - relance : relance de la séquence (mail, LinkedIn) ;
+ * - new : premier contact.
+ */
+export type Lane = "fixed" | "reply" | "hot" | "retry" | "relance" | "new";
+
+export const LANE_ORDER: Lane[] = ["fixed", "reply", "hot", "retry", "relance", "new"];
+
+export const LANES: Record<Lane, { label: string; hint: string; header: string; dot: string }> = {
+  fixed: { label: "À heure fixe", hint: "Rappels promis et rendez-vous : à l'heure dite", header: "bg-blue-950", dot: "bg-blue-950" },
+  reply: { label: "Réponses à traiter", hint: "Ils t'ont répondu : à traiter à chaud", header: "bg-emerald-600", dot: "bg-emerald-500" },
+  hot: { label: "Échanges en cours", hint: "Suites d'un vrai échange : doc, mail promis, point à faire", header: "bg-amber-500", dot: "bg-amber-500" },
+  retry: { label: "Appels à retenter", hint: "Pas de réponse la dernière fois : nouvel essai", header: "bg-violet-600", dot: "bg-violet-500" },
+  relance: { label: "Relances", hint: "Mails et messages de relance de la séquence", header: "bg-sky-600", dot: "bg-sky-500" },
+  new: { label: "Nouveaux prospects", hint: "Premier contact", header: "bg-slate-700", dot: "bg-slate-400" },
+};
+
+/** Consignes qui signalent la suite d'un vrai échange (et non une relance automatique). */
+const HOT_NOTE = /suite à l'échange|faire le point|à sa demande|après ta réponse|après l'envoi de la documentation|recontacter|pas le bon moment/i;
+
+type Classifiable = { type: string; notes: string | null; followUpNumber: number; date: Date | string };
+
+export function laneOf(e: Classifiable): Lane {
+  if (isFixedTime(e)) return "fixed";
+  if (isReplyTask(e.notes)) return "reply";
+  if (e.notes === DOCS_NOTE || (e.notes && HOT_NOTE.test(e.notes))) return "hot";
+  if (e.type === "CALL" && e.followUpNumber > 0) return "retry";
+  if (e.followUpNumber > 0 || e.notes === LINKEDIN_MESSAGE_NOTE) return "relance";
+  return "new";
+}
+
+/** Pourquoi cette tâche est là, en quelques mots (affiché sur la ligne). */
+export function reasonOf(e: Classifiable): string {
+  const lane = laneOf(e);
+  const at = format(new Date(e.date), "HH:mm");
+  switch (lane) {
+    case "fixed":
+      return e.type === "CALL" ? `Rappel promis à ${at}` : `À ${at}`;
+    case "reply":
+      return "A répondu : à traiter";
+    case "hot":
+      return e.notes ?? "Suite de l'échange";
+    case "retry":
+      return `Pas de réponse : essai n°${e.followUpNumber + 1}`;
+    case "relance":
+      return e.notes === LINKEDIN_MESSAGE_NOTE ? "Demande acceptée ? Envoie le message" : `Relance n°${e.followUpNumber}`;
+    case "new":
+      return e.type === "LINKEDIN" || e.notes === LINKEDIN_REQUEST_NOTE ? "Demande de connexion" : "Premier contact";
+  }
+}
+
+/** Rang de tri : une tâche à heure fixe arrive en tête quand son heure approche (15 min avant), sinon elle attend son tour. */
+export function priorityRank(e: Classifiable, now = Date.now()): number {
+  const lane = laneOf(e);
+  if (lane === "fixed") return new Date(e.date).getTime() - 15 * 60_000 <= now ? 0 : 10;
+  return LANE_ORDER.indexOf(lane) + 1;
+}

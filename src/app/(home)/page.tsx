@@ -21,6 +21,7 @@ import {
 import type { PipelineStatus, Volet, TaskPriority } from "@/generated/prisma";
 import type { GoalRow } from "@/components/GoalBars";
 import { ENTRY_IN_PIPELINE, IN_PIPELINE, POOLS } from "@/lib/companyFilters";
+import { ensureDayPlan } from "@/lib/dayPlan";
 
 export const dynamic = "force-dynamic";
 
@@ -134,6 +135,8 @@ export default async function Home() {
   if (user?.role === "RESTRICTED") {
     return <RestrictedDashboard userId={user.uid} now={now} />;
   }
+  // Journée préparée toute seule au premier passage du jour (rien à générer à la main).
+  await ensureDayPlan(user);
 
   const [statusGroups, toContactMine, toCallAll, upcomingEntries, weekly, freeObjectives] = await Promise.all([
     // Les entreprises de pertinence « Peu » (archivées) sont hors pipeline : elles ne comptent pas dans les chiffres.

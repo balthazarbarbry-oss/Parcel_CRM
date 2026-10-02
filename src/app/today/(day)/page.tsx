@@ -2,26 +2,29 @@ import Link from "next/link";
 import { addDays, endOfDay, format, isSameDay, startOfDay, subDays } from "date-fns";
 import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
-import { deleteCalendarEntry, generateDailyQueue, markNoResponse, updateCalendarEntryStatus } from "@/app/actions";
+import { updateCalendarEntryStatus } from "@/app/actions";
 import { googleCalendarUrl } from "@/lib/gcal";
-import { SessionCalendarLink } from "@/components/SessionCalendarLink";
-import { calendarEntryTypeLabels, entrySubject, hasTime, voletLabels, voletOrder } from "@/lib/labels";
-import { formatDuration, sessions, type SessionDef } from "@/lib/sessions";
-import { isFollowStatus } from "@/lib/followUp";
-import { canFollowUp } from "@/lib/followUps";
+import { calendarEntryTypeLabels, companyRelevanceOrder, entrySubject, hasTime, voletLabels, voletOrder } from "@/lib/labels";
+import { formatDuration, sessions } from "@/lib/sessions";
+import { ENTRY_FOLLOW, ENTRY_PROSPECTING } from "@/lib/followUp";
 import { currentUser } from "@/lib/currentUser";
-import { DoneButton, NoResponseButton } from "@/components/StatusButtons";
-import { CallOutcomeButtons } from "@/components/CallOutcomeButtons";
+import { DoneButton } from "@/components/StatusButtons";
 import { FollowUpBadge } from "@/components/FollowUpBadge";
 import { VoletDot } from "@/components/VoletBadge";
 import { LinkedText } from "@/components/LinkedText";
 import { ProductTaskBoard } from "@/components/ProductTaskBoard";
 import { AdminTaskBoard } from "@/components/AdminTaskBoard";
+import { DayHero } from "@/components/DayHero";
 import { isStorageConfigured } from "@/lib/supabaseStorage";
 import { adminTaskCategoryLabels, adminTaskCategoryOrder } from "@/lib/labels";
 import type { CalendarEntryType, Prisma, Volet } from "@/generated/prisma";
-import { ENTRY_IN_PIPELINE, queueWhere } from "@/lib/companyFilters";
-import { isReplyTask } from "@/lib/outcomes";
+import { ENTRY_IN_PIPELINE, ENTRY_RATED } from "@/lib/companyFilters";
+import { REPLY_NOTE_PREFIX } from "@/lib/outcomes";
+import { COCKPIT_TYPES, channelOf, treatHref } from "@/lib/treat";
+import { LANES, LANE_ORDER, laneOf, priorityRank, reasonOf, type Lane } from "@/lib/priority";
+import { ensureDayPlan } from "@/lib/dayPlan";
+import { dayStats } from "@/lib/stats";
+import { getGoogleAccount, isGoogleConfigured } from "@/lib/google";
 
 export const dynamic = "force-dynamic";
 
@@ -29,15 +32,10 @@ type Entry = Awaited<
   ReturnType<typeof prisma.calendarEntry.findMany<{ include: { company: true; contact: true; owner: { select: { displayName: true } } } }>>
 >[number];
 
-type Done = Awaited<
-  ReturnType<typeof prisma.calendarEntry.findMany<{ include: { company: true; owner: { select: { displayName: true } } } }>>
->[number];
-
 const otherTypes: CalendarEntryType[] = ["VISIT", "OTHER"];
-/** Tâches en retard affichées d'emblée, et maximum si on demande à tout voir (elles s'accumulent avec les séquences de relance). */
-const OVERDUE_SHOWN = 30;
+/** Lignes affichées par rubrique (les autres passent une par une dans la session), et maximum avec « Tout afficher ». */
+const LANE_ROWS = 10;
 const OVERDUE_MAX = 500;
-/** Tâches détaillées par session sur la page : les autres se traitent depuis « Lancer la session ». */
 const SESSION_CHANNEL: Record<string, string> = { mail: "EMAIL", call: "CALL", linkedin: "LINKEDIN" };
 const SESSION_ROWS = 40;
 
@@ -48,14 +46,10 @@ export default async function TodayPage({
     who?: string;
     volet?: string;
     date?: string;
-    generated?: string;
-    emailAdded?: string;
-    linkedinAdded?: string;
-    callAdded?: string;
     retard?: string;
   }>;
 }) {
-  const { who: whoParam, volet: voletParam, date: dateParam, generated, emailAdded, linkedinAdded, callAdded, retard } = await searchParams;
+  const { who: whoParam, volet: voletParam, date: dateParam, retard } = await searchParams;
   const now = new Date();
   const parsedDay = dateParam ? new Date(`${dateParam}T00:00`) : now;
   const viewDay = Number.isNaN(parsedDay.getTime()) ? now : parsedDay;
@@ -148,23 +142,46 @@ export default async function TodayPage({
     : who === "all"
       ? {}
       : { OR: [{ ownerId: who === "me" ? (user?.uid ?? "") : who }, { ownerId: null }] };
+
+  // Journée préparée toute seule (une fois par jour, au premier passage) : plus de bouton « Générer ma journée ».
+  const mine = isToday && !restricted && who === "me";
+  const plan = mine ? await ensureDayPlan(user) : null;
+
   // Les entreprises de pertinence « Peu » sont hors pipeline : leurs tâches n'apparaissent pas ici.
   const scope: Prisma.CalendarEntryWhereInput = { ...ownerWhere, ...(volet === "all" ? {} : { volet }), AND: [ENTRY_IN_PIPELINE] };
   const dayStart = startOfDay(viewDay);
-  const showAllOverdue = retard === "tout";
+  const dayEnd = endOfDay(viewDay);
+  const showAll = retard === "tout";
   const entryInclude = { company: true, contact: true, owner: { select: { displayName: true } } } as const;
+  // Prospection due (du jour et en retard) : jamais une entreprise « non classifiée » (sauf une réponse à traiter), ni un client en suivi.
+  const prospectWhere: Prisma.CalendarEntryWhereInput = {
+    status: "PLANNED",
+    date: { lte: dayEnd },
+    type: { in: COCKPIT_TYPES },
+    ...scope,
+    AND: [ENTRY_IN_PIPELINE, ENTRY_PROSPECTING, { OR: [ENTRY_RATED, { notes: { startsWith: REPLY_NOTE_PREFIX } }] }],
+  };
 
-  const [todayEntries, overdueTotal, overdueRecent, recentDone] = await Promise.all([
+  const [dueEntries, dueTotal, followEntries, timedEntries, othersEntries, recentDone, unratedHidden, stats, calendarAccount] = await Promise.all([
+    prisma.calendarEntry.findMany({ where: prospectWhere, orderBy: [{ date: "asc" }, { createdAt: "asc" }], take: OVERDUE_MAX, include: entryInclude }),
+    prisma.calendarEntry.count({ where: prospectWhere }),
     prisma.calendarEntry.findMany({
-      where: { status: "PLANNED", date: { gte: dayStart, lte: endOfDay(viewDay) }, ...scope },
-      orderBy: [{ date: "asc" }, { createdAt: "asc" }],
+      where: { status: "PLANNED", date: { lte: dayEnd }, type: { in: COCKPIT_TYPES }, ...scope, AND: [ENTRY_IN_PIPELINE, ENTRY_FOLLOW] },
+      orderBy: [{ date: "asc" }],
+      take: SESSION_ROWS,
       include: entryInclude,
     }),
-    prisma.calendarEntry.count({ where: { status: "PLANNED", date: { lt: dayStart }, ...scope } }),
+    // Démos du jour (et celles restées « prévues » dans le passé : leur résultat est à noter).
     prisma.calendarEntry.findMany({
-      where: { status: "PLANNED", date: { lt: dayStart }, ...scope },
-      orderBy: [{ date: "desc" }, { createdAt: "desc" }],
-      take: showAllOverdue ? OVERDUE_MAX : OVERDUE_SHOWN,
+      where: { status: "PLANNED", type: "DEMO", date: { lte: dayEnd }, ...scope },
+      orderBy: [{ date: "asc" }],
+      take: 50,
+      include: entryInclude,
+    }),
+    prisma.calendarEntry.findMany({
+      where: { status: "PLANNED", type: { in: otherTypes }, date: { lte: dayEnd }, ...scope },
+      orderBy: [{ date: "asc" }],
+      take: 100,
       include: entryInclude,
     }),
     prisma.calendarEntry.findMany({
@@ -173,151 +190,199 @@ export default async function TodayPage({
       take: 20,
       include: { company: true, owner: { select: { displayName: true } } },
     }),
-  ]);
-
-  // « Reste à mettre en file » : réservé à ceux qui génèrent une journée, donc jamais calculé pour un profil restreint.
-  const [emailBacklog, linkedinBacklog, callBacklog] = restricted
-    ? [0, 0, 0]
-    : await Promise.all([
-    user ? prisma.company.count({ where: queueWhere("EMAIL", user.uid) }) : 0,
-    user ? prisma.company.count({ where: queueWhere("LINKEDIN", user.uid) }) : 0,
-    prisma.company.count({ where: queueWhere("CALL", user?.uid ?? "") }),
+    prisma.calendarEntry.count({
+      where: { status: "PLANNED", date: { lte: dayEnd }, type: { in: COCKPIT_TYPES }, ...scope, AND: [ENTRY_IN_PIPELINE, ENTRY_PROSPECTING, { company: { is: { relevance: null } } }, { NOT: { notes: { startsWith: REPLY_NOTE_PREFIX } } }] },
+    }),
+    user && who === "me" && !restricted ? dayStats(user.uid) : null,
+    user && isGoogleConfigured() ? getGoogleAccount(user.uid, "CALENDAR") : null,
   ]);
   const showOwner = who === "all";
+  const nowMs = now.getTime();
 
-  const today = todayEntries;
-  const overdue = [...overdueRecent].reverse(); // les plus récentes, dans l'ordre chronologique
-  const overdueHidden = overdueTotal - overdue.length;
+  // Rangement par priorité : ce qui ne peut pas attendre d'abord (voir lib/priority).
+  const byLane = new Map<Lane, Entry[]>(LANE_ORDER.map((l) => [l, []]));
+  for (const e of dueEntries) byLane.get(laneOf(e))!.push(e);
+  for (const list of byLane.values()) {
+    // Le travail du jour d'abord (un arriéré ne doit pas l'enterrer), puis les retards du plus récent au plus ancien.
+    list.sort(
+      (a, b) =>
+        Number(a.date < dayStart) - Number(b.date < dayStart) ||
+        (a.date < dayStart ? b.date.getTime() - a.date.getTime() : 0) ||
+        relevanceRank(a.company?.relevance ?? null) - relevanceRank(b.company?.relevance ?? null) ||
+        (b.company?.score ?? 0) - (a.company?.score ?? 0) ||
+        a.date.getTime() - b.date.getTime()
+    );
+  }
+  const fixed = [...byLane.get("fixed")!, ...timedEntries].sort((a, b) => a.date.getTime() - b.date.getTime());
+  const lanes = LANE_ORDER.filter((l) => l !== "fixed").map((l) => ({ lane: l, entries: byLane.get(l)! }));
+  const perChannel = (["CALL", "EMAIL", "LINKEDIN"] as const).map((c) => {
+    const rows = dueEntries.filter((e) => channelOf(e.type) === c);
+    const def = sessions.find((d) => SESSION_CHANNEL[d.key] === c)!;
+    return { channel: c, def, total: rows.length, late: rows.filter((e) => e.date < dayStart).length };
+  });
+  const remainingMinutes = perChannel.reduce((sum, c) => sum + c.total * c.def.minutesPerTask, 0);
+  // « Démarrer » : la file du canal de la tâche la plus prioritaire (rappel dont l'heure approche, réponse, échange en cours…).
+  const top = [...dueEntries].sort((a, b) => priorityRank(a, nowMs) - priorityRank(b, nowMs) || a.date.getTime() - b.date.getTime())[0];
+  const sessionParams = (c: string) => {
+    const params = new URLSearchParams({ canal: c, jour: dayKey });
+    if (who === "all") params.set("who", "all");
+    else if (who !== "me") {
+      params.set("who", "all");
+      params.set("owner", who);
+    }
+    return `/prospecter?${params.toString()}`;
+  };
+  const startHref = top ? sessionParams(channelOf(top.type)) : null;
+  const soon = fixed.find((e) => e.date.getTime() >= nowMs - 15 * 60_000 && e.date.getTime() <= nowMs + 60 * 60_000);
+  const hiddenTotal = dueTotal - dueEntries.length;
   const overdueHref = `/today?${new URLSearchParams({ date: dayKey, who, ...(volet !== "all" ? { volet } : {}), retard: "tout" }).toString()}`;
-  const demos = today.filter((e) => e.type === "DEMO");
-  const others = today.filter((e) => otherTypes.includes(e.type));
-  const prospection = sessions.map((def) => ({
-    def,
-    // Les clients en suivi (démo et après) ont leur propre carte, vers « Suivre » : ils ne sont plus dans les sessions de prospection.
-    // Jamais d'entreprise « non classifiée » dans la file de prospection (à classer dans Tri).
-    entries: today.filter((e) => def.types.includes(e.type) && !(e.company && isFollowStatus(e.company.status)) && !(e.company && e.company.relevance === null && !isReplyTask(e.notes))),
-  }));
-  const followEntries = today.filter((e) => e.company && isFollowStatus(e.company.status) && sessions.some((def) => def.types.includes(e.type)));
+  const laneRows = showAll ? OVERDUE_MAX : LANE_ROWS;
+  const shownTotal = lanes.reduce((n, l) => n + Math.min(l.entries.length, laneRows), 0) + byLane.get("fixed")!.length;
+  const notShown = dueTotal - shownTotal;
 
   return (
     <TodayShell viewDay={viewDay} now={now} isToday={isToday} who={who} volet={volet} user={user} restricted={restricted}>
+      <DayHero
+        stats={stats}
+        plan={plan}
+        remaining={dueTotal}
+        remainingMinutes={remainingMinutes}
+        startHref={startHref}
+        isToday={isToday}
+        soon={soon ? { id: soon.id, at: format(soon.date, "HH:mm"), label: entrySubject(soon), contact: soon.contact?.name ?? null, href: treatHref(soon) ?? (soon.companyId ? `/companies/${soon.companyId}` : null) } : null}
+        canFill={!restricted && isToday}
+        unratedHidden={unratedHidden}
+      />
 
-      {generated === "1" && (
-        <p className="text-sm text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md px-4 py-2">
-          Journée générée : {emailAdded ?? 0} entreprise(s) en mail, {linkedinAdded ?? 0} en LinkedIn, {callAdded ?? 0} en cold call.
-          {(Number(emailAdded) === 0 && Number(linkedinAdded) === 0 && Number(callAdded) === 0) && " Rien à ajouter (backlog vide ou déjà en file)."}
-        </p>
-      )}
-
-      {!restricted && (
-      <section className="rounded-lg border border-black/10 bg-white p-5">
-        <h2 className="font-medium mb-3">Générer ma prospection du jour</h2>
-        <p className="text-sm text-slate-600 mb-3">
-          Reste à mettre en file : <strong>{emailBacklog.toLocaleString("fr-FR")}</strong> à contacter par mail,{" "}
-          <strong>{linkedinBacklog.toLocaleString("fr-FR")}</strong> par LinkedIn,{" "}
-          <strong>{callBacklog.toLocaleString("fr-FR")}</strong> à appeler.
-        </p>
-        <form action={generateDailyQueue} className="flex flex-wrap items-end gap-4">
-          <input type="hidden" name="date" value={dayKey} />
-          <label className="flex flex-col gap-1 text-xs">
-            <span className="font-medium text-slate-700">Entreprises à contacter par mail</span>
-            <input type="number" name="emailCount" min={0} max={200} defaultValue={20} className="border border-black/15 rounded-md px-3 py-1.5 text-sm w-24" />
-          </label>
-          <label className="flex flex-col gap-1 text-xs">
-            <span className="font-medium text-slate-700">Entreprises à contacter par LinkedIn</span>
-            <input type="number" name="linkedinCount" min={0} max={200} defaultValue={20} className="border border-black/15 rounded-md px-3 py-1.5 text-sm w-24" />
-          </label>
-          <label className="flex flex-col gap-1 text-xs">
-            <span className="font-medium text-slate-700">Entreprises à appeler</span>
-            <input type="number" name="callCount" min={0} max={200} defaultValue={15} className="border border-black/15 rounded-md px-3 py-1.5 text-sm w-24" />
-          </label>
-          <button className="rounded-md bg-blue-950 text-white text-sm px-4 py-2 h-[34px] hover:bg-blue-900">
-            Générer ma journée
-          </button>
-        </form>
-      </section>
-      )}
-
-      {overdueTotal > 0 && (
-        <section className="rounded-lg border border-red-200 bg-white overflow-hidden">
-          <h2 className="px-5 py-3 border-b border-red-200 font-medium text-red-600">En retard ({overdueTotal.toLocaleString("fr-FR")})</h2>
-          {overdueHidden > 0 && (
-            <p className="px-5 py-2.5 border-b border-red-100 bg-red-50/50 text-sm text-slate-700 flex items-center gap-3 flex-wrap">
-              <span>
-                Les {overdue.length} plus récentes sont affichées ; {overdueHidden.toLocaleString("fr-FR")} plus ancienne{overdueHidden > 1 ? "s" : ""} non affichée
-                {overdueHidden > 1 ? "s" : ""}.
+      <nav aria-label="Par canal" className="grid gap-3 sm:grid-cols-3">
+        {perChannel.map(({ channel, def, total, late }) => (
+          <Link
+            key={channel}
+            href={sessionParams(channel)}
+            className={`group flex items-center justify-between gap-3 rounded-xl px-4 py-3 text-white transition-transform hover:-translate-y-0.5 ${def.header}`}
+          >
+            <span className="flex flex-col">
+              <span className="text-sm font-semibold opacity-90">{def.title}</span>
+              <span className="text-2xl font-bold tabular-nums leading-tight">{total}</span>
+              <span className="text-xs opacity-80">
+                ≈ {formatDuration(total * def.minutesPerTask)}
+                {late ? ` · dont ${late} en retard` : ""}
               </span>
-              <Link href="/prospecter" className="text-blue-800 underline">
-                Les traiter dans Prospecter
-              </Link>
-              {!showAllOverdue && overdueTotal <= OVERDUE_MAX && (
-                <Link href={overdueHref} className="text-blue-800 underline">
-                  Tout afficher
-                </Link>
-              )}
-              {!showAllOverdue && overdueTotal > OVERDUE_MAX && (
-                <Link href={overdueHref} className="text-blue-800 underline">
-                  Afficher les {OVERDUE_MAX}
-                </Link>
-              )}
-            </p>
-          )}
-          <ul className="divide-y divide-black/10">
-            {overdue.map((e) => (
-              <TaskRow key={e.id} entry={e} showDate showType showLink={hasTime(e.type)} showOwner={showOwner} />
-            ))}
+            </span>
+            <span className="rounded-lg bg-white/90 px-3 py-1.5 text-sm font-semibold text-slate-900 group-hover:bg-white">Lancer la session →</span>
+          </Link>
+        ))}
+      </nav>
+
+      {fixed.length > 0 && (
+        <section className="overflow-hidden rounded-xl border border-blue-200 bg-white">
+          <h2 className="flex items-baseline justify-between gap-3 bg-blue-950 px-5 py-3 font-semibold text-white">
+            <span>
+              À heure fixe <span className="font-normal text-blue-200">· {fixed.length}</span>
+            </span>
+            <span className="text-xs font-normal text-blue-200">Démos, rappels promis et rendez-vous</span>
+          </h2>
+          <ul className="divide-y divide-slate-100">
+            {fixed.map((e) => {
+              const past = e.date.getTime() < nowMs - 15 * 60_000;
+              const nowish = !past && e.date.getTime() <= nowMs + 15 * 60_000;
+              return (
+                <TaskRow
+                  key={e.id}
+                  entry={e}
+                  showOwner={showOwner}
+                  time={format(e.date, isSameDay(e.date, viewDay) ? "HH:mm" : "dd/MM HH:mm")}
+                  reason={e.type === "DEMO" ? (past ? "Démo passée : note le résultat" : "Démo") : reasonOf(e)}
+                  highlight={isToday && nowish}
+                  late={past && isToday}
+                  meet={e.type === "DEMO" ? meetLinkOf(e.notes) : null}
+                  calendarLink={hasTime(e.type) && !calendarAccount}
+                />
+              );
+            })}
           </ul>
         </section>
       )}
 
-      <section className="rounded-lg bg-blue-950 text-white overflow-hidden">
-        <h2 className="px-5 py-3 font-semibold">
-          Call de démo <span className="font-normal text-blue-200">· {demos.length}</span>
-        </h2>
-        {demos.length === 0 ? (
-          <p className="px-5 pb-5 text-sm text-blue-200">Aucun call de démo aujourd&apos;hui.</p>
-        ) : (
-          <ul className="divide-y divide-white/15 border-t border-white/15">
-            {demos.map((e) => (
-              <TaskRow key={e.id} entry={e} showTime showLink dark showOwner={showOwner} />
-            ))}
-          </ul>
-        )}
-      </section>
-
       <div className="flex flex-col gap-4">
-        <h2 className="text-xl font-semibold tracking-tight">Prospection</h2>
-        {prospection.map(({ def, entries }) => (
-          <Session key={def.key} def={def} entries={entries} showOwner={showOwner} dayKey={dayKey} who={who} />
-        ))}
+        {lanes
+          .filter((l) => l.entries.length > 0)
+          .map(({ lane, entries }) => (
+            <section key={lane} className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+              <div className={`flex flex-wrap items-center justify-between gap-3 px-5 py-2.5 text-white ${LANES[lane].header}`}>
+                <h2 className="font-semibold">
+                  {LANES[lane].label} <span className="font-normal opacity-80">· {entries.length}</span>
+                </h2>
+                <span className="text-xs opacity-90">{LANES[lane].hint}</span>
+              </div>
+              <ul className="divide-y divide-slate-100">
+                {entries.slice(0, laneRows).map((e) => (
+                  <TaskRow key={e.id} entry={e} showOwner={showOwner} reason={reasonOf(e)} late={e.date < dayStart} date={e.date < dayStart ? e.date : null} channelDot />
+                ))}
+              </ul>
+              {entries.length > laneRows && (
+                <p className="border-t border-slate-100 px-5 py-2 text-sm text-slate-600">
+                  + {entries.length - laneRows} autre{entries.length - laneRows > 1 ? "s" : ""} : elles passent une par une dans la session.
+                </p>
+              )}
+            </section>
+          ))}
+        {dueTotal === 0 && fixed.length === 0 && (
+          <section className="rounded-xl border border-emerald-200 bg-emerald-50 px-5 py-8 text-center">
+            <p className="text-2xl">🎉</p>
+            <p className="mt-1 font-semibold text-emerald-900">Rien à faire en prospection {isToday ? "aujourd'hui" : "ce jour-là"} : piste dégagée.</p>
+          </section>
+        )}
+        {(notShown > 0 || hiddenTotal > 0) && (
+          <p className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-950">
+            <span>
+              {Math.max(notShown, hiddenTotal).toLocaleString("fr-FR")} tâche{Math.max(notShown, hiddenTotal) > 1 ? "s" : ""} non affichée{Math.max(notShown, hiddenTotal) > 1 ? "s" : ""} ici (les plus
+              prioritaires sont en haut).
+            </span>
+            {!showAll && (
+              <Link href={overdueHref} className="font-semibold underline">
+                {dueTotal > OVERDUE_MAX ? `Afficher les ${OVERDUE_MAX}` : "Tout afficher"}
+              </Link>
+            )}
+            {startHref && (
+              <Link href={startHref} className="font-semibold underline">
+                Les traiter une par une
+              </Link>
+            )}
+          </p>
+        )}
         <FollowCard entries={followEntries} showOwner={showOwner} />
       </div>
 
-      {others.length > 0 && (
-        <section className="rounded-lg border border-black/10 bg-white overflow-hidden">
-          <h2 className="px-5 py-3 border-b border-black/10 font-medium">Autres tâches ({others.length})</h2>
-          <ul className="divide-y divide-black/10">
-            {others.map((e) => (
-              <TaskRow key={e.id} entry={e} showTime showType showLink showOwner={showOwner} />
+      {othersEntries.length > 0 && (
+        <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+          <h2 className="px-5 py-3 border-b border-slate-200 font-medium">Autres tâches ({othersEntries.length})</h2>
+          <ul className="divide-y divide-slate-100">
+            {othersEntries.map((e) => (
+              <TaskRow
+                key={e.id}
+                entry={e}
+                showOwner={showOwner}
+                time={format(e.date, isSameDay(e.date, viewDay) ? "HH:mm" : "dd/MM")}
+                late={e.date < dayStart}
+                reason={calendarEntryTypeLabels[e.type]}
+                calendarLink={hasTime(e.type) && !calendarAccount}
+              />
             ))}
           </ul>
         </section>
       )}
 
-      <section className="rounded-lg border border-black/10 bg-white overflow-hidden">
-        <h2 className="px-5 py-3 border-b border-black/10 font-medium">Terminé récemment{restricted ? "" : " (toute l'équipe)"}</h2>
+      <details className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+        <summary className="cursor-pointer px-5 py-3 font-medium">Terminé récemment{restricted ? "" : " (toute l'équipe)"}</summary>
         {recentDone.length === 0 ? (
           <p className="px-5 py-4 text-sm text-slate-500">Aucune tâche marquée « Fait » pour le moment.</p>
         ) : (
-          <ul className="divide-y divide-black/10">
+          <ul className="divide-y divide-slate-100 border-t border-slate-200">
             {recentDone.map((e) => (
               <li key={e.id} className="px-5 py-3 flex items-center gap-4 text-sm flex-wrap">
-                <span className="w-32 shrink-0 text-slate-500">
-                  {e.completedAt ? format(e.completedAt, "dd/MM HH:mm") : "—"}
-                </span>
-                <span className="shrink-0 rounded-full bg-emerald-50 text-emerald-800 text-xs px-2 py-1">
-                  {calendarEntryTypeLabels[e.type]}
-                </span>
+                <span className="w-32 shrink-0 text-slate-500">{e.completedAt ? format(e.completedAt, "dd/MM HH:mm") : "—"}</span>
+                <span className="shrink-0 rounded-full bg-emerald-50 text-emerald-800 text-xs px-2 py-1">{calendarEntryTypeLabels[e.type]}</span>
                 {e.companyId ? (
                   <Link href={`/companies/${e.companyId}`} className="font-medium hover:underline">
                     {entrySubject(e)}
@@ -332,10 +397,17 @@ export default async function TodayPage({
             ))}
           </ul>
         )}
-      </section>
+      </details>
     </TodayShell>
   );
 }
+
+const relevanceRank = (r: string | null) => {
+  const i = companyRelevanceOrder.indexOf(r as (typeof companyRelevanceOrder)[number]);
+  return i === -1 ? companyRelevanceOrder.length : i;
+};
+
+const meetLinkOf = (notes: string | null) => notes?.match(/https:\/\/meet\.google\.com\/[a-z0-9-]+/i)?.[0] ?? null;
 
 function TodayShell({
   viewDay,
@@ -418,85 +490,11 @@ function TodayShell({
   );
 }
 
-function Session({
-  def,
-  entries,
-  showOwner,
-  dayKey,
-  who,
-}: {
-  def: SessionDef;
-  entries: Entry[];
-  showOwner: boolean;
-  dayKey: string;
-  who: string;
-}) {
-  const details = entries
-    .map((e) => `• ${entrySubject(e)}${e.contact ? ` (${e.contact.name})` : ""}${e.notes ? ` – ${e.notes}` : ""}`)
-    .join("\n");
-  // « Lancer la session » ouvre le cockpit de prospection (même écran que « Prospecter »), sur les tâches de ce jour.
-  const params = new URLSearchParams({ canal: SESSION_CHANNEL[def.key] ?? "CALL", jour: dayKey });
-  if (who === "all") params.set("who", "all");
-  else if (who !== "me") {
-    params.set("who", "all");
-    params.set("owner", who);
-  }
-  const sessionHref = `/prospecter?${params.toString()}`;
-  const buttonTextColor: Record<string, string> =
-    { mail: "text-red-700", call: "text-violet-700", linkedin: "text-orange-700" };
-
-  return (
-    <section className="rounded-lg border border-black/10 bg-white overflow-hidden">
-      <div className={`px-5 py-3 flex items-center justify-between gap-3 flex-wrap text-white ${def.header}`}>
-        <h3 className="font-semibold">
-          {def.title}{" "}
-          <span className="font-normal opacity-80">
-            · {entries.length} tâche(s) · ≈ {formatDuration(entries.length * def.minutesPerTask)}
-          </span>
-        </h3>
-        {entries.length > 0 && (
-          <div className="flex items-center gap-3">
-            <Link
-              href={sessionHref}
-              className={`text-sm font-medium bg-white rounded-md px-3 py-1.5 hover:bg-white/90 transition-colors ${buttonTextColor[def.key] ?? "text-slate-900"}`}
-            >
-              Lancer la session →
-            </Link>
-            <SessionCalendarLink
-              title={`Session ${def.title.toLowerCase()} (${entries.length})`}
-              details={details}
-              estimatedMinutes={entries.length * def.minutesPerTask}
-            />
-          </div>
-        )}
-      </div>
-      {entries.length === 0 ? (
-        <p className="px-5 py-4 text-sm text-slate-500">Rien de prévu aujourd&apos;hui.</p>
-      ) : (
-        <ul className="divide-y divide-black/10">
-          {entries.slice(0, SESSION_ROWS).map((e) => (
-            <TaskRow key={e.id} entry={e} showOwner={showOwner} />
-          ))}
-          {entries.length > SESSION_ROWS && (
-            <li className="px-5 py-3 text-sm text-slate-600">
-              + {entries.length - SESSION_ROWS} autre{entries.length - SESSION_ROWS > 1 ? "s" : ""} tâche{entries.length - SESSION_ROWS > 1 ? "s" : ""} :{" "}
-              <Link href={sessionHref} className="text-blue-800 underline">
-                lance la session
-              </Link>{" "}
-              pour les traiter une par une.
-            </li>
-          )}
-        </ul>
-      )}
-    </section>
-  );
-}
-
 /** Tâches du jour des clients en suivi (démo et après) : elles se traitent dans « Suivre ». */
 function FollowCard({ entries, showOwner }: { entries: Entry[]; showOwner: boolean }) {
   if (entries.length === 0) return null;
   return (
-    <section className="rounded-lg border border-sky-300 bg-white overflow-hidden">
+    <section className="rounded-xl border border-sky-300 bg-white overflow-hidden">
       <div className="px-5 py-3 flex items-center justify-between gap-3 flex-wrap text-white bg-sky-500">
         <h3 className="font-semibold">
           Clients <span className="font-normal opacity-80">· {entries.length} tâche(s)</span>
@@ -507,7 +505,7 @@ function FollowCard({ entries, showOwner }: { entries: Entry[]; showOwner: boole
       </div>
       <ul className="divide-y divide-black/10">
         {entries.slice(0, SESSION_ROWS).map((e) => (
-          <TaskRow key={e.id} entry={e} showOwner={showOwner} />
+          <TaskRow key={e.id} entry={e} showOwner={showOwner} channelDot reason={e.notes ?? calendarEntryTypeLabels[e.type]} />
         ))}
       </ul>
     </section>
@@ -521,77 +519,83 @@ function dayHref(day: Date, who: string, volet: Volet | "all") {
   return `/today?${params.toString()}`;
 }
 
+const CHANNEL_DOT: Record<"CALL" | "EMAIL" | "LINKEDIN", { cls: string; label: string }> = {
+  CALL: { cls: "bg-violet-500", label: "Appel" },
+  EMAIL: { cls: "bg-red-500", label: "Mail" },
+  LINKEDIN: { cls: "bg-orange-500", label: "LinkedIn" },
+};
+
 function TaskRow({
   entry: e,
-  showDate,
-  showTime,
-  showType,
-  showLink,
   showOwner,
-  dark,
+  reason,
+  time,
+  date,
+  late,
+  highlight,
+  channelDot,
+  meet,
+  calendarLink,
 }: {
   entry: Entry;
-  showDate?: boolean;
-  showTime?: boolean;
-  showType?: boolean;
-  showLink?: boolean;
   showOwner?: boolean;
-  dark?: boolean;
+  reason?: string;
+  time?: string;
+  date?: Date | null;
+  late?: boolean;
+  highlight?: boolean;
+  channelDot?: boolean;
+  meet?: string | null;
+  calendarLink?: boolean;
 }) {
-  const muted = dark ? "text-blue-200" : "text-slate-500";
-  const dateLabel = showDate
-    ? format(e.date, hasTime(e.type) ? "dd/MM HH:mm" : "dd/MM")
-    : showTime
-      ? format(e.date, "HH:mm")
-      : null;
-
+  const href = treatHref(e);
+  const dot = channelDot && COCKPIT_TYPES.includes(e.type) ? CHANNEL_DOT[channelOf(e.type)] : null;
   return (
-    <li className="px-5 py-3 flex items-center gap-4 text-sm flex-wrap">
+    <li className={`flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-2.5 text-sm ${highlight ? "bg-amber-50" : ""}`}>
       <VoletDot volet={e.volet} />
-      {dateLabel && <span className={`w-24 shrink-0 ${muted}`}>{dateLabel}</span>}
-      {showType && (
-        <span className="shrink-0 rounded-full bg-blue-50 text-blue-900 text-xs px-2 py-1 text-center">
-          {calendarEntryTypeLabels[e.type]}
-        </span>
-      )}
-      {e.companyId ? (
-        <Link href={`/companies/${e.companyId}`} className="font-medium hover:underline">
-          {entrySubject(e)}
-        </Link>
-      ) : (
-        <span className="font-medium">{entrySubject(e)}</span>
-      )}
-      {e.contact && <span className={muted}>— {e.contact.name}</span>}
+      {time && <span className={`w-20 shrink-0 font-semibold tabular-nums ${highlight ? "text-amber-700" : "text-slate-700"}`}>{time}</span>}
+      {dot && <span title={dot.label} aria-label={dot.label} className={`h-2.5 w-2.5 shrink-0 rounded-full ${dot.cls}`} />}
+      <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
+        {e.companyId ? (
+          <Link href={`/companies/${e.companyId}`} className="font-semibold text-slate-900 hover:underline">
+            {entrySubject(e)}
+          </Link>
+        ) : (
+          <span className="font-semibold text-slate-900">{entrySubject(e)}</span>
+        )}
+        {e.contact && <span className="text-slate-500">· {e.contact.name}</span>}
+        {reason && <span className="text-slate-600">· {reason}</span>}
+        {e.notes && reason !== e.notes && e.type !== "DEMO" && <LinkedText text={e.notes} className="text-slate-400" />}
+      </span>
       <FollowUpBadge n={e.followUpNumber} />
-      {showOwner && e.owner && (
-        <span className={`text-xs rounded-full px-2 py-0.5 ${dark ? "bg-white/10 text-blue-100" : "bg-slate-100 text-slate-600"}`}>
-          {e.owner.displayName}
+      {late && (
+        <span className="rounded-full bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700">
+          en retard{date ? ` · ${format(date, "dd/MM")}` : ""}
         </span>
       )}
-      {e.notes && <LinkedText text={e.notes} className={muted} />}
-      <span className="ml-auto flex gap-3">
-        {showLink && (
-          <a
-            href={googleCalendarUrl(e)}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={dark ? "text-white underline" : "text-blue-800 hover:underline"}
-          >
+      {showOwner && e.owner && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">{e.owner.displayName}</span>}
+      <span className="ml-auto flex items-center gap-2">
+        {meet && (
+          <a href={meet} target="_blank" rel="noopener noreferrer" className="rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700">
+            Rejoindre le Meet
+          </a>
+        )}
+        {calendarLink && (
+          <a href={googleCalendarUrl(e)} target="_blank" rel="noopener noreferrer" className="text-xs text-blue-800 hover:underline">
             + Google Agenda
           </a>
         )}
-        {e.type === "CALL" ? (
-          <CallOutcomeButtons entryId={e.id} />
-        ) : canFollowUp(e.type, e.followUpNumber) ? (
-          <>
-            <DoneButton action={updateCalendarEntryStatus.bind(null, e.id, "DONE")} label="Répondu" />
-            <NoResponseButton action={markNoResponse.bind(null, e.id)} />
-          </>
+        {href ? (
+          <Link href={href} className="rounded-lg bg-blue-950 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-900" title="Ouvrir dans le cockpit : résultat, suite et relances automatiques">
+            Traiter →
+          </Link>
         ) : (
           <DoneButton action={updateCalendarEntryStatus.bind(null, e.id, "DONE")} />
         )}
-        <form action={deleteCalendarEntry.bind(null, e.id)}>
-          <button className={dark ? "text-red-300 hover:underline" : "text-red-600 hover:underline"}>Suppr.</button>
+        <form action={updateCalendarEntryStatus.bind(null, e.id, "CANCELLED")}>
+          <button className="rounded-md px-1.5 py-1 text-xs text-slate-400 hover:bg-red-50 hover:text-red-600" title="Annuler la tâche (elle sort des listes)" aria-label="Annuler la tâche">
+            Annuler
+          </button>
         </form>
       </span>
     </li>

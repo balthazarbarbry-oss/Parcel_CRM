@@ -284,6 +284,53 @@ async function main() {
     check(html.includes("Flow FocusLater"), "tâche future affichée dans le cockpit");
   }
 
+  console.log("Journée préparée toute seule : relances d'abord, nouveaux prospects jusqu'à la capacité, une seule fois par jour");
+  {
+    await prisma.user.deleteMany({ where: { name: "flowplan" } });
+    const planner = await prisma.user.create({ data: { name: "flowplan", displayName: "Flow Plan", passwordHash: "x", role: "ADMIN" } });
+    const saved = cookie;
+    const savedOwner = owner;
+    owner = planner;
+    cookie = await sessionCookie("flowplan");
+    await prisma.setting.upsert({
+      where: { key: `capacity:${planner.id}` },
+      create: { key: `capacity:${planner.id}`, value: JSON.stringify({ CALL: 0, EMAIL: 3, LINKEDIN: 0, auto: true }) },
+      update: { value: JSON.stringify({ CALL: 0, EMAIL: 3, LINKEDIN: 0, auto: true }) },
+    });
+    const mk = (name, relevance) => company(name, { relevance, status: "TO_CONTACT", contacts: [{ name: "Plan Test", email: `${name.toLowerCase()}@plan.test`, isPrimary: true }] });
+    const relanceCo = await mk("PlanRelance", "VERY");
+    await task(relanceCo, "EMAIL", { followUpNumber: 1 });
+    const fresh = [await mk("PlanA", "EXTREMELY"), await mk("PlanB", "VERY"), await mk("PlanC", "MEDIUM")];
+    const unrated = await mk("PlanUnrated", null);
+    const dow = new Date().getDay();
+    const html = await fetch(`${BASE}/today`, { headers: { cookie } }).then((r) => r.text());
+    if (dow === 0 || dow === 6) {
+      check(!(await prisma.setting.findFirst({ where: { key: { startsWith: `dayPlan:${planner.id}` } } })), "week-end : pas de journée préparée");
+    } else {
+      const planRow = await prisma.setting.findFirst({ where: { key: { startsWith: `dayPlan:${planner.id}` } } });
+      const plan = planRow ? JSON.parse(planRow.value) : null;
+      check(!!plan && plan.due.EMAIL === 1 && plan.added.EMAIL === 2, "capacité 3 mails : 1 relance due + 2 nouveaux prospects", JSON.stringify(plan));
+      const queued = await prisma.calendarEntry.findMany({ where: { ownerId: planner.id, type: "EMAIL", status: "PLANNED", followUpNumber: 0 }, include: { company: true } });
+      check(queued.length === 2 && queued.some((q) => q.companyId === fresh[0].id) && queued.some((q) => q.companyId === fresh[1].id), "les plus pertinents d'abord (Extrêmement, Très)", queued.map((q) => q.company?.name).join(", "));
+      check(!queued.some((q) => q.companyId === unrated.id), "jamais une entreprise non classée");
+      check(html.includes("Ma journée") && html.includes("Journée préparée à"), "bandeau « Ma journée » avec la préparation affichée");
+      check(html.includes("Relances") && html.includes("Nouveaux prospects"), "tâches rangées par priorité (Relances, Nouveaux prospects)");
+      await fetch(`${BASE}/today`, { headers: { cookie } }).then((r) => r.text());
+      await fetch(`${BASE}/prospecter?canal=EMAIL`, { headers: { cookie } }).then((r) => r.text());
+      const again = await prisma.calendarEntry.count({ where: { ownerId: planner.id, type: "EMAIL", status: "PLANNED" } });
+      check(again === 3, "une seule préparation par jour (rien d'ajouté en rechargeant)", String(again));
+    }
+    const off = await act("saveDayCapacity", form({ CALL: "4", EMAIL: "5", LINKEDIN: "6", dayStart: "08:30", dayEnd: "17:00" }));
+    check(off.ok, "réglage « Ma journée » enregistré", off.error);
+    const capRow = JSON.parse((await prisma.setting.findUnique({ where: { key: `capacity:${planner.id}` } })).value);
+    check(capRow.CALL === 4 && capRow.EMAIL === 5 && capRow.LINKEDIN === 6 && capRow.auto === false && capRow.dayStart === "08:30", "capacité, plage et préparation automatique (décochée) relues", JSON.stringify(capRow));
+    await prisma.company.deleteMany({ where: { assignedToId: planner.id } });
+    await prisma.setting.deleteMany({ where: { key: { contains: planner.id } } });
+    await prisma.user.delete({ where: { id: planner.id } });
+    cookie = saved;
+    owner = savedOwner;
+  }
+
   console.log("Profil restreint : pas de génération de file");
   {
     const saved = cookie;

@@ -197,7 +197,9 @@ async function main() {
   check(!liQueue1.includes("Arrete Linkedin"), "file LinkedIn : la tâche d'un contact arrêté sur LinkedIn n'apparaît pas", "file LinkedIn : contact arrêté encore proposé");
   const activeTask = await prisma.calendarEntry.create({ data: { companyId: liStopCo.id, contactId: activeK.id, ownerId: liStopOwner.id, type: "LINKEDIN", date: liToday, notes: "Envoyer la demande de connexion LinkedIn" } });
   const liQueue2 = (await get(`/prospecter?canal=LINKEDIN&who=all&focus=${activeTask.id}`, admin)).html.replace(/<!-- -->/g, "");
-  const otherRow = liQueue2.slice(liQueue2.indexOf("Arrete Linkedin"), liQueue2.indexOf("Arrete Linkedin") + 900);
+  // Le nom tel qu'il est affiché (et non dans les données de la page, qui peuvent arriver avant l'affichage).
+  const otherAt = liQueue2.indexOf("Arrete Linkedin</span>");
+  const otherRow = liQueue2.slice(otherAt, otherAt + 900);
   check(liQueue2.includes("Actif Linkedin") && otherRow.includes("LinkedIn arrêté") && !/>Cibler</.test(otherRow), "file LinkedIn : le contact arrêté est marqué « LinkedIn arrêté », sans bouton « Cibler »", "file LinkedIn : contact arrêté encore ciblable");
   await prisma.company.deleteMany({ where: { name: { startsWith: "SmokeLIStopQ" } } });
 
@@ -619,7 +621,8 @@ async function main() {
   const peuOk = await peuCompany("SmokePeu Correcte", "MEDIUM");
   const queue = async (c) => flatHtml((await get(`/prospecter?canal=CALL&who=all&focus=${c.calendarEntries[0].id}`, admin)).html);
   check((await queue(peuOk)).includes("SmokePeu Correcte") && !(await queue(peu)).includes("SmokePeu Faible"), "« Peu » : absente de la file de prospection (la pertinence normale y est)", "« Peu » : présente dans la file de prospection");
-  const today = flatHtml((await get("/today?who=all", admin)).html);
+  // « Tout afficher » : chaque rubrique d'Aujourd'hui est plafonnée, on vérifie ici la règle de visibilité sur la liste complète.
+  const today = flatHtml((await get("/today?who=all&retard=tout", admin)).html);
   check(today.includes("SmokePeu Correcte") && !today.includes("SmokePeu Faible"), "« Peu » : absente de la page Aujourd'hui", "« Peu » : présente dans Aujourd'hui");
   const tile = (html) => Number(flatHtml(html).match(/>(\d+)<\/span><span[^>]*>À appeler(?: \((?:moi|équipe)\))?</)?.[1] ?? NaN);
   const withMedium = tile((await get("/", admin)).html);
@@ -883,7 +886,7 @@ async function main() {
   const lateAll = count(aAll.html, "SmokeLoad Retard");
   check(lateShown > 0 && lateShown < lateAll && aToday.html.includes("non affichée"), `Aujourd'hui : retards plafonnés (${lateShown} occurrences contre ${lateAll} en « tout afficher », avec l'explication)`, `Aujourd'hui : retards non plafonnés (${lateShown} / ${lateAll})`);
   check(lateAll >= 45, "Aujourd'hui : « Tout afficher » montre tous les retards", "Aujourd'hui : retards incomplets avec retard=tout");
-  const bToday = await get("/today", admin);
+  const bToday = await get("/today?retard=tout", admin);
   check(bToday.html.includes("SmokeLoad Unowned") && bToday.html.includes("SmokeLoad Autre") && !bToday.html.includes("SmokeLoad Mine"), "Aujourd'hui : un administrateur (vue « moi ») garde les tâches sans responsable", "Aujourd'hui : vue administrateur modifiée");
   const aCal = await timed("/calendar", restricted);
   const aCalAll = await get("/calendar?who=all", restricted);

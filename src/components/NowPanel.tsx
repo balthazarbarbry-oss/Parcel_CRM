@@ -2,7 +2,8 @@ import Link from "next/link";
 import { endOfDay, format, startOfDay } from "date-fns";
 import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
-import { REPLY_NOTE_PREFIX, isReplyTask } from "@/lib/outcomes";
+import { REPLY_NOTE_PREFIX, isFixedTime, isReplyTask } from "@/lib/outcomes";
+import { treatHref } from "@/lib/treat";
 import { LinkedText } from "@/components/LinkedText";
 import type { CalendarEntryType, Prisma } from "@/generated/prisma";
 import { ENTRY_IN_PIPELINE, ENTRY_RATED } from "@/lib/companyFilters";
@@ -34,7 +35,7 @@ export async function NowPanel({ userId, restricted = false }: { userId: string;
     ...scoped(scope),
   });
 
-  const [demosAll, repliesAll, due, dueFollow] = await Promise.all([
+  const [demosAll, repliesAll, due, dueFollow, timedAll] = await Promise.all([
     prisma.calendarEntry.findMany({
       where: { status: "PLANNED", type: "DEMO", date: { gte: start, lte: end }, ...mine },
       orderBy: { date: "asc" },
@@ -49,7 +50,15 @@ export async function NowPanel({ userId, restricted = false }: { userId: string;
     // La prospection du jour ne compte plus les clients en suivi (démo et après) : ils ont leur propre ligne, vers « Suivre ».
     prisma.calendarEntry.findMany({ where: dueWhere({ AND: [ENTRY_PROSPECTING, ENTRY_RATED] }), select: { type: true, date: true, notes: true } }),
     prisma.calendarEntry.findMany({ where: dueWhere(ENTRY_FOLLOW), select: { type: true, date: true, notes: true } }),
+    // Rappels promis à heure fixe aujourd'hui (repérés ensuite d'après leur marque).
+    prisma.calendarEntry.findMany({
+      where: { status: "PLANNED", type: { in: ["CALL", "EMAIL", "FOLLOW_UP", "LINKEDIN"] }, date: { gte: start, lte: end }, ...scoped({}) },
+      orderBy: { date: "asc" },
+      take: 200,
+      include: { company: { select: { id: true, name: true, status: true } }, contact: { select: { name: true } } },
+    }),
   ]);
+  const promised = timedAll.filter((e) => e.company && isFixedTime(e)).slice(0, 8);
 
   // Démos et réponses de prospects sont toujours liées à une entreprise.
   const hasCompany = <T extends { company: { id: string; name: string } | null }>(e: T): e is T & { company: { id: string; name: string } } => e.company !== null;
@@ -64,14 +73,19 @@ export async function NowPanel({ userId, restricted = false }: { userId: string;
     const rows = dueFollow.filter((d) => c.types.includes(d.type) && !isReplyTask(d.notes));
     return { ...c, total: rows.length, late: rows.filter((d) => d.date < start).length };
   });
-  const nothing = demos.length === 0 && replies.length === 0 && perChannel.every((c) => c.total === 0) && perFollow.every((c) => c.total === 0);
+  const nothing = demos.length === 0 && promised.length === 0 && replies.length === 0 && perChannel.every((c) => c.total === 0) && perFollow.every((c) => c.total === 0);
   const day = format(now, "EEEE d MMMM", { locale: fr });
 
   return (
     <section className="rounded-lg border-2 border-violet-200 bg-violet-50/40 p-5 flex flex-col gap-4">
       <div className="flex items-baseline justify-between flex-wrap gap-2">
         <h2 className="font-semibold text-lg">À faire maintenant</h2>
-        <span className="text-sm text-slate-500 capitalize">{day}</span>
+        <span className="flex items-baseline gap-3">
+          <span className="text-sm text-slate-500 capitalize">{day}</span>
+          <Link href="/today" className="text-sm font-semibold text-blue-800 hover:underline">
+            Ma journée →
+          </Link>
+        </span>
       </div>
 
       {demos.length > 0 && (
@@ -93,6 +107,32 @@ export async function NowPanel({ userId, restricted = false }: { userId: string;
                 </Link>
               </li>
             ))}
+          </ul>
+        </div>
+      )}
+
+      {promised.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <h3 className="text-xs font-bold uppercase tracking-wide text-blue-900">Rappels promis ({promised.length})</h3>
+          <ul className="flex flex-col gap-2">
+            {promised.map((p) => {
+              const soon = p.date.getTime() - now.getTime() <= 15 * 60_000;
+              return (
+                <li key={p.id} className={`rounded-lg border px-4 py-2.5 flex items-center justify-between gap-3 flex-wrap ${soon ? "border-amber-300 bg-amber-50" : "border-blue-200 bg-white"}`}>
+                  <div className="flex items-center gap-3 flex-wrap min-w-0">
+                    <span className="font-mono text-sm font-bold text-blue-950">{format(p.date, "HH:mm")}</span>
+                    <Link href={`/companies/${p.company!.id}`} className="font-semibold hover:underline">
+                      {p.company!.name}
+                    </Link>
+                    {p.contact && <span className="text-sm text-slate-500">— {p.contact.name}</span>}
+                    {p.notes && <span className="text-sm text-slate-600 truncate">{p.notes}</span>}
+                  </div>
+                  <Link href={treatHref(p) ?? `/companies/${p.company!.id}`} className="rounded-md bg-blue-950 text-white px-3 py-1.5 text-sm font-semibold hover:bg-blue-900">
+                    {soon ? "C'est l'heure →" : "Traiter →"}
+                  </Link>
+                </li>
+              );
+            })}
           </ul>
         </div>
       )}

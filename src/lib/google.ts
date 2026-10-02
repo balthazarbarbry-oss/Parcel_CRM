@@ -367,3 +367,22 @@ export async function syncGoogle(
   );
   return { external, updated, errors };
 }
+
+/**
+ * Créneaux occupés de l'agenda Google d'un utilisateur entre deux dates (événements avec heure, non annulés, hors journées entières).
+ * Sert à dimensionner la journée de prospection. Ne lève jamais d'erreur : sans agenda connecté ou si Google répond mal, liste vide.
+ */
+export async function busySlots(userId: string, start: Date, end: Date): Promise<{ start: Date; end: Date }[]> {
+  try {
+    if (!(await getGoogleAccount(userId, "CALENDAR"))) return [];
+    const params = new URLSearchParams({ timeMin: start.toISOString(), timeMax: end.toISOString(), singleEvents: "true", maxResults: "100", orderBy: "startTime" });
+    const list = await api(userId, `?${params.toString()}`);
+    const items: { status?: string; transparency?: string; start?: { dateTime?: string }; end?: { dateTime?: string } }[] = list?.items ?? [];
+    return items
+      .filter((ev) => ev.status !== "cancelled" && ev.transparency !== "transparent" && ev.start?.dateTime && ev.end?.dateTime)
+      .map((ev) => ({ start: new Date(ev.start!.dateTime!), end: new Date(ev.end!.dateTime!) }));
+  } catch (err) {
+    console.error("[google] busy", (err as Error).message);
+    return [];
+  }
+}

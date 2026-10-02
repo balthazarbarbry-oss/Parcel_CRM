@@ -30,8 +30,7 @@ import { createMeetEvent, createMeetInvite, disconnectGoogleAccount, getGoogleAc
 import { GmailAuthError, getMessages, listMessageIds } from "@/lib/gmail";
 import { buildDirectory, classifyMessages, type MailEvent } from "@/lib/mailEvents";
 import { deleteProductTaskFile, isStorageConfigured, uploadProductTaskFile } from "@/lib/supabaseStorage";
-import { buildWhere, pickFilters, queueWhere, statusWhere, type BulkTarget } from "@/lib/companyFilters";
-import { mailRank } from "@/lib/mailKind";
+import { buildWhere, pickFilters, statusWhere, type BulkTarget } from "@/lib/companyFilters";
 import { cleanEmail, cleanPhone, parseEmail, parsePhone } from "@/lib/contactInput";
 import { currentUser } from "@/lib/currentUser";
 import { FOLLOW_UP_DELAYS } from "@/lib/followUps";
@@ -40,6 +39,8 @@ import { domainOf, normalizeName } from "@/lib/dedupe";
 import { SEQUENCE_CHANNELS, eligibleFor, hasRealName, maxActiveContacts, pickForChannel, sortContacts } from "@/lib/contactPlan";
 import { getMyVars, setMyVars } from "@/lib/myVars";
 import { saveProspectSession } from "@/lib/prospectSession";
+import { enqueueCandidates } from "@/lib/queue";
+import { saveCapacity } from "@/lib/dayPlan";
 import { MAX_STAGE_RELANCES, stageOutcomesFor } from "@/lib/stagePlaybook";
 import { getSectorExtras, setSectorExtras } from "@/lib/sectorSettings";
 import { buildLinks, type OpenLink } from "@/lib/openLinks";
@@ -2312,39 +2313,20 @@ export async function postponeEntryToTomorrow(entryId: string, tomorrow?: string
   return moveEntries([entryId], day);
 }
 
-const QUEUE_TYPE: Record<Channel, CalendarEntryType> = { EMAIL: "EMAIL", LINKEDIN: "LINKEDIN", CALL: "CALL" };
-
-async function enqueueCandidates(channel: Channel, userId: string, count: number, date: Date) {
-  if (count <= 0) return 0;
-  const type = QUEUE_TYPE[channel];
-  const where = queueWhere(channel, userId);
-  // File de mails : on regarde plus large que le nombre demandé pour y choisir d'abord les adresses de personnes (prenom.nom@…) avant les boîtes
-  // génériques (contact@, info@…) ; à égalité, l'ordre habituel (pertinence puis score) est conservé.
-  const found = await prisma.company.findMany({
-    where,
-    orderBy: [{ relevance: { sort: "asc", nulls: "last" } }, { score: { sort: "desc", nulls: "last" } }, { name: "asc" }],
-    take: channel === "EMAIL" ? Math.min(2000, count * 20) : count,
-    include: { contacts: true },
+/** « Ma journée » (Gestion) : capacité quotidienne par canal, plage de travail, préparation automatique. */
+export async function saveDayCapacity(formData: FormData) {
+  const user = await currentUser();
+  if (!user) throw new Error("Connecte-toi");
+  if (user.role === "RESTRICTED") throw new Error("Action non autorisée pour ce compte");
+  await saveCapacity(user.uid, {
+    CALL: Number(formData.get("CALL")),
+    EMAIL: Number(formData.get("EMAIL")),
+    LINKEDIN: Number(formData.get("LINKEDIN")),
+    auto: formData.get("auto") === "on",
+    dayStart: String(formData.get("dayStart") ?? ""),
+    dayEnd: String(formData.get("dayEnd") ?? ""),
   });
-  const mailScore = (c: (typeof found)[number]) => {
-    const to = pickForChannel(c.contacts, "EMAIL");
-    return mailRank(to?.email ?? to?.email2, { contactName: to?.name, companyName: c.name });
-  };
-  const candidates = channel === "EMAIL" ? [...found].sort((a, b) => mailScore(b) - mailScore(a)).slice(0, count) : found;
-  if (candidates.length) {
-    const notes = type === "LINKEDIN" ? LINKEDIN_REQUEST_NOTE : null;
-    await prisma.calendarEntry.createMany({
-      data: candidates.map((c) => ({
-        companyId: c.id,
-        contactId: (pickForChannel(c.contacts, channel) ?? sortContacts(c.contacts).find((k) => !k.stoppedChannels.includes(channel)))?.id,
-        type,
-        date,
-        ownerId: userId,
-        notes,
-      })),
-    });
-  }
-  return candidates.length;
+  await settle();
 }
 
 /** Remplit la file du cockpit avec les meilleurs prospects (pertinence Parcel puis score) pour le canal choisi. */

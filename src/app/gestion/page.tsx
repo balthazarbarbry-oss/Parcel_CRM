@@ -24,7 +24,9 @@ import {
   deleteCrmSuggestion,
   saveMyVar,
   deleteMyVar,
+  saveDayCapacity,
 } from "@/app/actions";
+import { getCapacity, readDayPlan } from "@/lib/dayPlan";
 import { getMyVars } from "@/lib/myVars";
 import { currentUser } from "@/lib/currentUser";
 import { TEMPLATE_HELP, sampleTemplateVars } from "@/lib/templateVars";
@@ -120,7 +122,7 @@ export default async function GestionPage({
     prisma.crmSuggestion.findMany({ orderBy: { createdAt: "desc" } }),
   ]);
   const isBalthazar = me.name === "balthazar";
-  const myVars = await getMyVars(me.uid);
+  const [myVars, capacity, todayPlan] = await Promise.all([getMyVars(me.uid), getCapacity(me.uid), readDayPlan(me.uid)]);
 
   const restrictedUsers = users.filter((u) => u.role === "RESTRICTED");
   const sampleVars = sampleTemplateVars(me.displayName, myVars);
@@ -138,6 +140,7 @@ export default async function GestionPage({
   const tabs = [
     ...(restrictedUsers.length > 0 ? [{ id: "equipe", label: "Équipe", count: assignedTasks.filter((t) => restrictedUsers.some((u) => u.id === t.ownerId)).length }] : []),
     { id: "objectifs", label: "Objectifs" },
+    { id: "journee", label: "Ma journée" },
     { id: "modeles", label: "Modèles", count: templateCounts.reduce((n, t) => n + t._count, 0) },
     { id: "variables", label: "Mes variables" },
     { id: "repartition", label: "Répartition" },
@@ -153,6 +156,57 @@ export default async function GestionPage({
         initial="objectifs"
         tabs={tabs}
         panels={{
+          journee: (
+            <section className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-4 max-w-3xl">
+              <div>
+                <h2 className="font-medium text-lg">Ma journée de prospection</h2>
+                <p className="text-sm text-slate-600 mt-1">
+                  Chaque jour ouvré, au premier passage sur le CRM, ta journée se prépare toute seule : d&apos;abord ce qui est dû (rappels promis,
+                  réponses, relances, appels à retenter), puis de nouveaux prospects (les plus pertinents d&apos;abord) jusqu&apos;à ta capacité.
+                  Si ton agenda Google est connecté, la capacité suit ton temps libre (une journée à moitié prise en démos = moitié moins de nouveaux).
+                </p>
+              </div>
+              <form action={saveDayCapacity} className="flex flex-col gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  {(
+                    [
+                      ["CALL", "Appels par jour", "bg-violet-50 border-violet-200"],
+                      ["EMAIL", "Mails par jour", "bg-red-50 border-red-200"],
+                      ["LINKEDIN", "Messages LinkedIn par jour", "bg-orange-50 border-orange-200"],
+                    ] as const
+                  ).map(([key, label, tone]) => (
+                    <label key={key} className={`flex flex-col gap-1 rounded-lg border p-3 text-sm ${tone}`}>
+                      <span className="font-semibold text-slate-800">{label}</span>
+                      <input type="number" name={key} min={0} max={200} defaultValue={capacity[key]} className={`${input} bg-white w-28`} />
+                      <span className="text-xs text-slate-500">relances comprises</span>
+                    </label>
+                  ))}
+                </div>
+                <div className="flex flex-wrap items-end gap-4 text-sm">
+                  <label className="flex flex-col gap-1">
+                    <span className="font-medium text-slate-700">Début de journée</span>
+                    <input type="time" name="dayStart" defaultValue={capacity.dayStart} className={input} />
+                  </label>
+                  <label className="flex flex-col gap-1">
+                    <span className="font-medium text-slate-700">Fin de journée</span>
+                    <input type="time" name="dayEnd" defaultValue={capacity.dayEnd} className={input} />
+                  </label>
+                  <label className="flex items-center gap-2 pb-2">
+                    <input type="checkbox" name="auto" defaultChecked={capacity.auto} />
+                    Préparer ma journée automatiquement
+                  </label>
+                </div>
+                <button className="self-start rounded-md bg-blue-950 text-white text-sm font-semibold px-4 py-2 hover:bg-blue-900">Enregistrer</button>
+              </form>
+              {todayPlan && !todayPlan.pending && (
+                <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">
+                  Aujourd&apos;hui (préparée à {format(new Date(todayPlan.at), "HH:mm")}) : {todayPlan.due.CALL + todayPlan.due.EMAIL + todayPlan.due.LINKEDIN} tâche(s) déjà due(s),{" "}
+                  {todayPlan.added.CALL} appel(s), {todayPlan.added.EMAIL} mail(s) et {todayPlan.added.LINKEDIN} message(s) LinkedIn ajoutés
+                  {todayPlan.freeRatio < 1 ? `, agenda libre à ${Math.round(todayPlan.freeRatio * 100)} %` : ""}.
+                </p>
+              )}
+            </section>
+          ),
           equipe: (
             <div className="flex flex-col gap-8">
                     {restrictedUsers.map((ru) => (

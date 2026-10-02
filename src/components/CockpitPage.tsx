@@ -15,6 +15,8 @@ import { ENTRY_FOLLOW, ENTRY_PROSPECTING } from "@/lib/followUp";
 import { competitorsOf } from "@/lib/competitors";
 import { MAIL_UNKNOWN, mailRank } from "@/lib/mailKind";
 import { DOCS_TEMPLATE, withBuiltinTemplates } from "@/lib/stageTemplates";
+import { ensureDayPlan } from "@/lib/dayPlan";
+import { priorityRank } from "@/lib/priority";
 
 /** File LinkedIn : jamais un contact arrêté sur LinkedIn (profil introuvable, pas intéressé, demande non acceptée en 2 semaines). */
 const notStopped = (channel: Channel): Prisma.CalendarEntryWhereInput =>
@@ -69,6 +71,8 @@ export async function CockpitPage({
     mode === "follow" ? ENTRY_FOLLOW : ENTRY_PROSPECTING,
     ...(mode === "prospect" ? [{ OR: [ENTRY_RATED, ...(sp.focus ? [{ id: sp.focus }] : [])] }] : []),
   ];
+  // Journée préparée toute seule au premier passage (une fois par jour) : la file est déjà remplie quand on arrive.
+  if (mode === "prospect" && !session && !customDay && who === "me" && !restricted) await ensureDayPlan(user);
   const due = {
     status: "PLANNED" as const,
     date: { lte: endOfDay(upTo) },
@@ -128,6 +132,7 @@ export async function CockpitPage({
 
   const entries = withCompany(rawEntries);
   const todayStart = startOfDay(new Date()).getTime();
+  const nowMs = new Date().getTime();
   // Rang de l'adresse mail visée par chaque tâche (seulement pour la file de mails ; les autres canaux restent à égalité).
   const mailRanks = new Map<string, number>();
   const items: CockpitItem[] = entries
@@ -190,6 +195,8 @@ export async function CockpitPage({
     .sort(
       (a, b) =>
         Number(b.id === sp.focus) - Number(a.id === sp.focus) ||
+        // Ordre de la journée : rappel promis dont l'heure approche, réponses, échanges en cours, appels à retenter, relances, nouveaux.
+        priorityRank(a, nowMs) - priorityRank(b, nowMs) ||
         Number(isReplyTask(b.notes)) - Number(isReplyTask(a.notes)) ||
         // File de mails : les adresses de personnes (prenom.nom@…) avant les boîtes génériques (contact@, info@…).
         (mailRanks.get(b.id) ?? MAIL_UNKNOWN) - (mailRanks.get(a.id) ?? MAIL_UNKNOWN) ||
