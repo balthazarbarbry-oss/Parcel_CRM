@@ -497,10 +497,10 @@ function FollowCard({ entries, showOwner }: { entries: Entry[]; showOwner: boole
     <section className="rounded-lg border border-sky-300 bg-white overflow-hidden">
       <div className="px-5 py-3 flex items-center justify-between gap-3 flex-wrap text-white bg-sky-500">
         <h3 className="font-semibold">
-          Suivi des clients <span className="font-normal opacity-80">· {entries.length} tâche(s)</span>
+          Clients <span className="font-normal opacity-80">· {entries.length} tâche(s)</span>
         </h3>
         <Link href="/suivre" className="text-sm font-medium bg-white text-sky-700 rounded-md px-3 py-1.5 hover:bg-white/90 transition-colors">
-          Suivre les clients →
+          Voir les clients →
         </Link>
       </div>
       <ul className="divide-y divide-black/10">

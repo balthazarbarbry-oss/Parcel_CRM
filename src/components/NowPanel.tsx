@@ -155,7 +155,7 @@ export async function NowPanel({ userId, restricted = false }: { userId: string;
 
       {perFollow.some((c) => c.total > 0) && (
         <div className="flex flex-col gap-2">
-          <h3 className="text-xs font-bold uppercase tracking-wide text-sky-700">Suivi des clients (démo et après)</h3>
+          <h3 className="text-xs font-bold uppercase tracking-wide text-sky-700">Clients (démo et après)</h3>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             {perFollow.map((c) => (
               <Link
@@ -170,7 +170,7 @@ export async function NowPanel({ userId, restricted = false }: { userId: string;
                     {c.late > 0 && <span className="ml-1.5 rounded-full bg-white/25 px-1.5 py-0.5 text-[11px] font-bold">{c.late} en retard</span>}
                   </span>
                 </span>
-                <span className="text-sm font-semibold">{c.total > 0 ? "Suivre →" : "Rien à faire"}</span>
+                <span className="text-sm font-semibold">{c.total > 0 ? "Clients →" : "Rien à faire"}</span>
               </Link>
             ))}
           </div>

@@ -728,20 +728,20 @@ async function main() {
   const prospectQueue = flatHtml((await get(`/prospecter?canal=CALL&who=all&focus=${prospectTask.id}`, admin)).html);
   check(!inProspecter.includes("SmokeSuivi Client") && prospectQueue.includes("SmokeSuivi Prospect"), "client en démo : disparaît de Prospecter (le prospect y reste)", "client en démo encore dans Prospecter");
   const inSuivre = flatHtml((await get(`/suivre?canal=CALL&who=all&focus=${followTask.id}`, admin)).html);
-  check(inSuivre.includes("SmokeSuivi Client") && !inSuivre.includes("SmokeSuivi Prospect") && inSuivre.includes(">Suivre<"), "client en démo : apparaît dans Suivre (pas le prospect)", "client en démo absent de Suivre");
+  check(inSuivre.includes("SmokeSuivi Client") && !inSuivre.includes("SmokeSuivi Prospect") && inSuivre.includes(">Clients<"), "client en démo : apparaît dans Clients (pas le prospect)", "client en démo absent de Suivre");
   const overview = flatHtml((await get("/suivre", admin)).html);
   check(overview.includes("SmokeSuivi Client") && !overview.includes("SmokeSuivi Prospect") && overview.includes("Call de démo planifié"), "Suivre : affiche directement tous les clients par étape", "Suivre : vue d'ensemble incorrecte");
   check(!/Appels\s*<span/.test(overview) && !overview.includes("Ma file") && !overview.includes("Toute l&#x27;équipe") && !overview.includes("Mes clients"), "Suivre : ni files Appels / Mails / LinkedIn, ni « ma file / équipe »", "Suivre : files ou choix ma file / équipe encore affichés");
-  check(!/Appels\s*<span/.test(inSuivre) && !inSuivre.includes("Ma file") && inSuivre.includes("Tous les clients en suivi"), "Suivre (cockpit d'une action) : sans onglets ni choix d'équipe, avec retour aux clients", "Suivre : cockpit avec onglets");
-  const navSuivre = flatHtml((await get("/", admin)).html).match(/<a[^>]*href="\/suivre[^"]*"[^>]*>Suivre/)?.[0] ?? "";
-  check(navSuivre.includes("bg-sky-300"), "barre du haut : bouton bleu clair « Suivre » entre Prospecter et Aujourd'hui", "barre du haut : bouton « Suivre » absent");
-  await page("/suivre", restricted, ["Suivre"]);
+  check(!/Appels\s*<span/.test(inSuivre) && !inSuivre.includes("Ma file") && inSuivre.includes("Tous les clients"), "Clients (cockpit d'une action) : sans onglets ni choix d'équipe, avec retour aux clients", "Suivre : cockpit avec onglets");
+  const navSuivre = flatHtml((await get("/", admin)).html).match(/<a[^>]*href="\/suivre[^"]*"[^>]*>Clients/)?.[0] ?? "";
+  check(navSuivre.includes("bg-sky-300"), "barre du haut : bouton bleu clair « Clients » entre Prospecter et Aujourd'hui", "barre du haut : bouton « Clients » absent");
+  await page("/suivre", restricted, ["Clients"]);
 
   // Aujourd'hui : « Lancer la session » ouvre le cockpit de prospection ; les clients en suivi ont leur propre carte
   const todayHtml = flatHtml((await get("/today?who=all", admin)).html);
   check(/href="\/prospecter\?canal=CALL&(amp;)?jour=\d{4}-\d{2}-\d{2}/.test(todayHtml), "Aujourd'hui : « Lancer la session » ouvre le cockpit de prospection (même écran que Prospecter)", "Aujourd'hui : « Lancer la session » ne mène pas au cockpit");
-  const followCard = todayHtml.slice(todayHtml.indexOf("Suivi des clients"));
-  check(todayHtml.includes("Suivi des clients") && followCard.includes("SmokeSuivi Client") && !todayHtml.slice(0, todayHtml.indexOf("Suivi des clients")).includes("SmokeSuivi Client"), "Aujourd'hui : le client en suivi est dans sa carte « Suivi des clients », pas dans les sessions", "Aujourd'hui : client en suivi mal placé");
+  const followCard = todayHtml.slice(todayHtml.indexOf("Voir les clients"));
+  check(todayHtml.includes("Voir les clients") && followCard.includes("SmokeSuivi Client") && !todayHtml.slice(0, todayHtml.indexOf("Voir les clients")).includes("SmokeSuivi Client"), "Aujourd'hui : le client en suivi est dans sa carte « Suivi des clients », pas dans les sessions", "Aujourd'hui : client en suivi mal placé");
   const futureDay = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
   const jourHtml = flatHtml((await get(`/prospecter?canal=CALL&who=all&jour=${futureDay}`, admin)).html);
   check(jourHtml.includes("Tâches jusqu&#x27;au") || jourHtml.includes("Tâches jusqu'au"), "session d'un autre jour : la file va jusqu'à ce jour, avec le rappel de la date", "session d'un autre jour : indication absente");

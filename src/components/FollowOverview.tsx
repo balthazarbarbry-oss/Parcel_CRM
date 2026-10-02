@@ -12,7 +12,7 @@ import type { Prisma } from "@/generated/prisma";
 const STALE_DAYS = 7;
 
 /**
- * « Suivre » — vue d'ensemble : tous les clients de « Call de démo planifié » jusqu'au déploiement, par étape,
+ * « Clients » (/suivre) — vue d'ensemble : tous les clients de « Call de démo planifié » jusqu'au déploiement, par étape,
  * avec la prochaine action, le dernier échange, et ceux qui n'ont plus de nouvelles.
  */
 export async function FollowOverview() {
@@ -54,7 +54,7 @@ export async function FollowOverview() {
     <div className="mx-[calc(50%-50vw)] px-4 sm:px-6">
       <div className="mx-auto flex max-w-[1400px] flex-col gap-5">
         <header className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
-          <h1 className="text-2xl font-semibold tracking-tight">Suivre</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Clients</h1>
           <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-slate-600">
             <span>
               <strong className="text-slate-900">{rows.length}</strong> client{rows.length > 1 ? "s" : ""} en suivi

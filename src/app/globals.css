@@ -18,3 +18,12 @@ body {
   color: var(--foreground);
   font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
 }
+
+/* Barre de progression d'un changement de page : monte vite jusqu'à 70 %, puis traîne jusqu'à 92 % en attendant la page. */
+@keyframes nav-progress {
+  0% { width: 0; }
+  15% { width: 55%; }
+  45% { width: 78%; }
+  100% { width: 92%; }
+}
+.nav-progress { animation: nav-progress 9s cubic-bezier(0.1, 0.6, 0.3, 1) forwards; }

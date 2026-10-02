@@ -669,10 +669,10 @@ export function Cockpit({
       <div className="max-w-[1400px] mx-auto flex flex-col gap-4">
         <header className="flex items-center justify-between flex-wrap gap-3">
           <div className="flex items-center gap-4 flex-wrap">
-            <h1 className="text-2xl font-semibold tracking-tight">{mode === "follow" ? "Suivre" : "Prospecter"}</h1>
+            <h1 className="text-2xl font-semibold tracking-tight">{mode === "follow" ? "Clients" : "Prospecter"}</h1>
             {mode === "follow" && (
               <Link href="/suivre" className="rounded-md border border-sky-300 bg-sky-50 px-3 py-1.5 text-sm font-semibold text-sky-900 hover:bg-sky-100">
-                ← Tous les clients en suivi
+                ← Tous les clients
               </Link>
             )}
             {mode !== "follow" && (

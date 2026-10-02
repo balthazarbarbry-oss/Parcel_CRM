@@ -133,10 +133,10 @@ export async function NavBar() {
           </Link>
           <Link
             href={followReplyCount > 0 ? "/suivre?canal=EMAIL" : "/suivre"}
-            title={followReplyCount > 0 ? `${followReplyCount} réponse(s) de clients à traiter` : "Suivre les clients en démo et après"}
+            title={followReplyCount > 0 ? `${followReplyCount} réponse(s) de clients à traiter` : "Clients : démo planifiée et étapes d'après"}
             className="rounded-md bg-sky-300 text-sky-950 font-semibold px-3.5 py-1.5 text-[15px] hover:bg-sky-200 transition-colors"
           >
-            Suivre
+            Clients
             {followReplyCount > 0 && <span className="ml-1.5 rounded-full bg-emerald-500 text-white text-xs font-bold px-1.5 py-0.5">{followReplyCount}</span>}
           </Link>
           <Link
