@@ -347,7 +347,7 @@ export function MessagesApp({
         {/* Saisie */}
         <div className="relative border-t border-slate-100 p-3">
           {picker && (
-            <div className="absolute bottom-full left-3 right-3 mb-2 rounded-xl bg-white p-2 shadow-2xl ring-1 ring-slate-900/10 sm:right-auto sm:w-80">
+            <div className="absolute bottom-full left-3 right-3 mb-2 rounded-xl bg-white p-2 shadow-2xl ring-1 ring-black/10 sm:right-auto sm:w-80">
               <div className="flex items-center gap-2 px-1 pb-1">
                 <Hash aria-hidden className="h-4 w-4 text-slate-400" />
                 <input

@@ -70,7 +70,7 @@ export async function FollowOverview() {
         </p>
 
         {rows.length === 0 && (
-          <p className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-slate-500">Aucun client en suivi pour l&apos;instant.</p>
+          <p className="rounded-2xl border border-black/10 bg-white p-8 text-center text-slate-500">Aucun client en suivi pour l&apos;instant.</p>
         )}
 
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
@@ -80,7 +80,7 @@ export async function FollowOverview() {
               .sort((a, b) => Number(b.overdue) - Number(a.overdue) || Number(b.due) - Number(a.due) || Number(b.stale) - Number(a.stale) || a.c.name.localeCompare(b.c.name, "fr"));
             const solid = pipelineStatusSolid[status];
             return (
-              <section key={status} className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4">
+              <section key={status} className="flex flex-col gap-3 rounded-2xl border border-black/10 bg-slate-50 p-4">
                 <div className="flex items-center justify-between gap-2">
                   <span className={`rounded-full px-3.5 py-1.5 text-sm font-bold shadow-sm ${solid.bg} ${solid.text}`}>{pipelineStatusLabels[status]}</span>
                   <span className="text-sm font-semibold tabular-nums text-slate-500">{list.length}</span>
@@ -89,7 +89,7 @@ export async function FollowOverview() {
                 {list.map(({ c, next, last, lastAt, idleDays, overdue, due, stale }) => {
                   const channelType = next ? (["CALL", "EMAIL", "LINKEDIN"] as const).find((ch) => (CHANNEL_ENTRY_TYPES[ch] as readonly string[]).includes(next.type)) : undefined;
                   return (
-                    <div key={c.id} className={`flex flex-col gap-2 rounded-xl border bg-white p-3.5 shadow-sm ${overdue ? "border-red-300" : due ? "border-sky-300" : "border-slate-200"}`}>
+                    <div key={c.id} className={`flex flex-col gap-2 rounded-xl border bg-white p-3.5 shadow-sm ${overdue ? "border-red-300" : due ? "border-sky-300" : "border-black/10"}`}>
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <Link href={`/companies/${c.id}`} className="block truncate font-semibold text-slate-900 hover:underline">
@@ -121,7 +121,7 @@ export async function FollowOverview() {
                       </div>
                       {next?.notes && <p className="line-clamp-2 text-xs text-slate-500">{next.notes}</p>}
                       <div className="flex flex-wrap items-center gap-2 pt-1">
-                        <Link href={`/companies/${c.id}`} className="rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium hover:bg-slate-50">
+                        <Link href={`/companies/${c.id}`} className="rounded-md border border-black/15 px-2.5 py-1 text-xs font-medium hover:bg-slate-50">
                           Fiche →
                         </Link>
                         {channelType && due && (

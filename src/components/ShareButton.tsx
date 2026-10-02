@@ -86,7 +86,7 @@ export function ShareButton({
         {label}
       </button>
       {open && (
-        <div className="absolute right-0 z-50 mt-2 w-[min(92vw,340px)] rounded-xl bg-white p-3 text-left text-sm text-slate-900 shadow-2xl ring-1 ring-slate-900/10">
+        <div className="absolute right-0 z-50 mt-2 w-[min(92vw,340px)] rounded-xl bg-white p-3 text-left text-sm text-slate-900 shadow-2xl ring-1 ring-black/10">
           <div className="mb-2 flex items-center justify-between">
             <p className="font-semibold">Envoyer à…</p>
             <button type="button" onClick={() => setOpen(false)} aria-label="Fermer" className="rounded p-0.5 text-slate-400 hover:bg-slate-100">

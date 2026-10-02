@@ -43,7 +43,7 @@ type Task = {
   checklist: ChecklistItem[];
 };
 
-const formInput = "border border-slate-300 rounded-md px-3 py-2 text-sm";
+const formInput = "border border-black/15 rounded-md px-3 py-2 text-sm";
 
 function FilterChip({
   active,
@@ -61,7 +61,7 @@ function FilterChip({
       type="button"
       onClick={onClick}
       className={`rounded-full px-2.5 py-1 text-xs font-semibold border transition-colors ${
-        active ? `border-transparent shadow-sm ${activeClassName ?? "bg-slate-800 text-white"}` : "border-slate-300 text-slate-600 hover:bg-slate-50"
+        active ? `border-transparent shadow-sm ${activeClassName ?? "bg-slate-800 text-white"}` : "border-black/15 text-slate-600 hover:bg-slate-50"
       }`}
     >
       {children}
@@ -138,7 +138,7 @@ export function ProductTaskBoard({
             placeholder="Rechercher une tâche…"
             className={`${formInput} flex-1 min-w-[220px]`}
           />
-          <div className="flex items-center gap-1 rounded-md border border-slate-300 bg-white p-1">
+          <div className="flex items-center gap-1 rounded-md border border-black/15 bg-white p-1">
             <button
               type="button"
               onClick={() => setView("kanban")}
@@ -157,7 +157,7 @@ export function ProductTaskBoard({
         </div>
 
         <div className="flex gap-4 items-start">
-          <aside className="w-56 shrink-0 rounded-2xl border border-slate-200/80 bg-white shadow-sm p-4 flex flex-col gap-4">
+          <aside className="w-56 shrink-0 rounded-lg border border-black/10 bg-white p-4 flex flex-col gap-4">
             <div className="flex flex-col gap-1.5">
               <span className="text-xs font-medium text-slate-500">Priorité</span>
               <div className="flex flex-wrap gap-1.5">
@@ -245,7 +245,7 @@ export function ProductTaskBoard({
                             draggable
                             onDragStart={(e) => e.dataTransfer.setData("text/plain", t.id)}
                             onClick={() => setSelectedId(t.id)}
-                            className="rounded-md border border-slate-200 bg-white p-3 text-sm flex flex-col gap-1.5 cursor-pointer hover:shadow-sm active:cursor-grabbing"
+                            className="rounded-md border border-black/10 bg-white p-3 text-sm flex flex-col gap-1.5 cursor-pointer hover:shadow-sm active:cursor-grabbing"
                           >
                             <div className="flex items-start justify-between gap-2">
                               <span className="font-medium">{t.title}</span>
@@ -279,10 +279,10 @@ export function ProductTaskBoard({
                 })}
               </div>
             ) : (
-              <div className="overflow-x-auto rounded-2xl border border-slate-200/80 bg-white shadow-sm">
+              <div className="overflow-x-auto rounded-lg border border-black/10 bg-white">
                 <table className="w-full text-sm">
                   <thead>
-                    <tr className="border-b border-slate-200 text-left text-xs text-slate-500">
+                    <tr className="border-b border-black/10 text-left text-xs text-slate-500">
                       <th className="px-3 py-2 font-medium">Titre</th>
                       <th className="px-3 py-2 font-medium">Statut</th>
                       <th className="px-3 py-2 font-medium">Priorité</th>
@@ -301,7 +301,7 @@ export function ProductTaskBoard({
                         <tr
                           key={t.id}
                           onClick={() => setSelectedId(t.id)}
-                          className="border-b border-slate-100 last:border-0 hover:bg-slate-50 cursor-pointer"
+                          className="border-b border-black/5 last:border-0 hover:bg-slate-50 cursor-pointer"
                         >
                           <td className="px-3 py-2 font-medium">{t.title}</td>
                           <td className="px-3 py-2">
@@ -406,7 +406,7 @@ function PasteZone({ taskId }: { taskId: string }) {
         type="button"
         onClick={submitText}
         disabled={pending || !text.trim()}
-        className="self-start rounded-md border border-slate-300 px-3 py-1 text-xs hover:bg-slate-50 disabled:opacity-50"
+        className="self-start rounded-md border border-black/15 px-3 py-1 text-xs hover:bg-slate-50 disabled:opacity-50"
       >
         Ajouter
       </button>
@@ -429,7 +429,7 @@ function TaskDetail({
   const [pending, startTransition] = useTransition();
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-[2px] p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
       <div
         className="bg-white rounded-lg shadow-xl max-w-lg w-full max-h-[85vh] overflow-y-auto p-5 flex flex-col gap-3"
         onClick={(e) => e.stopPropagation()}
@@ -481,12 +481,12 @@ function TaskDetail({
               </select>
             </label>
           )}
-          <button disabled={pending} className="self-start rounded-lg bg-blue-950 text-white shadow-sm text-sm px-4 py-2 hover:bg-blue-900 disabled:opacity-60">
+          <button disabled={pending} className="self-start rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900 disabled:opacity-60">
             Enregistrer
           </button>
         </form>
 
-        <div className="flex flex-col gap-1.5 pt-2 border-t border-slate-200">
+        <div className="flex flex-col gap-1.5 pt-2 border-t border-black/10">
           <span className="text-xs font-medium text-slate-500">Actions à cocher</span>
           {task.checklist.map((c) => (
             <label key={c.id} className="flex items-center gap-2 text-sm">
@@ -507,18 +507,18 @@ function TaskDetail({
           ))}
           <form action={addProductTaskChecklistItem.bind(null, task.id)} className="flex gap-2">
             <input name="text" placeholder="Nouvelle action…" className={`${formInput} flex-1 text-xs py-1`} />
-            <button className="rounded-md border border-slate-300 px-2 py-1 text-xs hover:bg-slate-50">+</button>
+            <button className="rounded-md border border-black/15 px-2 py-1 text-xs hover:bg-slate-50">+</button>
           </form>
         </div>
 
         {task.attachments.length > 0 && (
-          <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-200">
+          <div className="flex flex-wrap gap-2 pt-2 border-t border-black/10">
             {task.attachments.map((a) => (
               <div key={a.id} className="relative group">
                 {a.contentType?.startsWith("image/") ? (
                   <a href={a.url ?? "#"} target="_blank" rel="noopener noreferrer">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={a.url ?? ""} alt={a.name} className="h-16 w-16 object-cover rounded-md border border-slate-200" />
+                    <img src={a.url ?? ""} alt={a.name} className="h-16 w-16 object-cover rounded-md border border-black/10" />
                   </a>
                 ) : a.content ? (
                   a.contentType === "text/link" ? (
@@ -526,14 +526,14 @@ function TaskDetail({
                       href={a.content}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="flex h-16 w-16 items-center justify-center rounded-md border border-slate-200 bg-sky-50 text-[10px] text-center px-1 text-sky-700 hover:bg-sky-100"
+                      className="flex h-16 w-16 items-center justify-center rounded-md border border-black/10 bg-sky-50 text-[10px] text-center px-1 text-sky-700 hover:bg-sky-100"
                       title={a.content}
                     >
                       🔗 {a.name}
                     </a>
                   ) : (
                     <span
-                      className="flex h-16 w-16 items-center justify-center rounded-md border border-slate-200 bg-slate-50 text-[9px] text-center px-1 text-slate-600 font-mono"
+                      className="flex h-16 w-16 items-center justify-center rounded-md border border-black/10 bg-slate-50 text-[9px] text-center px-1 text-slate-600 font-mono"
                       title={a.content}
                     >
                       {"</>"} {a.name}
@@ -544,7 +544,7 @@ function TaskDetail({
                     href={a.url ?? "#"}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="flex h-16 w-16 items-center justify-center rounded-md border border-slate-200 bg-slate-50 text-[10px] text-center px-1 text-slate-600 hover:bg-slate-100"
+                    className="flex h-16 w-16 items-center justify-center rounded-md border border-black/10 bg-slate-50 text-[10px] text-center px-1 text-slate-600 hover:bg-slate-100"
                     title={a.name}
                   >
                     📄 {a.name.length > 10 ? `${a.name.slice(0, 9)}…` : a.name}
@@ -557,12 +557,12 @@ function TaskDetail({
             ))}
           </div>
         )}
-        <div className="flex flex-col gap-2 pt-2 border-t border-slate-200">
+        <div className="flex flex-col gap-2 pt-2 border-t border-black/10">
           {storageConfigured && <AttachmentUploadForm taskId={task.id} />}
           <PasteZone taskId={task.id} />
         </div>
 
-        <form action={deleteProductTask.bind(null, task.id)} className="pt-2 border-t border-slate-200">
+        <form action={deleteProductTask.bind(null, task.id)} className="pt-2 border-t border-black/10">
           <button className="text-red-600 text-sm hover:underline">Supprimer la tâche</button>
         </form>
       </div>

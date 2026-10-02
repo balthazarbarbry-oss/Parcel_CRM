@@ -9,7 +9,7 @@ import { taskPriorityLabels, taskPriorityOrder, productTaskCategoryLabels, produ
 
 export const dynamic = "force-dynamic";
 
-const input = "border border-slate-300 rounded-md px-3 py-2 text-sm";
+const input = "border border-black/15 rounded-md px-3 py-2 text-sm";
 const darkFormInput = "rounded-md bg-white text-slate-900 placeholder:text-slate-400 border-0 px-3 py-2 text-sm w-full";
 
 export default async function ProduitsPage() {
@@ -76,7 +76,7 @@ export default async function ProduitsPage() {
       <section className="flex flex-col gap-3">
         <h2 className="text-lg font-semibold tracking-tight">Objectifs</h2>
         <ObjectiveList objectives={objectiveRows} users={users.map((u) => ({ id: u.id, displayName: u.displayName }))} />
-        <form action={createProductObjective} className="rounded-2xl border border-slate-200/80 bg-white shadow-sm p-4 flex flex-wrap gap-2 items-end">
+        <form action={createProductObjective} className="rounded-lg border border-black/10 bg-white p-4 flex flex-wrap gap-2 items-end">
           <input type="hidden" name="volet" value="TECH" />
           <input name="name" required placeholder="Nom de l'objectif" className={`${input} flex-1 min-w-[200px]`} />
           <input name="description" placeholder="Descriptif (optionnel)" className={`${input} flex-1 min-w-[220px]`} />
@@ -86,7 +86,7 @@ export default async function ProduitsPage() {
             ))}
           </select>
           <input type="date" name="dueDate" className={input} />
-          <button className="rounded-lg bg-blue-950 text-white shadow-sm text-sm px-4 py-2 hover:bg-blue-900">Ajouter</button>
+          <button className="rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900">Ajouter</button>
         </form>
       </section>
 

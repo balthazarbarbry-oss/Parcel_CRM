@@ -65,7 +65,7 @@ export function CompetitorDialog({
   }
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/40 backdrop-blur-[2px] p-4 sm:p-8" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4 sm:p-8" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div role="dialog" aria-modal="true" aria-label="Concurrent" className="w-full max-w-md rounded-xl bg-white shadow-2xl">
         <div className="rounded-t-xl border-b border-amber-900/20 bg-amber-900 px-6 py-4 text-white">
           <h2 className="text-lg font-bold">Quel concurrent utilise-t-il ?</h2>

@@ -52,14 +52,14 @@ export function CallOutcomeButtons(props: Props) {
           rows={2}
           required={answered}
           placeholder={answered ? "Détail de la réponse…" : "Raison (optionnel)…"}
-          className="rounded border border-slate-300 px-2 py-1 text-xs bg-white"
+          className="rounded border border-black/15 px-2 py-1 text-xs bg-white"
         />
         {answered && (
           <div className="flex flex-col gap-1.5">
             <span className="text-slate-500 shrink-0">Call de démo</span>
             <div className="flex items-start gap-1.5">
-              <DateField name="date" required offsetDays={2} className="rounded border border-slate-300 px-2 py-1 text-xs bg-white" />
-              <input type="time" name="time" required defaultValue="10:00" className="rounded border border-slate-300 px-2 py-1 text-xs bg-white w-24" />
+              <DateField name="date" required offsetDays={2} className="rounded border border-black/15 px-2 py-1 text-xs bg-white" />
+              <input type="time" name="time" required defaultValue="10:00" className="rounded border border-black/15 px-2 py-1 text-xs bg-white w-24" />
             </div>
           </div>
         )}

@@ -187,12 +187,7 @@ export default async function CompanyDetailPage({
         </LastCompaniesLink>
         <div className="mt-2 flex items-start justify-between flex-wrap gap-3">
           <div>
-            <h1 className={`${pageTitle} flex items-center gap-3`}>
-              <span aria-hidden className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-900 to-violet-600 text-lg font-bold text-white shadow-sm">
-                {company.name.replace(/^[^A-Za-zÀ-ÿ0-9]+/, "").charAt(0).toUpperCase() || "?"}
-              </span>
-              {company.name}
-            </h1>
+            <h1 className={pageTitle}>{company.name}</h1>
             <p className="text-sm text-slate-500">
               {[company.sector, company.city].filter(Boolean).join(" · ") || "Secteur non renseigné"}
               {company.score != null && <span> · score {company.score}</span>}

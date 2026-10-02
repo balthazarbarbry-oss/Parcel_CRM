@@ -13,7 +13,7 @@ export type CompanyValues = Record<CompanyFieldKey, string>;
 
 export const emptyCompanyValues = (): CompanyValues => Object.fromEntries(COMPANY_TEXT_FIELDS.map((k) => [k, ""])) as CompanyValues;
 
-const inputClass = "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none transition-colors focus:border-blue-500 focus:ring-2 focus:ring-blue-100";
+const inputClass = "w-full rounded-lg border border-black/15 bg-white px-3 py-2 text-sm outline-none transition-colors focus:border-blue-500 focus:ring-2 focus:ring-blue-100";
 const autoClass = "border-violet-300 bg-violet-50/50";
 
 function Field({

@@ -52,7 +52,7 @@ export default function ErrorPage({ error, reset }: { error: Error & { digest?: 
       )}
 
       <div className="flex items-center gap-4 text-sm">
-        <button type="button" onClick={reset} className="rounded-lg bg-blue-950 text-white shadow-sm px-4 py-2 hover:bg-blue-900">
+        <button type="button" onClick={reset} className="rounded-md bg-blue-950 text-white px-4 py-2 hover:bg-blue-900">
           Réessayer
         </button>
         {error.digest && <span className="text-slate-500">Identifiant : {error.digest}</span>}

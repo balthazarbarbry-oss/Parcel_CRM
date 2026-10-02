@@ -76,14 +76,14 @@ export function OutcomeGrid({
             key={o.key}
             type="button"
             onClick={() => onChoose(o)}
-            className={`flex flex-col items-center justify-center gap-0.5 rounded-xl px-3 py-3 text-center font-bold shadow-sm ring-1 ring-inset ring-black/5 transition-all hover:-translate-y-0.5 hover:shadow-md ${t.box} ${
+            className={`flex flex-col items-center justify-center gap-0.5 rounded-xl px-3 py-3 text-center font-bold shadow-sm transition-colors ${t.box} ${
               active?.key === o.key ? "ring-2 ring-offset-2 ring-blue-500" : ""
             }`}
           >
             <ToneIcon kind={t.icon} />
             <span className="leading-tight">{o.label}</span>
             <span className="line-clamp-3 text-xs font-medium leading-tight opacity-80" title={o.hint}>{o.input === "demo" && googleReady ? "Démo + invitation Google Meet" : o.hint}</span>
-            {withKeys && <span className="mt-0.5 rounded-md bg-black/10 px-1.5 text-[11px] font-semibold opacity-80">touche {i + 1}</span>}
+            {withKeys && <span className="text-xs font-medium opacity-70">touche {i + 1}</span>}
           </button>
         );
       })}
@@ -127,7 +127,7 @@ function CallbackDialog({
     `rounded-full border px-3 py-1 text-sm font-semibold transition-colors ${on ? "border-slate-700 bg-slate-700 text-white" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"}`;
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/40 backdrop-blur-[2px] p-4 sm:p-8" onMouseDown={(e) => e.target === e.currentTarget && onCancel()}>
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4 sm:p-8" onMouseDown={(e) => e.target === e.currentTarget && onCancel()}>
       <form
         ref={formRef}
         role="dialog"
@@ -310,7 +310,7 @@ function InterestedDialog({
 
   const card = "flex flex-col items-start gap-1 rounded-xl border-2 p-4 text-left transition-colors disabled:opacity-60";
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/40 backdrop-blur-[2px] p-4 sm:p-8" onMouseDown={(e) => e.target === e.currentTarget && !busy && onCancel()}>
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4 sm:p-8" onMouseDown={(e) => e.target === e.currentTarget && !busy && onCancel()}>
       <form
         ref={formRef}
         role="dialog"
@@ -439,7 +439,7 @@ function FollowDialog({
   }, [onCancel]);
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/40 backdrop-blur-[2px] p-4 sm:p-8" onMouseDown={(e) => e.target === e.currentTarget && onCancel()}>
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4 sm:p-8" onMouseDown={(e) => e.target === e.currentTarget && onCancel()}>
       <form
         ref={formRef}
         role="dialog"

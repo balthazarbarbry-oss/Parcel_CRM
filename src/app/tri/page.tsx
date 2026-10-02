@@ -76,7 +76,7 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
 
   return (
     <div className="mx-[calc(50%-50vw)] flex flex-col gap-6 px-6 lg:flex-row lg:items-start">
-      <aside className="flex w-full shrink-0 flex-col gap-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:sticky lg:top-24 lg:max-h-[calc(100vh-7rem)] lg:w-72 lg:overflow-y-auto">
+      <aside className="flex w-full shrink-0 flex-col gap-6 rounded-2xl border border-black/10 bg-white p-5 shadow-sm lg:sticky lg:top-24 lg:max-h-[calc(100vh-7rem)] lg:w-72 lg:overflow-y-auto">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Tri</h1>
           <p className="text-sm text-slate-500">Remplis les fiches une par une, en quelques gestes.</p>
@@ -116,7 +116,7 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
                   ["email", "Emails"],
                 ] as const
               ).map(([g, text]) => (
-                <Link key={g} href={href({ gap: g === "any" ? undefined : g })} className={`${chipBase} ${active(gap === g, "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100")}`}>
+                <Link key={g} href={href({ gap: g === "any" ? undefined : g })} className={`${chipBase} ${active(gap === g, "border-black/10 bg-slate-50 text-slate-700 hover:bg-slate-100")}`}>
                   {text}
                 </Link>
               ))}
@@ -127,7 +127,7 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
         <div className="flex flex-col gap-2.5">
           <span className={sectionTitle}>Statut</span>
           <div className="flex flex-wrap gap-1.5">
-            <Link href={href({ status: undefined })} className={`${chipBase} ${!status ? "border-slate-800 bg-slate-800 text-white" : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"}`}>
+            <Link href={href({ status: undefined })} className={`${chipBase} ${!status ? "border-slate-800 bg-slate-800 text-white" : "border-black/10 bg-slate-50 text-slate-600 hover:bg-slate-100"}`}>
               Tous <span className="font-medium tabular-nums opacity-60">{statusTotal.toLocaleString("fr-FR")}</span>
             </Link>
             {FILTER_STATUS_ORDER.filter((s) => s !== ARCHIVED)

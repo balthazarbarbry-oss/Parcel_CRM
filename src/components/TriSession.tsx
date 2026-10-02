@@ -26,7 +26,7 @@ type Entry = { item: TriItem; kind: "relevance" | "seen" | "deleted"; /** Pour u
 type Dir = "up" | "right" | "down" | "left";
 
 const THRESHOLD = 110;
-const field = "rounded-md border border-slate-300 bg-white px-3 py-2 text-sm w-full";
+const field = "rounded-md border border-black/15 bg-white px-3 py-2 text-sm w-full";
 
 /** Geste → critère de pertinence : ↑ Extrêmement, → Très, ↓ Moyennement, ← Peu. */
 const DIR_RELEVANCE: Record<Dir, CompanyRelevance> = { up: "EXTREMELY", right: "VERY", down: "MEDIUM", left: "LOW" };
@@ -91,7 +91,7 @@ function QuickField({ onSave, placeholder, label }: { onSave: (value: string) =>
         });
       }}
     >
-      <input autoFocus value={value} onChange={(e) => setValue(e.target.value)} placeholder={placeholder} aria-label={label} className="w-48 rounded-md border border-slate-300 px-2 py-1 text-xs" />
+      <input autoFocus value={value} onChange={(e) => setValue(e.target.value)} placeholder={placeholder} aria-label={label} className="w-48 rounded-md border border-black/15 px-2 py-1 text-xs" />
       <button disabled={pending || !value.trim()} className="rounded-md bg-blue-950 px-2.5 py-1 text-xs font-semibold text-white disabled:opacity-50">
         {pending ? "…" : "OK"}
       </button>
@@ -280,7 +280,7 @@ export function TriSession({ mode, items, total, competitorOptions, canDelete = 
 
   if (!current) {
     return (
-      <div className="mx-auto flex max-w-xl flex-col items-center gap-4 rounded-2xl border border-slate-200 bg-white p-10 text-center shadow-sm">
+      <div className="mx-auto flex max-w-xl flex-col items-center gap-4 rounded-2xl border border-black/10 bg-white p-10 text-center shadow-sm">
         <p className="text-4xl">🎉</p>
         <h2 className="text-xl font-bold">{initial === 0 ? "Rien à trier avec ces filtres" : "Tri terminé"}</h2>
         <p className="text-sm text-slate-600">
@@ -294,7 +294,7 @@ export function TriSession({ mode, items, total, competitorOptions, canDelete = 
         </p>
         <div className="flex flex-wrap justify-center gap-2">
           {history.length > 0 && (
-            <button type="button" onClick={undo} className="rounded-md border border-slate-300 px-4 py-2 text-sm font-medium hover:bg-slate-50">
+            <button type="button" onClick={undo} className="rounded-md border border-black/15 px-4 py-2 text-sm font-medium hover:bg-slate-50">
               ↶ Annuler la dernière
             </button>
           )}
@@ -359,7 +359,7 @@ export function TriSession({ mode, items, total, competitorOptions, canDelete = 
             {overlay[dir].text}
           </span>
         )}
-        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-md">
+        <div className="overflow-hidden rounded-2xl border border-black/10 bg-white shadow-md">
           <div
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
@@ -374,7 +374,7 @@ export function TriSession({ mode, items, total, competitorOptions, canDelete = 
             }}
             className="touch-none cursor-grab select-none active:cursor-grabbing"
           >
-            <div className="flex flex-col gap-2 border-b border-slate-100 px-6 pb-4 pt-6">
+            <div className="flex flex-col gap-2 border-b border-black/5 px-6 pb-4 pt-6">
               <div className="flex flex-wrap items-center gap-2">
                 <StatusPill k={statusOf} compact />
                 {current.relevance && (
@@ -412,7 +412,7 @@ export function TriSession({ mode, items, total, competitorOptions, canDelete = 
                 <button
                   type="button"
                   onClick={() => setNoteOpen((v) => !v)}
-                  className="rounded-md border border-slate-300 bg-slate-100 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-200"
+                  className="rounded-md border border-black/15 bg-slate-100 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-200"
                 >
                   ✎ Note
                 </button>
@@ -448,7 +448,7 @@ export function TriSession({ mode, items, total, competitorOptions, canDelete = 
                     }}
                     rows={2}
                     placeholder="Une info utile sur cette entreprise… (⌘↵ pour enregistrer)"
-                    className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
+                    className="w-full rounded-md border border-black/15 bg-white px-3 py-2 text-sm"
                   />
                   {noteError && <p className="text-xs font-medium text-red-600">{noteError}</p>}
                   <div className="flex items-center gap-3">
@@ -468,14 +468,14 @@ export function TriSession({ mode, items, total, competitorOptions, canDelete = 
           </div>
 
           {mode === "contacts" && (
-            <div className="flex flex-col gap-4 border-t border-slate-100 p-6">
+            <div className="flex flex-col gap-4 border-t border-black/5 p-6">
               <div className="flex flex-wrap items-center gap-2">
                 <Counter label="Numéros" n={phones} />
                 <Counter label="Emails" n={emails} />
               </div>
 
               {current.contacts.length > 0 ? (
-                <ul className="flex flex-col divide-y divide-slate-100 rounded-xl border border-slate-200">
+                <ul className="flex flex-col divide-y divide-black/5 rounded-xl border border-black/10">
                   {current.contacts.map((c) => (
                     <li key={c.id} className="flex flex-col gap-1.5 px-4 py-3 text-sm">
                       <p className="font-semibold text-slate-900">
@@ -602,7 +602,7 @@ export function TriSession({ mode, items, total, competitorOptions, canDelete = 
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-2">
-          <button type="button" onClick={pass} className="rounded-xl border border-slate-300 bg-white px-4 py-3 font-semibold text-slate-700 hover:bg-slate-50">
+          <button type="button" onClick={pass} className="rounded-xl border border-black/15 bg-white px-4 py-3 font-semibold text-slate-700 hover:bg-slate-50">
             ← Passer
           </button>
           <button type="button" onClick={markSeen} className="rounded-xl bg-emerald-600 px-4 py-3 font-bold text-white hover:bg-emerald-700">
@@ -612,11 +612,11 @@ export function TriSession({ mode, items, total, competitorOptions, canDelete = 
       )}
 
       <div className="flex items-center justify-between gap-3 text-sm text-slate-500">
-        <button type="button" onClick={undo} disabled={history.length === 0} className="rounded-md border border-slate-300 bg-white px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40">
+        <button type="button" onClick={undo} disabled={history.length === 0} className="rounded-md border border-black/15 bg-white px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40">
           ↶ Annuler <span className="opacity-60">Z</span>
         </button>
         {mode === "relevance" && (
-          <button type="button" onClick={pass} className="rounded-md border border-slate-300 bg-white px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50">
+          <button type="button" onClick={pass} className="rounded-md border border-black/15 bg-white px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50">
             Passer <span className="opacity-60">S</span>
           </button>
         )}

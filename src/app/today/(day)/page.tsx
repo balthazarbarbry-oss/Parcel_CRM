@@ -112,7 +112,7 @@ export default async function TodayPage({
     return (
       <TodayShell viewDay={viewDay} now={now} isToday={isToday} who={who} volet={volet} user={user} restricted={restricted}>
         {adminTaskCategoryOrder.map((category) => (
-          <section key={category} className="rounded-2xl border border-slate-200/80 bg-white shadow-sm p-5 flex flex-col gap-4">
+          <section key={category} className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-4">
             <h2 className="font-medium text-lg">{adminTaskCategoryLabels[category]}</h2>
             <AdminTaskBoard
               tasks={adminTasks
@@ -263,33 +263,28 @@ export default async function TodayPage({
           <Link
             key={channel}
             href={sessionParams(channel)}
-            className="group relative flex items-center justify-between gap-3 overflow-hidden rounded-2xl border border-slate-200/80 bg-white px-4 py-3.5 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md"
+            className={`group flex items-center justify-between gap-3 rounded-xl px-4 py-3 text-white transition-transform hover:-translate-y-0.5 ${def.header}`}
           >
-            <span className={`absolute inset-y-0 left-0 w-1 ${def.header}`} />
-            <span className="flex min-w-0 items-center gap-3">
-              <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-base font-bold text-white shadow-sm ${def.header}`}>{total}</span>
-              <span className="flex min-w-0 flex-col">
-                <span className="text-sm font-semibold text-slate-900">{def.title}</span>
-                <span className="text-xs text-slate-500">
-                  ≈ {formatDuration(total * def.minutesPerTask)}
-                  {late ? <span className="font-semibold text-amber-700"> · dont {late} en retard</span> : ""}
-                </span>
+            <span className="flex min-w-0 flex-col">
+              <span className="text-sm font-semibold opacity-90">{def.title}</span>
+              <span className="text-2xl font-bold tabular-nums leading-tight">{total}</span>
+              <span className="text-xs opacity-80">
+                ≈ {formatDuration(total * def.minutesPerTask)}
+                {late ? ` · dont ${late} en retard` : ""}
               </span>
             </span>
-            <span className="whitespace-nowrap rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-semibold text-white shadow-sm transition-colors group-hover:bg-blue-950">Lancer la session →</span>
+            <span className="whitespace-nowrap rounded-lg bg-white/90 px-3 py-1.5 text-sm font-semibold text-slate-900 group-hover:bg-white">Lancer la session →</span>
           </Link>
         ))}
       </nav>
 
       {fixed.length > 0 && (
-        <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
-          <h2 className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-3 font-semibold text-slate-900">
-            <span className="flex items-center gap-2.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-blue-950 ring-4 ring-slate-50" />
-              À heure fixe
-              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-bold tabular-nums text-slate-600">{fixed.length}</span>
+        <section className="overflow-hidden rounded-xl border border-blue-200 bg-white">
+          <h2 className="flex items-baseline justify-between gap-3 bg-blue-950 px-5 py-3 font-semibold text-white">
+            <span>
+              À heure fixe <span className="font-normal text-blue-200">· {fixed.length}</span>
             </span>
-            <span className="text-xs font-normal text-slate-500">Démos, rappels promis et rendez-vous</span>
+            <span className="text-xs font-normal text-blue-200">Démos, rappels promis et rendez-vous</span>
           </h2>
           <ul className="divide-y divide-slate-100">
             {fixed.map((e) => {
@@ -317,14 +312,12 @@ export default async function TodayPage({
         {lanes
           .filter((l) => l.entries.length > 0)
           .map(({ lane, entries }) => (
-            <section key={lane} className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-3">
-                <h2 className="flex items-center gap-2.5 font-semibold text-slate-900">
-                  <span className={`h-2.5 w-2.5 rounded-full ring-4 ring-slate-50 ${LANES[lane].dot}`} />
-                  {LANES[lane].label}
-                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-bold tabular-nums text-slate-600">{entries.length}</span>
+            <section key={lane} className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+              <div className={`flex flex-wrap items-center justify-between gap-3 px-5 py-2.5 text-white ${LANES[lane].header}`}>
+                <h2 className="font-semibold">
+                  {LANES[lane].label} <span className="font-normal opacity-80">· {entries.length}</span>
                 </h2>
-                <span className="text-xs text-slate-500">{LANES[lane].hint}</span>
+                <span className="text-xs opacity-90">{LANES[lane].hint}</span>
               </div>
               <ul className="divide-y divide-slate-100">
                 {entries.slice(0, laneRows).map((e) => (
@@ -440,29 +433,29 @@ function TodayShell({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex items-end justify-between flex-wrap gap-3">
+    <div className="flex flex-col gap-8">
+      <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
-          <h1 className="text-xs font-bold uppercase tracking-[0.12em] text-violet-700">
+          <h1 className="text-2xl font-semibold tracking-tight">
             {isToday ? "À faire aujourd'hui" : "À faire"}
           </h1>
-          <p className="mt-1 text-2xl font-bold tracking-tight text-slate-900 first-letter:uppercase sm:text-3xl">
+          <p className="text-2xl sm:text-3xl font-bold text-slate-800 capitalize mt-1">
             {format(viewDay, "EEEE d MMMM yyyy", { locale: fr })}
           </p>
         </div>
         <div className="flex items-center gap-2 text-sm flex-wrap">
-          <div className="inline-flex items-center rounded-lg bg-slate-100 p-0.5 ring-1 ring-inset ring-slate-200/70">
-            <Link href={dayHref(subDays(viewDay, 1), who, volet)} className="rounded-md px-3 py-1.5 text-slate-600 hover:bg-white hover:text-slate-900" aria-label="Jour précédent">←</Link>
+          <div className="inline-flex rounded-md border border-black/15 overflow-hidden">
+            <Link href={dayHref(subDays(viewDay, 1), who, volet)} className="px-3 py-1.5 hover:bg-slate-50" aria-label="Jour précédent">←</Link>
             <Link
               href={dayHref(now, who, volet)}
-              className={`px-3 py-1.5 capitalize ${isToday ? "rounded-md bg-white font-semibold text-slate-900 shadow-sm" : "rounded-md text-slate-600 hover:text-slate-900"}`}
+              className={`px-3 py-1.5 capitalize ${isToday ? "bg-blue-950 text-white" : "hover:bg-slate-50"}`}
             >
               {isToday ? "Aujourd'hui" : format(viewDay, "d MMM", { locale: fr })}
             </Link>
-            <Link href={dayHref(addDays(viewDay, 1), who, volet)} className="rounded-md px-3 py-1.5 text-slate-600 hover:bg-white hover:text-slate-900" aria-label="Jour suivant">→</Link>
+            <Link href={dayHref(addDays(viewDay, 1), who, volet)} className="px-3 py-1.5 hover:bg-slate-50" aria-label="Jour suivant">→</Link>
           </div>
           {!restricted && (
-            <div className="inline-flex items-center rounded-lg bg-slate-100 p-0.5 ring-1 ring-inset ring-slate-200/70">
+            <div className="inline-flex rounded-md border border-black/15 overflow-hidden">
               {[
                 ...(user ? [{ key: "me", label: `${user.displayName} (moi)` }] : []),
                 { key: "all", label: "Tout le monde" },
@@ -470,17 +463,17 @@ function TodayShell({
                 <Link
                   key={t.key}
                   href={dayHref(viewDay, t.key, volet)}
-                  className={`px-3 py-1.5 ${who === t.key ? "rounded-md bg-white font-semibold text-slate-900 shadow-sm" : "rounded-md text-slate-600 hover:text-slate-900"}`}
+                  className={`px-3 py-1.5 ${who === t.key ? "bg-blue-950 text-white" : "hover:bg-slate-50"}`}
                 >
                   {t.label}
                 </Link>
               ))}
             </div>
           )}
-          <div className="inline-flex items-center rounded-lg bg-slate-100 p-0.5 ring-1 ring-inset ring-slate-200/70">
+          <div className="inline-flex rounded-md border border-black/15 overflow-hidden">
             <Link
               href={dayHref(viewDay, who, "all")}
-              className={`px-3 py-1.5 ${volet === "all" ? "rounded-md bg-white font-semibold text-slate-900 shadow-sm" : "rounded-md text-slate-600 hover:text-slate-900"}`}
+              className={`px-3 py-1.5 ${volet === "all" ? "bg-blue-950 text-white" : "hover:bg-slate-50"}`}
             >
               Tous les volets
             </Link>
@@ -488,7 +481,7 @@ function TodayShell({
               <Link
                 key={v}
                 href={dayHref(viewDay, who, v)}
-                className={`px-3 py-1.5 ${volet === v ? "rounded-md bg-white font-semibold text-slate-900 shadow-sm" : "rounded-md text-slate-600 hover:text-slate-900"}`}
+                className={`px-3 py-1.5 ${volet === v ? "bg-blue-950 text-white" : "hover:bg-slate-50"}`}
               >
                 {voletLabels[v]}
               </Link>
@@ -514,7 +507,7 @@ function FollowCard({ entries, showOwner }: { entries: Entry[]; showOwner: boole
           Voir les clients →
         </Link>
       </div>
-      <ul className="divide-y divide-slate-100">
+      <ul className="divide-y divide-black/10">
         {entries.slice(0, SESSION_ROWS).map((e) => (
           <TaskRow key={e.id} entry={e} showOwner={showOwner} channelDot reason={e.notes ?? calendarEntryTypeLabels[e.type]} />
         ))}

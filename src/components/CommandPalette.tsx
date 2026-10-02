@@ -248,7 +248,7 @@ export function CommandPalette({ isAdmin }: { isAdmin: boolean }) {
         role="dialog"
         aria-modal="true"
         aria-label="Recherche et actions rapides"
-        className="w-full max-w-xl rounded-xl bg-white text-slate-900 shadow-2xl border border-slate-200 overflow-hidden"
+        className="w-full max-w-xl rounded-xl bg-white text-slate-900 shadow-2xl border border-black/10 overflow-hidden"
         onMouseDown={(e) => e.stopPropagation()}
       >
         <input
@@ -262,7 +262,7 @@ export function CommandPalette({ isAdmin }: { isAdmin: boolean }) {
           }}
           onKeyDown={onKeyDown}
           placeholder="Entreprise ou contact… (essaie « appeler maison », « mail rando », « linkedin od run »)"
-          className="w-full px-4 py-3.5 text-base outline-none border-b border-slate-200"
+          className="w-full px-4 py-3.5 text-base outline-none border-b border-black/10"
           aria-label="Rechercher"
         />
         <ul className="max-h-[50vh] overflow-y-auto py-1">
@@ -304,7 +304,7 @@ export function CommandPalette({ isAdmin }: { isAdmin: boolean }) {
                           type="button"
                           onClick={a.run}
                           className={`rounded-md border px-2 py-1 text-xs font-medium hover:bg-slate-100 ${
-                            selected && ai === activeAct ? "border-violet-500 ring-2 ring-violet-300 bg-white" : "border-slate-300 bg-white"
+                            selected && ai === activeAct ? "border-violet-500 ring-2 ring-violet-300 bg-white" : "border-black/15 bg-white"
                           }`}
                         >
                           {a.label}
@@ -319,7 +319,7 @@ export function CommandPalette({ isAdmin }: { isAdmin: boolean }) {
           {searching && (!data || data.term !== term) && <li className="px-4 py-3 text-sm text-slate-500">Recherche…</li>}
           {searching && data?.term === term && rows.length === 0 && <li className="px-4 py-3 text-sm text-slate-500">Aucun résultat pour « {term} ».</li>}
         </ul>
-        <div className="border-t border-slate-200 bg-slate-50 px-4 py-2 text-xs text-slate-500 flex items-center justify-between gap-3 flex-wrap">
+        <div className="border-t border-black/10 bg-slate-50 px-4 py-2 text-xs text-slate-500 flex items-center justify-between gap-3 flex-wrap">
           <span>↑↓ choisir · Tab changer d&apos;action · ↵ lancer · Échap fermer</span>
           {status && <span className="font-medium text-slate-700">{status}</span>}
         </div>

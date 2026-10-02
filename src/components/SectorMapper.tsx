@@ -5,7 +5,7 @@ import { addSectorOption, applySectorMapping, removeSectorOption } from "@/app/a
 
 type Row = { sector: string; count: number; standard: boolean; suggestion: string | null };
 
-const select = "w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm";
+const select = "w-full rounded-md border border-black/15 bg-white px-2.5 py-1.5 text-sm";
 
 /**
  * Tableau de standardisation : chaque secteur existant, le nombre de fiches, et le secteur de la liste qu'il deviendra
@@ -42,7 +42,7 @@ export function SectorMapper({ rows, options, extras }: { rows: Row[]; options: 
           ✓ Tous les secteurs sont déjà standardisés ({rows.length} secteur{rows.length > 1 ? "s" : ""} utilisé{rows.length > 1 ? "s" : ""}).
         </p>
       ) : (
-        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+        <div className="overflow-hidden rounded-xl border border-black/10 bg-white">
           <table className="w-full text-sm">
             <thead className="bg-slate-50 text-left text-slate-500">
               <tr>
@@ -51,7 +51,7 @@ export function SectorMapper({ rows, options, extras }: { rows: Row[]; options: 
                 <th className="w-72 px-4 py-3 font-medium">Devient</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-black/5">
               {rows.map((r) => (
                 <tr key={r.sector} className={r.standard ? "text-slate-400" : ""}>
                   <td className="px-4 py-2.5 font-medium">
@@ -102,12 +102,12 @@ export function SectorMapper({ rows, options, extras }: { rows: Row[]; options: 
       {error && <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
       {message && <p className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{message}</p>}
 
-      <section className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-5">
+      <section className="flex flex-col gap-3 rounded-xl border border-black/10 bg-white p-5">
         <h2 className="font-semibold">Liste des secteurs</h2>
         <p className="text-sm text-slate-600">Ces secteurs sont proposés dans le menu déroulant à la création et à la modification d&apos;une entreprise. Ajoute-en si un secteur manque.</p>
         <div className="flex flex-wrap gap-1.5">
           {options.map((o) => (
-            <span key={o} className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-medium text-slate-700">
+            <span key={o} className="inline-flex items-center gap-1 rounded-full border border-black/10 bg-slate-50 px-3 py-1 text-xs font-medium text-slate-700">
               {o}
               {extras.includes(o) && (
                 <button type="button" aria-label={`Retirer ${o}`} title="Retirer ce secteur ajouté" disabled={pending} onClick={() => run(() => removeSectorOption(o))} className="text-slate-400 hover:text-red-600">
@@ -128,8 +128,8 @@ export function SectorMapper({ rows, options, extras }: { rows: Row[]; options: 
             });
           }}
         >
-          <input value={newSector} onChange={(e) => setNewSector(e.target.value)} placeholder="Nouveau secteur (ex. Fleurs & plantes)" className="w-full max-w-xs rounded-md border border-slate-300 px-3 py-2 text-sm" />
-          <button disabled={pending || !newSector.trim()} className="rounded-md border border-slate-300 px-4 py-2 text-sm font-medium hover:bg-slate-50 disabled:opacity-50">
+          <input value={newSector} onChange={(e) => setNewSector(e.target.value)} placeholder="Nouveau secteur (ex. Fleurs & plantes)" className="w-full max-w-xs rounded-md border border-black/15 px-3 py-2 text-sm" />
+          <button disabled={pending || !newSector.trim()} className="rounded-md border border-black/15 px-4 py-2 text-sm font-medium hover:bg-slate-50 disabled:opacity-50">
             Ajouter
           </button>
         </form>

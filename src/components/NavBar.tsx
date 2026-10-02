@@ -2,7 +2,7 @@ import Link from "next/link";
 import { cookies } from "next/headers";
 import { logout } from "@/app/auth-actions";
 import { SESSION_COOKIE, verifySessionToken } from "@/lib/session";
-import { LogOut, Settings } from "lucide-react";
+import { CalendarDays, LogOut, Settings } from "lucide-react";
 import { NavModes, NavTabs } from "@/components/NavLinks";
 import { MailboxSyncer } from "@/components/MailboxSyncer";
 import { NotificationCenter } from "@/components/NotificationCenter";
@@ -19,7 +19,6 @@ import { ENTRY_FOLLOW, ENTRY_PROSPECTING } from "@/lib/followUp";
 const linksFor = (isAdmin: boolean) => [
   { href: "/", label: "Suivi" },
   { href: "/companies", label: "Entreprises" },
-  { href: "/calendar", label: "Agenda" },
   { href: "/produits", label: "Produits" },
   ...(isAdmin ? [] : [{ href: "/admin", label: "Admin" }]),
 ];
@@ -93,13 +92,13 @@ export async function NavBar() {
   ];
 
   return (
-    <header className="sticky top-0 z-30 border-b border-white/5 bg-[#0a1029]/95 bg-gradient-to-r from-[#0a1029] via-[#0c1535] to-[#121d4a] text-white shadow-[0_1px_12px_rgba(10,16,41,0.25)] backdrop-blur supports-[backdrop-filter]:bg-[#0a1029]/90">
+    <header className="sticky top-0 z-10 bg-[#0a1029] text-white shadow-sm">
       {/* Grand écran : la marque, les onglets des pages, puis les outils et les modes de travail à droite. Écran plus étroit : les onglets passent sur une seconde ligne. */}
       <div className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-x-4 gap-y-2 px-6 py-3 xl:flex-nowrap">
         <Link href="/" className="order-1 flex shrink-0 items-center gap-2.5" aria-label="Parcel CRM, tableau de bord">
           <Brand />
         </Link>
-        <nav aria-label="Pages" className="order-3 -mx-1 flex w-full items-center gap-1 overflow-x-auto px-1 [scrollbar-width:none] xl:order-2 xl:mx-0 xl:w-auto xl:flex-1 xl:overflow-visible xl:px-0">
+        <nav aria-label="Pages" className="order-3 flex w-full flex-wrap items-center gap-1 xl:order-2 xl:w-auto xl:flex-1">
           <NavTabs links={linksFor(isAdmin)} />
         </nav>
         <div className="order-2 flex flex-wrap items-center justify-end gap-2 xl:order-3 xl:shrink-0">
@@ -107,6 +106,9 @@ export async function NavBar() {
             <PaletteButton />
             <NotificationCenter />
             <MessagesLink className={iconLink} />
+            <Link href="/calendar" title="Calendrier" aria-label="Calendrier" className={iconLink}>
+              <CalendarDays aria-hidden className="h-5 w-5" />
+            </Link>
             {isAdmin && (
               <Link href="/gestion" title="Gestion" aria-label="Gestion" className={iconLink}>
                 <Settings aria-hidden className="h-5 w-5" />
@@ -115,7 +117,7 @@ export async function NavBar() {
           </div>
           <NavModes modes={modes} />
           <div className="ml-1 flex items-center gap-2 whitespace-nowrap border-l border-white/15 pl-3 text-sm text-blue-100">
-            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-sky-400 to-violet-500 text-xs font-bold text-white shadow-inner ring-2 ring-white/20" aria-hidden>
+            <span className="flex h-7 w-7 items-center justify-center rounded-full bg-white/15 text-xs font-bold text-white" aria-hidden>
               {session.displayName.charAt(0).toUpperCase()}
             </span>
             <span className="hidden sm:inline">{session.displayName}</span>

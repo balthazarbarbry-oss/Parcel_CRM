@@ -49,7 +49,7 @@ export function CompanyPicker() {
           required
         />
         {open && !selected && results.length > 0 && (
-          <ul className="absolute top-full left-0 z-20 mt-1 w-72 max-h-64 overflow-y-auto rounded-md border border-slate-300 bg-white shadow-lg text-sm">
+          <ul className="absolute top-full left-0 z-20 mt-1 w-72 max-h-64 overflow-y-auto rounded-md border border-black/15 bg-white shadow-lg text-sm">
             {results.map((r) => (
               <li key={r.id}>
                 <button

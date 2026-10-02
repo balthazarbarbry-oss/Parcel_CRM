@@ -10,10 +10,10 @@ import type { CompanyCms } from "@/generated/prisma";
 
 type Step = { state: "idle" | "loading" | "ok" | "error"; message?: string; warnings?: string[] };
 
-const input = "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none transition-colors focus:border-blue-500 focus:ring-2 focus:ring-blue-100";
+const input = "w-full rounded-lg border border-black/15 bg-white px-3 py-2 text-sm outline-none transition-colors focus:border-blue-500 focus:ring-2 focus:ring-blue-100";
 const label = "flex flex-col gap-1 text-xs";
 const labelText = "font-medium text-slate-600";
-const card = "rounded-xl border border-slate-200 bg-white p-5 sm:p-6 flex flex-col gap-4 shadow-sm";
+const card = "rounded-xl border border-black/10 bg-white p-5 sm:p-6 flex flex-col gap-4 shadow-sm";
 
 const euros = (n: number) => `${n.toLocaleString("fr-FR", { maximumFractionDigits: 2 })} €`;
 
