@@ -147,7 +147,7 @@ async function main() {
   // Une tâche LinkedIn due aujourd'hui doit exister pour que le cockpit affiche ses résultats.
   const liOwner = await prisma.user.findUniqueOrThrow({ where: { name: "balthazar" } });
   await prisma.company.deleteMany({ where: { name: { startsWith: "SmokeLI" } } });
-  const liCompany = await prisma.company.create({ data: { name: "SmokeLI Test", status: "TO_CALL", contacts: { create: [{ name: "Test LI", isPrimary: true }] } } });
+  const liCompany = await prisma.company.create({ data: { name: "SmokeLI Test", status: "TO_CALL", relevance: "VERY", contacts: { create: [{ name: "Test LI", isPrimary: true }] } } });
   const liDate = new Date();
   liDate.setHours(9, 0, 0, 0);
   await prisma.calendarEntry.create({ data: { companyId: liCompany.id, ownerId: liOwner.id, type: "LINKEDIN", date: liDate, notes: "Envoyer la demande de connexion LinkedIn" } });
@@ -460,7 +460,7 @@ async function main() {
   await prisma.setting.deleteMany({ where: { key: { startsWith: "prospectSession:" } } });
   const sessOwner = await prisma.user.findUniqueOrThrow({ where: { name: "balthazar" } });
   const mkSess = async (name) => {
-    const c = await prisma.company.create({ data: { name, status: "TO_CALL", contacts: { create: [{ name: "Contact Session", email: `${name.toLowerCase().replace(/\s/g, "")}@sess.test`, phone: "01 11 11 11 11", isPrimary: true }] } }, include: { contacts: true } });
+    const c = await prisma.company.create({ data: { name, status: "TO_CALL", relevance: "VERY", contacts: { create: [{ name: "Contact Session", email: `${name.toLowerCase().replace(/\s/g, "")}@sess.test`, phone: "01 11 11 11 11", isPrimary: true }] } }, include: { contacts: true } });
     const d = new Date();
     d.setHours(9, 0, 0, 0);
     await prisma.calendarEntry.create({ data: { companyId: c.id, contactId: c.contacts[0].id, ownerId: sessOwner.id, type: "EMAIL", date: d } });
@@ -848,7 +848,7 @@ async function main() {
   await prisma.company.deleteMany({ where: { name: { startsWith: "SmokeLoad" } } });
   const alexisUser = await prisma.user.findUniqueOrThrow({ where: { name: "alexis" } });
   const balthazarUser = await prisma.user.findUniqueOrThrow({ where: { name: "balthazar" } });
-  const loadCompany = (name, extra = {}) => prisma.company.create({ data: { name, status: "TO_CALL", contacts: { create: [{ name: "Test Charge", phone: "01 99 99 99 99", isPrimary: true }] }, ...extra } });
+  const loadCompany = (name, extra = {}) => prisma.company.create({ data: { name, status: "TO_CALL", relevance: "VERY", contacts: { create: [{ name: "Test Charge", phone: "01 99 99 99 99", isPrimary: true }] }, ...extra } });
   const cMine = await loadCompany("SmokeLoad Mine");
   const cUnowned = await loadCompany("SmokeLoad Unowned");
   const cOther = await loadCompany("SmokeLoad Autre");
