@@ -18,10 +18,11 @@ export type OutcomeKey =
   | "NOT_FOUND"
   | "REPLIED"
   | "LATER"
-  | "FALSE_ALARM";
+  | "FALSE_ALARM"
+  | "TALKED";
 
 /** Ce que l'écran doit demander avant d'enregistrer le résultat. */
-export type OutcomeInput = "demo" | "callback" | "reason";
+export type OutcomeInput = "demo" | "callback" | "reason" | "next";
 
 export type OutcomeDef = {
   /** Résultats de prospection, ou résultats propres à une étape de la pipeline (« ST_… », voir stagePlaybook). */
@@ -43,6 +44,7 @@ export const OUTCOMES: Record<Channel, OutcomeDef[]> = {
     { key: "INTERESTED", label: "Intéressé", tone: "positive", input: "demo", hint: "Démo planifiée" },
     { key: "CALLBACK", label: "Rappel demandé", tone: "neutral", input: "callback", hint: "Rappel à la date choisie" },
     { key: "NO_ANSWER", label: "Pas de réponse", tone: "warning", hint: "Relance planifiée" },
+    { key: "TALKED", label: "Décroché, à suivre", tone: "info", input: "next", hint: "Tu choisis la suite : rappel, mail, doc…" },
     { key: "WRONG_NUMBER", label: "Mauvais numéro", tone: "dark", hint: "2e numéro ou contact suivant" },
     { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Plus relancé ; Perdu si décideur" },
   ],
@@ -50,6 +52,7 @@ export const OUTCOMES: Record<Channel, OutcomeDef[]> = {
     { key: "INTERESTED", label: "Répondu, intéressé", tone: "positive", input: "demo", hint: "Démo planifiée" },
     { key: "BOUNCED", label: "Adresse invalide", tone: "dark", hint: "2e email ou contact suivant" },
     { key: "SENT", label: "Mail envoyé", tone: "info", hint: "Relance J+2, J+5, J+7" },
+    { key: "TALKED", label: "Répondu, à suivre", tone: "neutral", input: "next", hint: "Tu choisis la suite : rappel, mail, doc…" },
     { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Plus relancé ; Perdu si décideur" },
   ],
   LINKEDIN: [
@@ -57,6 +60,7 @@ export const OUTCOMES: Record<Channel, OutcomeDef[]> = {
     { key: "NOT_FOUND", label: "Profil introuvable", tone: "dark", hint: "LinkedIn arrêté pour lui, contact suivant" },
     { key: "SENT", label: "Message envoyé", tone: "info", hint: "Relance J+3, J+7" },
     { key: "PENDING_ACCEPT", label: "En attente d'acceptation", tone: "waiting", hint: "Revérifier dans quelques jours, arrêt après 2 semaines" },
+    { key: "TALKED", label: "Répondu, à suivre", tone: "neutral", input: "next", hint: "Tu choisis la suite : rappel, mail, doc…" },
     { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Plus relancé ; Perdu si décideur" },
   ],
 };
@@ -87,6 +91,80 @@ export const REPLY_OUTCOMES: OutcomeDef[] = [
 ];
 
 export const isReplyTask = (notes: string | null | undefined) => !!notes && notes.startsWith(REPLY_NOTE_PREFIX);
+
+// ---------- « Et ensuite » : la suite choisie avec le résultat ----------
+
+/** Suites qu'on peut ajouter à n'importe quel résultat (plusieurs à la fois) : rappeler, écrire, envoyer la doc, message LinkedIn. */
+export type NextStepKind = "CALL" | "EMAIL" | "DOCS" | "LINKEDIN";
+export type NextStep = {
+  kind: NextStepKind;
+  /** yyyy-MM-dd ; à défaut : aujourd'hui pour un mail, la doc ou LinkedIn, J+2 pour un rappel. */
+  date?: string;
+  /** HH:mm : la tâche devient un rendez-vous à heure fixe (rappel promis, notifié avant l'heure). */
+  time?: string;
+  note?: string;
+};
+
+export const NEXT_STEP_LABELS: Record<NextStepKind, string> = {
+  CALL: "Rappeler",
+  EMAIL: "Envoyer un mail",
+  DOCS: "Envoyer la doc",
+  LINKEDIN: "Message LinkedIn",
+};
+
+/** Consignes par défaut des tâches créées par « Et ensuite ». */
+export const NEXT_STEP_NOTES: Record<NextStepKind, string> = {
+  CALL: "Rappeler (suite à l'échange)",
+  EMAIL: "Envoyer un mail (suite à l'échange)",
+  DOCS: DOCS_NOTE,
+  LINKEDIN: "Message LinkedIn (suite à l'échange)",
+};
+
+/** Lit les suites envoyées avec un résultat (champ « then » : un tableau JSON, ou plusieurs champs). */
+export function parseNextSteps(raw: FormDataEntryValue[] | string | null | undefined): NextStep[] {
+  const values = raw == null ? [] : Array.isArray(raw) ? raw : [raw];
+  const out: NextStep[] = [];
+  for (const v of values) {
+    if (typeof v !== "string" || !v.trim()) continue;
+    try {
+      const parsed = JSON.parse(v) as unknown;
+      for (const s of Array.isArray(parsed) ? parsed : [parsed]) {
+        const step = s as Partial<NextStep>;
+        if (!step || !["CALL", "EMAIL", "DOCS", "LINKEDIN"].includes(step.kind as string)) continue;
+        out.push({
+          kind: step.kind as NextStepKind,
+          date: typeof step.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(step.date) ? step.date : undefined,
+          time: typeof step.time === "string" && /^\d{2}:\d{2}$/.test(step.time) ? step.time : undefined,
+          note: typeof step.note === "string" ? step.note.trim().slice(0, 500) || undefined : undefined,
+        });
+      }
+    } catch {
+      // Valeur illisible : ignorée.
+    }
+  }
+  return out.slice(0, 6);
+}
+
+// ---------- Rendez-vous à heure fixe ----------
+
+/**
+ * Une tâche à heure fixe (rappel promis « à 14 h 30 », recontact à la date choisie) est marquée par ses millisecondes (invisibles partout) :
+ * pas de colonne à ajouter en base. Les tâches automatiques (relances, file du jour) sont toujours à la seconde pile.
+ */
+export const FIXED_TIME_MS = 7;
+
+export function withFixedTime(d: Date): Date {
+  const out = new Date(d);
+  out.setMilliseconds(FIXED_TIME_MS);
+  return out;
+}
+
+/** Tâche à heure fixe : marquée, ou ancien rappel noté avant le marquage (« Rappel… » à une autre heure que 9 h). */
+export function isFixedTime(entry: { date: Date | string; notes?: string | null; type?: string }): boolean {
+  const d = new Date(entry.date);
+  if (d.getMilliseconds() === FIXED_TIME_MS) return true;
+  return entry.type === "CALL" && !!entry.notes && /^rappel/i.test(entry.notes) && !(d.getHours() === 9 && d.getMinutes() === 0);
+}
 
 /**
  * Résultats proposés pour une tâche : ceux de l'étape de la pipeline après la prospection (démo, proposition, négo…),

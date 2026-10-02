@@ -79,7 +79,25 @@ export async function CockpitPage({
 
   const [rawEntries, counts, unratedHidden, templates, mailAccount, calendarAccount] = await Promise.all([
     prisma.calendarEntry.findMany({
-      where: { ...due, type: { in: [...CHANNEL_ENTRY_TYPES[channel]] }, ...notStopped(channel) },
+      // La tâche ouverte exprès (« Traiter » depuis Aujourd'hui, la fiche ou le calendrier) est toujours là, même prévue plus tard ou chez un collègue.
+      where: {
+        OR: [
+          { ...due, type: { in: [...CHANNEL_ENTRY_TYPES[channel]] }, ...notStopped(channel) },
+          // Seuls la date et le responsable sont levés : les règles de la file (« Peu », contact arrêté, page Prospecter / Clients) restent.
+          ...(sp.focus
+            ? [
+                {
+                  id: sp.focus,
+                  status: "PLANNED" as const,
+                  type: { in: [...CHANNEL_ENTRY_TYPES[channel]] },
+                  ...notStopped(channel),
+                  AND: [ENTRY_IN_PIPELINE, mode === "follow" ? ENTRY_FOLLOW : ENTRY_PROSPECTING],
+                  ...(restricted ? { ownerId: user?.uid ?? "" } : {}),
+                },
+              ]
+            : []),
+        ],
+      },
       orderBy: [{ date: "asc" }, { createdAt: "asc" }],
       take: 300,
       include: {

@@ -9,11 +9,9 @@ import {
   createCalendarEntry,
   createContact,
   createNote,
-  deleteCalendarEntry,
   deleteCompany,
   deleteContact,
   deleteInteraction,
-  markNoResponse,
   setPrimaryContact,
   updateCalendarEntryStatus,
   updateCompany,
@@ -22,9 +20,8 @@ import {
   removeCompanyTag,
   resumeContact,
 } from "@/app/actions";
-import { canFollowUp } from "@/lib/followUps";
-import { DoneButton, NoResponseButton } from "@/components/StatusButtons";
-import { CallOutcomeButtons } from "@/components/CallOutcomeButtons";
+import { DoneButton } from "@/components/StatusButtons";
+import { treatHref } from "@/lib/treat";
 import { FollowUpBadge } from "@/components/FollowUpBadge";
 import { StatusSelect } from "@/components/StatusSelect";
 import { RelevanceSelect } from "@/components/RelevanceSelect";
@@ -557,18 +554,15 @@ export default async function CompanyDetailPage({
                             + Google Agenda
                           </a>
                         )}
-                        {e.type === "CALL" ? (
-                          <CallOutcomeButtons entryId={e.id} />
-                        ) : canFollowUp(e.type, e.followUpNumber) ? (
-                          <>
-                            <DoneButton action={updateCalendarEntryStatus.bind(null, e.id, "DONE")} label="Répondu" />
-                            <NoResponseButton action={markNoResponse.bind(null, e.id)} />
-                          </>
+                        {treatHref({ ...e, company }) ? (
+                          <Link href={treatHref({ ...e, company })!} className={btn("primary", "sm")} title="Ouvrir cette tâche dans le cockpit : résultat, suite et relances automatiques">
+                            Traiter →
+                          </Link>
                         ) : (
                           <DoneButton action={updateCalendarEntryStatus.bind(null, e.id, "DONE")} />
                         )}
-                        <form action={deleteCalendarEntry.bind(null, e.id)}>
-                          <button className={iconBtn("danger")} title="Supprimer la tâche" aria-label="Supprimer la tâche">
+                        <form action={updateCalendarEntryStatus.bind(null, e.id, "CANCELLED")}>
+                          <button className={iconBtn("danger")} title="Annuler la tâche (elle sort des listes)" aria-label="Annuler la tâche">
                             <Trash2 aria-hidden className="h-4 w-4" />
                           </button>
                         </form>

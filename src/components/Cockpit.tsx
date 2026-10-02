@@ -26,9 +26,11 @@ import {
   type ActionResult,
   type Channel,
   type ExpressKind,
+  type NextStep,
   type OutcomeDef,
   type UndoToken,
 } from "@/lib/outcomes";
+import { NextStepsBar, serializeSteps } from "@/components/NextSteps";
 import { Kbd } from "@/components/Kbd";
 import { intlNumber, isMobileNumber, phonesOf } from "@/lib/contactPlan";
 import { LinkedText } from "@/components/LinkedText";
@@ -209,6 +211,7 @@ export function Cockpit({
   const [processed, setProcessed] = useState(0);
   const [active, setActive] = useState<OutcomeDef | null>(null);
   const [note, setNote] = useState("");
+  const [steps, setSteps] = useState<NextStep[]>([]);
   const [templateChoice, setTemplateChoice] = useState<string | null>(null);
   const [editingTemplate, setEditingTemplate] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
@@ -319,6 +322,7 @@ export function Cockpit({
   function resetForNext() {
     setActive(null);
     setNote("");
+    setSteps([]);
     setTemplateChoice(null);
     setExpressPending(null);
     setEditingContact(false);
@@ -336,6 +340,7 @@ export function Cockpit({
     const { id, company } = current;
     const fd = form ?? new FormData();
     if (!fd.has("note")) fd.set("note", note);
+    if (!fd.has("then") && steps.length) fd.set("then", serializeSteps(steps));
     setDoneIds((s) => new Set(s).add(id));
     dialArmed.current = true;
     resetForNext();
@@ -1332,8 +1337,11 @@ export function Cockpit({
                     onMeetNow={(fd) => runExpress("MEET_NOW", fd)}
                     formRef={formRef}
                     interestedChoices={channel === "CALL" && mode === "prospect" ? { companyId: current.company.id, contactId: current.contact?.id ?? null } : undefined}
+                    nextSteps={steps}
                   />
                 )}
+
+                <NextStepsBar key={`steps-${current.id}`} steps={steps} onChange={setSteps} />
 
                 {active?.input !== "reason" && (
                   <textarea

@@ -1,6 +1,7 @@
 "use client";
 
-import { Pencil, X } from "lucide-react";
+import { CircleCheck, Pencil, X } from "lucide-react";
+import { LogActionDialog } from "@/components/LogActionDialog";
 import { useEffect, useRef, useState } from "react";
 import { fillTemplate, fillTemplateNodes, templateVarsFrom } from "@/lib/templateVars";
 import { gmailComposeUrl } from "@/lib/gmailCompose";
@@ -77,6 +78,7 @@ export function QuickLaunch({
   // Contact ciblé par canal (message ou invitation LinkedIn, appel, mail) : par défaut le meilleur contact du canal, sinon celui qu'on choisit.
   const [targeted, setTargeted] = useState<Partial<Record<Channel, string>>>({});
   const [open, setOpen] = useState<Channel | null>(null);
+  const [logging, setLogging] = useState(false);
   const [draftState, setDraftState] = useState<{ pending: boolean; text: string | null; ok: boolean }>({ pending: false, text: null, ok: true });
   // Modèle choisi à la main, par canal et par type d'action (l'action change avec l'étape : le choix ne doit pas la suivre).
   const [picked, setPicked] = useState<Record<string, string>>({});
@@ -209,7 +211,27 @@ export function QuickLaunch({
             {plays[b.key].pill}
           </button>
         ))}
+        <button
+          type="button"
+          onClick={() => setLogging(true)}
+          title="Noter un appel, un mail ou un message déjà fait (hors du CRM) : la suite se planifie toute seule"
+          className={`${buttonBase} bg-emerald-600 hover:bg-emerald-700`}
+        >
+          <CircleCheck aria-hidden className="h-4 w-4" />
+          J&apos;ai fait…
+        </button>
       </div>
+      {logging && (
+        <LogActionDialog
+          companyId={companyId}
+          companyName={company.name}
+          status={status}
+          contacts={contacts.length ? contacts.map((c) => ({ id: c.id, name: c.name, email: c.email })) : defaultContact ? [{ id: defaultContact.id, name: defaultContact.name, email: defaultContact.email }] : []}
+          defaultContactId={(contactsByChannel?.EMAIL ?? defaultContact)?.id ?? null}
+          googleReady={googleReady}
+          onClose={() => setLogging(false)}
+        />
+      )}
 
       <div ref={miniBar} aria-hidden={!stuck} className={`fixed inset-x-0 z-[9] border-b border-slate-200 bg-white/95 shadow-sm backdrop-blur ${stuck ? "" : "hidden"}`} data-testid="quick-actions-sticky">
         <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center gap-2 px-6 py-2">
@@ -231,6 +253,15 @@ export function QuickLaunch({
               {plays[b.key].pill}
             </button>
           ))}
+          <button
+            type="button"
+            tabIndex={stuck ? 0 : -1}
+            onClick={() => setLogging(true)}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white transition-colors hover:bg-emerald-700"
+          >
+            <CircleCheck aria-hidden className="h-3.5 w-3.5" />
+            J&apos;ai fait…
+          </button>
         </div>
       </div>
 

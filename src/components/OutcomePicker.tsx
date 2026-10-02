@@ -8,7 +8,8 @@ import { fr } from "date-fns/locale";
 import { DateField, DatePresetChips, TimeInput } from "@/components/DateFields";
 import { localDay } from "@/lib/dates";
 import { recordCompanyOutcome, recordStageOutcome, undoProspectAction } from "@/app/actions";
-import { OUTCOMES, type Channel, type OutcomeDef, type UndoToken } from "@/lib/outcomes";
+import { OUTCOMES, type Channel, type NextStep, type OutcomeDef, type UndoToken } from "@/lib/outcomes";
+import { NextStepsBar, defaultStep, serializeSteps } from "@/components/NextSteps";
 import { stageOutcomesFor } from "@/lib/stagePlaybook";
 import { DOCS_TEMPLATE_ID } from "@/lib/stageTemplates";
 import type { PipelineStatus } from "@/generated/prisma";
@@ -384,6 +385,121 @@ function InterestedDialog({
   );
 }
 
+/** Combinaisons de suites prêtes à l'emploi du pop-up « à suivre » : un clic, et c'est réglé. */
+const FOLLOW_COMBOS: { key: string; title: string; text: string; steps: () => NextStep[] }[] = [
+  {
+    key: "mail-call",
+    title: "Mail + rappel dans 3 jours",
+    text: "Mail récap aujourd'hui, rappel à 10 h dans 3 jours",
+    steps: () => [defaultStep("EMAIL"), { ...defaultStep("CALL"), date: localDay(3) }],
+  },
+  {
+    key: "docs-call",
+    title: "Doc + rappel dans 3 jours",
+    text: "Documentation aujourd'hui, rappel à 10 h dans 3 jours",
+    steps: () => [defaultStep("DOCS"), { ...defaultStep("CALL"), date: localDay(3) }],
+  },
+  { key: "call", title: "Rappel à heure précise", text: "Il t'a donné un créneau : choisis le jour et l'heure", steps: () => [defaultStep("CALL")] },
+  {
+    key: "later",
+    title: "Le recontacter plus tard",
+    text: "Pas le bon moment : rappel dans 2 semaines",
+    steps: () => [{ ...defaultStep("CALL"), date: localDay(14), note: "Recontacter (pas le bon moment)" }],
+  },
+];
+
+/**
+ * Pop-up « à suivre » : il a décroché (ou répondu) sans que ce soit tranché. Les relances automatiques s'arrêtent et on choisit la suite :
+ * une combinaison prête en un clic, ou sur mesure (plusieurs suites à la fois). Sans choix, un point est prévu dans 3 jours.
+ */
+function FollowDialog({
+  def,
+  note,
+  onNoteChange,
+  onSubmit,
+  onCancel,
+  formRef,
+  initialSteps = [],
+}: {
+  def: OutcomeDef;
+  note: string;
+  onNoteChange: (v: string) => void;
+  onSubmit: (form: FormData) => void;
+  onCancel: () => void;
+  formRef?: RefObject<HTMLFormElement | null>;
+  initialSteps?: NextStep[];
+}) {
+  const [steps, setSteps] = useState<NextStep[]>(initialSteps);
+  const [combo, setCombo] = useState<string | null>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onCancel();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onCancel]);
+
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4 sm:p-8" onMouseDown={(e) => e.target === e.currentTarget && onCancel()}>
+      <form
+        ref={formRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={`${def.label} : la suite`}
+        onSubmit={(e) => {
+          e.preventDefault();
+          const fd = new FormData(e.currentTarget);
+          if (steps.length) fd.set("then", serializeSteps(steps));
+          onSubmit(fd);
+        }}
+        className="w-full max-w-xl rounded-xl bg-white shadow-2xl"
+      >
+        <div className="rounded-t-xl border-b border-blue-200 bg-blue-50 px-6 py-4">
+          <h2 className="text-lg font-bold text-blue-950">{def.label} : quelle suite ?</h2>
+          <p className="text-sm text-blue-900/80">Les relances automatiques s&apos;arrêtent : c&apos;est toi qui donnes la suite.</p>
+        </div>
+        <div className="flex flex-col gap-4 px-6 py-5">
+          <div className="grid gap-2 sm:grid-cols-2">
+            {FOLLOW_COMBOS.map((c) => (
+              <button
+                key={c.key}
+                type="button"
+                onClick={() => {
+                  setCombo(c.key);
+                  setSteps(c.steps());
+                }}
+                className={`flex flex-col items-start gap-0.5 rounded-xl border-2 p-3 text-left transition-colors ${
+                  combo === c.key ? "border-blue-600 bg-blue-50" : "border-slate-200 bg-white hover:border-blue-300 hover:bg-blue-50/50"
+                }`}
+              >
+                <span className="text-sm font-bold text-slate-900">{c.title}</span>
+                <span className="text-xs text-slate-600">{c.text}</span>
+              </button>
+            ))}
+          </div>
+          <NextStepsBar
+            steps={steps}
+            onChange={(next) => {
+              setCombo(null);
+              setSteps(next);
+            }}
+            label="Sur mesure"
+            expanded
+          />
+          <textarea value={note} onChange={(e) => onNoteChange(e.target.value)} rows={2} placeholder="Ce qu'il a dit (ajouté à l'historique)" className={field} />
+          <div className="flex items-center gap-3">
+            <button type="submit" className="rounded-lg bg-blue-950 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-900">
+              {steps.length ? "Valider la suite" : "Valider (point dans 3 jours)"} <span className="font-normal opacity-60">⌘↵</span>
+            </button>
+            <button type="button" onClick={onCancel} className="text-sm text-slate-600 hover:underline">
+              Annuler <span className="opacity-60">Échap</span>
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>,
+    document.body
+  );
+}
+
 /** Formulaire complémentaire d'un résultat : date de démo (+ invitation Meet), date de rappel ou raison du refus. */
 export function OutcomeForm({
   def,
@@ -397,6 +513,7 @@ export function OutcomeForm({
   formRef,
   withKeys = true,
   interestedChoices,
+  nextSteps,
 }: {
   def: OutcomeDef;
   email: string | null;
@@ -410,7 +527,12 @@ export function OutcomeForm({
   withKeys?: boolean;
   /** Appel : « Intéressé » ouvre un pop-up (démo Google Meet ou mail de documentation) ; donne l'entreprise et le contact du brouillon. */
   interestedChoices?: { companyId: string; contactId: string | null };
+  /** Suites déjà cochées dans « Et ensuite » (reprises dans le pop-up « à suivre »). */
+  nextSteps?: NextStep[];
 }) {
+  if (def.input === "next") {
+    return <FollowDialog def={def} note={note} onNoteChange={onNoteChange} onSubmit={onSubmit} onCancel={onCancel} formRef={formRef} initialSteps={nextSteps} />;
+  }
   // Reprogrammer un appel (ou un rappel d'étape) se fait dans un pop-up : la date choisie place l'action dans la file de ce jour-là.
   if (def.input === "callback") {
     return <CallbackDialog def={def} note={note} onNoteChange={onNoteChange} onSubmit={onSubmit} onCancel={onCancel} formRef={formRef} />;
@@ -488,14 +610,17 @@ export function OutcomePicker({
   const record = stageDefs.length ? recordStageOutcome : recordCompanyOutcome;
   const [active, setActive] = useState<OutcomeDef | null>(null);
   const [note, setNote] = useState("");
+  const [steps, setSteps] = useState<NextStep[]>([]);
   const [result, setResult] = useState<{ ok: boolean; text: string; undo?: UndoToken; meetLink?: string | null } | null>(null);
   const [pending, startTransition] = useTransition();
 
   function submit(def: OutcomeDef, form?: FormData) {
     const fd = form ?? new FormData();
     if (!fd.has("note")) fd.set("note", note);
+    if (!fd.has("then") && steps.length) fd.set("then", serializeSteps(steps));
     if (contactId) fd.set("contactId", contactId);
     setActive(null);
+    setSteps([]);
     setResult(null);
     startTransition(async () => {
       try {
@@ -543,8 +668,10 @@ export function OutcomePicker({
           onCancel={() => setActive(null)}
           withKeys={false}
           interestedChoices={channel === "CALL" && !stageDefs.length ? { companyId, contactId: contactId ?? null } : undefined}
+          nextSteps={steps}
         />
       )}
+      <NextStepsBar steps={steps} onChange={setSteps} />
       {active?.input !== "reason" && (
         <textarea
           value={note}

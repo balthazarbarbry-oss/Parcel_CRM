@@ -16,6 +16,9 @@ import {
   isReplyTask,
   outcomesForTask,
   LEGACY_OUTCOMES,
+  NEXT_STEP_NOTES,
+  parseNextSteps,
+  withFixedTime,
   type ActionResult,
   type Channel,
   type ExpressKind,
@@ -1065,34 +1068,19 @@ export async function updateCalendarEntryStatus(
   await settle();
 }
 
-/** Marque une tâche mail/LinkedIn/cold call comme faite sans réponse, et planifie automatiquement la relance suivante. */
+/**
+ * « Sans réponse » (anciens boutons des listes de tâches) : même moteur que le cockpit. Un appel sans réponse est relancé ; un mail ou un
+ * message LinkedIn envoyé sans réponse planifie la relance suivante. Les autres tâches sont simplement marquées faites.
+ */
 export async function markNoResponse(entryId: string) {
   const entry = await prisma.calendarEntry.findUnique({ where: { id: entryId } });
   if (!entry || !entry.companyId) throw new Error("Tâche introuvable");
-
-  await prisma.calendarEntry.update({
-    where: { id: entryId },
-    data: { status: "DONE", completedAt: entry.completedAt ?? new Date() },
-  });
-
-  const delays = FOLLOW_UP_DELAYS[entry.type];
-  if (delays && entry.followUpNumber < delays.length) {
-    const nextNumber = entry.followUpNumber + 1;
-    const delayDays = delays[nextNumber - 1] ?? delays[delays.length - 1];
-    await prisma.calendarEntry.create({
-      data: {
-        companyId: entry.companyId,
-        contactId: entry.contactId,
-        type: entry.type,
-        volet: entry.volet,
-        date: dayAt(delayDays),
-        ownerId: entry.ownerId,
-        followUpNumber: nextNumber,
-        parentId: entry.id,
-      },
-    });
+  if (entry.status !== "PLANNED") return;
+  if (PROSPECTING_TYPES.includes(entry.type)) {
+    await processOutcome(entryId, entry.type === "CALL" ? "NO_ANSWER" : "SENT", new FormData());
+    return;
   }
-  await advanceSequence(entry.companyId, { ownerId: entry.ownerId, volet: entry.volet, authorName: (await currentUser())?.displayName });
+  await prisma.calendarEntry.update({ where: { id: entryId }, data: { status: "DONE", completedAt: entry.completedAt ?? new Date() } });
   await settle();
 }
 
@@ -1100,131 +1088,34 @@ const CALL_OUTCOMES = ["NO_ANSWER", "ANSWERED", "NOT_INTERESTED"] as const;
 type CallOutcome = (typeof CALL_OUTCOMES)[number];
 
 /**
- * Applique l'automatisation d'un résultat d'appel de prospection :
- * - Pas de réponse : planifie automatiquement le prochain call de relance.
- * - Répondu : enregistre le détail de la réponse et programme un call de démo.
- * - Pas intéressé : enregistre le détail et passe l'entreprise en « Perdu ».
+ * Anciens résultats d'appel (Répondu / Pas de réponse / Pas intéressé) : traduits dans les résultats du cockpit, pour que la même action
+ * ait partout les mêmes conséquences (relances, règle du décideur, annulation possible).
  */
-async function applyCallOutcome(
-  ctx: { companyId: string; contactId: string | null; ownerId: string | null; volet: Volet; followUpNumber: number },
-  outcome: CallOutcome,
-  formData: FormData
-) {
-  const user = await currentUser();
+function legacyCallForm(outcome: CallOutcome, formData: FormData) {
+  const fd = new FormData();
   const detail = String(formData.get("detail") ?? "").trim();
-
-  if (outcome === "NO_ANSWER") {
-    const delays = FOLLOW_UP_DELAYS.CALL;
-    if (delays && ctx.followUpNumber < delays.length) {
-      const nextNumber = ctx.followUpNumber + 1;
-      const delayDays = delays[nextNumber - 1] ?? delays[delays.length - 1];
-      await prisma.calendarEntry.create({
-        data: {
-          companyId: ctx.companyId,
-          contactId: ctx.contactId,
-          type: "CALL",
-          volet: ctx.volet,
-          date: dayAt(delayDays),
-          ownerId: ctx.ownerId,
-          followUpNumber: nextNumber,
-        },
-      });
-    }
-    await advanceSequence(ctx.companyId, { ownerId: ctx.ownerId, volet: ctx.volet, authorName: user?.displayName });
-  } else if (outcome === "ANSWERED") {
-    if (detail) {
-      await prisma.interaction.create({
-        data: { type: "NOTE", content: detail, companyId: ctx.companyId, contactId: ctx.contactId, authorName: user?.displayName },
-      });
-    }
-    const dateStr = String(formData.get("date") ?? "");
-    const timeStr = String(formData.get("time") ?? "");
-    const demoDate = dateStr
-      ? combineDateTime(dateStr, timeStr)
-      : (() => {
-          const d = addDays(new Date(), 2);
-          d.setHours(10, 0, 0, 0);
-          return d;
-        })();
-    const created = await prisma.calendarEntry.create({
-      data: {
-        companyId: ctx.companyId,
-        contactId: ctx.contactId,
-        type: "DEMO",
-        volet: ctx.volet,
-        date: demoDate,
-        ownerId: ctx.ownerId,
-      },
-    });
-    await pushEntry(created.id);
-    await setStatus(ctx.companyId, "DEMO_SCHEDULED");
-  } else if (outcome === "NOT_INTERESTED") {
-    await prisma.interaction.create({
-      data: {
-        type: "NOTE",
-        content: detail || "Pas intéressé.",
-        companyId: ctx.companyId,
-        contactId: ctx.contactId,
-        authorName: user?.displayName,
-      },
-    });
-    await setStatus(ctx.companyId, "LOST");
+  if (detail) fd.set("note", detail);
+  for (const k of ["date", "time"]) {
+    const v = formData.get(k);
+    if (v) fd.set(k, String(v));
   }
+  const key = outcome === "ANSWERED" ? "INTERESTED" : outcome;
+  return { key, fd };
 }
 
-/** Résultat d'un appel rattaché à une tâche planifiée (session, Aujourd'hui, fiche client). */
+/** Résultat d'un appel rattaché à une tâche planifiée (anciens boutons). */
 export async function completeCallOutcome(entryId: string, outcome: string, formData: FormData) {
   if (!CALL_OUTCOMES.includes(outcome as CallOutcome)) throw new Error("Résultat invalide");
-  const entry = await prisma.calendarEntry.findUnique({ where: { id: entryId } });
-  if (!entry || !entry.companyId) throw new Error("Tâche introuvable");
-
-  await prisma.calendarEntry.update({
-    where: { id: entryId },
-    data: { status: "DONE", completedAt: entry.completedAt ?? new Date() },
-  });
-
-  await applyCallOutcome(
-    { companyId: entry.companyId, contactId: entry.contactId, ownerId: entry.ownerId, volet: entry.volet, followUpNumber: entry.followUpNumber },
-    outcome as CallOutcome,
-    formData
-  );
-  await settle();
+  const { key, fd } = legacyCallForm(outcome as CallOutcome, formData);
+  await processOutcome(entryId, key, fd);
 }
 
-/** Résultat d'un appel lancé à la volée (bouton « Appeler » de la fiche client) : clôture la tâche planifiée
- * la plus proche si elle existe, sinon journalise directement sur l'entreprise. */
+/** Résultat d'un appel lancé à la volée depuis la fiche (anciens boutons) : même automatisation que les boutons de la fiche. */
 export async function logCallOutcome(companyId: string, contactId: string | null, outcome: string, formData: FormData) {
   if (!CALL_OUTCOMES.includes(outcome as CallOutcome)) throw new Error("Résultat invalide");
-  const user = await currentUser();
-
-  const existing = await prisma.calendarEntry.findFirst({
-    where: { companyId, type: "CALL", status: "PLANNED" },
-    orderBy: { date: "asc" },
-  });
-
-  let ownerId: string | null;
-  let volet: Volet;
-  let followUpNumber: number;
-  let effectiveContactId = contactId;
-
-  if (existing) {
-    await prisma.calendarEntry.update({
-      where: { id: existing.id },
-      data: { status: "DONE", completedAt: existing.completedAt ?? new Date() },
-    });
-    ownerId = existing.ownerId;
-    volet = existing.volet;
-    followUpNumber = existing.followUpNumber;
-    effectiveContactId = contactId ?? existing.contactId;
-  } else {
-    const company = await prisma.company.findUnique({ where: { id: companyId }, select: { assignedToId: true } });
-    ownerId = company?.assignedToId ?? user?.uid ?? null;
-    volet = "SALES";
-    followUpNumber = 0;
-  }
-
-  await applyCallOutcome({ companyId, contactId: effectiveContactId, ownerId, volet, followUpNumber }, outcome as CallOutcome, formData);
-  await settle();
+  const { key, fd } = legacyCallForm(outcome as CallOutcome, formData);
+  if (contactId) fd.set("contactId", contactId);
+  await recordCompanyOutcome(companyId, "CALL", key, fd);
 }
 
 export async function deleteCalendarEntry(entryId: string) {
@@ -1546,6 +1437,48 @@ async function continueSequence(ctx: CockpitContext, summary: string[]) {
   summary.push(...(await advanceSequence(ctx.entry.companyId, { ...ctx.base, authorName: ctx.me?.displayName, undo: ctx.undo })));
 }
 
+/**
+ * « Et ensuite » : les suites choisies avec le résultat (rappeler, écrire, envoyer la doc, message LinkedIn), plusieurs à la fois.
+ * Elles vont dans la liste de celui qui a noté le résultat (c'est lui qui l'a promis). Une heure choisie en fait un rendez-vous à heure fixe.
+ * Pas de doublon : une tâche identique déjà prévue le même jour n'est pas recréée.
+ */
+async function applyNextSteps(ctx: CockpitContext, formData: FormData): Promise<string[]> {
+  const steps = parseNextSteps(formData.getAll("then"));
+  const out: string[] = [];
+  for (const step of steps) {
+    const type: CalendarEntryType = step.kind === "CALL" ? "CALL" : step.kind === "LINKEDIN" ? "LINKEDIN" : "EMAIL";
+    const fallbackDays = step.kind === "CALL" ? 2 : 0;
+    let date: Date;
+    if (step.date) {
+      date = combineDateTime(step.date, step.time ?? "09:00");
+      if (step.time) date = withFixedTime(date);
+    } else if (step.time) {
+      date = withFixedTime(combineDateTime(format(dayAt(fallbackDays), "yyyy-MM-dd"), step.time));
+    } else {
+      date = fallbackDays ? dayAt(fallbackDays) : new Date();
+    }
+    const notes = step.note || NEXT_STEP_NOTES[step.kind];
+    const dup = await prisma.calendarEntry.count({
+      where: { companyId: ctx.entry.companyId, status: "PLANNED", type, notes, date: { gte: startOfDayLocal(date), lte: endOfDay(date) } },
+    });
+    if (dup) continue;
+    const created = await prisma.calendarEntry.create({
+      data: { ...ctx.base, ownerId: ctx.me?.uid ?? ctx.base.ownerId, type, date, notes },
+    });
+    ctx.undo.createdEntryIds.push(created.id);
+    const when = format(date, "yyyy-MM-dd") === format(new Date(), "yyyy-MM-dd") ? "aujourd'hui" : `le ${dayLabel(date)}`;
+    const verb = { CALL: "rappel", EMAIL: "mail à envoyer", DOCS: "documentation à envoyer", LINKEDIN: "message LinkedIn" }[step.kind];
+    out.push(`${verb} ${when}${step.time ? ` à ${step.time.replace(":", " h ")}`.replace(" h 00", " h") : ""}`);
+  }
+  return out;
+}
+
+function startOfDayLocal(d: Date) {
+  const s = new Date(d);
+  s.setHours(0, 0, 0, 0);
+  return s;
+}
+
 /** Ce dont la planification d'une démo a besoin (le contexte du cockpit convient, tout comme un changement de statut sans tâche). */
 type DemoContext = Pick<CockpitContext, "base" | "undo" | "contact"> & { entry: { companyId: string; company: { name: string } } };
 
@@ -1714,7 +1647,7 @@ async function processOutcome(
       break;
     }
     case "LATER": {
-      const date = dateFromForm(formData, 7, 10);
+      const date = withFixedTime(dateFromForm(formData, 7, 10));
       const created = await prisma.calendarEntry.create({
         data: { ...ctx.base, type: "EMAIL", date, notes: note || "Recontacter (à sa demande)" },
       });
@@ -1736,8 +1669,24 @@ async function processOutcome(
       summary.push(reopened.length ? `${reopened.length} relance(s) reprise(s)` : "aucune relance à reprendre");
       break;
     }
+    case "TALKED": {
+      // Échange engagé (il a décroché ou répondu) sans que ce soit tranché : les relances automatiques s'arrêtent, la suite est celle choisie.
+      const cancelled = await cancelProspecting(ctx);
+      if (cancelled) summary.push(`${cancelled} relance(s) automatique(s) arrêtée(s)`);
+      if (!parseNextSteps(formData.getAll("then")).length) {
+        // Aucune suite choisie : on ne laisse pas le prospect sans rien, point à faire dans 3 jours.
+        const date = withFixedTime(dayAt(3, 10));
+        const created = await prisma.calendarEntry.create({
+          data: { ...ctx.base, ownerId: ctx.me?.uid ?? ctx.base.ownerId, type: "CALL", date, notes: note || "Faire le point suite à l'échange" },
+        });
+        ctx.undo.createdEntryIds.push(created.id);
+        summary.push(`point à faire le ${dayLabel(date)} à 10 h`);
+      }
+      break;
+    }
     case "CALLBACK": {
-      const date = dateFromForm(formData, 1, 10);
+      // Rappel promis : un rendez-vous à heure fixe (notifié avant l'heure, en tête de journée).
+      const date = withFixedTime(dateFromForm(formData, 1, 10));
       // Le rappel va dans la liste de celui qui l'a promis (pas forcément le responsable de la tâche d'origine).
       const created = await prisma.calendarEntry.create({
         data: { ...ctx.base, ownerId: ctx.me?.uid ?? ctx.base.ownerId, type: "CALL", date, notes: note || "Rappel demandé" },
@@ -1805,6 +1754,7 @@ async function processOutcome(
       await continueSequence(ctx, summary);
   }
 
+  summary.push(...(await applyNextSteps(ctx, formData)));
   await settle();
   return { summary: `${def.label} : ${summary.join(", ")}`, undo: ctx.undo, meetLink };
 }
@@ -1891,7 +1841,7 @@ async function processStageOutcome(
       summary.push(n.relance ? "une relance est déjà prévue" : "la tâche est déjà prévue");
     } else {
       const withDate = def.input === "callback";
-      const date = withDate ? dateFromForm(formData, n.days, 10) : dayAt(n.days);
+      const date = withDate ? withFixedTime(dateFromForm(formData, n.days, 10)) : dayAt(n.days);
       const created = await prisma.calendarEntry.create({
         data: {
           ...ctx.base,
@@ -1908,6 +1858,7 @@ async function processStageOutcome(
     }
   }
 
+  summary.push(...(await applyNextSteps(ctx, formData)));
   await settle();
   return { summary: `${def.label} : ${summary.join(", ") || "noté sur la fiche"}`, undo: ctx.undo, meetLink };
 }

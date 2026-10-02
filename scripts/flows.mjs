@@ -105,7 +105,7 @@ async function main() {
     const r = await act("recordProspectOutcome", t.id, "CALLBACK", form({ date: ymd(when), time: "14:30", note: "Demande de rappeler après sa réunion" }));
     check(r.ok, "résultat enregistré", r.error);
     const next = await planned(c.id, { type: "CALL" });
-    const cb = next.find((n) => new Date(n.date).getTime() === when.getTime());
+    const cb = next.find((n) => Math.floor(new Date(n.date).getTime() / 1000) === Math.floor(when.getTime() / 1000));
     check(!!cb, "rappel planifié à 14:30 le jour choisi", JSON.stringify(next.map((n) => n.date)));
     check(!!cb && (cb.notes ?? "").includes("Demande de rappeler"), "consigne du rappel conservée", cb?.notes);
   }
@@ -194,6 +194,94 @@ async function main() {
     check(r.ok, "résultat enregistré", r.error);
     check((await prisma.calendarEntry.count({ where: { companyId: c.id, type: "EMAIL", status: "DONE" } })) === 1, "action notée comme faite");
     check((await planned(c.id, { type: "EMAIL" })).some((n) => n.followUpNumber === 1), "relance planifiée");
+  }
+
+  console.log("Décroché, à suivre : relances automatiques arrêtées, suites choisies créées (rappel à heure fixe + mail)");
+  {
+    const c = await company("Talked");
+    const t = await task(c, "CALL");
+    const oldRelance = await task(c, "EMAIL", { date: day(2) });
+    const cbDay = ymd(day(3));
+    const then = JSON.stringify([{ kind: "CALL", date: cbDay, time: "15:30", note: "Rappeler après son comité" }, { kind: "EMAIL" }]);
+    const r = await act("recordProspectOutcome", t.id, "TALKED", form({ note: "Il hésite, veut en parler à son associé", then }));
+    check(r.ok, "résultat enregistré", r.error);
+    check((await prisma.calendarEntry.findUnique({ where: { id: oldRelance.id } })).status === "CANCELLED", "relance automatique arrêtée");
+    const calls = await planned(c.id, { type: "CALL" });
+    const cb = calls.find((x) => (x.notes ?? "").includes("comité"));
+    check(!!cb && ymd(cb.date) === cbDay && cb.date.getHours() === 15 && cb.date.getMinutes() === 30, "rappel au jour et à l'heure choisis");
+    check(!!cb && cb.date.getMilliseconds() === 7, "rappel marqué « heure fixe »");
+    const mails = await planned(c.id, { type: "EMAIL" });
+    check(mails.some((m) => sameDay(m.date, new Date()) && m.notes === "Envoyer un mail (suite à l'échange)"), "mail à envoyer aujourd'hui");
+    check(r.result.summary.includes("rappel"), "résumé lisible", r.result.summary);
+    const u = await act("undoProspectAction", r.result.undo);
+    check(u.ok && (await planned(c.id)).length === 2, "annulation : tout revient (tâche rouverte, relance reprise, suites supprimées)", String((await planned(c.id)).length));
+  }
+  {
+    const c = await company("TalkedNoNext");
+    const t = await task(c, "CALL");
+    const r = await act("recordProspectOutcome", t.id, "TALKED", form());
+    check(r.ok, "à suivre sans suite choisie : enregistré", r.error);
+    const calls = await planned(c.id, { type: "CALL" });
+    check(calls.length === 1 && sameDay(calls[0].date, workday(3)) && calls[0].date.getHours() === 10, "à suivre sans suite : point prévu dans 3 jours à 10 h");
+  }
+
+  console.log("Et ensuite : une suite ajoutée à n'importe quel résultat, sans doublon");
+  {
+    const c = await company("NoAnswerPlusMail", { contacts: [{ name: "Luc Test", phone: "06 12 12 12 12", email: "luc@flow.test", isPrimary: true, isDecisionMaker: true }] });
+    const t = await task(c, "CALL");
+    const then = JSON.stringify([{ kind: "EMAIL" }, { kind: "EMAIL" }]);
+    const r = await act("recordProspectOutcome", t.id, "NO_ANSWER", form({ then }));
+    check(r.ok, "résultat enregistré", r.error);
+    check((await planned(c.id, { type: "CALL" })).some((x) => x.followUpNumber === 1), "relance d'appel toujours planifiée");
+    const extra = (await planned(c.id, { type: "EMAIL" })).filter((m) => m.notes === "Envoyer un mail (suite à l'échange)");
+    check(extra.length === 1, "mail ajouté une seule fois", String(extra.length));
+  }
+
+  console.log("Rappel demandé : marqué « heure fixe »");
+  {
+    const c = await company("CallbackFixed");
+    const t = await task(c, "CALL");
+    const r = await act("recordProspectOutcome", t.id, "CALLBACK", form({ date: ymd(day(1)), time: "09:00" }));
+    check(r.ok, "résultat enregistré", r.error);
+    const cb = (await planned(c.id, { type: "CALL" })).find((x) => sameDay(x.date, day(1)) && x.date.getHours() === 9);
+    check(!!cb && cb.date.getMilliseconds() === 7, "rappel à 9 h marqué « heure fixe » (même à l'heure des tâches automatiques)");
+  }
+
+  console.log("Anciens boutons : mêmes conséquences que le cockpit");
+  {
+    const c = await company("LegacyNotDecider", {
+      contacts: [
+        { name: "Boss Legacy", phone: "06 00 00 00 11", isDecisionMaker: true },
+        { name: "Stagiaire Legacy", phone: "06 00 00 00 12" },
+      ],
+    });
+    const intern = c.contacts.find((k) => k.name === "Stagiaire Legacy");
+    const t = await task(c, "CALL", { contact: intern });
+    const r = await act("completeCallOutcome", t.id, "NOT_INTERESTED", form({ detail: "pas concerné" }));
+    check(r.ok, "ancien « Pas intéressé » accepté", r.error);
+    check((await prisma.company.findUnique({ where: { id: c.id } })).status !== "LOST", "ancien « Pas intéressé » d'un non-décideur : plus de passage en Perdu");
+    check((await prisma.interaction.count({ where: { companyId: c.id, content: { contains: "pas concerné" } } })) === 1, "raison notée dans l'historique");
+
+    const m = await company("LegacyMail", { contacts: [{ name: "Eve Legacy", email: "eve@flow.test", isPrimary: true }], status: "TO_CONTACT" });
+    const tm = await task(m, "EMAIL");
+    const r2 = await act("markNoResponse", tm.id);
+    check(r2.ok, "ancien « Sans réponse » accepté", r2.error);
+    check((await planned(m.id, { type: "EMAIL" })).some((x) => x.followUpNumber === 1), "relance mail planifiée");
+    check((await prisma.interaction.count({ where: { companyId: m.id, type: "EMAIL" } })) === 1, "mail noté dans l'historique (compte dans les objectifs)");
+
+    const a = await company("LegacyAnswered");
+    const ta = await task(a, "CALL");
+    const r3 = await act("completeCallOutcome", ta.id, "ANSWERED", form({ date: ymd(day(5)), time: "10:30" }));
+    check(r3.ok, "ancien « Répondu » accepté", r3.error);
+    check((await planned(a.id, { type: "DEMO" })).length === 1 && (await prisma.company.findUnique({ where: { id: a.id } })).status === "DEMO_SCHEDULED", "ancien « Répondu » : démo planifiée");
+  }
+
+  console.log("« Traiter » : le cockpit s'ouvre sur la tâche, même prévue plus tard");
+  {
+    const c = await company("FocusLater");
+    const t = await task(c, "CALL", { date: day(6) });
+    const html = await fetch(`${BASE}/prospecter?canal=CALL&focus=${t.id}&who=all`, { headers: { cookie } }).then((r) => r.text());
+    check(html.includes("Flow FocusLater"), "tâche future affichée dans le cockpit");
   }
 
   console.log("Profil restreint : pas de génération de file");

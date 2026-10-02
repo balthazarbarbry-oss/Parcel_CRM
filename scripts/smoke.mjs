@@ -558,8 +558,14 @@ async function main() {
   await prisma.company.deleteMany({ where: { name: { startsWith: "SmokeStage" } } });
   const stageButtons = async (id) => {
     const html = (await get(`/companies/${id}`, admin)).html.replace(/<!-- -->/g, "");
-    return [...html.matchAll(/h-9 items-center gap-2 rounded-lg px-4[^"]*"[^>]*>(?:<svg[\s\S]*?<\/svg>)([^<]*)/g)].map((m) => m[1].trim());
+    // « J'ai fait… » (noter une action déjà faite) est commun à toutes les étapes : vérifié à part.
+    return [...html.matchAll(/h-9 items-center gap-2 rounded-lg px-4[^"]*"[^>]*>(?:<svg[\s\S]*?<\/svg>)([^<]*)/g)].map((m) => m[1].trim()).filter((l) => l !== "J&#x27;ai fait…");
   };
+  {
+    const anyCo = await prisma.company.findFirstOrThrow({ orderBy: { createdAt: "asc" } });
+    const html = (await get(`/companies/${anyCo.id}`, admin)).html.replace(/<!-- -->/g, "");
+    check(html.includes("J&#x27;ai fait…"), "fiche : bouton « J'ai fait… » pour noter une action déjà faite", "fiche : bouton « J'ai fait… » absent");
+  }
   const stageExpect = {
     TO_CONTACT: ["Appel", "Mail", "Message"],
     TO_CALL: ["Appel", "Mail", "Message"],
