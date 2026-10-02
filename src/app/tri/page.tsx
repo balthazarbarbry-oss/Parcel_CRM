@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { phonesOf, sortContacts } from "@/lib/contactPlan";
+import { currentUser } from "@/lib/currentUser";
 import { triCandidates, triTotals } from "@/lib/triQueue";
 import { type TriGap, type TriMode } from "@/lib/triQueueShared";
 import { TriSession, type TriItem } from "@/components/TriSession";
@@ -24,7 +25,7 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
   const sector = sp.sector?.trim() || undefined;
   const status = isFilterStatus(sp.status) && sp.status !== ARCHIVED ? sp.status : undefined;
 
-  const [{ ids, total, sectors, statuses, all }, totals, competitorOptions] = await Promise.all([triCandidates({ mode, sector, status, gap }), triTotals(), getCompetitorOptions()]);
+  const [{ ids, total, sectors, statuses, all }, totals, competitorOptions, user] = await Promise.all([triCandidates({ mode, sector, status, gap }), triTotals(), getCompetitorOptions(), currentUser()]);
   const rows = ids.length
     ? await prisma.company.findMany({ where: { id: { in: ids } }, include: { contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }] } } })
     : [];
@@ -163,7 +164,7 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
       </aside>
 
       <main className="min-w-0 flex-1 pb-10">
-        <TriSession key={`${mode}|${gap}|${sector ?? ""}|${status ?? ""}`} mode={mode} items={items} total={total} competitorOptions={competitorOptions} />
+        <TriSession key={`${mode}|${gap}|${sector ?? ""}|${status ?? ""}`} mode={mode} items={items} total={total} competitorOptions={competitorOptions} canDelete={!!user && user.role !== "RESTRICTED"} />
       </main>
     </div>
   );

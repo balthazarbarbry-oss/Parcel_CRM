@@ -8,7 +8,7 @@ import { pickForChannel } from "@/lib/contactPlan";
 import { fillTemplate, templateVarsFrom, unresolvedTokens } from "@/lib/templateVars";
 import { getMyVars } from "@/lib/myVars";
 import { companyCmsLabels } from "@/lib/labels";
-import { builtinTemplate } from "@/lib/stageTemplates";
+import { DOCS_TEMPLATE_ID, builtinTemplate } from "@/lib/stageTemplates";
 
 export type DraftResult =
   | {
@@ -63,6 +63,8 @@ export async function createMailDraft(input: {
   const templates = await prisma.emailTemplate.findMany({ where: { channel: "EMAIL" }, orderBy: { createdAt: "desc" } });
   const pattern = contactedBefore ? /relance/i : /premier|contact/i;
   const found =
+    // Mail d'envoi de documentation : ton propre modèle « Documentation… » s'il existe, sinon celui par défaut du CRM.
+    (input.templateId === DOCS_TEMPLATE_ID ? templates.find((t) => /documentation|plaquette/i.test(t.name)) : undefined) ??
     templates.find((t) => t.id === input.templateId) ??
     builtinTemplate(input.templateId) ??
     templates.find((t) => pattern.test(t.name)) ??

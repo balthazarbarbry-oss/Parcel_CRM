@@ -295,6 +295,12 @@ async function main() {
   check(dFail.ok && dFail.mode === "draft" && dFail.signature === false && /Signature Gmail non récupérée/.test(dFail.warning ?? ""), "signature illisible : brouillon créé quand même, avec l'explication", `signature illisible : ${JSON.stringify(dFail)}`);
   await control("reset");
 
+  // Mail d'envoi de documentation (appel « Intéressé » sans démo) : le modèle de documentation du CRM, sans fil de discussion
+  const dDocs = await post("/api/mail/draft", { companyId: gco.id, contactId: lea.id, templateId: "builtin:DOCS:EMAIL", thread: false });
+  const draftsDocs = await fetch(`${fakeUrl}/__control/drafts`).then((r) => r.json());
+  check(dDocs.ok && /^Documentation Parcel pour/.test(dDocs.subject ?? "") && dDocs.missing?.includes("[Lien documentation]") && (draftsDocs[0]?.decoded.body ?? "").includes("voici la documentation sur Parcel"), "appel « Intéressé » : mail d'envoi de documentation (modèle du CRM, [Lien documentation] à renseigner)", `documentation : ${JSON.stringify(dDocs)}`);
+  await control("reset");
+
   // 1. Brouillon pré-rempli (rien n'est envoyé)
   const d1 = await post("/api/mail/draft", { companyId: gco.id, contactId: lea.id });
   check(d1.ok && d1.mode === "draft" && d1.to === "lea@smokegmail.test", `brouillon créé pour ${d1.to}`, `brouillon KO : ${JSON.stringify(d1)}`);
@@ -697,7 +703,29 @@ async function main() {
   check(triCount === unrated, `Tri : ${unrated} fiche(s) sans critère de pertinence à trier`, `Tri : compteur ${triCount} au lieu de ${unrated}`);
   await page("/tri?mode=contacts&gap=phone", admin, ["Ce qui manque", "Numéros"]);
   await page("/tri", restricted, ["Tri", "Pertinence", "Contacts"]);
+  const triAdmin = flatHtml((await get("/tri", admin)).html);
+  const triRestricted = flatHtml((await get("/tri", restricted)).html);
+  check(triAdmin.includes("Site inexistant") && !triRestricted.includes("Site inexistant"), "Tri : bouton rouge « Site inexistant » (supprime la fiche) pour les profils complets, absent pour Alexis", "Tri : bouton « Site inexistant » incorrect");
   await page("/tri?mode=contacts&status=TO_CALL", restricted, ["Ce qui manque"]);
+
+  console.log("Liste : colonnes « Dernier contact » et « Prochaine action » avec sélecteur ; panneau de filtres repliable avec recherche de secteur");
+  await prisma.company.deleteMany({ where: { name: { startsWith: "SmokeCol" } } });
+  const colOwner = await prisma.user.findUniqueOrThrow({ where: { name: "balthazar" } });
+  await prisma.company.create({
+    data: {
+      name: "SmokeCol Test", status: "TO_CALL", assignedToId: colOwner.id,
+      contacts: { create: [{ name: "Col Test", phone: "06 12 34 56 78", isPrimary: true }] },
+      interactions: { create: [{ type: "CALL", content: "Pas de réponse", date: new Date(Date.now() - 3 * 86400_000) }, { type: "NOTE", content: "simple note", date: new Date(Date.now() - 86400_000) }] },
+      calendarEntries: { create: [{ type: "EMAIL", status: "PLANNED", date: new Date(Date.now() + 86400_000), ownerId: colOwner.id }] },
+    },
+  });
+  const colList = (await get("/companies?q=SmokeCol", admin)).html.replace(/<!-- -->/g, "");
+  check(colList.includes(">Dernier contact<") && colList.includes(">Prochaine action<") && colList.includes(">Colonnes"), "liste : colonnes « Dernier contact » et « Prochaine action », bouton « Colonnes »", "liste : colonnes absentes");
+  check(/Appel<\/span><span[^>]*>il y a 3 jours/.test(colList) && !colList.includes("simple note"), "liste : dernier contact = l'appel d'il y a 3 jours (une simple note ne compte pas)", "liste : dernier contact incorrect");
+  check(/Email<span[^>]*>[^<]*\d{2}\/\d{2}/.test(colList), "liste : prochaine action = le mail prévu demain", "liste : prochaine action incorrecte");
+  const filterHtml = (await get("/companies", admin)).html.replace(/<!-- -->/g, "");
+  check(filterHtml.includes('aria-label="Rechercher un secteur"') && filterHtml.includes("aria-expanded") && filterHtml.includes("Coordonnées"), "filtres : blocs repliables, recherche dans les secteurs, coordonnées regroupées", "filtres : panneau non repliable");
+  await prisma.company.deleteMany({ where: { name: { startsWith: "SmokeCol" } } });
 
   console.log("Liste des entreprises : site, initiales, menus de pertinence et de statut ; secteurs standardisés");
   const listHtml = flatHtml((await get("/companies", admin)).html);

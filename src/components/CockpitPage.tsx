@@ -14,7 +14,7 @@ import { ENTRY_IN_PIPELINE } from "@/lib/companyFilters";
 import { ENTRY_FOLLOW, ENTRY_PROSPECTING } from "@/lib/followUp";
 import { competitorsOf } from "@/lib/competitors";
 import { MAIL_UNKNOWN, mailRank } from "@/lib/mailKind";
-import { withBuiltinTemplates } from "@/lib/stageTemplates";
+import { DOCS_TEMPLATE, withBuiltinTemplates } from "@/lib/stageTemplates";
 
 const relevanceRank = (r: string | null) => {
   const i = companyRelevanceOrder.indexOf(r as (typeof companyRelevanceOrder)[number]);
@@ -181,10 +181,10 @@ export async function CockpitPage({
         mode === "follow"
           ? {
               CALL: withBuiltinTemplates("CALL", pick(templates, "CALL")),
-              EMAIL: withBuiltinTemplates("EMAIL", pick(templates, "EMAIL")),
+              EMAIL: [...withBuiltinTemplates("EMAIL", pick(templates, "EMAIL")), DOCS_TEMPLATE],
               LINKEDIN: withBuiltinTemplates("LINKEDIN", pick(templates, "LINKEDIN")),
             }
-          : { CALL: pick(templates, "CALL"), EMAIL: pick(templates, "EMAIL"), LINKEDIN: pick(templates, "LINKEDIN") }
+          : { CALL: pick(templates, "CALL"), EMAIL: [...pick(templates, "EMAIL"), DOCS_TEMPLATE], LINKEDIN: pick(templates, "LINKEDIN") }
       }
       googleReady={Boolean(calendarAccount)}
       meName={user?.displayName ?? ""}

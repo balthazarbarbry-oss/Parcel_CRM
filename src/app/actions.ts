@@ -7,6 +7,7 @@ import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
 import {
   CHANNEL_ENTRY_TYPES,
+  DOCS_NOTE,
   LINKEDIN_MESSAGE_NOTE,
   LINKEDIN_REQUEST_NOTE,
   OUTCOMES,
@@ -21,7 +22,7 @@ import {
   type UndoToken,
 } from "@/lib/outcomes";
 import { parseCsv } from "@/lib/csv";
-import { ARCHIVED, hasTime, isFilterStatus, statusName } from "@/lib/labels";
+import { ARCHIVED, hasTime, isFilterStatus, isProspectStatus, statusName } from "@/lib/labels";
 import { createMeetEvent, createMeetInvite, disconnectGoogleAccount, getGoogleAccount, hasGmailAccess, isGoogleConfigured, pushEntry, removeEvent } from "@/lib/google";
 import { GmailAuthError, getMessages, listMessageIds } from "@/lib/gmail";
 import { buildDirectory, classifyMessages, type MailEvent } from "@/lib/mailEvents";
@@ -255,6 +256,57 @@ export async function triSetRelevance(companyId: string, relevance: string) {
   if (!(await currentUser())) throw new Error("Non connecté");
   const value = COMPANY_RELEVANCES.includes(relevance as CompanyRelevance) ? (relevance as CompanyRelevance) : null;
   await prisma.company.update({ where: { id: companyId }, data: { relevance: value } });
+}
+
+/**
+ * « Site inexistant » depuis Tri : supprime la fiche (et ses contacts, tâches prévues…). Réservé aux profils complets, et seulement pour une fiche vierge :
+ * un prospect sans historique, sans tâche faite, sans démo ni agenda. Renvoie de quoi la remettre en place (« Annuler »).
+ */
+export async function triDeleteCompany(companyId: string): Promise<{ ok: true; snapshot: string } | { ok: false; error: string }> {
+  const user = await currentUser();
+  if (!user) return { ok: false, error: "Non connecté" };
+  if (user.role === "RESTRICTED") return { ok: false, error: "Action non autorisée pour ce compte" };
+  const company = await prisma.company.findUnique({
+    where: { id: companyId },
+    include: { contacts: true, interactions: { select: { id: true } }, calendarEntries: true, statusChanges: true },
+  });
+  if (!company) return { ok: false, error: "Entreprise introuvable (déjà supprimée ?)" };
+  if (!isProspectStatus(company.status)) return { ok: false, error: "Cette fiche est un client : supprime-la depuis sa fiche." };
+  if (company.interactions.length > 0 || company.calendarEntries.some((e) => e.status === "DONE" || e.type === "DEMO" || e.googleEventId)) {
+    return { ok: false, error: "Cette fiche a déjà un historique (échange, tâche faite ou démo) : supprime-la depuis sa fiche si tu en es sûr." };
+  }
+  const { contacts, interactions: _interactions, calendarEntries, statusChanges, ...row } = company;
+  void _interactions;
+  const snapshot = JSON.stringify({ company: row, contacts, entries: calendarEntries, statusChanges });
+  await prisma.company.delete({ where: { id: companyId } });
+  return { ok: true, snapshot };
+}
+
+const SNAPSHOT_DATES = new Set(["createdAt", "updatedAt", "firstContactDate", "date", "completedAt"]);
+
+/** Remet en place une fiche supprimée depuis Tri (annulation) : même identifiant, contacts, tâches prévues et historique de statut. */
+export async function triRestoreCompany(snapshot: string): Promise<void> {
+  const user = await currentUser();
+  if (!user) throw new Error("Non connecté");
+  if (user.role === "RESTRICTED") throw new Error("Action non autorisée pour ce compte");
+  const data = JSON.parse(snapshot, (key, value) => (SNAPSHOT_DATES.has(key) && typeof value === "string" ? new Date(value) : value)) as {
+    company: Prisma.CompanyUncheckedCreateInput;
+    contacts: Prisma.ContactCreateManyInput[];
+    entries: Prisma.CalendarEntryCreateManyInput[];
+    statusChanges: Prisma.StatusChangeCreateManyInput[];
+  };
+  const id = String(data.company.id ?? "");
+  if (!id) throw new Error("Sauvegarde illisible");
+  if (await prisma.company.findUnique({ where: { id }, select: { id: true } })) return;
+  // L'agent assigné a pu être supprimé entre-temps.
+  if (data.company.assignedToId && !(await prisma.user.findUnique({ where: { id: data.company.assignedToId }, select: { id: true } }))) data.company.assignedToId = null;
+  await prisma.$transaction([
+    prisma.company.create({ data: data.company }),
+    prisma.contact.createMany({ data: data.contacts }),
+    // Le chaînage des relances (parentId) pouvait viser une tâche annulée : on le détache.
+    prisma.calendarEntry.createMany({ data: data.entries.map((e) => ({ ...e, parentId: null, ownerId: e.ownerId ?? null })) }),
+    prisma.statusChange.createMany({ data: data.statusChanges }),
+  ]);
 }
 
 /** Ajoute un contact depuis « Tri » : un nom, un numéro ou un email suffit. */
@@ -1659,6 +1711,16 @@ async function processOutcome(
       break;
     }
     case "INTERESTED": {
+      // Intéressé sans démo tout de suite (pop-up de l'appel) : on lui envoie la documentation par mail, puis on le rappelle quelques jours après.
+      if (channel === "CALL" && String(formData.get("next") ?? "") === "docs") {
+        const mailTask = await prisma.calendarEntry.create({ data: { ...ctx.base, type: "EMAIL", date: new Date(), notes: DOCS_NOTE } });
+        ctx.undo.createdEntryIds.push(mailTask.id);
+        const callDate = dayAt(3);
+        const callBack = await prisma.calendarEntry.create({ data: { ...ctx.base, type: "CALL", date: callDate, notes: "Rappeler après l'envoi de la documentation", followUpNumber: 1 } });
+        ctx.undo.createdEntryIds.push(callBack.id);
+        summary.push(`documentation à envoyer aujourd'hui (tâche mail), rappel le ${dayLabel(callDate)}`);
+        break;
+      }
       const demo = await scheduleDemo(ctx, formData);
       meetLink = demo.meetLink;
       summary.push(...demo.text);

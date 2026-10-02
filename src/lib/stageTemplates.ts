@@ -103,8 +103,21 @@ const BUILTIN: Record<Family, Record<Channel, { subject: string; body: string }>
 const FAMILIES = Object.keys(BUILTIN) as Family[];
 const idOf = (family: Family, channel: Channel) => `builtin:${family}:${channel}`;
 
+/**
+ * Mail d'envoi de documentation, après un appel où le prospect est intéressé sans vouloir de démo tout de suite.
+ * À part des modèles d'étape : il n'est proposé que pour cette tâche (ou choisi par son identifiant).
+ */
+export const DOCS_TEMPLATE_ID = "builtin:DOCS:EMAIL";
+export const DOCS_TEMPLATE: BuiltinTemplate = {
+  id: DOCS_TEMPLATE_ID,
+  name: "Envoi de documentation (modèle par défaut)",
+  subject: "Documentation Parcel pour [Entreprise]",
+  body: "Bonjour [Prénom],\n\nMerci pour notre échange téléphonique. Comme convenu, voici la documentation sur Parcel : [Lien documentation]\n\nSi vous le souhaitez, je peux aussi vous présenter l'outil en 20 minutes : [Lien Calendly]\n\nBien cordialement,\n[Signature]",
+};
+
 /** Modèle par défaut correspondant à un identifiant « builtin:… » (null pour un modèle enregistré dans Gestion). */
 export function builtinTemplate(id: string | null | undefined): BuiltinTemplate | null {
+  if (id === DOCS_TEMPLATE_ID) return DOCS_TEMPLATE;
   const m = id?.match(/^builtin:([A-Z_]+):(CALL|EMAIL|LINKEDIN)$/);
   if (!m) return null;
   const family = m[1] as Family;

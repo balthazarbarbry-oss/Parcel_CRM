@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
-import { triAddContact, triAddNote, triSaveContactDetail, triSetRelevance, type TriContact } from "@/app/actions";
+import { triAddContact, triAddNote, triDeleteCompany, triRestoreCompany, triSaveContactDetail, triSetRelevance, type TriContact } from "@/app/actions";
 import { CompetitorDialog } from "@/components/CompetitorDialog";
 import { CompanyFacts, type CompanyFactsData } from "@/components/ProspectInfo";
 import { TRI_TARGET, type TriMode } from "@/lib/triQueueShared";
@@ -22,7 +22,7 @@ export type TriItem = {
   competitors: string[];
 };
 
-type Entry = { item: TriItem; kind: "relevance" | "seen" };
+type Entry = { item: TriItem; kind: "relevance" | "seen" | "deleted"; /** Pour une fiche supprimée : de quoi la remettre en place. */ snapshot?: string };
 type Dir = "up" | "right" | "down" | "left";
 
 const THRESHOLD = 110;
@@ -107,7 +107,7 @@ function QuickField({ onSave, placeholder, label }: { onSave: (value: string) =>
  * Tri des fiches une par une, au geste : glisse la carte (ou touches / boutons) pour choisir la pertinence,
  * ou complète les contacts. Chaque geste est enregistré tout de suite, sans recharger la page, et s'annule.
  */
-export function TriSession({ mode, items, total, competitorOptions }: { mode: TriMode; items: TriItem[]; total: number; competitorOptions: string[] }) {
+export function TriSession({ mode, items, total, competitorOptions, canDelete = false }: { mode: TriMode; items: TriItem[]; total: number; competitorOptions: string[]; canDelete?: boolean }) {
   const [queue, setQueue] = useState<TriItem[]>(items);
   const [history, setHistory] = useState<Entry[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -164,6 +164,25 @@ export function TriSession({ mode, items, total, competitorOptions }: { mode: Tr
     });
   }
 
+  /** « Site inexistant » : la fiche est supprimée tout de suite (et se remet en place avec « Annuler »). */
+  function removeCompany() {
+    if (!current || !canDelete) return;
+    const item = current;
+    setError(null);
+    setQueue((q) => q.filter((c) => c.id !== item.id));
+    setHistory((h) => [{ item, kind: "deleted" as const }, ...h]);
+    triDeleteCompany(item.id)
+      .then((r) => {
+        if (r.ok) setHistory((h) => h.map((x) => (x.item.id === item.id && x.kind === "deleted" ? { ...x, snapshot: r.snapshot } : x)));
+        else throw new Error(r.error);
+      })
+      .catch((e) => {
+        setError(e instanceof Error ? e.message : "Suppression impossible");
+        setQueue((q) => [item, ...q]);
+        setHistory((h) => h.filter((x) => !(x.item.id === item.id && x.kind === "deleted")));
+      });
+  }
+
   function markSeen() {
     if (!current || mode !== "contacts") return;
     const item = current;
@@ -178,8 +197,15 @@ export function TriSession({ mode, items, total, competitorOptions }: { mode: Tr
   function undo() {
     const last = history[0];
     if (!last) return;
+    if (last.kind === "deleted" && !last.snapshot) return void setError("Suppression en cours : réessaie dans un instant");
     setHistory((h) => h.slice(1));
     setQueue((q) => [last.item, ...q]);
+    if (last.kind === "deleted" && last.snapshot) {
+      triRestoreCompany(last.snapshot).catch((e) => {
+        setError(e instanceof Error ? e.message : "Annulation impossible");
+        setQueue((q) => q.filter((c) => c.id !== last.item.id));
+      });
+    }
     if (last.kind === "relevance") triSetRelevance(last.item.id, last.item.relevance ?? "").catch((e) => setError(e instanceof Error ? e.message : "Annulation impossible"));
   }
 
@@ -211,8 +237,13 @@ export function TriSession({ mode, items, total, competitorOptions }: { mode: Tr
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // Au doigt, le geste peut commencer sur un lien ou un bouton (le titre couvre presque toute la carte) ; si la carte a bougé, le clic qui suit est annulé.
+  const dragged = useRef(false);
   function onPointerDown(e: React.PointerEvent<HTMLDivElement>) {
-    if ((e.target as HTMLElement).closest("a, button, input, textarea, select, form")) return;
+    const target = e.target as HTMLElement;
+    const blocked = e.pointerType === "touch" ? "input, textarea, select, form" : "a, button, input, textarea, select, form";
+    if (target.closest(blocked)) return;
+    dragged.current = false;
     start.current = { x: e.clientX, y: e.clientY };
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -224,7 +255,10 @@ export function TriSession({ mode, items, total, competitorOptions }: { mode: Tr
   function onPointerMove(e: React.PointerEvent<HTMLDivElement>) {
     const s = start.current;
     if (!s) return;
-    setDrag({ x: e.clientX - s.x, y: e.clientY - s.y, active: true });
+    const x = e.clientX - s.x;
+    const y = e.clientY - s.y;
+    if (Math.max(Math.abs(x), Math.abs(y)) > 12) dragged.current = true;
+    setDrag({ x, y, active: true });
   }
   function onPointerUp() {
     const s = start.current;
@@ -236,6 +270,12 @@ export function TriSession({ mode, items, total, competitorOptions }: { mode: Tr
     if (mode === "relevance") decide(DIR_RELEVANCE[d]);
     else if (d === "right") markSeen();
     else if (d === "left") pass();
+  }
+  /** Le navigateur reprend le geste (défilement, appel système) : on rend la carte sans rien décider. */
+  function onPointerCancel() {
+    start.current = null;
+    dragged.current = false;
+    setDrag({ x: 0, y: 0, active: false });
   }
 
   if (!current) {
@@ -324,7 +364,14 @@ export function TriSession({ mode, items, total, competitorOptions }: { mode: Tr
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
-            onPointerCancel={onPointerUp}
+            onPointerCancel={onPointerCancel}
+            onClickCapture={(e) => {
+              if (dragged.current) {
+                e.preventDefault();
+                e.stopPropagation();
+                dragged.current = false;
+              }
+            }}
             className="touch-none cursor-grab select-none active:cursor-grabbing"
           >
             <div className="flex flex-col gap-2 border-b border-black/5 px-6 pb-4 pt-6">
@@ -369,6 +416,16 @@ export function TriSession({ mode, items, total, competitorOptions }: { mode: Tr
                 >
                   ✎ Note
                 </button>
+                {canDelete && (
+                  <button
+                    type="button"
+                    onClick={removeCompany}
+                    title="Le site n'existe pas : supprimer cette fiche (annulable)"
+                    className="ml-auto inline-flex items-center gap-1.5 rounded-md bg-red-600 px-3 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-red-700"
+                  >
+                    <span aria-hidden>✕</span> Site inexistant
+                  </button>
+                )}
               </div>
               {noteOpen && (
                 <form
@@ -564,7 +621,7 @@ export function TriSession({ mode, items, total, competitorOptions }: { mode: Tr
           </button>
         )}
         <span className="hidden text-xs sm:inline">
-          {mode === "relevance" ? "Glisse la carte ou utilise les flèches et les touches 1 à 4" : "Glisse la carte vers la droite quand c'est bon, vers la gauche pour passer"}
+          {mode === "relevance" ? "Glisse la carte (souris ou doigt) ou utilise les flèches et les touches 1 à 4" : "Glisse la carte vers la droite quand c'est bon, vers la gauche pour passer"}
         </span>
       </div>
     </div>

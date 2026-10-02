@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { format } from "date-fns";
+import { endOfDay, format, formatDistanceToNowStrict, startOfDay } from "date-fns";
+import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
 import { currentUser } from "@/lib/currentUser";
 import { deleteView, importCompaniesCsv, quickAddFromLinkedin, saveView, splitToContact } from "@/app/actions";
@@ -93,6 +94,14 @@ export default async function CompaniesPage({
     contacts: { orderBy: [{ isPrimary: "desc" as const }, { createdAt: "asc" as const }] },
     _count: { select: { contacts: true } },
     assignedTo: { select: { displayName: true } },
+    // Dernier contact (appel, mail, rendez-vous, message LinkedIn : pas les simples notes) et prochaine action prévue.
+    interactions: {
+      where: { OR: [{ type: { not: "NOTE" as const } }, { subject: "LinkedIn" }] },
+      orderBy: { date: "desc" as const },
+      take: 1,
+      select: { type: true, subject: true, date: true },
+    },
+    calendarEntries: { where: { status: "PLANNED" as const }, orderBy: { date: "asc" as const }, take: 1, select: { type: true, date: true, notes: true } },
   };
   const activeWhere: Prisma.CompanyWhereInput = { AND: [where, { status: { not: "LOST" } }] };
   const lostWhere: Prisma.CompanyWhereInput = { AND: [where, { status: "LOST" }] };
@@ -232,6 +241,21 @@ export default async function CompaniesPage({
       const reach = reachOf(c.contacts);
       return { reachContact: reach.contact, reachCall: reach.call };
     })(),
+    lastContact: c.interactions[0]
+      ? {
+          label: c.interactions[0].subject === "LinkedIn" ? "LinkedIn" : c.interactions[0].type === "CALL" ? "Appel" : c.interactions[0].type === "EMAIL" ? "Mail" : "Rendez-vous",
+          ago: formatDistanceToNowStrict(c.interactions[0].date, { locale: fr, addSuffix: true }),
+          day: format(c.interactions[0].date, "dd/MM/yyyy"),
+        }
+      : null,
+    nextAction: c.calendarEntries[0]
+      ? {
+          label: calendarEntryTypeLabels[c.calendarEntries[0].type],
+          day: format(c.calendarEntries[0].date, hasTime(c.calendarEntries[0].type) ? "dd/MM HH:mm" : "dd/MM"),
+          overdue: c.calendarEntries[0].date < startOfDay(new Date()),
+          today: c.calendarEntries[0].date >= startOfDay(new Date()) && c.calendarEntries[0].date <= endOfDay(new Date()),
+        }
+      : null,
   }));
 
   const toContactByUser = new Map(toContactStats.map((s) => [s.assignedToId, s._count]));

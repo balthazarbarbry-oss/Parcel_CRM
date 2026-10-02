@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { FilterSelect } from "@/components/FilterSelect";
+import { FilterSection } from "@/components/FilterSection";
+import { SectorFilter } from "@/components/SectorFilter";
 import { PHONE_MOBILE, type Filters } from "@/lib/companyFilters";
 import {
   FILTER_ACTIVE,
@@ -128,8 +130,7 @@ export function CompanyFilterPanel({
         )}
       </div>
 
-      <div className="flex flex-col gap-2.5">
-        <span className={sectionTitle}>Statut</span>
+      <FilterSection id="statut" title="Statut" forceOpen={!!filters.status}>
         <div className="flex flex-wrap gap-1.5">
           <Chip href={hrefFor({ status: undefined })} active={false} className={!filters.status ? "bg-slate-800 text-white border-slate-800" : "border-black/10 bg-slate-50 text-slate-600 hover:bg-slate-100"}>
             Tous <Count n={total} />
@@ -146,10 +147,9 @@ export function CompanyFilterPanel({
             </Chip>
           ))}
         </div>
-      </div>
+      </FilterSection>
 
-      <div className="flex flex-col gap-2.5">
-        <span className={sectionTitle}>Pertinence Parcel</span>
+      <FilterSection id="pertinence" title="Pertinence Parcel" forceOpen={!!filters.relevance || !!filters.pipeline}>
         <div className="flex flex-wrap gap-1.5">
           {companyRelevanceOrder.map((r) => (
             <Chip
@@ -185,10 +185,37 @@ export function CompanyFilterPanel({
         >
           Dans la pipeline uniquement
         </Chip>
-      </div>
+      </FilterSection>
 
-      <div className="flex flex-col gap-2.5">
-        <span className={sectionTitle}>Premier numéro de téléphone</span>
+      <FilterSection id="assigne" title="Assigné à" forceOpen={!!filters.assignedTo}>
+        <div className="flex flex-wrap gap-1.5">
+          {[...users.map((u) => ({ id: u.id, name: u.displayName })), { id: "unassigned", name: "Non assigné" }].map((u) => (
+            <Chip
+              key={u.id}
+              href={filters.assignedTo === u.id ? hrefFor({ assignedTo: undefined }) : hrefFor({ assignedTo: u.id })}
+              active={filters.assignedTo === u.id}
+              className="border-black/10 bg-slate-50 text-slate-700 hover:bg-slate-100"
+            >
+              {u.id !== "unassigned" && (
+                <span className={`flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-bold ${filters.assignedTo === u.id ? "bg-white/25 text-white" : "bg-slate-200 text-slate-600"}`}>
+                  {u.name.charAt(0).toUpperCase()}
+                </span>
+              )}
+              {u.name}
+            </Chip>
+          ))}
+        </div>
+      </FilterSection>
+
+      <FilterSection id="secteur" title="Secteur" forceOpen={!!filters.sector}>
+        <SectorFilter
+          current={filters.sector ?? ""}
+          hrefs={hrefs("sector", sectors.map((s) => s.sector ?? ""))}
+          options={sectors.filter((s) => s.sector).map((s) => ({ value: s.sector!, count: s._count }))}
+        />
+      </FilterSection>
+
+      <FilterSection id="numero" title="Premier numéro de téléphone" defaultOpen={false} forceOpen={!!filters.phonePrefix}>
         <div className="flex flex-wrap gap-1.5">
           {PHONE_PREFIXES.map(([value, text, hint]) => (
             <Chip
@@ -202,48 +229,20 @@ export function CompanyFilterPanel({
             </Chip>
           ))}
         </div>
-      </div>
+      </FilterSection>
 
-      <div className="grid grid-cols-1 gap-4">
-        <Segmented name="email" label="Adresse email" filters={filters} hrefFor={hrefFor} />
-        <Segmented name="dirigeant" label="Dirigeant renseigné" filters={filters} hrefFor={hrefFor} />
-      </div>
-
-      {users.length > 0 && (
-        <div className="flex flex-col gap-2.5">
-          <span className={sectionTitle}>Assigné à</span>
-          <div className="flex flex-wrap gap-1.5">
-            {[...users.map((u) => ({ id: u.id, name: u.displayName })), { id: "unassigned", name: "Non assigné" }].map((u) => (
-              <Chip
-                key={u.id}
-                href={filters.assignedTo === u.id ? hrefFor({ assignedTo: undefined }) : hrefFor({ assignedTo: u.id })}
-                active={filters.assignedTo === u.id}
-                className="border-black/10 bg-slate-50 text-slate-700 hover:bg-slate-100"
-              >
-                {u.id !== "unassigned" && (
-                  <span className={`flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-bold ${filters.assignedTo === u.id ? "bg-white/25 text-white" : "bg-slate-200 text-slate-600"}`}>
-                    {u.name.charAt(0).toUpperCase()}
-                  </span>
-                )}
-                {u.name}
-              </Chip>
-            ))}
-          </div>
+      <FilterSection id="coordonnees" title="Coordonnées" defaultOpen={false} forceOpen={!!filters.email || !!filters.dirigeant}>
+        <div className="grid grid-cols-1 gap-4">
+          <Segmented name="email" label="Adresse email" filters={filters} hrefFor={hrefFor} />
+          <Segmented name="dirigeant" label="Dirigeant renseigné" filters={filters} hrefFor={hrefFor} />
         </div>
-      )}
+      </FilterSection>
 
-      <div className="flex flex-col gap-4">
-        <FilterSelect
-          label="Secteur"
-          current={filters.sector ?? ""}
-          allLabel="Tous les secteurs"
-          hrefs={hrefs("sector", sectors.map((s) => s.sector ?? ""))}
-          options={sectors.filter((s) => s.sector).map((s) => ({ value: s.sector!, label: `${s.sector} (${s._count})` }))}
-        />
-        {tags.length > 0 && (
+      {tags.length > 0 && (
+        <FilterSection id="tag" title="Tag" defaultOpen={false} forceOpen={!!filters.tag}>
           <FilterSelect label="Tag" current={filters.tag ?? ""} allLabel="Tous les tags" hrefs={hrefs("tag", tags)} options={tags.map((t) => ({ value: t, label: t }))} />
-        )}
-      </div>
+        </FilterSection>
+      )}
     </aside>
   );
 }

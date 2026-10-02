@@ -10,6 +10,7 @@ import { localDay } from "@/lib/dates";
 import { recordCompanyOutcome, recordStageOutcome, undoProspectAction } from "@/app/actions";
 import { OUTCOMES, type Channel, type OutcomeDef, type UndoToken } from "@/lib/outcomes";
 import { stageOutcomesFor } from "@/lib/stagePlaybook";
+import { DOCS_TEMPLATE_ID } from "@/lib/stageTemplates";
 import type { PipelineStatus } from "@/generated/prisma";
 
 /**
@@ -197,6 +198,192 @@ function CallbackDialog({
   );
 }
 
+/** Champs de la démo : date, heure, durée, email du prospect, agenda Google (avec Meet) et invitation. */
+function DemoFields({ email, googleReady, onMeetNow }: { email: string | null; googleReady: boolean; onMeetNow?: (form: FormData) => void }) {
+  const [agenda, setAgenda] = useState(true);
+  const [invite, setInvite] = useState(true);
+  return (
+    <>
+      <div className="flex items-center gap-2 flex-wrap">
+        <DateField name="date" required autoFocus offsetDays={2} className={field} />
+        <TimeInput name="time" required defaultValue="10:00" className={field} />
+        <select name="minutes" defaultValue="30" className={field} aria-label="Durée">
+          <option value="30">30 min</option>
+          <option value="45">45 min</option>
+          <option value="60">1 h</option>
+        </select>
+      </div>
+      <input name="email" type="email" defaultValue={email ?? ""} placeholder="Email du prospect (pour l'invitation)" className={field} />
+      {googleReady ? (
+        <div className="flex flex-col gap-2 text-sm">
+          <input type="hidden" name="agendaForm" value="1" />
+          <label className="flex items-center gap-2">
+            <input type="checkbox" name="agenda" checked={agenda} onChange={(e) => setAgenda(e.target.checked)} />
+            Ajouter à mon agenda Google (avec un lien Google Meet)
+          </label>
+          <label className={`flex items-center gap-2 ${agenda ? "" : "opacity-50"}`}>
+            <input type="checkbox" name="invite" checked={agenda && invite} disabled={!agenda} onChange={(e) => setInvite(e.target.checked)} />
+            Envoyer l&apos;invitation au prospect par email
+          </label>
+          {onMeetNow && (
+            <button
+              type="button"
+              onClick={(e) => onMeetNow(new FormData(e.currentTarget.form ?? undefined))}
+              className="self-start rounded-md border border-sky-300 bg-white px-3 py-1.5 font-semibold text-sky-800 hover:bg-sky-50"
+            >
+              Réunion Meet maintenant
+            </button>
+          )}
+        </div>
+      ) : (
+        <p className="text-sm text-slate-600">
+          <Link href="/calendar" className="text-blue-800 underline">Connecte Google Agenda</Link> pour ajouter la démo à ton agenda et envoyer
+          l&apos;invitation Google Meet au prospect.
+        </p>
+      )}
+    </>
+  );
+}
+
+/**
+ * Pop-up « Intéressé » après un appel : planifier une démo (Google Meet) ou envoyer la documentation par mail.
+ * Pour la documentation : une tâche mail du jour (brouillon Gmail préparé tout de suite) et un rappel d'appel quelques jours après.
+ */
+function InterestedDialog({
+  email,
+  googleReady,
+  note,
+  onNoteChange,
+  onSubmit,
+  onCancel,
+  onMeetNow,
+  formRef,
+  docsDraft,
+}: {
+  email: string | null;
+  googleReady: boolean;
+  note: string;
+  onNoteChange: (v: string) => void;
+  onSubmit: (form: FormData) => void;
+  onCancel: () => void;
+  onMeetNow?: (form: FormData) => void;
+  formRef?: RefObject<HTMLFormElement | null>;
+  docsDraft?: { companyId: string; contactId: string | null };
+}) {
+  const [choice, setChoice] = useState<"demo" | "docs" | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !busy && onCancel();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onCancel, busy]);
+
+  async function sendDocs(form: HTMLFormElement | null) {
+    const fd = new FormData(form ?? undefined);
+    fd.set("next", "docs");
+    let notes = note.trim();
+    if (docsDraft) {
+      // Fenêtre ouverte tout de suite (clic de l'utilisateur) pour ne pas être bloquée pendant la création du brouillon.
+      const popup = window.open("about:blank", "_blank");
+      setBusy(true);
+      try {
+        const res = await fetch("/api/mail/draft", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ companyId: docsDraft.companyId, contactId: docsDraft.contactId, templateId: DOCS_TEMPLATE_ID, thread: false }),
+        });
+        const r = (await res.json()) as { ok: boolean; error?: string; url?: string; missing?: string[] };
+        if (!r.ok || !r.url) throw new Error(r.error ?? "Brouillon impossible");
+        if (popup) popup.location.href = r.url;
+        else window.open(r.url, "_blank");
+        notes = [notes, `Brouillon de documentation créé${r.missing?.length ? ` (à compléter : ${r.missing.join(", ")})` : ""}`].filter(Boolean).join(" — ");
+      } catch {
+        popup?.close();
+        notes = [notes, "Brouillon de documentation non créé : la tâche mail est dans ta file"].filter(Boolean).join(" — ");
+      }
+    }
+    fd.set("note", notes);
+    onSubmit(fd);
+  }
+
+  const card = "flex flex-col items-start gap-1 rounded-xl border-2 p-4 text-left transition-colors disabled:opacity-60";
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4 sm:p-8" onMouseDown={(e) => e.target === e.currentTarget && !busy && onCancel()}>
+      <form
+        ref={formRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Intéressé : la suite"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (choice === "demo") onSubmit(new FormData(e.currentTarget));
+        }}
+        className="w-full max-w-lg rounded-2xl bg-white shadow-2xl"
+      >
+        <div className="rounded-t-2xl border-b border-emerald-200 bg-emerald-50 px-6 py-4">
+          <h2 className="text-lg font-bold text-emerald-950">Intéressé : quelle suite ?</h2>
+          <p className="text-sm text-emerald-900/80">Choisis ce qu&apos;il a demandé.</p>
+        </div>
+        <div className="flex flex-col gap-4 px-6 py-5">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setChoice("demo")}
+              className={`${card} ${choice === "demo" ? "border-sky-500 bg-sky-50" : "border-black/10 bg-white hover:border-sky-300 hover:bg-sky-50/50"}`}
+            >
+              <span className="text-base font-bold text-slate-900">Démo Google Meet</span>
+              <span className="text-xs text-slate-600">Choisir la date : invitation Google Meet, statut « Call de démo planifié ».</span>
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => (choice === "docs" ? sendDocs(formRef?.current ?? null) : setChoice("docs"))}
+              className={`${card} ${choice === "docs" ? "border-red-400 bg-red-50" : "border-black/10 bg-white hover:border-red-300 hover:bg-red-50/50"}`}
+            >
+              <span className="text-base font-bold text-slate-900">Documentation par mail</span>
+              <span className="text-xs text-slate-600">Mail d&apos;envoi de la documentation (brouillon prêt) et rappel d&apos;appel dans 3 jours.</span>
+            </button>
+          </div>
+
+          {choice === "demo" && (
+            <div className="flex flex-col gap-3 rounded-xl border-2 border-blue-200 bg-blue-50 p-4">
+              <p className="font-semibold text-blue-950">Planifier la démo</p>
+              <DemoFields email={email} googleReady={googleReady} onMeetNow={onMeetNow} />
+              <textarea value={note} onChange={(e) => onNoteChange(e.target.value)} rows={2} placeholder="Note (optionnelle)" className={field} />
+              <div className="flex items-center gap-3">
+                <button type="submit" className="rounded-md bg-blue-950 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-900">
+                  Valider la démo <span className="font-normal opacity-60">⌘↵</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {choice === "docs" && (
+            <div className="flex flex-col gap-3 rounded-xl border-2 border-red-200 bg-red-50/60 p-4">
+              <p className="font-semibold text-red-950">Envoyer la documentation</p>
+              <p className="text-sm text-slate-700">
+                Une tâche « envoyer la documentation » est créée pour aujourd&apos;hui{docsDraft ? ", avec le brouillon Gmail prêt (modèle « Documentation » ou, à défaut, celui du CRM ; renseigne [Lien documentation] dans Gestion › Mes variables)" : ""}. Un rappel d&apos;appel est planifié dans 3 jours.
+              </p>
+              <textarea value={note} onChange={(e) => onNoteChange(e.target.value)} rows={2} placeholder="Note (optionnelle)" className={field} />
+              <div className="flex items-center gap-3">
+                <button type="button" disabled={busy} onClick={() => sendDocs(formRef?.current ?? null)} className="rounded-md bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60">
+                  {busy ? "Préparation du mail…" : "Valider et préparer le mail"}
+                </button>
+              </div>
+            </div>
+          )}
+
+          <button type="button" disabled={busy} onClick={onCancel} className="self-start text-sm text-slate-600 hover:underline">
+            Annuler <span className="opacity-60">Échap</span>
+          </button>
+        </div>
+      </form>
+    </div>,
+    document.body
+  );
+}
+
 /** Formulaire complémentaire d'un résultat : date de démo (+ invitation Meet), date de rappel ou raison du refus. */
 export function OutcomeForm({
   def,
@@ -209,6 +396,7 @@ export function OutcomeForm({
   onMeetNow,
   formRef,
   withKeys = true,
+  interestedChoices,
 }: {
   def: OutcomeDef;
   email: string | null;
@@ -220,12 +408,27 @@ export function OutcomeForm({
   onMeetNow?: (form: FormData) => void;
   formRef?: RefObject<HTMLFormElement | null>;
   withKeys?: boolean;
+  /** Appel : « Intéressé » ouvre un pop-up (démo Google Meet ou mail de documentation) ; donne l'entreprise et le contact du brouillon. */
+  interestedChoices?: { companyId: string; contactId: string | null };
 }) {
-  const [agenda, setAgenda] = useState(true);
-  const [invite, setInvite] = useState(true);
   // Reprogrammer un appel (ou un rappel d'étape) se fait dans un pop-up : la date choisie place l'action dans la file de ce jour-là.
   if (def.input === "callback") {
     return <CallbackDialog def={def} note={note} onNoteChange={onNoteChange} onSubmit={onSubmit} onCancel={onCancel} formRef={formRef} />;
+  }
+  if (def.input === "demo" && def.key === "INTERESTED" && interestedChoices) {
+    return (
+      <InterestedDialog
+        email={email}
+        googleReady={googleReady}
+        note={note}
+        onNoteChange={onNoteChange}
+        onSubmit={onSubmit}
+        onCancel={onCancel}
+        onMeetNow={onMeetNow}
+        formRef={formRef}
+        docsDraft={interestedChoices}
+      />
+    );
   }
   return (
     <form
@@ -239,49 +442,7 @@ export function OutcomeForm({
       <p className="font-semibold text-blue-950">
         {def.input === "demo" ? "Planifier la démo" : def.key.startsWith("ST_") ? "Pourquoi ?" : "Pourquoi pas intéressé ?"}
       </p>
-      {def.input === "demo" && (
-        <div className="flex items-center gap-2 flex-wrap">
-          <DateField name="date" required autoFocus offsetDays={2} className={field} />
-          <TimeInput name="time" required defaultValue="10:00" className={field} />
-          <select name="minutes" defaultValue="30" className={field} aria-label="Durée">
-            <option value="30">30 min</option>
-            <option value="45">45 min</option>
-            <option value="60">1 h</option>
-          </select>
-        </div>
-      )}
-      {def.input === "demo" && (
-        <>
-          <input name="email" type="email" defaultValue={email ?? ""} placeholder="Email du prospect (pour l'invitation)" className={field} />
-          {googleReady ? (
-            <div className="flex flex-col gap-2 text-sm">
-              <input type="hidden" name="agendaForm" value="1" />
-              <label className="flex items-center gap-2">
-                <input type="checkbox" name="agenda" checked={agenda} onChange={(e) => setAgenda(e.target.checked)} />
-                Ajouter à mon agenda Google (avec un lien Google Meet)
-              </label>
-              <label className={`flex items-center gap-2 ${agenda ? "" : "opacity-50"}`}>
-                <input type="checkbox" name="invite" checked={agenda && invite} disabled={!agenda} onChange={(e) => setInvite(e.target.checked)} />
-                Envoyer l&apos;invitation au prospect par email
-              </label>
-              {onMeetNow && (
-                <button
-                  type="button"
-                  onClick={(e) => onMeetNow(new FormData(e.currentTarget.form ?? undefined))}
-                  className="self-start rounded-md border border-sky-300 bg-white px-3 py-1.5 font-semibold text-sky-800 hover:bg-sky-50"
-                >
-                  Réunion Meet maintenant
-                </button>
-              )}
-            </div>
-          ) : (
-            <p className="text-sm text-slate-600">
-              <Link href="/calendar" className="text-blue-800 underline">Connecte Google Agenda</Link> pour ajouter la démo à ton agenda et envoyer
-              l&apos;invitation Google Meet au prospect.
-            </p>
-          )}
-        </>
-      )}
+      {def.input === "demo" && <DemoFields email={email} googleReady={googleReady} onMeetNow={onMeetNow} />}
       {def.input === "reason" && (
         <textarea
           autoFocus
@@ -332,7 +493,7 @@ export function OutcomePicker({
 
   function submit(def: OutcomeDef, form?: FormData) {
     const fd = form ?? new FormData();
-    fd.set("note", note);
+    if (!fd.has("note")) fd.set("note", note);
     if (contactId) fd.set("contactId", contactId);
     setActive(null);
     setResult(null);
@@ -381,6 +542,7 @@ export function OutcomePicker({
           onSubmit={(fd) => submit(active, fd)}
           onCancel={() => setActive(null)}
           withKeys={false}
+          interestedChoices={channel === "CALL" && !stageDefs.length ? { companyId, contactId: contactId ?? null } : undefined}
         />
       )}
       {active?.input !== "reason" && (

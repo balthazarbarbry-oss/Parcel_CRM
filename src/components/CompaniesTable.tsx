@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useRef, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { bulkAssignOwner, bulkDelete, bulkPlanTasks, bulkUpdateStatus, companyLinks, startProspectSession } from "@/app/actions";
 import { RelevanceSelect } from "@/components/RelevanceSelect";
 import { DateField } from "@/components/DateFields";
@@ -42,7 +42,82 @@ export type Row = {
   /** Le prospect a au moins un email / un numéro utilisable (donne sa pastille : à contacter, à appeler, les deux, sans statut). */
   reachContact: boolean;
   reachCall: boolean;
+  /** Dernier contact (appel, mail, rendez-vous ou message LinkedIn) et prochaine action prévue. */
+  lastContact: { label: string; ago: string; day: string } | null;
+  nextAction: { label: string; day: string; overdue: boolean; today: boolean } | null;
 };
+
+/** Colonnes qu'on peut masquer (« Entreprise » et « Statut » restent toujours là). Le choix est gardé dans ce navigateur. */
+const OPTIONAL_COLUMNS = [
+  { key: "contact", label: "Contact principal" },
+  { key: "site", label: "Site" },
+  { key: "assignee", label: "Assigné" },
+  { key: "sector", label: "Secteur" },
+  { key: "city", label: "Ville" },
+  { key: "revenue", label: "CA" },
+  { key: "last", label: "Dernier contact" },
+  { key: "next", label: "Prochaine action" },
+] as const;
+type OptionalColumn = (typeof OPTIONAL_COLUMNS)[number]["key"];
+const COLUMNS_KEY = "crm-company-columns";
+const columnListeners = new Set<() => void>();
+const readHidden = () => {
+  try {
+    return window.localStorage.getItem(COLUMNS_KEY) ?? "[]";
+  } catch {
+    return "[]";
+  }
+};
+const subscribeHidden = (notify: () => void) => {
+  columnListeners.add(notify);
+  window.addEventListener("storage", notify);
+  return () => {
+    columnListeners.delete(notify);
+    window.removeEventListener("storage", notify);
+  };
+};
+function useHiddenColumns() {
+  const raw = useSyncExternalStore(subscribeHidden, readHidden, () => "[]");
+  const hidden = useMemo(() => {
+    try {
+      const list = JSON.parse(raw);
+      return new Set<string>(Array.isArray(list) ? list.filter((k): k is string => typeof k === "string") : []);
+    } catch {
+      return new Set<string>();
+    }
+  }, [raw]);
+  const toggle = (key: OptionalColumn) => {
+    const next = new Set(hidden);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    try {
+      window.localStorage.setItem(COLUMNS_KEY, JSON.stringify([...next]));
+    } catch {
+      // Stockage indisponible : le choix vaut pour cette seule page.
+    }
+    columnListeners.forEach((l) => l());
+  };
+  return { hidden, toggle };
+}
+
+function ColumnPicker({ hidden, toggle }: { hidden: Set<string>; toggle: (key: OptionalColumn) => void }) {
+  return (
+    <details className="relative">
+      <summary className="cursor-pointer list-none rounded-md border border-black/15 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50">
+        Colonnes <span className="text-slate-400">▾</span>
+      </summary>
+      <div className="absolute right-0 z-20 mt-1 flex min-w-[13rem] flex-col gap-0.5 rounded-lg border border-black/10 bg-white p-2 text-sm shadow-lg">
+        {OPTIONAL_COLUMNS.map((c) => (
+          <label key={c.key} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 hover:bg-slate-50">
+            <input type="checkbox" checked={!hidden.has(c.key)} onChange={() => toggle(c.key)} />
+            {c.label}
+          </label>
+        ))}
+        <p className="px-2 pt-1 text-[11px] text-slate-400">Entreprise et Statut restent toujours affichés.</p>
+      </div>
+    </details>
+  );
+}
 
 export type UserOption = { id: string; displayName: string };
 
@@ -93,6 +168,8 @@ export function CompaniesTable({
   canLaunch?: boolean;
 }) {
   const router = useRouter();
+  const hiddenColumns = useHiddenColumns();
+  const show = (key: OptionalColumn) => !hiddenColumns.hidden.has(key);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [allResults, setAllResults] = useState(false);
   const [status, setStatus] = useState<PipelineStatus>("TO_CONTACT");
@@ -459,6 +536,9 @@ export function CompaniesTable({
       {error && <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2">{error}</p>}
       {message && <p className="text-sm text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-md px-3 py-2">{message}</p>}
 
+      <div className="flex justify-end">
+        <ColumnPicker hidden={hiddenColumns.hidden} toggle={hiddenColumns.toggle} />
+      </div>
       <div className="rounded-lg border border-black/10 bg-white overflow-x-auto">
         {rows.length === 0 ? (
           <p className="px-5 py-6 text-sm text-slate-500">Aucune entreprise pour ces filtres.</p>
@@ -470,10 +550,13 @@ export function CompaniesTable({
                   <input type="checkbox" checked={allOnPage} onChange={toggleAllOnPage} aria-label="Tout sélectionner sur la page" />
                 </th>
                 {columns.slice(0, 1).map((c) => <Th key={c.key} c={c} />)}
-                <th className="px-3 py-3 font-medium">Contact principal</th>
-                <th className="px-3 py-3 font-medium">Site</th>
-                <th className="px-3 py-3 font-medium">Assigné</th>
-                {columns.slice(1).map((c) => <Th key={c.key} c={c} />)}
+                {show("contact") && <th className="px-3 py-3 font-medium">Contact principal</th>}
+                {show("site") && <th className="px-3 py-3 font-medium">Site</th>}
+                {show("assignee") && <th className="px-3 py-3 font-medium">Assigné</th>}
+                {columns.slice(1, -1).map((c) => (show(c.key as OptionalColumn) ? <Th key={c.key} c={c} /> : null))}
+                {show("last") && <th className="px-3 py-3 font-medium whitespace-nowrap">Dernier contact</th>}
+                {show("next") && <th className="px-3 py-3 font-medium whitespace-nowrap">Prochaine action</th>}
+                {columns.slice(-1).map((c) => <Th key={c.key} c={c} />)}
               </tr>
             </thead>
             <tbody className="divide-y divide-black/10">
@@ -505,6 +588,7 @@ export function CompaniesTable({
                       ))}
                     </div>
                   </td>
+                  {show("contact") && (
                   <td className="px-3 py-3 text-slate-600">
                     {r.contactName ? (
                       <>
@@ -514,6 +598,8 @@ export function CompaniesTable({
                       </>
                     ) : "—"}
                   </td>
+                  )}
+                  {show("site") && (
                   <td className="px-3 py-3 text-slate-600 whitespace-nowrap">
                     {r.website ? (
                       <a
@@ -529,6 +615,8 @@ export function CompaniesTable({
                       "—"
                     )}
                   </td>
+                  )}
+                  {show("assignee") && (
                   <td className="px-3 py-3">
                     {r.assignedToName ? (
                       <span
@@ -542,11 +630,41 @@ export function CompaniesTable({
                       <span className="text-slate-400">—</span>
                     )}
                   </td>
-                  <td className="px-3 py-3 text-slate-600">{r.sector ?? "—"}</td>
+                  )}
+                  {show("sector") && <td className="px-3 py-3 text-slate-600">{r.sector ?? "—"}</td>}
+                  {show("city") && (
                   <td className="px-3 py-3 text-slate-600">
                     {r.city ?? "—"}
                   </td>
-                  <td className="px-3 py-3 text-slate-600">{formatRevenue(r.revenue)}</td>
+                  )}
+                  {show("revenue") && <td className="px-3 py-3 text-slate-600">{formatRevenue(r.revenue)}</td>}
+                  {show("last") && (
+                    <td className="px-3 py-3 whitespace-nowrap text-xs text-slate-600" title={r.lastContact?.day}>
+                      {r.lastContact ? (
+                        <>
+                          <span className="font-medium text-slate-800">{r.lastContact.label}</span>
+                          <span className="block text-slate-400">{r.lastContact.ago}</span>
+                        </>
+                      ) : (
+                        <span className="text-slate-400">Jamais</span>
+                      )}
+                    </td>
+                  )}
+                  {show("next") && (
+                    <td className="px-3 py-3 whitespace-nowrap text-xs">
+                      {r.nextAction ? (
+                        <span className={r.nextAction.overdue ? "font-semibold text-red-600" : r.nextAction.today ? "font-semibold text-sky-700" : "text-slate-600"}>
+                          {r.nextAction.label}
+                          <span className="block font-normal opacity-80">
+                            {r.nextAction.overdue ? "En retard · " : r.nextAction.today ? "Aujourd'hui · " : ""}
+                            {r.nextAction.day}
+                          </span>
+                        </span>
+                      ) : (
+                        <span className="text-slate-400">Aucune</span>
+                      )}
+                    </td>
+                  )}
                   <td className="px-3 py-3" onClick={stop}>
                     <StatusSelect companyId={r.id} status={r.status} companyName={r.name} compact archived={r.relevance === "LOW"} contact={r.reachContact} call={r.reachCall} />
                   </td>

@@ -71,6 +71,9 @@ export const LEGACY_OUTCOMES: OutcomeDef[] = [
   { key: "INVITE_SENT", label: "En attente d'acceptation", tone: "waiting", hint: "Demande envoyée : message à J+2" },
 ];
 
+/** Consigne de la tâche « envoyer la documentation » créée quand un prospect appelé est intéressé sans vouloir de démo tout de suite. */
+export const DOCS_NOTE = "Envoyer la documentation (suite à l'appel)";
+
 /** Début de la consigne des tâches « Répondre » créées quand un prospect répond (détecté dans Gmail). */
 export const REPLY_NOTE_PREFIX = "↩ Réponse reçue";
 

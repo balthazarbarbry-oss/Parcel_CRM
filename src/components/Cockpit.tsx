@@ -19,6 +19,7 @@ import {
 import {
   CHANNEL_LABELS,
   LINKEDIN_REQUEST_NOTE,
+  DOCS_NOTE,
   OUTCOMES,
   isReplyTask,
   outcomesForTask,
@@ -42,6 +43,7 @@ import { FAMILY_PATTERN, isStageStatus, playFor, type StageOutcomeDef } from "@/
 import { TemplateEditDialog } from "@/components/TemplateEditDialog";
 import { localDay } from "@/lib/dates";
 import { mailKindLabel, mailRank } from "@/lib/mailKind";
+import { DOCS_TEMPLATE_ID } from "@/lib/stageTemplates";
 import { LinkedinIcon, MailIcon, PhoneIcon, SmsIcon, VideoIcon, WhatsappIcon } from "@/components/ChannelIcons";
 import {
   companyCmsLabels,
@@ -248,12 +250,17 @@ export function Cockpit({
   // Clients en suivi : le modèle proposé est celui de l'étape (confirmation de démo, relance de proposition…), avec les modèles par défaut du CRM
   // de cette étape à défaut des tiens.
   const stageFamily = current && isStageStatus(current.company.status) ? playFor(current.company.status, channel, true).family : null;
-  const channelTemplates = templates[channel].filter((t) => !t.id.startsWith("builtin:") || (stageFamily !== null && t.id.startsWith(`builtin:${stageFamily}:`)));
+  // Tâche « envoyer la documentation » (appel intéressé sans démo) : le modèle de documentation (le tien, sinon celui du CRM) est proposé.
+  const docsTask = channel === "EMAIL" && current?.notes === DOCS_NOTE;
+  const channelTemplates = templates[channel].filter(
+    (t) => !t.id.startsWith("builtin:") || (stageFamily !== null && t.id.startsWith(`builtin:${stageFamily}:`)) || (docsTask && t.id === DOCS_TEMPLATE_ID)
+  );
   const templateId =
     templateChoice ??
     (current
-      ? ((stageFamily && channelTemplates.find((t) => FAMILY_PATTERN[stageFamily].test(t.name))?.id) ||
-        defaultTemplateId(channelTemplates, current.followUpNumber, current.notes === LINKEDIN_REQUEST_NOTE))
+      ? (docsTask && (channelTemplates.find((t) => !t.id.startsWith("builtin:") && /documentation|plaquette/i.test(t.name))?.id ?? DOCS_TEMPLATE_ID)) ||
+        ((stageFamily && channelTemplates.find((t) => FAMILY_PATTERN[stageFamily].test(t.name))?.id) ||
+          defaultTemplateId(channelTemplates, current.followUpNumber, current.notes === LINKEDIN_REQUEST_NOTE))
       : "");
   const template = channelTemplates.find((t) => t.id === templateId);
 
@@ -325,7 +332,7 @@ export function Cockpit({
     if (!current) return;
     const { id, company } = current;
     const fd = form ?? new FormData();
-    fd.set("note", note);
+    if (!fd.has("note")) fd.set("note", note);
     setDoneIds((s) => new Set(s).add(id));
     dialArmed.current = true;
     resetForNext();
@@ -1304,6 +1311,7 @@ export function Cockpit({
                     onCancel={() => setActive(null)}
                     onMeetNow={(fd) => runExpress("MEET_NOW", fd)}
                     formRef={formRef}
+                    interestedChoices={channel === "CALL" && mode === "prospect" ? { companyId: current.company.id, contactId: current.contact?.id ?? null } : undefined}
                   />
                 )}
 
