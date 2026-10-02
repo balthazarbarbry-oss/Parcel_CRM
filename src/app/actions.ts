@@ -36,6 +36,7 @@ import { RATED, buildWhere, pickFilters, statusWhere, type BulkTarget } from "@/
 import { cleanEmail, cleanPhone, parseEmail, parsePhone } from "@/lib/contactInput";
 import { currentUser } from "@/lib/currentUser";
 import { FOLLOW_UP_DELAYS } from "@/lib/followUps";
+import { getCadence, relanceDelays, saveCadence, startOffset, type Cadence } from "@/lib/cadence";
 import { hashPassword } from "@/lib/auth";
 import { domainOf, normalizeName } from "@/lib/dedupe";
 import { SEQUENCE_CHANNELS, eligibleFor, hasRealName, maxActiveContacts, pickForChannel, sortContacts } from "@/lib/contactPlan";
@@ -1339,7 +1340,27 @@ async function advanceSequence(
   const started: string[] = [];
   let firstDate: Date | null = null;
 
+  // Cadence de l'équipe (Gestion › Cadence) : chaque canal démarre à son jour, compté depuis le premier contact de l'entreprise.
+  const cadence = await getCadence();
+  let firstChannel: Channel | null = null;
+  let elapsed = 0;
+  if (cadence.mode === "cadence") {
+    const first = await prisma.calendarEntry.findFirst({
+      where: { companyId, status: "DONE", type: { in: PROSPECTING_TYPES } },
+      orderBy: [{ completedAt: "asc" }, { date: "asc" }],
+      select: { type: true, completedAt: true, date: true },
+    });
+    if (first) {
+      firstChannel = channelOfEntry(first.type);
+      const at = first.completedAt ?? first.date;
+      elapsed = Math.floor((startOfDayLocal(new Date()).getTime() - startOfDayLocal(at).getTime()) / 86_400_000);
+    }
+  }
+
   for (const channel of SEQUENCE_CHANNELS) {
+    const offset = cadence.mode === "cadence" ? startOffset(cadence, channel, firstChannel, elapsed) : 1;
+    // Canal absent de la cadence : il ne démarre pas (les tâches déjà prévues continuent).
+    if (offset === null) continue;
     const types: CalendarEntryType[] = [...CHANNEL_ENTRY_TYPES[channel]];
     const ofChannel = entries.filter((e) => types.includes(e.type));
     const seen = (id: string | null) =>
@@ -1356,7 +1377,7 @@ async function advanceSequence(
 
     for (const c of pool.filter((c) => !seen(c?.id ?? null))) {
       if (active >= cap) break;
-      const date = dayAt(active > 0 ? 3 : 1);
+      const date = dayAt(active > 0 ? offset + 2 : offset);
       const created = await prisma.calendarEntry.create({
         data: {
           companyId,
@@ -1526,7 +1547,8 @@ async function scheduleFollowUp(
   channel: Channel,
   label: string
 ) {
-  const delays = FOLLOW_UP_DELAYS[channel] ?? [];
+  const cadence = await getCadence();
+  const delays = cadence.mode === "cadence" ? relanceDelays(cadence, channel) : (FOLLOW_UP_DELAYS[channel] ?? []);
   if (from.followUpNumber >= delays.length) return `dernière relance ${CHANNEL_WORD[channel]} faite, plus de relance prévue`;
   const next = from.followUpNumber + 1;
   const date = dayAt(delays[next - 1]);
@@ -3327,4 +3349,12 @@ export async function readConversation(conv: string) {
   const me = await currentUser();
   if (!me) throw new Error("Non connecté");
   await markRead(me.uid, String(conv));
+}
+
+// ---------- Cadence de prospection ----------
+
+export async function updateCadence(input: Cadence) {
+  await requireAdmin();
+  await saveCadence(input);
+  await settle();
 }

@@ -1248,7 +1248,7 @@ export function Cockpit({
                               onClick={() => confirmExpress("LINKEDIN")}
                               className="rounded-md bg-amber-600 text-white font-semibold px-3 py-1.5 hover:bg-amber-700"
                             >
-                              Message (relance J+3, J+7) {!linkedinRequestStep && <Kbd dark>↵</Kbd>}
+                              Message (relances selon la cadence) {!linkedinRequestStep && <Kbd dark>↵</Kbd>}
                             </button>
                           </>
                         ) : (

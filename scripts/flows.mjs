@@ -80,6 +80,10 @@ async function main() {
   cookie = await sessionCookie("balthazar");
   await prisma.company.deleteMany({ where: { name: { startsWith: PREFIX } } });
   await prisma.setting.deleteMany({ where: { key: { startsWith: "dayPlan:" } } });
+  // Les scénarios historiques tournent avec l'ancien fonctionnement (tous les canaux en parallèle) ; la cadence est testée à part.
+  const savedCadence = await prisma.setting.findUnique({ where: { key: "cadence" } });
+  const setCadence = (value) => prisma.setting.upsert({ where: { key: "cadence" }, create: { key: "cadence", value: JSON.stringify(value) }, update: { value: JSON.stringify(value) } });
+  await setCadence({ mode: "parallel", steps: [] });
   // Le serveur de test peut garder d'anciennes connexions après une réinitialisation : on le réveille d'abord.
   for (let i = 0; i < 3; i++) await act("__ping").catch(() => {});
 
@@ -590,6 +594,64 @@ async function main() {
     await prisma.setting.deleteMany({ where: { OR: [{ key: { startsWith: "msg:" } }, { key: { startsWith: "msgRead:" } }] } });
   }
 
+  console.log("Cadence : mail J0, LinkedIn J+2, appel J+4, relance mail J+7 ; réglable dans Gestion");
+  {
+    await setCadence({
+      mode: "cadence",
+      steps: [
+        { day: 0, channel: "EMAIL" },
+        { day: 2, channel: "LINKEDIN" },
+        { day: 4, channel: "CALL" },
+        { day: 7, channel: "EMAIL" },
+        { day: 9, channel: "CALL" },
+      ],
+    });
+    const c = await company("Cadence Trois Canaux", {
+      contacts: [{ name: "Camille Cadence", email: "camille@cadence.test", phone: "06 10 20 30 40", linkedin: "https://www.linkedin.com/in/camille-cadence", isDecisionMaker: true, isPrimary: true }],
+      status: "TO_CONTACT",
+    });
+    const t = await task(c, "EMAIL");
+    const r = await act("recordProspectOutcome", t.id, "SENT", form());
+    check(r.ok, "premier mail envoyé (J0)", r.error);
+    const next = await planned(c.id);
+    const of = (type) => next.filter((n) => n.type === type);
+    check(of("EMAIL").some((n) => n.followUpNumber === 1 && sameDay(n.date, workday(7))), "relance mail à J+7 (écart de la cadence)", JSON.stringify(of("EMAIL").map((n) => ymd(n.date))));
+    check(of("LINKEDIN").length === 1 && sameDay(of("LINKEDIN")[0].date, workday(2)), "LinkedIn démarre à J+2", JSON.stringify(of("LINKEDIN").map((n) => ymd(n.date))));
+    check(of("CALL").length === 1 && sameDay(of("CALL")[0].date, workday(4)), "appel à J+4", JSON.stringify(of("CALL").map((n) => ymd(n.date))));
+
+    // Premier contact par téléphone : les écarts sont gardés (mail 4 jours après, LinkedIn 2 jours après).
+    const c2 = await company("Cadence Appel Dabord", {
+      contacts: [{ name: "Paul Phone", email: "paul@cadence.test", phone: "06 10 20 30 41", isDecisionMaker: true, isPrimary: true }],
+    });
+    const t2 = await task(c2, "CALL");
+    await act("recordProspectOutcome", t2.id, "NO_ANSWER", form());
+    const n2 = await planned(c2.id);
+    check(n2.some((n) => n.type === "EMAIL" && sameDay(n.date, workday(4))), "premier contact par appel : le mail suit 4 jours après", JSON.stringify(n2.map((n) => [n.type, ymd(n.date)])));
+    check(n2.some((n) => n.type === "CALL" && n.followUpNumber === 1 && sameDay(n.date, workday(5))), "relance d'appel à l'écart prévu (J+4 → J+9 : 5 jours)", JSON.stringify(n2.map((n) => [n.type, n.followUpNumber, ymd(n.date)])));
+
+    // Canal retiré de la cadence : il ne démarre plus.
+    await setCadence({ mode: "cadence", steps: [{ day: 0, channel: "EMAIL" }, { day: 3, channel: "EMAIL" }] });
+    const c3 = await company("Cadence Mail Seul", {
+      contacts: [{ name: "Mona Mail", email: "mona@cadence.test", phone: "06 10 20 30 42", isDecisionMaker: true, isPrimary: true }],
+      status: "TO_CONTACT",
+    });
+    const t3 = await task(c3, "EMAIL");
+    await act("recordProspectOutcome", t3.id, "SENT", form());
+    const n3 = await planned(c3.id);
+    check(n3.length === 1 && n3[0].type === "EMAIL" && sameDay(n3[0].date, workday(3)), "cadence « mail seul » : pas d'appel, relance à J+3", JSON.stringify(n3.map((n) => [n.type, ymd(n.date)])));
+
+    // Réglage depuis Gestion : réservé aux administrateurs, étapes nettoyées.
+    const saved = await act("updateCadence", { mode: "cadence", steps: [{ day: 5, channel: "CALL" }, { day: 0, channel: "EMAIL" }, { day: 99, channel: "EMAIL" }, { day: 1, channel: "FAX" }] });
+    const stored = JSON.parse((await prisma.setting.findUnique({ where: { key: "cadence" } })).value);
+    check(saved.ok && JSON.stringify(stored.steps) === JSON.stringify([{ day: 0, channel: "EMAIL" }, { day: 5, channel: "CALL" }]), "cadence enregistrée triée, étapes invalides retirées", JSON.stringify(stored));
+    const sv = cookie;
+    cookie = await sessionCookie("alexis");
+    check(!(await act("updateCadence", { mode: "parallel", steps: [] })).ok, "profil restreint : ne change pas la cadence");
+    cookie = sv;
+    check(!(await act("updateCadence", { mode: "cadence", steps: [] })).ok, "cadence vide refusée");
+    await setCadence({ mode: "parallel", steps: [] });
+  }
+
   console.log("Profil restreint : pas de génération de file");
   {
     const saved = cookie;
@@ -600,6 +662,9 @@ async function main() {
   }
 
   if (typeof extraScenarios === "function") await extraScenarios();
+
+  if (savedCadence) await prisma.setting.update({ where: { key: "cadence" }, data: { value: savedCadence.value } });
+  else await prisma.setting.deleteMany({ where: { key: "cadence" } });
 
   await prisma.company.deleteMany({ where: { name: { startsWith: PREFIX } } });
   console.log(`\n${passes} vérification(s) OK, ${failures} échec(s)`);

@@ -30,6 +30,8 @@ import { getCapacity, readDayPlan } from "@/lib/dayPlan";
 import { extensionTokenInfo } from "@/lib/extensionAuth";
 import { ExtensionKeyPanel } from "@/components/ExtensionKeyPanel";
 import { AdminSection } from "@/components/admin/AdminSection";
+import { CadenceEditor } from "@/components/CadenceEditor";
+import { RECOMMENDED_STEPS, getCadence } from "@/lib/cadence";
 import { headers } from "next/headers";
 import { getMyVars } from "@/lib/myVars";
 import { currentUser } from "@/lib/currentUser";
@@ -126,7 +128,7 @@ export default async function GestionPage({
     prisma.crmSuggestion.findMany({ orderBy: { createdAt: "desc" } }),
   ]);
   const isBalthazar = me.name === "balthazar";
-  const [myVars, capacity, todayPlan, extKey] = await Promise.all([getMyVars(me.uid), getCapacity(me.uid), readDayPlan(me.uid), extensionTokenInfo(me.uid)]);
+  const [myVars, capacity, todayPlan, extKey, cadence] = await Promise.all([getMyVars(me.uid), getCapacity(me.uid), readDayPlan(me.uid), extensionTokenInfo(me.uid), getCadence()]);
   const reqHeaders = await headers();
   const host = reqHeaders.get("x-forwarded-host") ?? reqHeaders.get("host") ?? "localhost:3000";
   const proto = reqHeaders.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
@@ -149,6 +151,7 @@ export default async function GestionPage({
     ...(restrictedUsers.length > 0 ? [{ id: "equipe", label: "Équipe", count: assignedTasks.filter((t) => restrictedUsers.some((u) => u.id === t.ownerId)).length }] : []),
     { id: "objectifs", label: "Objectifs" },
     { id: "journee", label: "Ma journée" },
+    { id: "cadence", label: "Cadence" },
     { id: "modeles", label: "Modèles", count: templateCounts.reduce((n, t) => n + t._count, 0) },
     { id: "variables", label: "Mes variables" },
     { id: "extension", label: "Extension LinkedIn" },
@@ -167,6 +170,18 @@ export default async function GestionPage({
         tabs={tabs}
         panels={{
           admin: <AdminSection />,
+          cadence: (
+            <section className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-4 max-w-4xl">
+              <div>
+                <h2 className="font-medium text-lg">Cadence de prospection</h2>
+                <p className="text-sm text-slate-600 mt-1">
+                  L&apos;ordre et le rythme des étapes de chaque séquence : le CRM pose chaque étape tout seul, au bon jour, et arrête tout dès que le
+                  prospect répond. S&apos;applique à toute l&apos;équipe.
+                </p>
+              </div>
+              <CadenceEditor initial={cadence} recommended={RECOMMENDED_STEPS} />
+            </section>
+          ),
           extension: (
             <section className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-4 max-w-3xl">
               <div>

@@ -51,14 +51,14 @@ export const OUTCOMES: Record<Channel, OutcomeDef[]> = {
   EMAIL: [
     { key: "INTERESTED", label: "Répondu, intéressé", tone: "positive", input: "demo", hint: "Démo planifiée" },
     { key: "BOUNCED", label: "Adresse invalide", tone: "dark", hint: "2e email ou contact suivant" },
-    { key: "SENT", label: "Mail envoyé", tone: "info", hint: "Relance J+2, J+5, J+7" },
+    { key: "SENT", label: "Mail envoyé", tone: "info", hint: "Relances selon la cadence" },
     { key: "TALKED", label: "Répondu, à suivre", tone: "neutral", input: "next", hint: "Tu choisis la suite : rappel, mail, doc…" },
     { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Plus relancé ; Perdu si décideur" },
   ],
   LINKEDIN: [
     { key: "INTERESTED", label: "Répondu, intéressé", tone: "positive", input: "demo", hint: "Démo planifiée" },
     { key: "NOT_FOUND", label: "Profil introuvable", tone: "dark", hint: "LinkedIn arrêté pour lui, contact suivant" },
-    { key: "SENT", label: "Message envoyé", tone: "info", hint: "Relance J+3, J+7" },
+    { key: "SENT", label: "Message envoyé", tone: "info", hint: "Relances selon la cadence" },
     { key: "PENDING_ACCEPT", label: "En attente d'acceptation", tone: "waiting", hint: "Revérifier dans quelques jours, arrêt après 2 semaines" },
     { key: "TALKED", label: "Répondu, à suivre", tone: "neutral", input: "next", hint: "Tu choisis la suite : rappel, mail, doc…" },
     { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Plus relancé ; Perdu si décideur" },
