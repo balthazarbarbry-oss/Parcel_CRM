@@ -331,6 +331,47 @@ async function main() {
     owner = savedOwner;
   }
 
+  console.log("Nouveaux prospects : jamais une entreprise déjà contactée (quel que soit le canal), ni « En attente », une seule fois par jour");
+  {
+    await prisma.user.deleteMany({ where: { name: "flowplan2" } });
+    const planner = await prisma.user.create({ data: { name: "flowplan2", displayName: "Flow Plan 2", passwordHash: "x", role: "ADMIN" } });
+    const saved = cookie;
+    const savedOwner = owner;
+    owner = planner;
+    cookie = await sessionCookie("flowplan2");
+    await prisma.setting.create({ data: { key: `capacity:${planner.id}`, value: JSON.stringify({ CALL: 5, EMAIL: 5, LINKEDIN: 5, auto: true }) } });
+    const both = (name, extra = {}) => company(name, { status: "TO_CALL", contacts: [{ name: `${name} Contact`, phone: "06 22 33 44 55", email: `${name.toLowerCase()}@pipe.test`, linkedin: `https://linkedin.com/in/${name.toLowerCase()}`, isPrimary: true, isDecisionMaker: true }], ...extra });
+    const mailed = await both("PipeMailed");
+    await task(mailed, "EMAIL", { date: day(-3), status: "DONE", completedAt: day(-3) });
+    await prisma.interaction.create({ data: { companyId: mailed.id, type: "EMAIL", content: "Mail envoyé" } });
+    const called = await both("PipeCalled");
+    await prisma.interaction.create({ data: { companyId: called.id, type: "CALL", content: "Pas de réponse" } });
+    const onHold = await both("PipeOnHold", { status: "ON_HOLD" });
+    const cancelledOnly = await both("PipeCancelled");
+    await task(cancelledOnly, "CALL", { date: day(-2), status: "CANCELLED" });
+    const fresh = await both("PipeFresh");
+    // L'étape suivante de la séquence (un appel) d'une entreprise déjà contactée par mail.
+    await task(mailed, "CALL", { date: day(0) });
+    const html = await fetch(`${BASE}/today`, { headers: { cookie } }).then((r) => r.text());
+    const dow = new Date().getDay();
+    if (dow !== 0 && dow !== 6) {
+      const queued = await prisma.calendarEntry.findMany({ where: { companyId: { in: [mailed.id, called.id, onHold.id, cancelledOnly.id, fresh.id] }, status: "PLANNED" }, select: { companyId: true, type: true } });
+      const per = (id) => queued.filter((q) => q.companyId === id);
+      check(per(mailed.id).length === 1 && per(mailed.id)[0].type === "CALL", "déjà contactée par mail : pas remise en file (seule l'étape de sa séquence reste)", JSON.stringify(per(mailed.id)));
+      check(per(called.id).length === 0, "déjà appelée : pas remise en file comme nouveau prospect");
+      check(per(onHold.id).length === 0, "« En attente » : pas remise en file comme nouveau prospect");
+      check(per(cancelledOnly.id).length === 1, "seulement une tâche annulée (jamais contactée) : reste un nouveau prospect", JSON.stringify(per(cancelledOnly.id)));
+      check(per(fresh.id).length === 1, "jamais contactée : une seule mise en file (un canal, pas trois le même jour)", JSON.stringify(per(fresh.id)));
+      const flat = html.replace(/<!-- -->/g, "");
+      check(flat.includes("Déjà contactée (mail) : suite par appel"), "« Ma journée » : l'appel de l'entreprise déjà contactée est une suite de séquence, pas un premier contact");
+    }
+    await prisma.company.deleteMany({ where: { assignedToId: planner.id } });
+    await prisma.setting.deleteMany({ where: { key: { contains: planner.id } } });
+    await prisma.user.delete({ where: { id: planner.id } });
+    cookie = saved;
+    owner = savedOwner;
+  }
+
   console.log("Notifications : rappel promis qui approche, rappel manqué, réponse ; jamais celles d'un collègue");
   {
     const c = await company("Notify");

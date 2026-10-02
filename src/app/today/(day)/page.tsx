@@ -24,6 +24,7 @@ import { COCKPIT_TYPES, channelOf, treatHref } from "@/lib/treat";
 import { LANES, LANE_ORDER, laneOf, priorityRank, reasonOf, type Lane } from "@/lib/priority";
 import { ensureDayPlan } from "@/lib/dayPlan";
 import { dayStats } from "@/lib/stats";
+import { contactedChannels } from "@/lib/contactHistory";
 import { getGoogleAccount, isGoogleConfigured } from "@/lib/google";
 
 export const dynamic = "force-dynamic";
@@ -198,10 +199,13 @@ export default async function TodayPage({
   ]);
   const showOwner = who === "all";
   const nowMs = now.getTime();
+  // État de chaque entreprise dans la pipe (déjà contactée ? en attente ?) : il décide de la rubrique et de l'ordre.
+  const contacted = await contactedChannels(dueEntries.map((e) => e.companyId ?? "").filter(Boolean));
+  const cls = (e: Entry) => ({ ...e, contacted: e.companyId ? (contacted.get(e.companyId) ?? []) : [], companyStatus: e.company?.status ?? null });
 
   // Rangement par priorité : ce qui ne peut pas attendre d'abord (voir lib/priority).
   const byLane = new Map<Lane, Entry[]>(LANE_ORDER.map((l) => [l, []]));
-  for (const e of dueEntries) byLane.get(laneOf(e))!.push(e);
+  for (const e of dueEntries) byLane.get(laneOf(cls(e)))!.push(e);
   for (const list of byLane.values()) {
     // Le travail du jour d'abord (un arriéré ne doit pas l'enterrer), puis les retards du plus récent au plus ancien.
     list.sort(
@@ -222,7 +226,7 @@ export default async function TodayPage({
   });
   const remainingMinutes = perChannel.reduce((sum, c) => sum + c.total * c.def.minutesPerTask, 0);
   // « Démarrer » : la file du canal de la tâche la plus prioritaire (rappel dont l'heure approche, réponse, échange en cours…).
-  const top = [...dueEntries].sort((a, b) => priorityRank(a, nowMs) - priorityRank(b, nowMs) || a.date.getTime() - b.date.getTime())[0];
+  const top = [...dueEntries].sort((a, b) => priorityRank(cls(a), nowMs) - priorityRank(cls(b), nowMs) || a.date.getTime() - b.date.getTime())[0];
   const sessionParams = (c: string) => {
     const params = new URLSearchParams({ canal: c, jour: dayKey });
     if (who === "all") params.set("who", "all");
@@ -292,7 +296,7 @@ export default async function TodayPage({
                   entry={e}
                   showOwner={showOwner}
                   time={format(e.date, isSameDay(e.date, viewDay) ? "HH:mm" : "dd/MM HH:mm")}
-                  reason={e.type === "DEMO" ? (past ? "Démo passée : note le résultat" : "Démo") : reasonOf(e)}
+                  reason={e.type === "DEMO" ? (past ? "Démo passée : note le résultat" : "Démo") : reasonOf(cls(e))}
                   highlight={isToday && nowish}
                   late={past && isToday}
                   meet={e.type === "DEMO" ? meetLinkOf(e.notes) : null}
@@ -317,7 +321,7 @@ export default async function TodayPage({
               </div>
               <ul className="divide-y divide-slate-100">
                 {entries.slice(0, laneRows).map((e) => (
-                  <TaskRow key={e.id} entry={e} showOwner={showOwner} reason={reasonOf(e)} late={e.date < dayStart} date={e.date < dayStart ? e.date : null} channelDot />
+                  <TaskRow key={e.id} entry={e} showOwner={showOwner} reason={reasonOf(cls(e))} late={e.date < dayStart} date={e.date < dayStart ? e.date : null} channelDot />
                 ))}
               </ul>
               {entries.length > laneRows && (

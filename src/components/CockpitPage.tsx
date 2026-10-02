@@ -18,6 +18,7 @@ import { DOCS_TEMPLATE, withBuiltinTemplates } from "@/lib/stageTemplates";
 import { ensureDayPlan } from "@/lib/dayPlan";
 import { priorityRank } from "@/lib/priority";
 import { dayStats } from "@/lib/stats";
+import { contactedChannels } from "@/lib/contactHistory";
 
 /** File LinkedIn : jamais un contact arrêté sur LinkedIn (profil introuvable, pas intéressé, demande non acceptée en 2 semaines). */
 const notStopped = (channel: Channel): Prisma.CalendarEntryWhereInput =>
@@ -133,7 +134,10 @@ export async function CockpitPage({
 
   const entries = withCompany(rawEntries);
   // Le compte de points de « Ma journée » continue dans le cockpit (sa propre file uniquement).
-  const stats = mode === "prospect" && user && !restricted ? await dayStats(user.uid) : null;
+  const [stats, contacted] = await Promise.all([
+    mode === "prospect" && user && !restricted ? dayStats(user.uid) : null,
+    contactedChannels(entries.map((e) => e.company.id)),
+  ]);
   const todayStart = startOfDay(new Date()).getTime();
   const nowMs = new Date().getTime();
   // Rang de l'adresse mail visée par chaque tâche (seulement pour la file de mails ; les autres canaux restent à égalité).
@@ -161,6 +165,8 @@ export async function CockpitPage({
         overdue: e.date.getTime() < todayStart,
         date: e.date.toISOString(),
         notes: e.notes,
+        contacted: contacted.get(e.company.id) ?? [],
+        companyStatus: e.company.status,
         company: {
           id: e.company.id,
           name: e.company.name,

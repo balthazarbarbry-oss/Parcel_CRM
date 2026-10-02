@@ -110,24 +110,33 @@ export function statusWhere(status: FilterStatus): Prisma.CompanyWhereInput {
  * Entreprises à mettre en file de prospection pour un canal : des prospects qui ont de quoi être joints par ce canal
  * (un email pour les mails, un numéro pour les appels) et dont aucune tâche de ce canal n'existe encore.
  */
+/**
+ * Jamais contactée, sur aucun canal : ni tâche de prospection prévue ou faite (une tâche seulement annulée ne compte pas), ni appel, mail,
+ * rendez-vous ou message LinkedIn noté. Une entreprise déjà contactée avance par sa séquence (relances, autres canaux), jamais comme
+ * « nouveau prospect » ; une entreprise « En attente » a déjà eu un échange (elle a sa tâche de recontact).
+ */
+export const NEVER_CONTACTED: Prisma.CompanyWhereInput = {
+  status: { in: ["TO_CONTACT", "TO_CALL"] },
+  calendarEntries: { none: { type: { in: ["CALL", "EMAIL", "FOLLOW_UP", "LINKEDIN"] }, status: { in: ["PLANNED", "DONE"] } } },
+  interactions: { none: { OR: [{ type: { in: ["CALL", "EMAIL", "MEETING"] } }, { subject: "LinkedIn" }] } },
+};
+
+/**
+ * Nouveaux prospects à mettre en file pour un canal : jamais contactés (sur aucun canal), classés, avec de quoi être joints par ce canal.
+ * Une entreprise n'entre qu'une fois, sur un seul canal : la séquence prend ensuite le relais sur les autres.
+ */
 export function queueWhere(channel: "EMAIL" | "LINKEDIN" | "CALL", userId: string): Prisma.CompanyWhereInput {
   if (channel === "EMAIL") {
-    return {
-      AND: [IN_PIPELINE, RATED, PROSPECT, HAS_EMAIL],
-      assignedToId: userId,
-      calendarEntries: { none: { type: "EMAIL", status: { not: "CANCELLED" } } },
-      interactions: { none: { type: "EMAIL" } },
-    };
+    return { AND: [IN_PIPELINE, RATED, PROSPECT, HAS_EMAIL, NEVER_CONTACTED], assignedToId: userId };
   }
   if (channel === "LINKEDIN") {
     return {
       // Pas d'entreprise dont tous les contacts sont arrêtés sur LinkedIn (profil introuvable, pas intéressé, demande jamais acceptée).
-      AND: [IN_PIPELINE, RATED, PROSPECT, { NOT: { AND: [{ contacts: { some: {} } }, { contacts: { every: { stoppedChannels: { has: "LINKEDIN" } } } }] } }],
+      AND: [IN_PIPELINE, RATED, PROSPECT, NEVER_CONTACTED, { NOT: { AND: [{ contacts: { some: {} } }, { contacts: { every: { stoppedChannels: { has: "LINKEDIN" } } } }] } }],
       assignedToId: userId,
-      calendarEntries: { none: { type: "LINKEDIN", status: { not: "CANCELLED" } } },
     };
   }
-  return { AND: [IN_PIPELINE, RATED, PROSPECT, HAS_PHONE], calendarEntries: { none: { type: "CALL", status: { not: "CANCELLED" } } } };
+  return { AND: [IN_PIPELINE, RATED, PROSPECT, HAS_PHONE, NEVER_CONTACTED] };
 }
 
 /**

@@ -75,6 +75,9 @@ export type CockpitItem = {
   overdue: boolean;
   date: string;
   notes: string | null;
+  /** Canaux par lesquels l'entreprise a déjà été contactée, et son étape dans la pipe : ils situent la tâche (premier contact ou suite). */
+  contacted: Channel[];
+  companyStatus: PipelineStatus;
   company: {
     id: string;
     name: string;

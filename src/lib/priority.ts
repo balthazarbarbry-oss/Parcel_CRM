@@ -26,14 +26,29 @@ export const LANES: Record<Lane, { label: string; hint: string; header: string; 
 /** Consignes qui signalent la suite d'un vrai échange (et non une relance automatique). */
 const HOT_NOTE = /suite à l'échange|faire le point|à sa demande|après ta réponse|après l'envoi de la documentation|recontacter|pas le bon moment/i;
 
-type Classifiable = { type: string; notes: string | null; followUpNumber: number; date: Date | string };
+/**
+ * `contacted` : canaux par lesquels l'entreprise a déjà été contactée ; `companyStatus` : son étape dans la pipe. Avec eux, l'ordre suit
+ * l'état de l'entreprise : échange engagé ou « En attente » d'abord, puis les entreprises déjà en séquence, les jamais contactées en dernier.
+ */
+type Classifiable = {
+  type: string;
+  notes: string | null;
+  followUpNumber: number;
+  date: Date | string;
+  contacted?: readonly string[] | null;
+  companyStatus?: string | null;
+};
+
+const CHANNEL_WORD: Record<string, string> = { CALL: "appel", EMAIL: "mail", FOLLOW_UP: "mail", LINKEDIN: "LinkedIn" };
+const isContacted = (e: Classifiable) => !!e.contacted && e.contacted.length > 0;
 
 export function laneOf(e: Classifiable): Lane {
   if (isFixedTime(e)) return "fixed";
   if (isReplyTask(e.notes)) return "reply";
-  if (e.notes === DOCS_NOTE || (e.notes && HOT_NOTE.test(e.notes))) return "hot";
+  if (e.notes === DOCS_NOTE || (e.notes && HOT_NOTE.test(e.notes)) || e.companyStatus === "ON_HOLD") return "hot";
   if (e.type === "CALL" && e.followUpNumber > 0) return "retry";
-  if (e.followUpNumber > 0 || e.notes === LINKEDIN_MESSAGE_NOTE) return "relance";
+  // Déjà contactée par un autre canal : c'est une étape de sa séquence, pas un nouveau prospect.
+  if (e.followUpNumber > 0 || e.notes === LINKEDIN_MESSAGE_NOTE || isContacted(e)) return "relance";
   return "new";
 }
 
@@ -47,11 +62,13 @@ export function reasonOf(e: Classifiable): string {
     case "reply":
       return "A répondu : à traiter";
     case "hot":
-      return e.notes ?? "Suite de l'échange";
+      return e.notes ?? (e.companyStatus === "ON_HOLD" ? "En attente : à relancer" : "Suite de l'échange");
     case "retry":
       return `Pas de réponse : essai n°${e.followUpNumber + 1}`;
     case "relance":
-      return e.notes === LINKEDIN_MESSAGE_NOTE ? "Demande acceptée ? Envoie le message" : `Relance n°${e.followUpNumber}`;
+      if (e.notes === LINKEDIN_MESSAGE_NOTE) return "Demande acceptée ? Envoie le message";
+      if (e.followUpNumber > 0) return `Relance n°${e.followUpNumber}`;
+      return `Déjà contactée (${[...new Set((e.contacted ?? []).map((c) => CHANNEL_WORD[c] ?? c))].join(", ")}) : suite par ${CHANNEL_WORD[e.type] ?? "ce canal"}`;
     case "new":
       return e.type === "LINKEDIN" || e.notes === LINKEDIN_REQUEST_NOTE ? "Demande de connexion" : "Premier contact";
   }
