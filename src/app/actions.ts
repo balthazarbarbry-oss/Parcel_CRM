@@ -30,7 +30,7 @@ import { createMeetEvent, createMeetInvite, disconnectGoogleAccount, getGoogleAc
 import { GmailAuthError, getMessages, listMessageIds } from "@/lib/gmail";
 import { buildDirectory, classifyMessages, type MailEvent } from "@/lib/mailEvents";
 import { deleteProductTaskFile, isStorageConfigured, uploadProductTaskFile } from "@/lib/supabaseStorage";
-import { buildWhere, pickFilters, statusWhere, type BulkTarget } from "@/lib/companyFilters";
+import { RATED, buildWhere, pickFilters, statusWhere, type BulkTarget } from "@/lib/companyFilters";
 import { cleanEmail, cleanPhone, parseEmail, parsePhone } from "@/lib/contactInput";
 import { currentUser } from "@/lib/currentUser";
 import { FOLLOW_UP_DELAYS } from "@/lib/followUps";
@@ -1027,8 +1027,10 @@ export async function planWeek(formData: FormData) {
   }
 
   // « À contacter » = prospects avec un email, « À appeler » = prospects avec un numéro ; les archivées ne sont jamais planifiées.
+  // Prospects : mêmes règles que la file de prospection (jamais une entreprise « non classifiée », à classer d'abord dans Tri).
+  const prospectPool = status === "TO_CONTACT" || status === "TO_CALL" || status === "NONE";
   const companies = await prisma.company.findMany({
-    where: { AND: [statusWhere(status)], calendarEntries: { none: { type, status: "PLANNED" } } },
+    where: { AND: [statusWhere(status), ...(prospectPool ? [RATED] : [])], calendarEntries: { none: { type, status: "PLANNED" } } },
     orderBy: [{ score: "desc" }, { name: "asc" }],
     take: count,
     select: { id: true },

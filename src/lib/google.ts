@@ -272,7 +272,7 @@ export async function removeEvent(userId: string | null, googleEventId: string |
   if (entryId) await prisma.calendarEntry.updateMany({ where: { id: entryId }, data: { googleEventId: null } });
 }
 
-export type ExternalEvent = { id: string; title: string; start: string; allDay: boolean; ownerName: string };
+export type ExternalEvent = { id: string; title: string; start: string; end?: string; allDay: boolean; ownerName: string };
 
 /**
  * Envoie les tâches en attente des comptes connectés et récupère les modifications faites dans Google.
@@ -324,6 +324,7 @@ export async function syncGoogle(
         const items: {
           id: string; status: string; summary?: string;
           start?: { dateTime?: string; date?: string };
+          end?: { dateTime?: string; date?: string };
           extendedProperties?: { private?: { crmEntryId?: string } };
         }[] = list?.items ?? [];
 
@@ -355,6 +356,7 @@ export async function syncGoogle(
               id: ev.id,
               title: ev.summary || "(sans titre)",
               start: (ev.start.dateTime ?? ev.start.date)!,
+              end: ev.end?.dateTime ?? ev.end?.date,
               allDay: !ev.start.dateTime,
               ownerName: account.user.displayName,
             });

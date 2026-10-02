@@ -138,7 +138,7 @@ export function DayHero({
         </div>
       )}
 
-      {(plan || unratedHidden > 0) && (
+      {(plan || stats || unratedHidden > 0) && (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-white/10 bg-black/15 px-5 py-2 text-xs text-blue-100 sm:px-6">
           {plan && !plan.pending && (
             <span>
@@ -146,6 +146,11 @@ export function DayHero({
               {addedTotal > 0 ? ` + ${addedTotal} nouveau${addedTotal > 1 ? "x" : ""} prospect${addedTotal > 1 ? "s" : ""}` : ""}
               {plan.freeRatio < 1 ? ` (agenda libre à ${Math.round(plan.freeRatio * 100)} %)` : ""}.
             </span>
+          )}
+          {isToday && stats && (
+            <Link href="/calendar?view=day&who=me" className="font-semibold underline">
+              Voir ma journée dans l&apos;agenda
+            </Link>
           )}
           {plan && (
             <Link href="/gestion#journee" className="font-semibold underline">

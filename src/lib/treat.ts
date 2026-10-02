@@ -11,8 +11,8 @@ export const channelOf = (type: CalendarEntryType): "CALL" | "EMAIL" | "LINKEDIN
  * Lien « Traiter » d'une tâche : le cockpit (Prospecter, ou Clients pour un client en suivi) ouvert sur cette tâche, avec les mêmes résultats
  * et la même automatisation partout. `null` pour une tâche qui se coche simplement.
  */
-export function treatHref(entry: { id: string; type: CalendarEntryType; companyId: string | null; company?: { status: PipelineStatus } | null }): string | null {
+export function treatHref(entry: { id: string; type: CalendarEntryType; companyId: string | null; company?: { status?: PipelineStatus } | null }): string | null {
   if (!entry.companyId || !COCKPIT_TYPES.includes(entry.type)) return null;
-  const base = entry.company && isFollowStatus(entry.company.status) ? "/suivre" : "/prospecter";
+  const base = entry.company?.status && isFollowStatus(entry.company.status) ? "/suivre" : "/prospecter";
   return `${base}?${new URLSearchParams({ canal: channelOf(entry.type), focus: entry.id, who: "all" }).toString()}`;
 }

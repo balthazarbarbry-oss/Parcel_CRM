@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState, useTransition } from "react";
-import { deleteCalendarEntry, moveEntries, updateCalendarEntryStatus } from "@/app/actions";
+import { moveEntries, updateCalendarEntryStatus } from "@/app/actions";
 import { calendarEntryStatusLabels } from "@/lib/labels";
 import { formatDuration } from "@/lib/sessions";
 import { VoletDot } from "@/components/VoletBadge";
@@ -110,10 +110,16 @@ export function CalendarBoard({ days, mode }: { days: BoardDay[]; mode: "week" |
                           {t.ownerName && <OwnerTag name={t.ownerName} />}
                         </span>
                         <span className="flex gap-2">
-                          {t.status !== "DONE" && (
-                            <button className="text-emerald-700 hover:underline" onClick={() => startTransition(() => updateCalendarEntryStatus(t.id, "DONE"))}>Fait</button>
+                          {t.treat ? (
+                            <Link href={t.treat} className="font-semibold text-blue-800 hover:underline">Traiter →</Link>
+                          ) : (
+                            t.status !== "DONE" && (
+                              <button className="text-emerald-700 hover:underline" onClick={() => startTransition(() => updateCalendarEntryStatus(t.id, "DONE"))}>Fait</button>
+                            )
                           )}
-                          <button className="text-red-600 hover:underline" onClick={() => startTransition(() => deleteCalendarEntry(t.id))}>Suppr.</button>
+                          {t.status !== "DONE" && (
+                            <button className="text-slate-500 hover:text-red-600 hover:underline" onClick={() => startTransition(() => updateCalendarEntryStatus(t.id, "CANCELLED"))}>Annuler</button>
+                          )}
                         </span>
                       </li>
                     ))}
@@ -151,10 +157,16 @@ export function CalendarBoard({ days, mode }: { days: BoardDay[]; mode: "week" |
                     ) : (
                       <a href={e.gcalUrl} target="_blank" rel="noopener noreferrer" className="text-blue-800 hover:underline">+ Google Agenda</a>
                     )}
-                    {e.status !== "DONE" && (
-                      <button className="text-emerald-700 hover:underline" onClick={() => startTransition(() => updateCalendarEntryStatus(e.id, "DONE"))}>Fait</button>
+                    {e.treat ? (
+                      <Link href={e.treat} className="font-semibold text-blue-800 hover:underline">Traiter →</Link>
+                    ) : (
+                      e.status !== "DONE" && (
+                        <button className="text-emerald-700 hover:underline" onClick={() => startTransition(() => updateCalendarEntryStatus(e.id, "DONE"))}>Fait</button>
+                      )
                     )}
-                    <button className="text-red-600 hover:underline" onClick={() => startTransition(() => deleteCalendarEntry(e.id))}>Suppr.</button>
+                    {e.status !== "DONE" && (
+                      <button className="text-slate-500 hover:text-red-600 hover:underline" onClick={() => startTransition(() => updateCalendarEntryStatus(e.id, "CANCELLED"))}>Annuler</button>
+                    )}
                   </div>
                 </div>
               )

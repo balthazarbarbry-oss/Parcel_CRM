@@ -25,7 +25,12 @@ import { buildDays } from "@/lib/calendarData";
 import { getGoogleAccount, googleConfig, hasGmailAccess, isGoogleConfigured, listConnectedAccounts, syncGoogle } from "@/lib/google";
 import { currentUser } from "@/lib/currentUser";
 import { getIcsToken } from "@/lib/settings";
-import { calendarEntryTypeLabels, STAGE_STATUSES, pipelineStatusLabels } from "@/lib/labels";
+import { calendarEntryTypeLabels, entrySubject, hasTime, STAGE_STATUSES, pipelineStatusLabels } from "@/lib/labels";
+import { DayTimeline, type TimelineItem } from "@/components/DayTimeline";
+import { suggestBlocks, type Busy } from "@/lib/agendaPlan";
+import { dueByChannel, getCapacity } from "@/lib/dayPlan";
+import { isFixedTime } from "@/lib/outcomes";
+import { treatHref } from "@/lib/treat";
 
 export const dynamic = "force-dynamic";
 
@@ -39,15 +44,15 @@ export default async function CalendarPage({
   searchParams: Promise<{ week?: string; date?: string; view?: string; google?: string; purpose?: string; msg?: string; who?: string }>;
 }) {
   const sp = await searchParams;
-  const view = sp.view === "month" ? "month" : "week";
+  const view = sp.view === "month" ? "month" : sp.view === "day" ? "day" : "week";
   const raw = sp.date ?? sp.week;
   const parsed = raw ? new Date(raw) : new Date();
   const anchor = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
 
   const weekStart = startOfWeek(anchor, { weekStartsOn: 1 });
   const monthStart = startOfMonth(anchor);
-  const rangeStart = view === "month" ? startOfWeek(monthStart, { weekStartsOn: 1 }) : weekStart;
-  const rangeEnd = view === "month" ? endOfWeek(endOfMonth(anchor), { weekStartsOn: 1 }) : endOfWeek(weekStart, { weekStartsOn: 1 });
+  const rangeStart = view === "month" ? startOfWeek(monthStart, { weekStartsOn: 1 }) : view === "day" ? startOfDay(anchor) : weekStart;
+  const rangeEnd = view === "month" ? endOfWeek(endOfMonth(anchor), { weekStartsOn: 1 }) : view === "day" ? endOfDay(anchor) : endOfWeek(weekStart, { weekStartsOn: 1 });
   const days = eachDayOfInterval({ start: rangeStart, end: rangeEnd });
 
   // Règle de chargement : on ne va chercher (en base comme dans Google Agenda) que ce qui concerne la vue demandée.
@@ -63,7 +68,7 @@ export default async function CalendarPage({
       where: { date: { gte: startOfDay(rangeStart), lte: endOfDay(rangeEnd) }, ...(ownerId ? { ownerId } : {}) },
       orderBy: [{ date: "asc" }, { createdAt: "asc" }],
       include: {
-        company: { select: { name: true } },
+        company: { select: { name: true, status: true } },
         contact: { select: { name: true, email: true, phone: true } },
         owner: { select: { displayName: true } },
       },
@@ -74,7 +79,60 @@ export default async function CalendarPage({
     who === "all"
       ? sync.external
       : sync.external.filter((x) => x.ownerName === (who === "me" ? user?.displayName : users.find((u) => u.id === who)?.displayName));
-  const boardDays = buildDays(days, view === "month" ? monthStart : null, entries, externalFiltered, view);
+  const boardDays = view === "day" ? [] : buildDays(days, view === "month" ? monthStart : null, entries, externalFiltered, view);
+
+  // Vue « Jour » : la journée heure par heure, avec des créneaux de prospection conseillés dans le temps libre (pour son propre agenda).
+  let dayView: { items: TimelineItem[]; blocks: ReturnType<typeof suggestBlocks>; fromHour: number; toHour: number } | null = null;
+  if (view === "day") {
+    const ownView = !!user && (who === "me" || ownerId === user.uid);
+    const cap = user ? await getCapacity(user.uid) : null;
+    const items: TimelineItem[] = [];
+    for (const e of entries) {
+      if (e.status === "CANCELLED") continue;
+      const fixed = isFixedTime(e);
+      if (!hasTime(e.type) && !fixed) continue;
+      const minutes = e.type === "DEMO" ? 45 : fixed ? 15 : 30;
+      items.push({
+        id: e.id,
+        start: e.date,
+        end: new Date(e.date.getTime() + minutes * 60_000),
+        title: fixed ? `Rappel promis · ${entrySubject(e)}` : `${calendarEntryTypeLabels[e.type]} · ${entrySubject(e)}`,
+        subtitle: [e.contact?.name, who === "all" ? e.owner?.displayName : null].filter(Boolean).join(" · ") || null,
+        kind: fixed ? "callback" : "meeting",
+        href: (e.status === "PLANNED" ? treatHref(e) : null) ?? (e.companyId ? `/companies/${e.companyId}` : null),
+        done: e.status === "DONE",
+      });
+    }
+    for (const x of externalFiltered) {
+      if (x.allDay) continue;
+      const start = new Date(x.start);
+      const end = x.end ? new Date(x.end) : new Date(start.getTime() + 30 * 60_000);
+      items.push({ id: x.id, start, end, title: x.title, subtitle: who === "all" ? x.ownerName : null, kind: "external" });
+    }
+    items.sort((a, b) => a.start.getTime() - b.start.getTime());
+    const startH = cap ? Number(cap.dayStart.slice(0, 2)) : 9;
+    const endH = cap ? Math.ceil(Number(cap.dayEnd.slice(0, 2)) + Number(cap.dayEnd.slice(3)) / 60) : 18;
+    const fromHour = Math.min(startH, ...items.map((i) => i.start.getHours())) - (startH > 7 ? 1 : 0);
+    const toHour = Math.min(23, Math.max(endH, ...items.map((i) => i.end.getHours() + 1)));
+    let blocks: ReturnType<typeof suggestBlocks> = [];
+    if (ownView && cap && user) {
+      const isToday = format(anchor, "yyyy-MM-dd") === format(new Date(), "yyyy-MM-dd");
+      if (isToday || anchor > new Date()) {
+        const due = await dueByChannel(user.uid, anchor);
+        const from = new Date(anchor);
+        from.setHours(Number(cap.dayStart.slice(0, 2)), Number(cap.dayStart.slice(3)), 0, 0);
+        const to = new Date(anchor);
+        to.setHours(Number(cap.dayEnd.slice(0, 2)), Number(cap.dayEnd.slice(3)), 0, 0);
+        const busy: Busy[] = items.filter((i) => !i.done).map((i) => ({ start: i.start, end: i.end }));
+        // Pause déjeuner protégée.
+        const lunch = new Date(anchor);
+        lunch.setHours(12, 30, 0, 0);
+        busy.push({ start: lunch, end: new Date(lunch.getTime() + 60 * 60_000) });
+        blocks = suggestBlocks({ from, to, busy, due, now: isToday ? new Date() : undefined });
+      }
+    }
+    dayView = { items, blocks, fromHour: Math.max(0, fromHour), toHour };
+  }
 
   const account = user ? await getGoogleAccount(user.uid, "CALENDAR") : null;
   const mailAccount = user ? await getGoogleAccount(user.uid, "MAIL") : null;
@@ -85,13 +143,16 @@ export default async function CalendarPage({
   const gc = googleConfig("CALENDAR");
   const gcMail = googleConfig("MAIL");
 
-  const nav = (d: Date) => `/calendar?view=${view}&date=${format(d, "yyyy-MM-dd")}`;
-  const prev = view === "month" ? subMonths(monthStart, 1) : subWeeks(weekStart, 1);
-  const next = view === "month" ? addMonths(monthStart, 1) : addWeeks(weekStart, 1);
+  const whoParam = sp.who ? `&who=${sp.who}` : "";
+  const nav = (d: Date) => `/calendar?view=${view}&date=${format(d, "yyyy-MM-dd")}${whoParam}`;
+  const prev = view === "month" ? subMonths(monthStart, 1) : view === "day" ? addDays(anchor, -1) : subWeeks(weekStart, 1);
+  const next = view === "month" ? addMonths(monthStart, 1) : view === "day" ? addDays(anchor, 1) : addWeeks(weekStart, 1);
   const label =
     view === "month"
       ? format(monthStart, "MMMM yyyy", { locale: fr })
-      : `${format(weekStart, "d MMM", { locale: fr })} – ${format(addDays(weekStart, 6), "d MMM yyyy", { locale: fr })}`;
+      : view === "day"
+        ? format(anchor, "EEEE d MMMM", { locale: fr })
+        : `${format(weekStart, "d MMM", { locale: fr })} – ${format(addDays(weekStart, 6), "d MMM yyyy", { locale: fr })}`;
   const typeOptions = Object.entries(calendarEntryTypeLabels);
 
   return (
@@ -100,11 +161,12 @@ export default async function CalendarPage({
         <h1 className="text-2xl font-semibold tracking-tight">Calendrier</h1>
         <div className="flex items-center gap-2 text-sm flex-wrap">
           <div className="inline-flex rounded-md border border-black/15 overflow-hidden">
+            <Link href={`/calendar?view=day&date=${format(anchor, "yyyy-MM-dd")}&who=${restricted ? "me" : (sp.who ?? "me")}`} className={`px-3 py-1.5 ${view === "day" ? "bg-blue-950 text-white" : "hover:bg-slate-50"}`}>Jour</Link>
             <Link href={`/calendar?view=week&date=${format(anchor, "yyyy-MM-dd")}`} className={`px-3 py-1.5 ${view === "week" ? "bg-blue-950 text-white" : "hover:bg-slate-50"}`}>Semaine</Link>
             <Link href={`/calendar?view=month&date=${format(anchor, "yyyy-MM-dd")}`} className={`px-3 py-1.5 ${view === "month" ? "bg-blue-950 text-white" : "hover:bg-slate-50"}`}>Mois</Link>
           </div>
           <Link href={nav(prev)} className={ghostBtn}>←</Link>
-          <Link href={`/calendar?view=${view}`} className={ghostBtn}>{view === "month" ? "Ce mois-ci" : "Cette semaine"}</Link>
+          <Link href={`/calendar?view=${view}${whoParam}`} className={ghostBtn}>{view === "month" ? "Ce mois-ci" : view === "day" ? "Aujourd'hui" : "Cette semaine"}</Link>
           <span className="text-slate-600 capitalize min-w-[150px] text-center">{label}</span>
           <Link href={nav(next)} className={ghostBtn}>→</Link>
         </div>
@@ -138,7 +200,19 @@ export default async function CalendarPage({
       ))}
       {sync.updated > 0 && <Flash tone="ok">{sync.updated} tâche(s) mise(s) à jour depuis Google Agenda.</Flash>}
 
-      <CalendarBoard days={boardDays} mode={view} />
+      {dayView ? (
+        <DayTimeline
+          day={startOfDay(anchor)}
+          fromHour={dayView.fromHour}
+          toHour={dayView.toHour}
+          items={dayView.items}
+          blocks={dayView.blocks}
+          now={format(anchor, "yyyy-MM-dd") === format(new Date(), "yyyy-MM-dd") ? new Date() : null}
+          sessionHref={(c) => `/prospecter?canal=${c}`}
+        />
+      ) : (
+        <CalendarBoard days={boardDays} mode={view === "month" ? "month" : "week"} />
+      )}
 
       {!restricted && (
         <section className="rounded-lg bg-blue-950 p-5">

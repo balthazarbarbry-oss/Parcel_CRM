@@ -5,7 +5,9 @@ import { calendarEntryTypeLabels, entrySubject, hasTime } from "@/lib/labels";
 import { googleCalendarUrl } from "@/lib/gcal";
 import { sessions } from "@/lib/sessions";
 import type { ExternalEvent } from "@/lib/google";
-import type { CalendarEntryStatus, CalendarEntryType, Volet } from "@/generated/prisma";
+import type { CalendarEntryStatus, CalendarEntryType, PipelineStatus, Volet } from "@/generated/prisma";
+import { isFixedTime } from "@/lib/outcomes";
+import { treatHref } from "@/lib/treat";
 
 export type BoardEntry = {
   id: string;
@@ -22,6 +24,8 @@ export type BoardEntry = {
   synced: boolean;
   ownerName: string | null;
   volet: Volet;
+  /** Tâche de prospection à heure fixe (rappel promis) : elle se traite dans le cockpit. */
+  treat: string | null;
 };
 
 export type BoardSession = {
@@ -32,7 +36,7 @@ export type BoardSession = {
   ids: string[];
   /** Nombre de tâches terminées de la session (le détail n'est envoyé qu'en vue semaine, et plafonné). */
   doneCount: number;
-  tasks: { id: string; company: string; companyId: string | null; contact: string | null; status: CalendarEntryStatus; ownerName: string | null; volet: Volet }[];
+  tasks: { id: string; company: string; companyId: string | null; contact: string | null; status: CalendarEntryStatus; ownerName: string | null; volet: Volet; treat: string | null }[];
   /** Tâches non détaillées au-delà du plafond (elles restent déplaçables avec la session). */
   more: number;
 };
@@ -61,7 +65,7 @@ type EntryInput = {
   notes: string | null;
   googleEventId: string | null;
   companyId: string | null;
-  company: { name: string } | null;
+  company: { name: string; status?: PipelineStatus } | null;
   title: string | null;
   contact: { name: string; email: string | null; phone: string | null } | null;
   owner: { displayName: string } | null;
@@ -85,8 +89,9 @@ export function buildDays(days: Date[], monthRef: Date | null, entries: EntryInp
       dayNum: day.getDate(),
       isToday: isSameDay(day, new Date()),
       inMonth: monthRef ? isSameMonth(day, monthRef) : true,
+      // Rendez-vous, et rappels promis à heure fixe (affichés à leur heure, pas noyés dans la session du jour).
       entries: dayEntries
-        .filter((e) => hasTime(e.type) && e.status !== "CANCELLED")
+        .filter((e) => (hasTime(e.type) || isFixedTime(e)) && e.status !== "CANCELLED")
         .map((e) => ({
           id: e.id,
           type: e.type,
@@ -101,10 +106,11 @@ export function buildDays(days: Date[], monthRef: Date | null, entries: EntryInp
           synced: hasGoogleEvent(e.googleEventId),
           ownerName: e.owner?.displayName ?? null,
           volet: e.volet,
+          treat: e.status === "PLANNED" ? treatHref(e) : null,
         })),
       sessions: sessions
         .map((def) => {
-          const items = dayEntries.filter((e) => def.types.includes(e.type) && e.status !== "CANCELLED");
+          const items = dayEntries.filter((e) => def.types.includes(e.type) && e.status !== "CANCELLED" && !isFixedTime(e));
           return {
             key: def.key,
             title: def.title,
@@ -121,6 +127,7 @@ export function buildDays(days: Date[], monthRef: Date | null, entries: EntryInp
               status: e.status,
               ownerName: e.owner?.displayName ?? null,
               volet: e.volet,
+              treat: e.status === "PLANNED" ? treatHref(e) : null,
             })),
           };
         })

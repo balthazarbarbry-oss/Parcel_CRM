@@ -356,6 +356,28 @@ async function main() {
     check(!legacy.some((r) => r.id === theirs.id), "ancien point d'accès des rappels : plus les rendez-vous des collègues");
   }
 
+  console.log("Agenda : créneaux de prospection conseillés dans le temps libre");
+  {
+    const { suggestBlocks, freeSlots } = await import("../src/lib/agendaPlan.ts");
+    const at = (h, m = 0) => {
+      const d = new Date(2030, 0, 7);
+      d.setHours(h, m, 0, 0);
+      return d;
+    };
+    const busy = [{ start: at(10), end: at(11) }, { start: at(12, 30), end: at(13, 30) }];
+    const free = freeSlots(at(9), at(18), busy);
+    check(free.length === 3 && free[0].end.getHours() === 10 && free[1].start.getHours() === 11 && free[2].start.getHours() === 13, "temps libre : 9 h–10 h, 11 h–12 h 30, 13 h 30–18 h");
+    const blocks = suggestBlocks({ from: at(9), to: at(18), busy, due: { CALL: 20, EMAIL: 10, LINKEDIN: 0 } });
+    const calls = blocks.filter((b) => b.channel === "CALL").reduce((n, b) => n + b.count, 0);
+    const mails = blocks.filter((b) => b.channel === "EMAIL").reduce((n, b) => n + b.count, 0);
+    check(calls === 20 && mails === 10, "toutes les tâches dues sont placées (20 appels, 10 mails)", JSON.stringify(blocks.map((b) => [b.channel, b.count])));
+    check(blocks[0].channel === "CALL" && blocks[0].start.getHours() === 9, "les appels d'abord, dès le début de journée");
+    check(!blocks.some((b) => busy.some((x) => b.start < x.end && b.end > x.start)), "aucun créneau sur un rendez-vous ou la pause déjeuner");
+    check(blocks.every((b) => (b.end - b.start) / 60_000 <= 90), "pas de session de plus de 90 min");
+    const late = suggestBlocks({ from: at(9), to: at(18), busy: [], due: { CALL: 3, EMAIL: 0, LINKEDIN: 0 }, now: at(16, 2) });
+    check(late.length === 1 && late[0].start.getHours() === 16 && late[0].start.getMinutes() === 5, "rien avant l'heure actuelle (16 h 02 → 16 h 05)");
+  }
+
   console.log("Profil restreint : pas de génération de file");
   {
     const saved = cookie;
