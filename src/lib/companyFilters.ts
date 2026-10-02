@@ -1,5 +1,6 @@
 import type { Prisma, CompanyRelevance } from "@/generated/prisma";
 import { ARCHIVED, PRE_DEMO_STATUSES, isFilterStatus, companyRelevanceOrder, type FilterStatus } from "@/lib/labels";
+import { REPLY_NOTE_PREFIX } from "@/lib/outcomes";
 
 export const FILTER_KEYS = [
   "q",
@@ -71,6 +72,12 @@ export function phonePrefixes(value: string): string[] {
  */
 export const IN_PIPELINE: Prisma.CompanyWhereInput = { OR: [{ relevance: null }, { relevance: { not: "LOW" } }] };
 
+/**
+ * Pertinence renseignée : une entreprise « non classifiée » n'entre jamais dans la file de prospection (ni mise en file, ni affichée dans Prospecter) :
+ * on la classe d'abord dans Tri. Les « Peu » sont, eux, hors pipeline (IN_PIPELINE).
+ */
+export const RATED: Prisma.CompanyWhereInput = { relevance: { not: null } };
+
 /** Catégorie « Archivée » : les entreprises de pertinence « Peu » (l'inverse de IN_PIPELINE). */
 export const ARCHIVED_WHERE: Prisma.CompanyWhereInput = { relevance: "LOW" };
 
@@ -106,7 +113,7 @@ export function statusWhere(status: FilterStatus): Prisma.CompanyWhereInput {
 export function queueWhere(channel: "EMAIL" | "LINKEDIN" | "CALL", userId: string): Prisma.CompanyWhereInput {
   if (channel === "EMAIL") {
     return {
-      AND: [IN_PIPELINE, PROSPECT, HAS_EMAIL],
+      AND: [IN_PIPELINE, RATED, PROSPECT, HAS_EMAIL],
       assignedToId: userId,
       calendarEntries: { none: { type: "EMAIL", status: { not: "CANCELLED" } } },
       interactions: { none: { type: "EMAIL" } },
@@ -115,13 +122,21 @@ export function queueWhere(channel: "EMAIL" | "LINKEDIN" | "CALL", userId: strin
   if (channel === "LINKEDIN") {
     return {
       // Pas d'entreprise dont tous les contacts sont arrêtés sur LinkedIn (profil introuvable, pas intéressé, demande jamais acceptée).
-      AND: [IN_PIPELINE, PROSPECT, { NOT: { AND: [{ contacts: { some: {} } }, { contacts: { every: { stoppedChannels: { has: "LINKEDIN" } } } }] } }],
+      AND: [IN_PIPELINE, RATED, PROSPECT, { NOT: { AND: [{ contacts: { some: {} } }, { contacts: { every: { stoppedChannels: { has: "LINKEDIN" } } } }] } }],
       assignedToId: userId,
       calendarEntries: { none: { type: "LINKEDIN", status: { not: "CANCELLED" } } },
     };
   }
-  return { AND: [IN_PIPELINE, PROSPECT, HAS_PHONE], calendarEntries: { none: { type: "CALL", status: { not: "CANCELLED" } } } };
+  return { AND: [IN_PIPELINE, RATED, PROSPECT, HAS_PHONE], calendarEntries: { none: { type: "CALL", status: { not: "CANCELLED" } } } };
 }
+
+/**
+ * Tâche de la file de prospection : celle d'une entreprise classée (les tâches sans entreprise ne sont jamais écartées, ni les réponses de prospects
+ * à traiter : elles viennent d'un échange déjà en cours).
+ */
+export const ENTRY_RATED: Prisma.CalendarEntryWhereInput = {
+  OR: [{ companyId: null }, { company: { is: RATED } }, { notes: { startsWith: REPLY_NOTE_PREFIX } }],
+};
 
 /** Même règle pour une tâche du calendrier : les tâches sans entreprise (management…) ne sont jamais écartées. */
 export const ENTRY_IN_PIPELINE: Prisma.CalendarEntryWhereInput = { OR: [{ companyId: null }, { company: { is: IN_PIPELINE } }] };

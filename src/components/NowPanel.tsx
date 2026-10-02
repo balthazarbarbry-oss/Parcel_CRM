@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { REPLY_NOTE_PREFIX, isReplyTask } from "@/lib/outcomes";
 import { LinkedText } from "@/components/LinkedText";
 import type { CalendarEntryType, Prisma } from "@/generated/prisma";
-import { ENTRY_IN_PIPELINE } from "@/lib/companyFilters";
+import { ENTRY_IN_PIPELINE, ENTRY_RATED } from "@/lib/companyFilters";
 import { ENTRY_FOLLOW, ENTRY_PROSPECTING, isFollowStatus } from "@/lib/followUp";
 
 const CHANNELS: { key: "CALL" | "EMAIL" | "LINKEDIN"; label: string; verb: string; types: CalendarEntryType[]; className: string }[] = [
@@ -47,7 +47,7 @@ export async function NowPanel({ userId, restricted = false }: { userId: string;
       include: { company: { select: { id: true, name: true, status: true } }, contact: { select: { name: true } } },
     }),
     // La prospection du jour ne compte plus les clients en suivi (démo et après) : ils ont leur propre ligne, vers « Suivre ».
-    prisma.calendarEntry.findMany({ where: dueWhere(ENTRY_PROSPECTING), select: { type: true, date: true, notes: true } }),
+    prisma.calendarEntry.findMany({ where: dueWhere({ AND: [ENTRY_PROSPECTING, ENTRY_RATED] }), select: { type: true, date: true, notes: true } }),
     prisma.calendarEntry.findMany({ where: dueWhere(ENTRY_FOLLOW), select: { type: true, date: true, notes: true } }),
   ]);
 

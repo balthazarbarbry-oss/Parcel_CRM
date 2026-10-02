@@ -171,6 +171,7 @@ export function Cockpit({
   mailDrafts,
   myVars,
   session,
+  unratedHidden = 0,
   basePath = "/prospecter",
   mode = "prospect",
   day = null,
@@ -187,6 +188,8 @@ export function Cockpit({
   who: "me" | "all";
   canSeeAll: boolean;
   counts: Record<Channel, number>;
+  /** Tâches du jour d'entreprises « non classifiées », laissées hors de la file (à classer dans Tri). */
+  unratedHidden?: number;
   items: CockpitItem[];
   templates: Record<Channel, Template[]>;
   googleReady: boolean;
@@ -765,6 +768,15 @@ export function Cockpit({
               </Link>
             </span>
           </div>
+        )}
+
+        {unratedHidden > 0 && (
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            <strong>{unratedHidden}</strong> tâche{unratedHidden > 1 ? "s" : ""} d&apos;entreprises sans pertinence ne {unratedHidden > 1 ? "sont" : "est"} pas dans la file.
+            <Link href="/tri" className="font-semibold underline">
+              Les classer dans Tri
+            </Link>
+          </p>
         )}
 
         <div className="flex items-center gap-3" aria-label="Avancement de la file">

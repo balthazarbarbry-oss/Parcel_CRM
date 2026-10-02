@@ -21,6 +21,7 @@ import { isStorageConfigured } from "@/lib/supabaseStorage";
 import { adminTaskCategoryLabels, adminTaskCategoryOrder } from "@/lib/labels";
 import type { CalendarEntryType, Prisma, Volet } from "@/generated/prisma";
 import { ENTRY_IN_PIPELINE, queueWhere } from "@/lib/companyFilters";
+import { isReplyTask } from "@/lib/outcomes";
 
 export const dynamic = "force-dynamic";
 
@@ -193,7 +194,8 @@ export default async function TodayPage({
   const prospection = sessions.map((def) => ({
     def,
     // Les clients en suivi (démo et après) ont leur propre carte, vers « Suivre » : ils ne sont plus dans les sessions de prospection.
-    entries: today.filter((e) => def.types.includes(e.type) && !(e.company && isFollowStatus(e.company.status))),
+    // Jamais d'entreprise « non classifiée » dans la file de prospection (à classer dans Tri).
+    entries: today.filter((e) => def.types.includes(e.type) && !(e.company && isFollowStatus(e.company.status)) && !(e.company && e.company.relevance === null && !isReplyTask(e.notes))),
   }));
   const followEntries = today.filter((e) => e.company && isFollowStatus(e.company.status) && sessions.some((def) => def.types.includes(e.type)));
 

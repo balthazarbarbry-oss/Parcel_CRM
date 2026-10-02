@@ -5,12 +5,12 @@ import { getGoogleAccount, hasGmailAccess, isGoogleConfigured } from "@/lib/goog
 import { getMyVars } from "@/lib/myVars";
 import { withCompany } from "@/lib/entries";
 import { loadProspectSession } from "@/lib/prospectSession";
-import { CHANNEL_ENTRY_TYPES, isChannel, isReplyTask, type Channel } from "@/lib/outcomes";
+import { CHANNEL_ENTRY_TYPES, REPLY_NOTE_PREFIX, isChannel, isReplyTask, type Channel } from "@/lib/outcomes";
 import { Cockpit, type CockpitItem } from "@/components/Cockpit";
 import { companyRelevanceOrder, reachOf, statusKey } from "@/lib/labels";
 import { pickForChannel, sortContacts } from "@/lib/contactPlan";
 import type { Prisma } from "@/generated/prisma";
-import { ENTRY_IN_PIPELINE } from "@/lib/companyFilters";
+import { ENTRY_IN_PIPELINE, ENTRY_RATED } from "@/lib/companyFilters";
 import { ENTRY_FOLLOW, ENTRY_PROSPECTING } from "@/lib/followUp";
 import { competitorsOf } from "@/lib/competitors";
 import { MAIL_UNKNOWN, mailRank } from "@/lib/mailKind";
@@ -63,15 +63,21 @@ export async function CockpitPage({
   const upTo = parsedDay && !Number.isNaN(parsedDay.getTime()) ? parsedDay : new Date();
   const customDay = parsedDay && !Number.isNaN(parsedDay.getTime()) && format(upTo, "yyyy-MM-dd") !== format(new Date(), "yyyy-MM-dd") ? format(upTo, "yyyy-MM-dd") : null;
   // Les entreprises de pertinence « Peu » sont hors pipeline : jamais dans la file de prospection.
+  // File de prospection : jamais d'entreprise « non classifiée » (à classer dans Tri) ; la tâche ouverte exprès (?focus=) reste accessible.
+  const queueAnd: Prisma.CalendarEntryWhereInput[] = [
+    ENTRY_IN_PIPELINE,
+    mode === "follow" ? ENTRY_FOLLOW : ENTRY_PROSPECTING,
+    ...(mode === "prospect" ? [{ OR: [ENTRY_RATED, ...(sp.focus ? [{ id: sp.focus }] : [])] }] : []),
+  ];
   const due = {
     status: "PLANNED" as const,
     date: { lte: endOfDay(upTo) },
-    AND: [ENTRY_IN_PIPELINE, mode === "follow" ? ENTRY_FOLLOW : ENTRY_PROSPECTING],
+    AND: queueAnd,
     ...ownerFilter,
     ...(session ? { companyId: { in: session.companyIds } } : {}),
   };
 
-  const [rawEntries, counts, templates, mailAccount, calendarAccount] = await Promise.all([
+  const [rawEntries, counts, unratedHidden, templates, mailAccount, calendarAccount] = await Promise.all([
     prisma.calendarEntry.findMany({
       where: { ...due, type: { in: [...CHANNEL_ENTRY_TYPES[channel]] }, ...notStopped(channel) },
       orderBy: [{ date: "asc" }, { createdAt: "asc" }],
@@ -91,6 +97,12 @@ export async function CockpitPage({
         prisma.calendarEntry.count({ where: { ...due, type: { in: [...CHANNEL_ENTRY_TYPES[c]] }, ...notStopped(c) } })
       )
     ),
+    // Tâches du jour d'entreprises « non classifiées » : hors file, on le dit pour qu'on aille les classer.
+    mode === "prospect"
+      ? prisma.calendarEntry.count({
+          where: { ...due, type: { in: [...CHANNEL_ENTRY_TYPES[channel]] }, AND: [ENTRY_IN_PIPELINE, ENTRY_PROSPECTING, { company: { is: { relevance: null } } }, { NOT: { notes: { startsWith: REPLY_NOTE_PREFIX } } }] },
+        })
+      : Promise.resolve(0),
     prisma.emailTemplate.findMany({ orderBy: { createdAt: "desc" } }),
     user ? getGoogleAccount(user.uid, "MAIL") : null,
     user && isGoogleConfigured() ? getGoogleAccount(user.uid, "CALENDAR") : null,
@@ -179,6 +191,7 @@ export async function CockpitPage({
       who={who}
       canSeeAll={!restricted}
       counts={{ CALL: counts[0], EMAIL: counts[1], LINKEDIN: counts[2] }}
+      unratedHidden={unratedHidden}
       items={items}
       templates={
         // Clients en suivi : leurs modèles, complétés des modèles par défaut de chaque étape (relance de proposition, bienvenue…).

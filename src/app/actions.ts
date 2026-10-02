@@ -1296,7 +1296,8 @@ async function advanceSequence(
   opts: { ownerId: string | null; volet: Volet; authorName?: string | null; undo?: UndoToken }
 ): Promise<string[]> {
   const company = await prisma.company.findUnique({ where: { id: companyId }, include: { contacts: true } });
-  if (!company || !SEQUENCE_STATUSES.includes(company.status)) return [];
+  // Jamais d'entreprise « non classifiée » dans la file de prospection : pas de séquence tant qu'elle n'est pas classée (Tri).
+  if (!company || company.relevance === null || !SEQUENCE_STATUSES.includes(company.status)) return [];
   const contacts = sortContacts(company.contacts);
   const leadId = contacts[0]?.id ?? null;
   const [entries, interactions] = await Promise.all([
@@ -2954,6 +2955,7 @@ export async function startProspectSession(target: BulkTarget, channelRaw: strin
   let overflow = 0;
   for (const c of companies) {
     if (c.relevance === "LOW") skipped.push({ name: c.name, reason: "archivée (pertinence « Peu »)" });
+    else if (c.relevance === null) skipped.push({ name: c.name, reason: "pertinence non classifiée (à classer dans Tri)" });
     else if (c.status === "WON" || c.status === "DEPLOYMENT") skipped.push({ name: c.name, reason: "déjà client" });
     else if (channel === "CALL" && !pickForChannel(c.contacts, "CALL")) skipped.push({ name: c.name, reason: "aucun numéro" });
     else if (channel === "EMAIL" && !pickForChannel(c.contacts, "EMAIL")) skipped.push({ name: c.name, reason: "aucun email" });
