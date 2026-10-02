@@ -145,6 +145,7 @@ export default async function CompanyDetailPage({
           emails: [c.email, c.email2].filter((m): m is string => !!m?.trim()),
           email: c.email ?? c.email2,
           phone: phonesOf(c)[0] ?? null,
+          stopped: c.stoppedChannels,
         }
       : null;
   const sortedContacts = sortContacts(company.contacts);

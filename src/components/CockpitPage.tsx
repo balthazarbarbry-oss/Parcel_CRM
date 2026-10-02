@@ -16,6 +16,10 @@ import { competitorsOf } from "@/lib/competitors";
 import { MAIL_UNKNOWN, mailRank } from "@/lib/mailKind";
 import { DOCS_TEMPLATE, withBuiltinTemplates } from "@/lib/stageTemplates";
 
+/** File LinkedIn : jamais un contact arrêté sur LinkedIn (profil introuvable, pas intéressé, demande non acceptée en 2 semaines). */
+const notStopped = (channel: Channel): Prisma.CalendarEntryWhereInput =>
+  channel === "LINKEDIN" ? { NOT: { contact: { is: { stoppedChannels: { has: "LINKEDIN" } } } } } : {};
+
 const relevanceRank = (r: string | null) => {
   const i = companyRelevanceOrder.indexOf(r as (typeof companyRelevanceOrder)[number]);
   return i === -1 ? companyRelevanceOrder.length : i;
@@ -69,7 +73,7 @@ export async function CockpitPage({
 
   const [rawEntries, counts, templates, mailAccount, calendarAccount] = await Promise.all([
     prisma.calendarEntry.findMany({
-      where: { ...due, type: { in: [...CHANNEL_ENTRY_TYPES[channel]] } },
+      where: { ...due, type: { in: [...CHANNEL_ENTRY_TYPES[channel]] }, ...notStopped(channel) },
       orderBy: [{ date: "asc" }, { createdAt: "asc" }],
       take: 300,
       include: {
@@ -84,7 +88,7 @@ export async function CockpitPage({
     }),
     Promise.all(
       (["CALL", "EMAIL", "LINKEDIN"] as const).map((c) =>
-        prisma.calendarEntry.count({ where: { ...due, type: { in: [...CHANNEL_ENTRY_TYPES[c]] } } })
+        prisma.calendarEntry.count({ where: { ...due, type: { in: [...CHANNEL_ENTRY_TYPES[c]] }, ...notStopped(c) } })
       )
     ),
     prisma.emailTemplate.findMany({ orderBy: { createdAt: "desc" } }),
@@ -143,7 +147,7 @@ export async function CockpitPage({
           notes: e.company.notes,
         },
         contact: contact ? summarize(contact) : null,
-        others: all.filter((c) => c.id !== contact?.id).map((c) => ({ ...summarize(c), stopped: c.stoppedChannels.length > 0 })),
+        others: all.filter((c) => c.id !== contact?.id).map((c) => ({ ...summarize(c), stopped: c.stoppedChannels.length > 0, stoppedHere: c.stoppedChannels.includes(channel) })),
         history: e.company.interactions.map((i) => ({
           id: i.id,
           date: i.date.toISOString(),

@@ -179,6 +179,28 @@ async function main() {
   check(!flat0.includes("démo + Meet"), "Prospecter : légende grise des raccourcis retirée", "Prospecter : légende des raccourcis encore affichée");
   check(flat0.indexOf("Script") !== -1 && flat0.indexOf("Résultat") > flat0.indexOf("Message") - 1, "Prospecter : les résultats viennent après le message", "Prospecter : ordre message / résultats incorrect");
 
+  console.log("LinkedIn : un contact arrêté (profil introuvable, pas intéressé, demande non acceptée en 2 semaines) n'est plus proposé");
+  await prisma.company.deleteMany({ where: { name: { startsWith: "SmokeLIStopQ" } } });
+  const liStopOwner = await prisma.user.findUniqueOrThrow({ where: { name: "balthazar" } });
+  const liStopCo = await prisma.company.create({
+    data: {
+      name: "SmokeLIStopQ Test", status: "TO_CONTACT", assignedToId: liStopOwner.id,
+      contacts: { create: [{ name: "Arrete Linkedin", linkedin: "https://linkedin.com/in/arrete", stoppedChannels: ["LINKEDIN"], isPrimary: true }, { name: "Actif Linkedin", linkedin: "https://linkedin.com/in/actif" }] },
+    },
+    include: { contacts: true },
+  });
+  const stoppedK = liStopCo.contacts.find((k) => k.name === "Arrete Linkedin");
+  const activeK = liStopCo.contacts.find((k) => k.name === "Actif Linkedin");
+  const liToday = new Date(); liToday.setHours(8, 0, 0, 0);
+  const stoppedTask = await prisma.calendarEntry.create({ data: { companyId: liStopCo.id, contactId: stoppedK.id, ownerId: liStopOwner.id, type: "LINKEDIN", date: liToday, notes: "Envoyer la demande de connexion LinkedIn" } });
+  const liQueue1 = (await get(`/prospecter?canal=LINKEDIN&who=all&focus=${stoppedTask.id}`, admin)).html.replace(/<!-- -->/g, "");
+  check(!liQueue1.includes("Arrete Linkedin"), "file LinkedIn : la tâche d'un contact arrêté sur LinkedIn n'apparaît pas", "file LinkedIn : contact arrêté encore proposé");
+  const activeTask = await prisma.calendarEntry.create({ data: { companyId: liStopCo.id, contactId: activeK.id, ownerId: liStopOwner.id, type: "LINKEDIN", date: liToday, notes: "Envoyer la demande de connexion LinkedIn" } });
+  const liQueue2 = (await get(`/prospecter?canal=LINKEDIN&who=all&focus=${activeTask.id}`, admin)).html.replace(/<!-- -->/g, "");
+  const otherRow = liQueue2.slice(liQueue2.indexOf("Arrete Linkedin"), liQueue2.indexOf("Arrete Linkedin") + 900);
+  check(liQueue2.includes("Actif Linkedin") && otherRow.includes("LinkedIn arrêté") && !/>Cibler</.test(otherRow), "file LinkedIn : le contact arrêté est marqué « LinkedIn arrêté », sans bouton « Cibler »", "file LinkedIn : contact arrêté encore ciblable");
+  await prisma.company.deleteMany({ where: { name: { startsWith: "SmokeLIStopQ" } } });
+
   console.log("Statut d'un prospect calculé d'après ses coordonnées (jamais écrit en base)");
   const owner = await prisma.user.findUniqueOrThrow({ where: { name: "balthazar" } });
   const owner0 = owner;

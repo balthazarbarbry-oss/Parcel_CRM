@@ -875,10 +875,12 @@ export async function resumeContact(contactId: string) {
 
 /** Cible une autre personne de l'entreprise pour une tâche de prospection (depuis le cockpit). */
 export async function switchEntryContact(entryId: string, contactId: string) {
-  const entry = await prisma.calendarEntry.findUnique({ where: { id: entryId }, select: { companyId: true, status: true } });
+  const entry = await prisma.calendarEntry.findUnique({ where: { id: entryId }, select: { companyId: true, status: true, type: true } });
   if (!entry || !entry.companyId || entry.status !== "PLANNED") throw new Error("Tâche introuvable");
-  const contact = await prisma.contact.findFirst({ where: { id: contactId, companyId: entry.companyId }, select: { id: true } });
+  const contact = await prisma.contact.findFirst({ where: { id: contactId, companyId: entry.companyId }, select: { id: true, name: true, stoppedChannels: true } });
   if (!contact) throw new Error("Contact introuvable");
+  const channel = channelOfEntry(entry.type);
+  if (contact.stoppedChannels.includes(channel)) throw new Error(stoppedMessage(contact.name, channel));
   await prisma.calendarEntry.update({ where: { id: entryId }, data: { contactId } });
   refreshAll();
 }
@@ -1278,7 +1280,9 @@ function dayAt(offsetDays: number, hour = 9) {
 
 // « En attente » en fait partie : une entreprise qui vient de se réveiller doit pouvoir poursuivre sa séquence.
 const SEQUENCE_STATUSES: PipelineStatus[] = ["TO_CONTACT", "TO_CALL", "ON_HOLD"];
-const PENDING_ACCEPT_LIMIT = 3;
+/** Demande de connexion LinkedIn sans réponse depuis plus de 2 semaines : on arrête LinkedIn pour ce contact. */
+const PENDING_ACCEPT_DAYS = 14;
+const CHANNEL_NAME: Record<Channel, string> = { CALL: "appel", EMAIL: "mail", LINKEDIN: "LinkedIn" };
 
 /**
  * Séquence multicanal : chaque entreprise est contactée par mail, LinkedIn et téléphone, contact par contact.
@@ -1462,6 +1466,9 @@ async function cancelContactEntries(ctx: CockpitContext, c: ContactRow, channels
   return ids.length;
 }
 
+const stoppedMessage = (name: string, channel: Channel) =>
+  `${name} n'est plus contacté par ${CHANNEL_NAME[channel]} (arrêté sur sa fiche). Pour le reprendre : fiche › Contacts › « reprendre ».`;
+
 /** Arrête des canaux pour ce contact (numéro / email / profil invalide, ou contact non intéressé). */
 async function stopContactChannels(ctx: CockpitContext, channels: Channel[]) {
   const c = ctx.contact;
@@ -1508,6 +1515,30 @@ async function scheduleLinkedinMessage(ctx: CockpitContext) {
   const created = await prisma.calendarEntry.create({ data: { ...ctx.base, type: "LINKEDIN", date, notes: LINKEDIN_MESSAGE_NOTE } });
   ctx.undo.createdEntryIds.push(created.id);
   return date;
+}
+
+/**
+ * Date d'envoi de la demande de connexion LinkedIn à ce contact : la tâche « demande de connexion » faite, sinon le premier
+ * « En attente d'acceptation » noté dans l'historique, sinon la création de la tâche en cours.
+ */
+async function linkedinRequestDate(ctx: CockpitContext) {
+  const leadId = ctx.contacts[0]?.id ?? null;
+  const contactId = ctx.base.contactId;
+  const sameContact = contactId === leadId ? { OR: [{ contactId }, { contactId: null }] } : { contactId };
+  const [request, firstPending] = await Promise.all([
+    prisma.calendarEntry.findFirst({
+      where: { companyId: ctx.entry.companyId, type: "LINKEDIN", status: "DONE", notes: LINKEDIN_REQUEST_NOTE, ...sameContact },
+      orderBy: { date: "asc" },
+      select: { date: true, completedAt: true },
+    }),
+    prisma.interaction.findFirst({
+      where: { companyId: ctx.entry.companyId, subject: "LinkedIn", content: { startsWith: "En attente d'acceptation" }, ...sameContact },
+      orderBy: { date: "asc" },
+      select: { date: true },
+    }),
+  ]);
+  const dates = [request?.completedAt ?? request?.date, firstPending?.date].filter((d): d is Date => !!d);
+  return dates.length ? new Date(Math.min(...dates.map((d) => d.getTime()))) : ctx.entry.createdAt;
 }
 
 async function continueSequence(ctx: CockpitContext, summary: string[]) {
@@ -1654,15 +1685,20 @@ async function processOutcome(
         await continueSequence(ctx, summary);
         break;
       }
-      // Le résultat qu'on vient d'enregistrer compte déjà dans les essais (ainsi que la demande initiale, enregistrée sous le même libellé).
-      const attempts = await prisma.interaction.count({
-        where: { companyId: entry.companyId, contactId: ctx.base.contactId, content: { startsWith: def.label } },
-      });
-      if (attempts <= PENDING_ACCEPT_LIMIT + 1) {
-        const date = await scheduleLinkedinMessage(ctx);
-        summary.push(`à recontacter le ${dayLabel(date)} (demande pas encore acceptée)`);
+      // Toujours pas acceptée : on revérifie dans quelques jours, et on abandonne LinkedIn pour ce contact au bout de 2 semaines.
+      const sentAt = await linkedinRequestDate(ctx);
+      const deadline = addDays(sentAt, PENDING_ACCEPT_DAYS);
+      if (Date.now() >= deadline.getTime()) {
+        await stopContactChannels(ctx, ["LINKEDIN"]);
+        summary.push(`demande en attente depuis plus de 2 semaines : LinkedIn arrêté pour ${ctx.contact?.name ?? "ce contact"}`);
       } else {
-        summary.push(`demande toujours pas acceptée après ${PENDING_ACCEPT_LIMIT} essais : fin du canal LinkedIn`);
+        // Prochaine vérification dans 3 jours, mais jamais après l'échéance des 2 semaines.
+        const limit = new Date(deadline);
+        limit.setHours(9, 0, 0, 0);
+        const date = dayAt(3) > limit && limit > dayAt(0) ? limit : dayAt(3);
+        const created = await prisma.calendarEntry.create({ data: { ...ctx.base, type: "LINKEDIN", date, notes: LINKEDIN_MESSAGE_NOTE } });
+        ctx.undo.createdEntryIds.push(created.id);
+        summary.push(`à revérifier le ${dayLabel(date)} (demande envoyée le ${dayLabel(sentAt)}, abandon après 2 semaines)`);
       }
       await continueSequence(ctx, summary);
       break;
@@ -1733,6 +1769,8 @@ async function processOutcome(
       const decisive = !ctx.contact || ctx.contact.isDecisionMaker || ctx.contacts.length <= 1;
       if (decisive) {
         if (await trackStatus(ctx, "LOST")) summary.push("statut « Perdu »");
+        // Il a dit non : il n'est plus recontacté automatiquement (LinkedIn, mail, appel), même si l'entreprise repart en prospection.
+        if (ctx.contact) await stopContactChannels(ctx, SEQUENCE_CHANNELS);
         const cancelled = await cancelProspecting(ctx);
         if (cancelled) summary.push(`${cancelled} tâche(s) de prospection annulée(s)`);
       } else {
@@ -1887,6 +1925,10 @@ export async function recordStageOutcome(companyId: string, channel: string, out
   });
   const contacts = await prisma.contact.findMany({ where: { companyId } });
   const chosen = contacts.find((c) => c.id === String(formData.get("contactId") ?? "")) ?? null;
+  // LinkedIn arrêté pour ce contact (profil introuvable, pas intéressé, demande non acceptée en 2 semaines) : on ne le recontacte plus par là.
+  if (channel === "LINKEDIN" && chosen?.stoppedChannels.includes("LINKEDIN") && ["SENT", "PENDING_ACCEPT", "INVITE_SENT"].includes(outcome)) {
+    throw new Error(stoppedMessage(chosen.name, "LINKEDIN"));
+  }
   const preferred = chosen ?? pickForChannel(contacts, channel);
   // Une tâche sans contact précis compte pour le contact de tête.
   const leadId = sortContacts(contacts)[0]?.id;
@@ -2342,7 +2384,7 @@ async function enqueueCandidates(channel: Channel, userId: string, count: number
     await prisma.calendarEntry.createMany({
       data: candidates.map((c) => ({
         companyId: c.id,
-        contactId: (pickForChannel(c.contacts, channel) ?? sortContacts(c.contacts)[0])?.id,
+        contactId: (pickForChannel(c.contacts, channel) ?? sortContacts(c.contacts).find((k) => !k.stoppedChannels.includes(channel)))?.id,
         type,
         date,
         ownerId: userId,

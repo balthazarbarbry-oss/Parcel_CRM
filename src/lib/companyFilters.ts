@@ -113,7 +113,12 @@ export function queueWhere(channel: "EMAIL" | "LINKEDIN" | "CALL", userId: strin
     };
   }
   if (channel === "LINKEDIN") {
-    return { AND: [IN_PIPELINE, PROSPECT], assignedToId: userId, calendarEntries: { none: { type: "LINKEDIN", status: { not: "CANCELLED" } } } };
+    return {
+      // Pas d'entreprise dont tous les contacts sont arrêtés sur LinkedIn (profil introuvable, pas intéressé, demande jamais acceptée).
+      AND: [IN_PIPELINE, PROSPECT, { NOT: { AND: [{ contacts: { some: {} } }, { contacts: { every: { stoppedChannels: { has: "LINKEDIN" } } } }] } }],
+      assignedToId: userId,
+      calendarEntries: { none: { type: "LINKEDIN", status: { not: "CANCELLED" } } },
+    };
   }
   return { AND: [IN_PIPELINE, PROSPECT, HAS_PHONE], calendarEntries: { none: { type: "CALL", status: { not: "CANCELLED" } } } };
 }

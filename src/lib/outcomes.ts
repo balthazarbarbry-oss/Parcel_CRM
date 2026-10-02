@@ -44,20 +44,20 @@ export const OUTCOMES: Record<Channel, OutcomeDef[]> = {
     { key: "CALLBACK", label: "Rappel demandé", tone: "neutral", input: "callback", hint: "Rappel à la date choisie" },
     { key: "NO_ANSWER", label: "Pas de réponse", tone: "warning", hint: "Relance planifiée" },
     { key: "WRONG_NUMBER", label: "Mauvais numéro", tone: "dark", hint: "2e numéro ou contact suivant" },
-    { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Perdu (contact arrêté si non décideur)" },
+    { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Plus relancé ; Perdu si décideur" },
   ],
   EMAIL: [
     { key: "INTERESTED", label: "Répondu, intéressé", tone: "positive", input: "demo", hint: "Démo planifiée" },
     { key: "BOUNCED", label: "Adresse invalide", tone: "dark", hint: "2e email ou contact suivant" },
     { key: "SENT", label: "Mail envoyé", tone: "info", hint: "Relance J+2, J+5, J+7" },
-    { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Perdu (contact arrêté si non décideur)" },
+    { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Plus relancé ; Perdu si décideur" },
   ],
   LINKEDIN: [
     { key: "INTERESTED", label: "Répondu, intéressé", tone: "positive", input: "demo", hint: "Démo planifiée" },
-    { key: "NOT_FOUND", label: "Profil introuvable", tone: "dark", hint: "Contact suivant sur LinkedIn" },
+    { key: "NOT_FOUND", label: "Profil introuvable", tone: "dark", hint: "LinkedIn arrêté pour lui, contact suivant" },
     { key: "SENT", label: "Message envoyé", tone: "info", hint: "Relance J+3, J+7" },
-    { key: "PENDING_ACCEPT", label: "En attente d'acceptation", tone: "waiting", hint: "Message à J+2, une fois la demande acceptée" },
-    { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Perdu (contact arrêté si non décideur)" },
+    { key: "PENDING_ACCEPT", label: "En attente d'acceptation", tone: "waiting", hint: "Revérifier dans quelques jours, arrêt après 2 semaines" },
+    { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Plus relancé ; Perdu si décideur" },
   ],
 };
 
@@ -82,7 +82,7 @@ export const REPLY_OUTCOMES: OutcomeDef[] = [
   { key: "REPLIED", label: "J'ai répondu", tone: "info", hint: "Relance dans 3 jours sans nouvelle" },
   { key: "INTERESTED", label: "Intéressé", tone: "positive", input: "demo", hint: "Démo planifiée" },
   { key: "LATER", label: "À recontacter plus tard", tone: "warning", input: "callback", hint: "Mail à la date choisie" },
-  { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Perdu (contact arrêté si non décideur)" },
+  { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Plus relancé ; Perdu si décideur" },
   { key: "FALSE_ALARM", label: "Fausse alerte", tone: "waiting", hint: "Reprend la séquence de relances" },
 ];
 

@@ -98,7 +98,7 @@ export type CockpitItem = {
     notes: string | null;
   };
   contact: CockpitContact | null;
-  others: (CockpitContact & { stopped: boolean })[];
+  others: (CockpitContact & { stopped: boolean; /** Arrêté sur le canal de la file (pas de « Cibler »). */ stoppedHere: boolean })[];
   history: { id: string; date: string; type: InteractionType; content: string; authorName: string | null }[];
 };
 
@@ -1070,11 +1070,19 @@ export function Cockpit({
                               {o.isDecisionMaker && <span className={`${pill} bg-amber-100 text-amber-800 ml-1.5`}>Décideur</span>}
                               {channel === "LINKEDIN" && <span className={`text-xs ml-1.5 ${o.linkedin ? "text-blue-700" : "text-slate-400"}`}>{o.linkedin ? "profil LinkedIn" : "pas de profil"}</span>}
                               {channel === "CALL" && !o.phone && !o.phone2 && <span className="text-xs text-slate-400 ml-1.5">pas de numéro</span>}
-                              {o.stopped && <span className="text-xs text-slate-400 ml-1.5">arrêté</span>}
+                              {o.stoppedHere ? (
+                                <span className="text-xs text-slate-500 ml-1.5" title="Profil introuvable, pas intéressé ou demande non acceptée en 2 semaines (ou adresse / numéro invalide)">
+                                  {({ CALL: "Appel", EMAIL: "Mail", LINKEDIN: "LinkedIn" } as const)[channel]} arrêté
+                                </span>
+                              ) : (
+                                o.stopped && <span className="text-xs text-slate-500 ml-1.5">arrêté sur un autre canal</span>
+                              )}
                             </span>
-                            <button type="button" onClick={() => switchContact(o.id, o.name)} className="shrink-0 rounded-md border border-black/15 bg-white px-2 py-0.5 text-xs font-medium hover:bg-slate-100">
-                              Cibler
-                            </button>
+                            {!o.stoppedHere && (
+                              <button type="button" onClick={() => switchContact(o.id, o.name)} className="shrink-0 rounded-md border border-black/15 bg-white px-2 py-0.5 text-xs font-medium hover:bg-slate-100">
+                                Cibler
+                              </button>
+                            )}
                           </div>
                         ))}
                       </div>

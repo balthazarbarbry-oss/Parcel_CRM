@@ -18,7 +18,12 @@ export type ProspectContact = {
   phones: string[];
   emails: string[];
   linkedin: string | null;
+  /** Canaux arrêtés pour ce contact (profil introuvable, pas intéressé, demande LinkedIn non acceptée en 2 semaines…). */
+  stopped?: string[];
 };
+
+const CHANNEL_NAME: Record<Channel, string> = { CALL: "Appel", EMAIL: "Mail", LINKEDIN: "LinkedIn" };
+const isStopped = (c: ProspectContact, channel: Channel) => !!c.stopped?.includes(channel);
 
 const THEME: Record<Channel, { title: string; bar: string; avatar: string }> = {
   CALL: { title: "Contact à appeler", bar: "bg-violet-50 text-violet-700 border-violet-200", avatar: "bg-violet-600" },
@@ -108,7 +113,9 @@ function CopyRow({ value, children, big }: { value: string; children: ReactNode;
 
 /** La personne à contacter sur ce canal : identité lisible, coordonnées en grand avec copie en un clic, ajout rapide de ce qui manque. */
 const missingFor = (channel: Channel, c: ProspectContact) =>
-  channel === "LINKEDIN" ? (c.linkedin ? "" : " — pas de profil") : channel === "CALL" ? (c.phones.length ? "" : " — pas de numéro") : c.emails.length ? "" : " — pas d'email";
+  isStopped(c, channel)
+    ? ` — ${CHANNEL_NAME[channel]} arrêté`
+    : channel === "LINKEDIN" ? (c.linkedin ? "" : " — pas de profil") : channel === "CALL" ? (c.phones.length ? "" : " — pas de numéro") : c.emails.length ? "" : " — pas d'email";
 
 export function ContactCard({
   channel,
@@ -179,6 +186,14 @@ export function ContactCard({
               Ajouter un contact ↓
             </a>
           </Missing>
+        )}
+
+        {contact && isStopped(contact, channel) && (
+          <p className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-700">
+            <strong>{CHANNEL_NAME[channel]} arrêté</strong> pour {displayName(contact)}
+            {channel === "LINKEDIN" ? " (profil introuvable, pas intéressé ou demande non acceptée en 2 semaines)" : ""}. Choisis un autre contact, ou
+            reprends-le dans l&apos;onglet Contacts.
+          </p>
         )}
 
         {contact && channel === "CALL" && (
@@ -289,12 +304,14 @@ export function OtherContacts({ channel, contacts, onPick }: { channel: Channel;
                 </span>
                 {c.role && <span className="block truncate text-xs text-slate-500">{c.role}</span>}
               </span>
-              {onPick && (
+              {onPick && !isStopped(c, channel) && (
                 <button type="button" onClick={() => onPick(c.id)} className="shrink-0 rounded-lg border border-slate-300 bg-white px-2 py-0.5 text-xs font-medium hover:bg-slate-100">
                   Cibler
                 </button>
               )}
-              {value ? (
+              {isStopped(c, channel) ? (
+                <span className="shrink-0 text-xs font-medium text-slate-500">{CHANNEL_NAME[channel]} arrêté</span>
+              ) : value ? (
                 <span className="flex shrink-0 items-center gap-2">
                   {channel === "LINKEDIN" ? (
                     <a href={cleanHref(value)} target="_blank" rel="noopener noreferrer" className="font-semibold text-blue-800 hover:underline">
