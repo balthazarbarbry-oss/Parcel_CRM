@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { extJson, extOptions, normalizeLinkedinCompany, normalizeLinkedinProfile, userFromExtensionRequest } from "@/lib/extensionAuth";
 import { pipelineStatusLabels } from "@/lib/labels";
-import { matchCompanies } from "@/lib/companyMatch";
+import { matchCompanies, normalizeCompany } from "@/lib/companyMatch";
 
 export const dynamic = "force-dynamic";
 
@@ -42,5 +42,26 @@ export async function GET(request: Request) {
     score: m.score,
   }));
 
-  return extJson({ ok: true, existing: existing ? { id: existing.id, name: existing.name, role: existing.role, companyId: existing.company.id, companyName: existing.company.name } : null, matches: ranked });
+  // Profil déjà dans le CRM : a-t-il changé d'entreprise ou de poste depuis ?
+  let jobChange = false;
+  let roleChange = false;
+  if (existing && companyName) {
+    const same = (a: string, b: string) => {
+      const x = normalizeCompany(a).replace(/\s+/g, "");
+      const y = normalizeCompany(b).replace(/\s+/g, "");
+      return !!x && !!y && (x === y || (Math.min(x.length, y.length) >= 4 && (x.includes(y) || y.includes(x))));
+    };
+    jobChange = !same(companyName, existing.company.name) && !(ranked[0] && ranked[0].id === existing.company.id && ranked[0].score >= 75);
+  }
+  const role = (sp.get("role") ?? "").trim();
+  if (existing && !jobChange && role) {
+    const n = (s: string | null) => (s ?? "").toLowerCase().replace(/\s+/g, " ").trim();
+    roleChange = n(role) !== n(existing.role) && !n(existing.role).includes("a quitté");
+  }
+
+  return extJson({
+    ok: true,
+    existing: existing ? { id: existing.id, name: existing.name, role: existing.role, companyId: existing.company.id, companyName: existing.company.name, jobChange, roleChange } : null,
+    matches: ranked.filter((m) => !existing || m.id !== existing.company.id),
+  });
 }

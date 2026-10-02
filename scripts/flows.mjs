@@ -462,6 +462,68 @@ async function main() {
     check(rev.ok && (await ext("me")).status === 401, "clé révoquée : plus utilisable");
   }
 
+  console.log("Extension LinkedIn : import des décideurs d'une page entreprise, changements de poste");
+  {
+    const key = (await act("generateExtensionToken")).result;
+    const ext = (path, body) =>
+      fetch(`${BASE}/api/extension/${path}`, { method: body ? "POST" : "GET", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined }).then(async (r) => ({ status: r.status, ...(await r.json()) }));
+
+    // Import groupé : décideurs ajoutés, profils déjà connus signalés, membres anonymes ignorés.
+    const target = await company("Bulk Maison", { linkedin: "https://www.linkedin.com/company/bulk-maison/", contacts: [] });
+    const known = await company("Bulk Ailleurs", { contacts: [{ name: "Déjà Connu", linkedin: "https://www.linkedin.com/in/deja-connu", isPrimary: true }] });
+    const bulk = await ext("contacts", {
+      companyId: target.id,
+      people: [
+        { profile: "https://www.linkedin.com/in/anne-ceo/", name: "Anne Patronne", role: "CEO & co-fondatrice", isDecisionMaker: true },
+        { profile: "https://www.linkedin.com/in/marc-ecom", name: "Marc Ecom", role: "Head of E-commerce" },
+        { profile: "https://www.linkedin.com/in/deja-connu/", name: "Déjà Connu", role: "Directeur" },
+        { profile: "https://www.linkedin.com/in/anne-ceo", name: "Anne Patronne", role: "CEO" },
+        { profile: "https://www.linkedin.com/in/anon", name: "Membre LinkedIn", role: "" },
+      ],
+    });
+    const tc = await prisma.contact.findMany({ where: { companyId: target.id }, orderBy: { createdAt: "asc" } });
+    check(bulk.ok && bulk.added === 2 && tc.length === 2 && tc[0].isPrimary && tc.every((k) => k.isDecisionMaker), "import groupé : 2 décideurs ajoutés (doublons et membres anonymes ignorés), le premier en contact principal", JSON.stringify(bulk));
+    check(bulk.skipped?.length === 1 && bulk.skipped[0].companyName === `${PREFIX}Bulk Ailleurs`, "profil déjà dans le CRM signalé avec son entreprise", JSON.stringify(bulk.skipped));
+    const bulkNew = await ext("contacts", { newCompany: { name: "Flow Bulk Nouvelle", linkedin: "https://www.linkedin.com/company/bulk-nouvelle/people/" }, people: [{ profile: "https://www.linkedin.com/in/zoe-new", name: "Zoé Nouvelle", role: "Gérante" }] });
+    const nc = bulkNew.ok ? await prisma.company.findUnique({ where: { id: bulkNew.companyId }, include: { contacts: true } }) : null;
+    check(bulkNew.created && nc?.relevance === null && nc.linkedin === "https://www.linkedin.com/company/bulk-nouvelle" && nc.contacts[0].isDecisionMaker, "import vers une nouvelle entreprise : créée non classée (Tri)");
+
+    // Changement d'entreprise : détecté à l'ouverture du profil, puis appliqué.
+    const oldCo = await company("Poste Ancienne", {
+      status: "TO_CONTACT",
+      contacts: [
+        { name: "Léo Partant", role: "CEO", email: "leo@ancienne.fr", phone: "06 12 34 56 78", linkedin: "https://www.linkedin.com/in/leo-partant", isDecisionMaker: true, isPrimary: true },
+        { name: "Sam Relais", email: "sam@ancienne.fr", isDecisionMaker: false },
+      ],
+    });
+    const leo = oldCo.contacts.find((k) => k.name === "Léo Partant");
+    const leoTask = await task(oldCo, "EMAIL", { contact: leo });
+    const newCo2 = await company("Poste Nouvelle", { linkedin: "https://www.linkedin.com/company/poste-nouvelle" });
+    const same = await ext(`lookup?${new URLSearchParams({ profile: "https://www.linkedin.com/in/leo-partant", company: `${PREFIX}Poste Ancienne`, role: "CEO" })}`);
+    check(same.existing && !same.existing.jobChange && !same.existing.roleChange, "même entreprise, même poste : rien à signaler", JSON.stringify(same.existing));
+    const roleOnly = await ext(`lookup?${new URLSearchParams({ profile: "https://www.linkedin.com/in/leo-partant", company: `${PREFIX}Poste Ancienne SAS`, role: "Président" })}`);
+    check(roleOnly.existing?.roleChange && !roleOnly.existing.jobChange, "nouveau poste dans la même entreprise détecté", JSON.stringify(roleOnly.existing));
+    const moved = await ext(`lookup?${new URLSearchParams({ profile: "https://www.linkedin.com/in/leo-partant", company: "Poste Nouvelle", companyUrl: "https://www.linkedin.com/company/poste-nouvelle/", role: "Directeur général" })}`);
+    check(moved.existing?.jobChange && moved.matches[0]?.id === newCo2.id && !moved.matches.some((m) => m.id === oldCo.id), "changement d'entreprise détecté, nouvelle entreprise proposée", JSON.stringify(moved).slice(0, 300));
+    const jc = await ext("job-change", { contactId: leo.id, role: "Directeur général", companyId: newCo2.id });
+    check(jc.ok && jc.companyId === newCo2.id, "changement appliqué", JSON.stringify(jc));
+    const leoOld = await prisma.contact.findUnique({ where: { id: leo.id } });
+    const leoNew = await prisma.contact.findFirst({ where: { companyId: newCo2.id, name: "Léo Partant" } });
+    check(leoNew && leoNew.linkedin === "https://www.linkedin.com/in/leo-partant" && leoNew.role === "Directeur général" && leoNew.isDecisionMaker && leoNew.phone === "06 12 34 56 78" && !leoNew.email, "il suit sa nouvelle entreprise (profil, poste, portable ; pas l'ancien email pro)", JSON.stringify(leoNew));
+    check(leoOld.stoppedChannels.length === 3 && !leoOld.linkedin && /a quitté/.test(leoOld.role) && !leoOld.isPrimary, "ancienne fiche : gardé pour l'historique, plus prospecté", JSON.stringify(leoOld));
+    check((await prisma.calendarEntry.findUnique({ where: { id: leoTask.id } })).status === "CANCELLED", "ses tâches prévues chez l'ancienne entreprise sont annulées");
+    const relay = await planned(oldCo.id);
+    check(relay.some((e) => e.contactId === oldCo.contacts.find((k) => k.name === "Sam Relais").id), "le contact suivant prend le relais", JSON.stringify(relay.map((e) => [e.type, e.contactId])));
+    check((await prisma.interaction.count({ where: { subject: "Changement de poste", companyId: { in: [oldCo.id, newCo2.id] } } })) === 2, "le changement est noté sur les deux fiches");
+    const again2 = await ext(`lookup?${new URLSearchParams({ profile: "https://www.linkedin.com/in/leo-partant", company: "Poste Nouvelle", role: "Directeur général" })}`);
+    check(again2.existing?.companyId === newCo2.id && !again2.existing.jobChange, "son profil pointe maintenant vers la nouvelle fiche");
+
+    const roleUpd = await ext("contact-role", { contactId: tc[1].id, role: "Directeur e-commerce" });
+    const marc = await prisma.contact.findUnique({ where: { id: tc[1].id } });
+    check(roleUpd.ok && marc.role === "Directeur e-commerce", "nouveau poste enregistré depuis l'extension");
+    await act("revokeMyExtensionToken");
+  }
+
   console.log("Extension LinkedIn : entreprise retrouvée malgré les écarts d'écriture");
   {
     const key = (await act("generateExtensionToken")).result;

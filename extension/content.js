@@ -1,4 +1,4 @@
-// Parcel CRM — bouton « Ajouter au CRM » sur les profils LinkedIn.
+// Parcel CRM — bouton « Ajouter au CRM » sur les profils LinkedIn, « Importer les décideurs » sur les pages entreprise.
 // L'extension ne lit que la page affichée, uniquement quand on clique : pas de parcours automatique, pas d'appel aux API de LinkedIn.
 (() => {
   const HOST_ID = "parcel-crm-ext";
@@ -9,6 +9,8 @@
   let root = null;
 
   const isProfile = () => /^\/in\/[^/]+\/?$/.test(location.pathname);
+  const companySlug = () => (location.pathname.match(/^\/company\/([^/]+)/) || [])[1] || "";
+  const isCompany = () => !!companySlug();
   const text = (el) => (el ? (el.innerText || el.textContent || "").replace(/\s+/g, " ").trim() : "");
   const api = (path, method = "GET", body) => new Promise((resolve) => chrome.runtime.sendMessage({ type: "api", path, method, body }, (r) => resolve(r || { ok: false, error: "Extension indisponible : recharge la page." })));
 
@@ -171,6 +173,11 @@
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
   function showFab() {
+    if (isCompany()) {
+      render(`<button class="fab" title="Ajouter les décideurs de cette entreprise à Parcel CRM">＋ Importer les décideurs</button>`);
+      root.querySelector(".fab").addEventListener("click", openCompanyPanel);
+      return;
+    }
     render(`<button class="fab" title="Ajouter ce profil à Parcel CRM">＋ Ajouter au CRM</button>`);
     root.querySelector(".fab").addEventListener("click", openPanel);
   }
@@ -189,13 +196,15 @@
       data = scrape();
     }
     panel(`<p class="muted">Recherche dans le CRM…</p>`);
-    const q = new URLSearchParams({ profile: data.profile, company: data.companyName, companyUrl: data.companyUrl });
+    const q = new URLSearchParams({ profile: data.profile, company: data.companyName, companyUrl: data.companyUrl, role: data.role });
     const r = await api(`/api/extension/lookup?${q}`);
     if (!r.ok) {
       panel(`<div class="err">${esc(r.error || "Erreur")}</div>`);
       return;
     }
     if (r.existing) {
+      if (r.existing.jobChange) return jobChangeForm(data, r.existing, r.matches || []);
+      if (r.existing.roleChange) return roleChangeForm(data, r.existing);
       const base = await crmBase();
       panel(`
         <div class="ok">✓ ${esc(r.existing.name)} est déjà dans le CRM (${esc(r.existing.companyName)}).</div>
@@ -304,14 +313,202 @@
     });
   }
 
+  // ---------- Contact déjà dans le CRM : changement d'entreprise ou de poste ----------
+
+  const companyOptions = (list, chosen) =>
+    list
+      .map(
+        (m) => `<label class="opt${chosen && chosen.id === m.id ? " on" : ""}"><input type="radio" name="co" value="${esc(m.id)}" ${chosen && chosen.id === m.id ? "checked" : ""}>
+        <span>${esc(m.name)}${m.sameLinkedin ? '<span class="tag">même page LinkedIn</span>' : m.sameName ? '<span class="tag">même nom</span>' : ""}<small>${esc([m.city, m.status, `${m.contacts} contact(s)`].filter(Boolean).join(" · "))}</small></span></label>`
+      )
+      .join("");
+
+  /** Choix de l'entreprise (fiches du CRM proposées, ou nouvelle) : renvoie de quoi lire le choix. */
+  function bindCompanyChoice() {
+    const sync = () => {
+      root.querySelectorAll(".opt").forEach((o) => o.classList.toggle("on", o.querySelector("input").checked));
+      const nn = root.querySelector('input[name="newName"]');
+      if (nn) nn.style.display = root.querySelector('input[name="co"]:checked')?.value === "__new" ? "block" : "none";
+    };
+    root.querySelectorAll('input[name="co"]').forEach((el) => el.addEventListener("change", sync));
+    sync();
+    return (companyUrl) => {
+      const choice = root.querySelector('input[name="co"]:checked')?.value;
+      return choice && choice !== "__new" ? { companyId: choice } : { newCompany: { name: root.querySelector('input[name="newName"]').value, linkedin: companyUrl } };
+    };
+  }
+
+  function jobChangeForm(data, existing, matches) {
+    const preselect = matches.find((m) => m.sameLinkedin) || matches.find((m) => m.sameName) || matches.find((m) => m.best) || null;
+    panel(`
+      <div class="warn">🔄 <b>${esc(existing.name)}</b> a changé d'entreprise.<br>CRM : <b>${esc(existing.companyName)}</b> · LinkedIn : <b>${esc(data.companyName)}</b></div>
+      <label>Nouveau poste<input type="text" name="role" value="${esc(data.role)}"></label>
+      <div>
+        <p style="margin:0 0 4px;font-weight:700;color:#334155;font-size:12px">Sa nouvelle entreprise</p>
+        <div class="opts">
+          ${companyOptions(matches, preselect)}
+          <label class="opt${preselect ? "" : " on"}"><input type="radio" name="co" value="__new" ${preselect ? "" : "checked"}><span>Nouvelle entreprise<small>Créée non classée : elle passera par Tri</small></span></label>
+          <input type="text" name="newName" value="${esc(data.companyName)}">
+        </div>
+      </div>
+      <button class="btn green" type="button">Mettre à jour le CRM</button>
+      <p class="muted">La personne est ajoutée à sa nouvelle entreprise (un contact qui vous connaît déjà !). Chez ${esc(existing.companyName)}, elle reste dans l'historique mais n'est plus prospectée : le contact suivant prend le relais.</p>
+      <button class="more" type="button" data-skip>Ce n'est pas un changement : ne rien faire</button>`);
+    const read = bindCompanyChoice();
+    root.querySelector("[data-skip]").addEventListener("click", showFab);
+    root.querySelector(".btn").addEventListener("click", async () => {
+      const btn = root.querySelector(".btn");
+      btn.disabled = true;
+      btn.textContent = "Mise à jour…";
+      const r = await api("/api/extension/job-change", "POST", { contactId: existing.id, role: root.querySelector('input[name="role"]').value, ...read(data.companyUrl) });
+      if (r.ok) {
+        panel(`<div class="ok">✓ ${esc(existing.name)} suit maintenant sa nouvelle entreprise 🎉</div>
+          ${r.created ? '<div class="warn">Nouvelle entreprise : pense à la classer dans Tri.</div>' : ""}
+          <a class="link" target="_blank" rel="noopener" href="${esc(r.url)}">Ouvrir sa nouvelle fiche →</a>`);
+      } else {
+        btn.disabled = false;
+        btn.textContent = "Mettre à jour le CRM";
+        btn.insertAdjacentHTML("beforebegin", `<div class="err">${esc(r.error || "Échec")}</div>`);
+      }
+    });
+  }
+
+  async function roleChangeForm(data, existing) {
+    const base = await crmBase();
+    panel(`
+      <div class="ok">✓ ${esc(existing.name)} est déjà dans le CRM (${esc(existing.companyName)}).</div>
+      <div class="warn">🔄 Nouveau poste ? CRM : <b>${esc(existing.role || "—")}</b> · LinkedIn : <b>${esc(data.role)}</b></div>
+      <label>Poste<input type="text" name="role" value="${esc(data.role)}"></label>
+      <button class="btn" type="button">Mettre à jour le poste</button>
+      <a class="link" target="_blank" rel="noopener" href="${esc(base)}/companies/${esc(existing.companyId)}">Ouvrir la fiche →</a>`);
+    root.querySelector(".btn").addEventListener("click", async () => {
+      const btn = root.querySelector(".btn");
+      btn.disabled = true;
+      const r = await api("/api/extension/contact-role", "POST", { contactId: existing.id, role: root.querySelector('input[name="role"]').value });
+      btn.outerHTML = r.ok ? `<div class="ok">✓ Poste mis à jour${r.decider ? " (décideur)" : ""}</div>` : `<div class="err">${esc(r.error || "Échec")}</div>`;
+    });
+  }
+
+  // ---------- Page entreprise : importer les décideurs (onglet « Personnes ») ----------
+
+  const NOISE = /^(·\s*)?(1er|2e|3e\+?|1st|2nd|3rd\+?)$|niveau|degree connection|relations? en commun|mutual connection|^(se connecter|connect|suivre|follow|message|envoyer un message|en attente|pending)$|^voir le profil|^view .*profile/i;
+
+  function companyName() {
+    const h1 = text(document.querySelector("main h1"));
+    if (h1 && h1.length <= 100) return h1;
+    return document.title.replace(/^\(\d+\+?\)\s*/, "").split("|")[0].replace(/\s*:\s*(Personnes|People|Overview|Présentation).*$/i, "").trim();
+  }
+
+  /** Personnes affichées sur la page (cartes avec un lien vers un profil) : nom, intitulé, décideur deviné. */
+  function scrapePeople() {
+    const people = new Map();
+    for (const a of document.querySelectorAll('main a[href*="/in/"]')) {
+      const m = a.href.match(/linkedin\.com\/in\/([^/?#]+)/);
+      if (!m) continue;
+      const slug = decodeURIComponent(m[1]);
+      if (people.has(slug)) continue;
+      const card = a.closest("li") || a.closest(".artdeco-card") || a.parentElement?.parentElement || a;
+      const title = text(card.querySelector(".artdeco-entity-lockup__title, .org-people-profile-card__profile-title"));
+      const subtitle = text(card.querySelector(".artdeco-entity-lockup__subtitle"));
+      const lines = (card.innerText || "").split("\n").map((l) => l.replace(/\s+/g, " ").trim()).filter((l) => l && !NOISE.test(l));
+      const name = (title || lines[0] || "").replace(/\s*·.*$/, "").trim();
+      if (!name || /^(membre linkedin|linkedin member)$/i.test(name) || name.length > 80) continue;
+      const role = subtitle || lines.find((l) => l !== name && l.length > 3) || "";
+      people.set(slug, { profile: `https://www.linkedin.com/in/${slug}`, name, role, decider: DECIDER.test(role) });
+    }
+    return [...people.values()];
+  }
+
+  async function openCompanyPanel() {
+    const slug = companySlug();
+    const companyUrl = `https://www.linkedin.com/company/${slug}`;
+    if (!/^\/company\/[^/]+\/people\/?/.test(location.pathname)) {
+      panel(`<p>Les décideurs se trouvent dans l'onglet <b>Personnes</b> de la page.</p>
+        <button class="btn" type="button">Ouvrir l'onglet Personnes</button>
+        <p class="muted">Ensuite, fais défiler pour afficher plus de personnes, puis clique sur « Importer les décideurs ».</p>`);
+      root.querySelector(".btn").addEventListener("click", () => location.assign(`/company/${slug}/people/`));
+      return;
+    }
+    panel(`<p class="muted">Lecture des personnes affichées…</p>`);
+    let people = scrapePeople();
+    for (let i = 0; i < 6 && !people.length; i++) {
+      await new Promise((r) => setTimeout(r, 500));
+      people = scrapePeople();
+    }
+    const name = companyName();
+    const r = await api(`/api/extension/lookup?${new URLSearchParams({ company: name, companyUrl })}`);
+    if (!r.ok) return panel(`<div class="err">${esc(r.error || "Erreur")}</div>`);
+    const matches = r.matches || [];
+    const preselect = matches.find((m) => m.sameLinkedin) || matches.find((m) => m.sameName) || matches.find((m) => m.best) || null;
+    people.sort((a, b) => Number(b.decider) - Number(a.decider));
+    const deciders = people.filter((p) => p.decider).length;
+    panel(`
+      <div>
+        <p style="margin:0 0 4px;font-weight:700;color:#334155;font-size:12px">Entreprise : ${esc(name)}</p>
+        <div class="opts">
+          ${companyOptions(matches, preselect)}
+          <label class="opt${preselect ? "" : " on"}"><input type="radio" name="co" value="__new" ${preselect ? "" : "checked"}><span>Nouvelle entreprise<small>Créée non classée : elle passera par Tri</small></span></label>
+          <input type="text" name="newName" value="${esc(name)}">
+        </div>
+      </div>
+      <div>
+        <p style="margin:0 0 4px;font-weight:700;color:#334155;font-size:12px">${people.length} personne(s) affichée(s), dont ${deciders} décideur(s)</p>
+        ${people.length ? "" : '<p class="muted">Aucune personne lue : fais défiler la page puis « Relire la page ».</p>'}
+        <div class="opts people">
+          ${people
+            .map(
+              (p, i) => `<label class="opt${p.decider ? " on" : ""}"><input type="checkbox" data-i="${i}" ${p.decider ? "checked" : ""}>
+              <span>${esc(p.name)}${p.decider ? '<span class="tag">décideur</span>' : ""}<small>${esc(p.role)}</small></span></label>`
+            )
+            .join("")}
+        </div>
+      </div>
+      <button class="more" type="button" data-reload>↻ Relire la page (après avoir fait défiler)</button>
+      <button class="btn" type="button" ${people.length ? "" : "disabled"}>Importer la sélection</button>
+      <p class="muted">Seulement ce qui est affiché, quand tu cliques. Les profils déjà dans le CRM ne sont jamais recréés.</p>`);
+    const read = bindCompanyChoice();
+    const count = () => root.querySelectorAll(".people input:checked").length;
+    const label = () => {
+      const n = count();
+      root.querySelector(".btn").textContent = n ? `Importer ${n} contact${n > 1 ? "s" : ""}` : "Coche au moins une personne";
+      root.querySelector(".btn").disabled = !n;
+    };
+    root.querySelectorAll(".people input").forEach((el) =>
+      el.addEventListener("change", () => {
+        el.closest(".opt").classList.toggle("on", el.checked);
+        label();
+      })
+    );
+    label();
+    root.querySelector("[data-reload]").addEventListener("click", openCompanyPanel);
+    root.querySelector(".btn").addEventListener("click", async () => {
+      const chosen = [...root.querySelectorAll(".people input:checked")].map((el) => people[Number(el.dataset.i)]);
+      const btn = root.querySelector(".btn");
+      btn.disabled = true;
+      btn.textContent = "Import…";
+      const res = await api("/api/extension/contacts", "POST", {
+        ...read(companyUrl),
+        people: chosen.map((p) => ({ profile: p.profile, name: p.name, role: p.role, isDecisionMaker: p.decider })),
+      });
+      if (res.ok) {
+        panel(`<div class="ok">✓ ${res.added} contact(s) ajouté(s) 🎉</div>
+          ${res.skipped?.length ? `<div class="warn">Déjà dans le CRM : ${res.skipped.map((s) => `${esc(s.name)} (${esc(s.companyName)})`).join(", ")}</div>` : ""}
+          ${res.created ? '<div class="warn">Nouvelle entreprise : pense à la classer dans Tri.</div>' : ""}
+          <a class="link" target="_blank" rel="noopener" href="${esc(res.url)}">Ouvrir la fiche →</a>`);
+      } else {
+        btn.disabled = false;
+        label();
+        btn.insertAdjacentHTML("beforebegin", `<div class="err">${esc(res.error || "Échec de l'import")}</div>`);
+      }
+    });
+  }
+
   // LinkedIn change de page sans recharger : on suit l'adresse.
   function sync() {
     if (location.pathname === lastPath) return;
     lastPath = location.pathname;
-    if (isProfile()) {
-      unmount();
-      mount();
-    } else unmount();
+    unmount();
+    if (isProfile() || isCompany()) mount();
   }
   sync();
   setInterval(sync, 800);

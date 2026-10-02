@@ -46,7 +46,7 @@ import { getMyVars, setMyVars } from "@/lib/myVars";
 import { saveProspectSession } from "@/lib/prospectSession";
 import { enqueueCandidates } from "@/lib/queue";
 import { saveCapacity } from "@/lib/dayPlan";
-import { createExtensionToken, revokeExtensionToken } from "@/lib/extensionAuth";
+import { DECIDER_RE, createExtensionToken, extensionUserFromHeaders, normalizeLinkedinCompany, revokeExtensionToken } from "@/lib/extensionAuth";
 import { MAX_STAGE_RELANCES, stageOutcomesFor } from "@/lib/stagePlaybook";
 import { getSectorExtras, setSectorExtras } from "@/lib/sectorSettings";
 import { buildLinks, type OpenLink } from "@/lib/openLinks";
@@ -3337,4 +3337,82 @@ export async function setMyMailTracking(on: boolean) {
   if (!me) throw new Error("Non connecté");
   await setTrackingEnabled(me.uid, on);
   await settle();
+}
+
+// ---------- Extension LinkedIn : changement de poste ----------
+
+/**
+ * Un contact du CRM a changé d'entreprise (vu sur son profil LinkedIn) : il est ajouté à sa nouvelle entreprise (trouvée ou créée non classée),
+ * son ancienne fiche le garde pour l'historique mais arrête de le prospecter (tâches annulées, le contact suivant prend le relais),
+ * et une note de chaque côté raconte le changement. Appelé par l'extension (clé personnelle) ou depuis le CRM (session).
+ */
+export async function applyLinkedinJobChange(input: {
+  contactId: string;
+  role?: string | null;
+  companyId?: string | null;
+  newCompany?: { name?: string | null; linkedin?: string | null } | null;
+}): Promise<{ ok: true; companyId: string; created: boolean; newContactId: string }> {
+  const user = (await extensionUserFromHeaders()) ?? (await currentUser().then((u) => (u ? { id: u.uid, displayName: u.displayName, role: u.role } : null)));
+  if (!user) throw new Error("Non connecté");
+  const old = await prisma.contact.findUnique({ where: { id: String(input.contactId) }, include: { company: { select: { id: true, name: true, assignedToId: true } } } });
+  if (!old) throw new Error("Contact introuvable");
+  const role = String(input.role ?? "").replace(/\s+/g, " ").trim().slice(0, 160) || null;
+
+  let companyId = input.companyId ? String(input.companyId) : null;
+  let created = false;
+  if (companyId) {
+    if (companyId === old.companyId) throw new Error("C'est déjà son entreprise dans le CRM");
+    if (!(await prisma.company.findUnique({ where: { id: companyId }, select: { id: true } }))) throw new Error("Entreprise introuvable dans le CRM");
+  } else {
+    const name = String(input.newCompany?.name ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
+    if (!name) throw new Error("Choisis sa nouvelle entreprise ou donne son nom");
+    const c = await prisma.company.create({
+      data: { name, linkedin: normalizeLinkedinCompany(input.newCompany?.linkedin), status: "TO_CONTACT", assignedToId: user.id, notes: "Ajoutée depuis LinkedIn (changement de poste d'un contact) : à classer dans Tri." },
+    });
+    await prisma.statusChange.create({ data: { companyId: c.id, status: "TO_CONTACT" } });
+    companyId = c.id;
+    created = true;
+  }
+  const target = await prisma.company.findUniqueOrThrow({ where: { id: companyId }, select: { name: true } });
+
+  // Un portable personnel suit la personne ; l'email professionnel, non.
+  const mobile = (p: string | null) => (p && /^(\+33\s?[67]|0[67])/.test(p.replace(/[\s.]/g, "")) ? p : null);
+  const hasContacts = (await prisma.contact.count({ where: { companyId } })) > 0;
+  const fresh = await prisma.contact.create({
+    data: {
+      companyId,
+      name: old.name,
+      role,
+      linkedin: old.linkedin,
+      phone: mobile(old.phone) ?? mobile(old.phone2),
+      isDecisionMaker: DECIDER_RE.test(role ?? ""),
+      isPrimary: !hasContacts,
+    },
+  });
+
+  // Ancienne fiche : il reste dans l'historique, mais n'est plus prospecté.
+  await prisma.contact.update({
+    where: { id: old.id },
+    data: {
+      linkedin: null,
+      isPrimary: false,
+      isDecisionMaker: false,
+      stoppedChannels: ["EMAIL", "CALL", "LINKEDIN"],
+      role: `${old.role ? `${old.role} — ` : ""}a quitté l'entreprise (chez ${target.name})`.slice(0, 160),
+    },
+  });
+  if (old.isPrimary) {
+    const next = sortContacts(await prisma.contact.findMany({ where: { companyId: old.companyId, id: { not: old.id } } }))[0];
+    if (next) await prisma.contact.update({ where: { id: next.id }, data: { isPrimary: true } });
+  }
+  await prisma.calendarEntry.updateMany({ where: { contactId: old.id, status: "PLANNED", type: { in: PROSPECTING_TYPES } }, data: { status: "CANCELLED" } });
+  await prisma.interaction.create({
+    data: { companyId: old.companyId, contactId: old.id, type: "NOTE", subject: "Changement de poste", authorName: user.displayName, content: `🔄 ${old.name} a quitté l'entreprise : désormais${role ? ` ${role}` : ""} chez ${target.name} (vu sur LinkedIn). Sa prospection ici est arrêtée.` },
+  });
+  await prisma.interaction.create({
+    data: { companyId, contactId: fresh.id, type: "NOTE", subject: "Changement de poste", authorName: user.displayName, content: `🔄 ${old.name} arrive de ${old.company.name}${role ? ` (${role})` : ""} — un contact qui nous connaît déjà.` },
+  });
+  await advanceSequence(old.companyId, { ownerId: old.company.assignedToId ?? user.id, volet: "SALES", authorName: user.displayName });
+  await settle();
+  return { ok: true, companyId, created, newContactId: fresh.id };
 }

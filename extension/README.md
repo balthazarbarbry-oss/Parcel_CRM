@@ -1,6 +1,8 @@
 # Extension Chrome « Parcel CRM — LinkedIn »
 
-Ajoute en un clic le profil LinkedIn ouvert au CRM : nom, poste, entreprise actuelle (rattachée à la fiche existante, ou nouvelle fiche à classer dans Tri).
+- **Profil** : ajoute en un clic le profil LinkedIn ouvert au CRM (nom, poste, entreprise actuelle rattachée à la fiche existante, ou nouvelle fiche à classer dans Tri).
+- **Changement de poste** : sur un profil déjà dans le CRM, signale un changement d'entreprise (la personne suit sa nouvelle entreprise, l'ancienne fiche arrête de la prospecter et le contact suivant prend le relais) ou un nouveau poste.
+- **Page entreprise** : bouton « Importer les décideurs » sur l'onglet *Personnes* — les personnes affichées sont listées, les décideurs cochés d'office, et ajoutées en une fois (jamais de doublon).
 
 ## Installation (mode développeur)
 
@@ -10,7 +12,7 @@ Ajoute en un clic le profil LinkedIn ouvert au CRM : nom, poste, entreprise actu
 
 ## Ce que fait l'extension (et ce qu'elle ne fait pas)
 
-- Elle lit uniquement la page de profil affichée, au moment du clic sur « Ajouter au CRM ».
+- Elle lit uniquement la page affichée (profil ou onglet Personnes), au moment du clic.
 - Elle ne visite aucun profil, n'envoie aucun message et n'appelle pas les API de LinkedIn.
 - Elle parle au CRM avec une clé personnelle (révocable dans Gestion) via `/api/extension/*`.
 

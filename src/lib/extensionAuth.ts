@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { headers } from "next/headers";
 import { prisma } from "@/lib/prisma";
 
 /**
@@ -79,3 +80,17 @@ export function normalizeLinkedinCompany(raw: string | null | undefined): string
   const m = String(raw ?? "").match(/linkedin\.com\/company\/([^/?#]+)/i);
   return m ? `https://www.linkedin.com/company/${decodeURIComponent(m[1]).toLowerCase()}` : null;
 }
+
+/** Utilisateur de l'extension pour le code appelé depuis une route /api/extension/* (clé lue dans les en-têtes de la requête en cours). */
+export async function extensionUserFromHeaders() {
+  try {
+    const auth = (await headers()).get("authorization") ?? "";
+    if (!auth) return null;
+    return userFromExtensionRequest(new Request("http://extension.local", { headers: { authorization: auth } }));
+  } catch {
+    return null;
+  }
+}
+
+/** Mots qui signalent un décideur dans un intitulé de poste (mêmes règles que l'extension). */
+export const DECIDER_RE = /\b(ceo|cmo|coo|cto|founder|co-?founder|fondat|cofondat|co-fondat|président|president|directeur|directrice|director|head of|vp\b|g[ée]rant|owner|dirigeant|associ[ée]|responsable e-?commerce|e-?commerce manager|dg\b|pdg)/i;
