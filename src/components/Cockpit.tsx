@@ -1166,7 +1166,7 @@ export function Cockpit({
                       )}
                       {email ? (
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className={`${channel === "EMAIL" ? "text-xl font-semibold" : "text-sm text-slate-700"} break-all`}>{email}</span>
+                          <span className={`${channel === "EMAIL" ? "text-xl font-semibold" : "text-sm font-medium text-slate-800"} wrap-anywhere`}>{email}</span>
                           {channel === "EMAIL" && mailKind && (
                             <span title="Repéré d'après la structure de l'adresse : les adresses de personnes passent en premier dans la file de mails" className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${mailKind.className}`}>
                               {mailKind.text}
@@ -1179,9 +1179,9 @@ export function Cockpit({
                       ) : (
                         channel === "EMAIL" && <span className="text-red-600 font-medium">Pas d&apos;email — ajoute-le (E)</span>
                       )}
-                      {otherEmail && <span className="text-sm text-slate-600 break-all">{otherEmail}</span>}
+                      {otherEmail && <span className="text-sm font-medium text-slate-800 wrap-anywhere">{otherEmail}</span>}
                       {current.contact?.linkedin && (
-                        <a href={current.contact.linkedin} target="_blank" rel="noopener noreferrer" className="text-sm text-blue-800 hover:underline break-all">
+                        <a href={current.contact.linkedin} target="_blank" rel="noopener noreferrer" className="text-sm text-blue-800 hover:underline wrap-anywhere">
                           Profil LinkedIn : {cleanUrl(current.contact.linkedin)}
                         </a>
                       )}

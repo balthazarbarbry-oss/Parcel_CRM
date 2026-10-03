@@ -226,7 +226,7 @@ export function ContactCard({
             <div className="flex flex-col gap-2">
               {contact.emails.map((m) => (
                 <CopyRow key={m} value={m}>
-                  <a href={`mailto:${m}`} className="break-all text-base font-semibold text-blue-800 hover:underline">
+                  <a href={`mailto:${m}`} className="wrap-anywhere text-base font-semibold text-blue-800 hover:underline">
                     {m}
                   </a>
                   {(() => {

@@ -8,6 +8,7 @@ import { CalendarClock, Check, ExternalLink, Mail, Pencil, Phone, X } from "luci
 import { saveEntryNotes, scheduleEntry, updateCalendarEntryStatus } from "@/app/actions";
 import { ShareButton } from "@/components/ShareButton";
 import type { AgendaEvent } from "@/lib/agendaData";
+import { formatPhone } from "@/lib/format";
 import { hhmm, toneOf } from "./agendaStyle";
 import { EventEditForm } from "./EventEditForm";
 import type { AgendaPerson } from "./AgendaView";
@@ -159,19 +160,19 @@ export function EventDrawer({
           {(event.contact || event.ownerName) && (
             <div className="flex flex-col gap-1.5 text-sm">
               {event.contact && (
-                <p className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-col gap-1">
                   <span className="font-medium">{event.contact}</span>
                   {event.phone && (
-                    <a href={`tel:${event.phone.replace(/\s+/g, "")}`} className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700 hover:bg-slate-200">
-                      <Phone aria-hidden className="h-3 w-3" /> {event.phone}
+                    <a href={`tel:${event.phone.replace(/\s+/g, "")}`} className="inline-flex items-center gap-2 self-start text-base font-semibold tabular-nums text-slate-900 hover:text-blue-800 hover:underline">
+                      <Phone aria-hidden className="h-4 w-4 text-slate-500" /> {formatPhone(event.phone)}
                     </a>
                   )}
                   {event.email && (
-                    <a href={`mailto:${event.email}`} className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700 hover:bg-slate-200">
-                      <Mail aria-hidden className="h-3 w-3" /> Mail
+                    <a href={`mailto:${event.email}`} className="inline-flex min-w-0 items-center gap-2 self-start text-base font-semibold text-slate-900 wrap-anywhere hover:text-blue-800 hover:underline">
+                      <Mail aria-hidden className="h-4 w-4 shrink-0 text-slate-500" /> {event.email}
                     </a>
                   )}
-                </p>
+                </div>
               )}
               {event.ownerName && <p className="text-slate-500">{event.source === "google" ? "Agenda de" : "Avec"} {event.ownerName}</p>}
             </div>

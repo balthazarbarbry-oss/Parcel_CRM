@@ -150,6 +150,17 @@ export async function listConversations(uid: string): Promise<Conversation[]> {
   );
 }
 
+/** Messages qui citent une fiche entreprise, dans les conversations de la personne, les plus récents d'abord (fiche entreprise). */
+export async function messagesAbout(companyId: string, uid: string, limit = 5): Promise<ChatMessage[]> {
+  const { names } = await userNames();
+  const rows = await prisma.setting.findMany({ where: { key: { startsWith: "msg:" }, value: { contains: `"id":"${companyId}"` } } });
+  return rows
+    .map((r) => parse(r, uid, names))
+    .filter((m): m is ChatMessage => !!m && m.ref?.kind === "company" && m.ref.id === companyId && isMember(m.conv, uid))
+    .sort((a, b) => b.ts.localeCompare(a.ts))
+    .slice(0, limit);
+}
+
 /** Messages non lus des autres, les plus récents d'abord (pastille de la barre du haut et notifications). */
 export async function unreadMessages(uid: string, limit = 5): Promise<{ total: number; latest: (ChatMessage & { convTitle: string })[] }> {
   const convs = await listConversations(uid);

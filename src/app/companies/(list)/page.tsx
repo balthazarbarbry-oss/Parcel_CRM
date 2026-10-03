@@ -7,6 +7,7 @@ import { prisma } from "@/lib/prisma";
 import { currentUser } from "@/lib/currentUser";
 import { deleteView, importCompaniesCsv, quickAddFromLinkedin, saveView, splitToContact } from "@/app/actions";
 import { CompaniesTable, type Column } from "@/components/CompaniesTable";
+import { phonesOf } from "@/lib/contactPlan";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { KanbanBoard } from "@/components/KanbanBoard";
 import { CompanyFilterPanel } from "@/components/CompanyFilterPanel";
@@ -233,6 +234,8 @@ export default async function CompaniesPage({
     contactName: c.contacts[0]?.name ?? null,
     contactRole: c.contacts[0]?.role ?? null,
     contactCount: c._count.contacts,
+    contactPhone: c.contacts.flatMap(phonesOf)[0] ?? null,
+    contactEmail: c.contacts.map((x) => x.email || x.email2).find(Boolean) ?? null,
     assignedToName: c.assignedTo?.displayName ?? null,
     assignedToId: c.assignedToId,
     website: c.website,

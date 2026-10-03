@@ -240,7 +240,7 @@ function Wave({
                     {type === "mail" && (
                       entry.contactEmail ? (
                         <div className="flex items-center gap-2 flex-wrap">
-                          <a className="font-semibold text-blue-800 hover:underline break-all" href={`mailto:${entry.contactEmail}`}>
+                          <a className="font-semibold text-blue-800 hover:underline wrap-anywhere" href={`mailto:${entry.contactEmail}`}>
                             {entry.contactEmail}
                           </a>
                           <CopyButton value={entry.contactEmail} />
@@ -253,7 +253,7 @@ function Wave({
                     {type === "linkedin" && (
                       entry.companyLinkedin ? (
                         <a
-                          className="font-semibold text-blue-800 hover:underline break-all"
+                          className="font-semibold text-blue-800 hover:underline wrap-anywhere"
                           href={cleanHref(entry.companyLinkedin)}
                           target="_blank"
                           rel="noopener noreferrer"

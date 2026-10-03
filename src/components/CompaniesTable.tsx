@@ -7,7 +7,7 @@ import { bulkAssignOwner, bulkDelete, bulkPlanTasks, bulkUpdateStatus, companyLi
 import { RelevanceSelect } from "@/components/RelevanceSelect";
 import { DateField } from "@/components/DateFields";
 import { StatusSelect } from "@/components/StatusSelect";
-import { cleanHref, wwwHost } from "@/lib/format";
+import { cleanHref, formatPhone, wwwHost } from "@/lib/format";
 import { btn as button, field } from "@/lib/ui";
 import { ChevronDown, Columns3, Globe, Mail, Phone, X } from "lucide-react";
 import { LinkedinIcon } from "@/components/ChannelIcons";
@@ -34,6 +34,8 @@ export type Row = {
   contactName: string | null;
   contactRole: string | null;
   contactCount: number;
+  contactPhone: string | null;
+  contactEmail: string | null;
   assignedToName: string | null;
   assignedToId: string | null;
   website: string | null;
@@ -194,6 +196,12 @@ export function CompaniesTable({
   const allOnPage = pageIds.length > 0 && pageIds.every((id) => selected.has(id));
   const count = allResults ? total : selected.size;
   const target = () => (allResults ? { filter: filterQuery } : { ids: [...selected] });
+  /** Lien qui affine la liste actuelle (tag, secteur, ville, responsable d'une ligne). */
+  const narrow = (key: string, value: string) => {
+    const params = new URLSearchParams(filterQuery);
+    params.set(key, value);
+    return `/companies?${params}`;
+  };
 
   function toggle(id: string) {
     setAllResults(false);
@@ -575,16 +583,18 @@ export function CompaniesTable({
                       <RelevanceSelect companyId={r.id} relevance={r.relevance} table />
                       {r.cms && <span className="text-xs font-medium text-slate-500">{companyCmsLabels[r.cms]}</span>}
                       {[...r.tags.filter(isCompetitorTag), ...r.tags.filter((t) => !isCompetitorTag(t))].slice(0, 2).map((tag) => (
-                        <span
+                        <Link
                           key={tag}
+                          href={narrow("tag", tag)}
+                          title="Filtrer la liste sur ce tag"
                           className={
                             isCompetitorTag(tag)
-                              ? "inline-flex h-5 items-center rounded-full bg-amber-100 px-2 text-xs font-semibold text-amber-900"
-                              : "inline-flex h-5 items-center rounded-full bg-slate-100 px-2 text-xs text-slate-600"
+                              ? "inline-flex h-5 items-center rounded-full bg-amber-100 px-2 text-xs font-semibold text-amber-900 hover:bg-amber-200"
+                              : "inline-flex h-5 items-center rounded-full bg-slate-100 px-2 text-xs text-slate-600 hover:bg-slate-200"
                           }
                         >
                           {tagLabel(tag)}
-                        </span>
+                        </Link>
                       ))}
                       {r.tags.length > 2 && <span className="text-xs text-slate-500" title={r.tags.map(tagLabel).join(", ")}>+{r.tags.length - 2}</span>}
                     </div>
@@ -601,6 +611,18 @@ export function CompaniesTable({
                         {r.contactCount > 1 && <span className="text-xs text-slate-500"> +{r.contactCount - 1}</span>}
                       </>
                     ) : "—"}
+                    {r.contactPhone && (
+                      <a href={`tel:${r.contactPhone.replace(/\s/g, "")}`} onClick={stop} className="mt-1 flex items-center gap-1.5 whitespace-nowrap font-semibold tabular-nums text-slate-900 hover:text-blue-800 hover:underline">
+                        <Phone aria-hidden className="h-3.5 w-3.5 text-slate-500" />
+                        {formatPhone(r.contactPhone)}
+                      </a>
+                    )}
+                    {r.contactEmail && (
+                      <a href={`mailto:${r.contactEmail}`} onClick={stop} className="mt-0.5 flex max-w-[16rem] items-center gap-1.5 font-medium text-slate-800 hover:text-blue-800 hover:underline" title={r.contactEmail}>
+                        <Mail aria-hidden className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+                        <span className="truncate">{r.contactEmail}</span>
+                      </a>
+                    )}
                   </td>
                   )}
                   {show("site") && (
@@ -622,14 +644,16 @@ export function CompaniesTable({
                   )}
                   {show("assignee") && (
                   <td className="px-3 py-2.5">
-                    {r.assignedToName ? (
-                      <span
-                        title={r.assignedToName}
+                    {r.assignedToName && r.assignedToId ? (
+                      <Link
+                        href={narrow("assignedTo", r.assignedToId)}
+                        onClick={stop}
+                        title={`Fiches de ${r.assignedToName}`}
                         aria-label={`Assigné à ${r.assignedToName}`}
                         className={`inline-flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold ${ASSIGNEE_COLORS[Math.max(0, users.findIndex((u) => u.id === r.assignedToId)) % ASSIGNEE_COLORS.length]}`}
                       >
                         {r.assignedToName.charAt(0).toUpperCase()}
-                      </span>
+                      </Link>
                     ) : (
                       <span className="text-slate-400">—</span>
                     )}
@@ -637,13 +661,25 @@ export function CompaniesTable({
                   )}
                   {show("sector") && (
                     <td className="max-w-[10rem] px-3 py-2.5 text-slate-600">
-                      <span className="line-clamp-2">{r.sector ?? "—"}</span>
+                      {r.sector ? (
+                        <Link href={narrow("sector", r.sector)} onClick={stop} className="line-clamp-2 hover:text-slate-900 hover:underline" title="Filtrer la liste sur ce secteur">
+                          {r.sector}
+                        </Link>
+                      ) : (
+                        "—"
+                      )}
                       {!show("city") && r.city && <span className="block truncate text-xs text-slate-500">{r.city}</span>}
                     </td>
                   )}
                   {show("city") && (
                   <td className="whitespace-nowrap px-3 py-2.5 text-slate-600">
-                    {r.city ?? "—"}
+                    {r.city ? (
+                      <Link href={narrow("city", r.city)} onClick={stop} className="hover:text-slate-900 hover:underline" title="Filtrer la liste sur cette ville">
+                        {r.city}
+                      </Link>
+                    ) : (
+                      "—"
+                    )}
                   </td>
                   )}
                   {show("revenue") && <td className="whitespace-nowrap px-3 py-2.5 tabular-nums text-slate-600">{formatRevenue(r.revenue)}</td>}

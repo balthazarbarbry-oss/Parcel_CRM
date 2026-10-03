@@ -37,10 +37,13 @@ import { preferredChannel } from "@/lib/contactPref";
 import Link from "next/link";
 import { ShareButton } from "@/components/ShareButton";
 import { AiMailButton } from "@/components/AiMailButton";
-import { phonesOf, pickForChannel, sortContacts } from "@/lib/contactPlan";
+import { isMobileNumber, phonesOf, pickForChannel, sortContacts } from "@/lib/contactPlan";
 import { CHANNEL_ENTRY_TYPES, type Channel } from "@/lib/outcomes";
 import { withBuiltinTemplates } from "@/lib/stageTemplates";
 import { LinkedText } from "@/components/LinkedText";
+import { CopyButton } from "@/components/CopyButton";
+import { LinkedinIcon, MailIcon, PhoneIcon } from "@/components/ChannelIcons";
+import { cleanHref, formatPhone, shortUrl } from "@/lib/format";
 import { LastCompaniesLink } from "@/components/CompaniesListMemory";
 import { googleCalendarUrl } from "@/lib/gcal";
 import { currentUser } from "@/lib/currentUser";
@@ -51,11 +54,13 @@ import { getCompetitorOptions } from "@/lib/competitorSettings";
 import { CompetitorButton } from "@/components/CompetitorButton";
 import { DateField, TimeField } from "@/components/DateFields";
 import { competitorsOf, isCompetitorTag, tagLabel } from "@/lib/competitors";
+import { messagesAbout } from "@/lib/messages";
 import {
   companyCmsLabels,
   calendarEntryTypeLabels,
   hasTime,
   interactionTypeLabels,
+  isFilterStatus,
   isProspectStatus,
   pipelineStatusLabels,
   pipelineStatusTone,
@@ -77,7 +82,7 @@ const NEXT_TONE: Record<CalendarEntryType, string> = {
 
 const input = field;
 const primaryBtn = btn("primary");
-const link = "text-blue-800 hover:underline break-all";
+const link = "text-blue-800 hover:underline wrap-anywhere";
 
 export default async function CompanyDetailPage({
   params,
@@ -110,10 +115,36 @@ export default async function CompanyDetailPage({
   if (!company) notFound();
   const reach = reachOf(company.contacts);
 
-  const [mailAccount, calendarAccount] = await Promise.all([
+  // Passerelles vers le reste du CRM : mêmes contacts ailleurs, clients du même secteur, messages de l'équipe sur la fiche.
+  const emails = company.contacts.flatMap((c) => [c.email, c.email2]).filter((m): m is string => !!m?.trim());
+  const linkedins = company.contacts.map((c) => c.linkedin).filter((l): l is string => !!l?.trim());
+  const [mailAccount, calendarAccount, elsewhere, sectorClients, discussions] = await Promise.all([
     user ? getGoogleAccount(user.uid, "MAIL") : null,
     user && isGoogleConfigured() ? getGoogleAccount(user.uid, "CALENDAR") : null,
+    emails.length || linkedins.length
+      ? prisma.contact.findMany({
+          where: {
+            companyId: { not: company.id },
+            OR: [{ email: { in: emails, mode: "insensitive" } }, { email2: { in: emails, mode: "insensitive" } }, { linkedin: { in: linkedins } }],
+          },
+          select: { id: true, name: true, role: true, company: { select: { id: true, name: true, status: true } } },
+          take: 10,
+        })
+      : [],
+    company.sector
+      ? prisma.company.findMany({
+          where: { id: { not: company.id }, sector: { equals: company.sector, mode: "insensitive" }, status: { in: ["WON", "DEPLOYMENT"] } },
+          select: { id: true, name: true, city: true, status: true },
+          orderBy: { updatedAt: "desc" },
+          take: 5,
+        })
+      : [],
+    user ? messagesAbout(company.id, user.uid) : [],
   ]);
+  const assignee = users.find((u) => u.id === company.assignedToId);
+  const competitorTags = company.tags.filter(isCompetitorTag);
+  const listHref = (key: string, value: string) => `/companies?${new URLSearchParams({ [key]: value })}`;
+  const agendaHref = (e: { id: string; date: Date }) => `/calendar?view=day&date=${format(e.date, "yyyy-MM-dd")}&focus=${e.id}`;
 
   const planned = company.calendarEntries.filter((e) => e.status === "PLANNED");
   const done = company.calendarEntries.filter((e) => e.status === "DONE").slice(-5).reverse();
@@ -190,14 +221,27 @@ export default async function CompanyDetailPage({
           <div>
             <h1 className={pageTitle}>{company.name}</h1>
             <p className="text-sm text-slate-500">
-              {[company.sector, company.city].filter(Boolean).join(" · ") || "Secteur non renseigné"}
+              {company.sector && (
+                <Link href={listHref("sector", company.sector)} className="hover:text-slate-900 hover:underline" title="Toutes les entreprises de ce secteur">
+                  {company.sector}
+                </Link>
+              )}
+              {company.sector && company.city && " · "}
+              {company.city && (
+                <Link href={listHref("city", company.city)} className="hover:text-slate-900 hover:underline" title="Toutes les entreprises de cette ville">
+                  {company.city}
+                </Link>
+              )}
+              {!company.sector && !company.city && "Secteur non renseigné"}
               {company.score != null && <span> · score {company.score}</span>}
             </p>
             <div className="flex flex-wrap items-center gap-1.5 mt-2">
               <CompetitorButton companyId={company.id} companyName={company.name} current={competitorsOf(company.tags)} options={competitorOptions} />
               {company.tags.filter((tag) => !isCompetitorTag(tag)).map((tag) => (
                 <span key={tag} className="inline-flex h-7 items-center gap-1 rounded-full bg-slate-100 pl-2.5 pr-1 text-xs font-medium text-slate-700">
-                  {tagLabel(tag)}
+                  <Link href={listHref("tag", tag)} className="hover:underline" title="Toutes les entreprises avec ce tag">
+                    {tagLabel(tag)}
+                  </Link>
                   <form action={removeCompanyTag.bind(null, company.id, tag)}>
                     <button className="flex h-5 w-5 items-center justify-center rounded-full text-slate-500 hover:bg-slate-300" title="Retirer le tag" aria-label={`Retirer le tag ${tagLabel(tag)}`}>
                       <X aria-hidden className="h-3 w-3" />
@@ -213,6 +257,26 @@ export default async function CompanyDetailPage({
                 />
               </form>
             </div>
+            {knownContact && (knownContact.phone || knownContact.email) && (
+              <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1.5">
+                <a href="#contacts" className="text-sm font-medium text-slate-600 hover:text-slate-900 hover:underline">
+                  {knownContact.name}
+                  {knownContact.role ? ` · ${knownContact.role}` : ""}
+                </a>
+                {knownContact.phone && (
+                  <a href={`tel:${knownContact.phone.replace(/\s/g, "")}`} className="inline-flex items-center gap-1.5 text-base font-semibold tabular-nums text-slate-900 hover:text-blue-800 hover:underline">
+                    <PhoneIcon className="h-4 w-4 text-slate-500" />
+                    {formatPhone(knownContact.phone)}
+                  </a>
+                )}
+                {knownContact.email && (
+                  <a href={`mailto:${knownContact.email}`} className="inline-flex min-w-0 items-center gap-1.5 text-base font-semibold text-slate-900 wrap-anywhere hover:text-blue-800 hover:underline">
+                    <MailIcon className="h-4 w-4 shrink-0 text-slate-500" />
+                    {knownContact.email}
+                  </a>
+                )}
+              </div>
+            )}
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             {/* Qualification de la fiche : responsable, statut, pertinence, CMS (un seul bloc) ; les actions rares sont dans le menu « … ». */}
@@ -294,7 +358,9 @@ export default async function CompanyDetailPage({
               <p className="font-semibold text-slate-900">
                 {calendarEntryTypeLabels[next.type]}
                 {next.contact ? ` — ${next.contact.name}` : ""} ·{" "}
-                <span className="capitalize">{format(next.date, hasTime(next.type) ? "EEE d MMM 'à' HH:mm" : "EEE d MMM", { locale: fr })}</span>
+                <Link href={agendaHref(next)} className="capitalize hover:underline" title="Voir dans l'agenda">
+                  {format(next.date, hasTime(next.type) ? "EEE d MMM 'à' HH:mm" : "EEE d MMM", { locale: fr })}
+                </Link>
                 {next.notes ? <span className="font-normal text-slate-600"> · {next.notes}</span> : ""}
               </p>
             ) : (
@@ -380,7 +446,7 @@ export default async function CompanyDetailPage({
                           <Info label="NAF" value={company.naf} />
                           <Info label="Effectif" value={company.size} />
                           <Info label="Chiffre d'affaires" value={revenue} />
-                          <Info label="Département" value={company.department} />
+                          <Info label="Département" value={company.department && <Link className={link} href={listHref("dept", company.department)}>{company.department}</Link>} />
                           <Info
                             label="Adresse"
                             value={
@@ -427,6 +493,52 @@ export default async function CompanyDetailPage({
                     <StatCell label="Ville" value={company.city ? company.city.toUpperCase() : "—"} />
                   </div>
                 </Section>
+                <Section title="Liens">
+                  <div className="flex flex-col gap-4 text-sm">
+                    <div className="flex flex-wrap gap-1.5">
+                      {assignee && <LinkChip href={listHref("assignedTo", assignee.id)}>Fiches de {assignee.displayName}</LinkChip>}
+                      {company.department && <LinkChip href={listHref("dept", company.department)}>Département {company.department}</LinkChip>}
+                      {competitorTags.map((tag) => (
+                        <LinkChip key={tag} href={listHref("tag", tag)}>Même concurrent : {tag.slice(tag.indexOf(":") + 1)}</LinkChip>
+                      ))}
+                    </div>
+                    {sectorClients.length > 0 && (
+                      <LinkList title={`Clients du secteur ${company.sector}`}>
+                        {sectorClients.map((c) => (
+                          <li key={c.id}>
+                            <Link href={`/companies/${c.id}`} className="font-medium text-slate-900 hover:underline">{c.name}</Link>
+                            <span className="text-slate-500">{c.city ? ` · ${c.city}` : ""} · {pipelineStatusLabels[c.status]}</span>
+                          </li>
+                        ))}
+                      </LinkList>
+                    )}
+                    {elsewhere.length > 0 && (
+                      <LinkList title="Contacts aussi présents ailleurs">
+                        {elsewhere.map((c) => (
+                          <li key={c.id}>
+                            <span className="text-slate-700">{c.name}</span>
+                            <span className="text-slate-500"> chez </span>
+                            <Link href={`/companies/${c.company.id}`} className="font-medium text-slate-900 hover:underline">{c.company.name}</Link>
+                            <span className="text-slate-500"> · {pipelineStatusLabels[c.company.status]}</span>
+                          </li>
+                        ))}
+                      </LinkList>
+                    )}
+                    {discussions.length > 0 && (
+                      <LinkList title="Discussions de l'équipe">
+                        {discussions.map((m) => (
+                          <li key={m.key}>
+                            <Link href={`/messages?c=${encodeURIComponent(m.conv)}`} className="hover:underline">
+                              <span className="font-medium text-slate-900">{m.mine ? "Vous" : m.fromName}</span>
+                              <span className="text-slate-500"> · {format(new Date(m.at), "dd/MM")}</span>
+                              {m.text && <span className="block truncate text-slate-600">{m.text}</span>}
+                            </Link>
+                          </li>
+                        ))}
+                      </LinkList>
+                    )}
+                  </div>
+                </Section>
               </div>
             </div>
           ),
@@ -439,17 +551,7 @@ export default async function CompanyDetailPage({
                     const last = lastExchange(contact.id);
                     const mails = [contact.email, contact.email2].filter((m): m is string => !!m?.trim());
                     const phones = phonesOf(contact);
-                    const chip = (channel: Channel, on: boolean, children: React.ReactNode) => (
-                      <span
-                        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs ${
-                          pref?.channel === channel && on ? "border-emerald-500 bg-emerald-50 font-semibold text-emerald-900 ring-1 ring-emerald-500" : on ? "border-slate-200 bg-white" : "border-dashed border-slate-300 text-slate-500"
-                        }`}
-                        title={pref?.channel === channel && on ? `À privilégier : ${pref.why}` : undefined}
-                      >
-                        {children}
-                        {pref?.channel === channel && on && <span className="text-xs font-bold text-emerald-700">à privilégier</span>}
-                      </span>
-                    );
+                    const prefTitle = (channel: Channel) => (pref?.channel === channel ? `À privilégier : ${pref.why}` : undefined);
                     return (
                       <li key={contact.id} className={`border rounded-lg px-4 py-3 text-sm ${contact.isDecisionMaker ? "border-amber-300 bg-amber-50/40" : contact.isPrimary ? "border-blue-300 bg-blue-50/50" : "border-slate-200"}`}>
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -474,15 +576,30 @@ export default async function CompanyDetailPage({
                             </ConfirmButton>
                           </span>
                         </div>
-                        <div className="mt-2 flex flex-wrap items-center gap-2">
-                          {chip("CALL", phones.length > 0, phones.length ? phones.map((p) => <a key={p} className={link} href={`tel:${p.replace(/\s/g, "")}`}>{p}</a>) : "Aucun numéro")}
-                          {chip("EMAIL", mails.length > 0, mails.length ? mails.map((m) => <a key={m} className={link} href={`mailto:${m}`}>{m}</a>) : "Aucun email")}
-                          {chip("LINKEDIN", !!contact.linkedin, contact.linkedin ? <a className={link} href={contact.linkedin} target="_blank" rel="noopener noreferrer">LinkedIn</a> : "Pas de profil")}
+                        <div className="mt-3 grid grid-cols-1 gap-2 md:grid-cols-2">
+                          {phones.map((p) => (
+                            <Coord key={p} icon={<PhoneIcon className="h-4 w-4" />} href={`tel:${p.replace(/\s/g, "")}`} value={formatPhone(p)} copy={p} badge={isMobileNumber(p) ? "Mobile" : null} preferred={prefTitle("CALL")} />
+                          ))}
+                          {mails.map((m) => (
+                            <Coord key={m} icon={<MailIcon className="h-4 w-4" />} href={`mailto:${m}`} value={m} copy={m} preferred={prefTitle("EMAIL")} />
+                          ))}
+                          {contact.linkedin && (
+                            <Coord icon={<LinkedinIcon className="h-4 w-4" />} href={cleanHref(contact.linkedin)} value={shortUrl(contact.linkedin)} external preferred={prefTitle("LINKEDIN")} />
+                          )}
                         </div>
+                        {(!phones.length || !mails.length || !contact.linkedin) && (
+                          <p className="mt-1.5 text-xs text-slate-500">
+                            {[!phones.length && "Aucun numéro", !mails.length && "aucun email", !contact.linkedin && "pas de profil LinkedIn"].filter(Boolean).join(" · ")}
+                          </p>
+                        )}
                         <p className="mt-2 text-xs text-slate-500">
                           {last ? (
                             <>
-                              Dernier échange : <span className="font-medium text-slate-700">{last.label}</span> · {formatDistanceToNowStrict(last.at, { locale: fr, addSuffix: true })} ({format(last.at, "dd/MM/yyyy")})
+                              Dernier échange :{" "}
+                              <a href="#historique" className="font-medium text-slate-700 hover:underline">
+                                {last.label}
+                              </a>{" "}
+                              · {formatDistanceToNowStrict(last.at, { locale: fr, addSuffix: true })} ({format(last.at, "dd/MM/yyyy")})
                             </>
                           ) : (
                             "Aucun échange pour le moment"
@@ -547,7 +664,9 @@ export default async function CompanyDetailPage({
                 <ul className="flex flex-col gap-2">
                   {planned.map((e) => (
                     <li key={e.id} className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 px-3 py-2 text-sm">
-                      <span className="text-slate-500 w-28 shrink-0">{format(e.date, hasTime(e.type) ? "dd/MM HH:mm" : "dd/MM/yyyy")}</span>
+                      <Link href={agendaHref(e)} className="text-slate-500 w-28 shrink-0 hover:text-slate-900 hover:underline" title="Voir dans l'agenda">
+                        {format(e.date, hasTime(e.type) ? "dd/MM HH:mm" : "dd/MM/yyyy")}
+                      </Link>
                       <span className="inline-flex h-6 items-center rounded-full bg-blue-50 px-2.5 text-xs font-semibold text-blue-800 ring-1 ring-inset ring-blue-200">{calendarEntryTypeLabels[e.type]}</span>
                       <FollowUpBadge n={e.followUpNumber} />
                       {e.contact && <span className="text-slate-500">{e.contact.name}</span>}
@@ -641,7 +760,11 @@ export default async function CompanyDetailPage({
                         <div className="flex items-center gap-2 text-xs text-slate-500">
                           <span className="font-medium text-slate-700">{interactionTypeLabels[interaction.type]}</span>
                           <span>{format(interaction.date, "dd/MM/yyyy HH:mm")}</span>
-                          {interaction.contact && <span>· {interaction.contact.name}</span>}
+                          {interaction.contact && (
+                            <a href="#contacts" className="hover:text-slate-900 hover:underline">
+                              · {interaction.contact.name}
+                            </a>
+                          )}
                           {interaction.authorName && <span>· par {interaction.authorName}</span>}
                           <ConfirmButton
                             action={deleteInteraction.bind(null, interaction.id)}
@@ -666,9 +789,15 @@ export default async function CompanyDetailPage({
                     {company.statusChanges.map((c) => (
                       <li key={c.id} className="flex items-center gap-2">
                         <span className="text-slate-500 text-xs w-24 shrink-0">{format(c.createdAt, "dd/MM/yyyy HH:mm")}</span>
-                        <span className={`inline-flex h-6 items-center rounded-full px-2.5 text-xs font-semibold ${pipelineStatusTone[c.status]}`}>
-                          {pipelineStatusLabels[c.status]}
-                        </span>
+                        {isFilterStatus(c.status) ? (
+                          <Link href={listHref("status", c.status)} className={`inline-flex h-6 items-center rounded-full px-2.5 text-xs font-semibold hover:underline ${pipelineStatusTone[c.status]}`} title="Toutes les entreprises à ce statut">
+                            {pipelineStatusLabels[c.status]}
+                          </Link>
+                        ) : (
+                          <span className={`inline-flex h-6 items-center rounded-full px-2.5 text-xs font-semibold ${pipelineStatusTone[c.status]}`}>
+                            {pipelineStatusLabels[c.status]}
+                          </span>
+                        )}
                       </li>
                     ))}
                     <li className="flex items-center gap-2">
@@ -701,6 +830,38 @@ function Info({ label, value }: { label: string; value: React.ReactNode }) {
     <div className="flex flex-col">
       <dt className="text-xs font-medium text-slate-500">{label}</dt>
       <dd className="text-slate-800">{value}</dd>
+    </div>
+  );
+}
+
+function LinkChip({ href, children }: { href: string; children: React.ReactNode }) {
+  return (
+    <Link href={href} className="inline-flex h-7 items-center rounded-full border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:border-slate-400 hover:bg-slate-50">
+      {children}
+    </Link>
+  );
+}
+
+function LinkList({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <p className="mb-1 text-xs font-medium text-slate-500">{title}</p>
+      <ul className="flex flex-col gap-1">{children}</ul>
+    </div>
+  );
+}
+
+/** Une coordonnée (numéro, email, profil) en gros caractères, cliquable et copiable ; encadrée en vert sur le canal à privilégier. */
+function Coord({ icon, href, value, copy, badge, preferred, external }: { icon: React.ReactNode; href: string; value: string; copy?: string; badge?: string | null; preferred?: string; external?: boolean }) {
+  return (
+    <div title={preferred} className={`flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 rounded-lg border px-3 py-2 ${preferred ? "border-emerald-500 bg-emerald-50 ring-1 ring-emerald-500" : "border-slate-200 bg-white"}`}>
+      <span className="shrink-0 text-slate-500">{icon}</span>
+      <a href={href} {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})} className="min-w-0 grow basis-48 text-base font-semibold tabular-nums text-slate-900 wrap-anywhere hover:text-blue-800 hover:underline">
+        {value}
+      </a>
+      {badge && <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800">{badge}</span>}
+      {preferred && <span className="shrink-0 text-xs font-bold text-emerald-700">à privilégier</span>}
+      {copy && <CopyButton value={copy} />}
     </div>
   );
 }

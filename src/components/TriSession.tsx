@@ -7,6 +7,7 @@ import { CompetitorDialog } from "@/components/CompetitorDialog";
 import { CompanyFacts, type CompanyFactsData } from "@/components/ProspectInfo";
 import { TRI_TARGET, type TriMode } from "@/lib/triQueueShared";
 import { cleanHref, formatPhone, shortUrl } from "@/lib/format";
+import { MailIcon, PhoneIcon } from "@/components/ChannelIcons";
 import { StatusPill } from "@/components/StatusPill";
 import { companyRelevanceColors, companyRelevanceLabels, reachOf, statusKey } from "@/lib/labels";
 import type { CompanyRelevance, PipelineStatus } from "@/generated/prisma";
@@ -483,12 +484,18 @@ export function TriSession({ mode, items, total, competitorOptions, canDelete = 
                         {c.role && <span className="font-normal text-slate-500"> · {c.role}</span>}
                         {c.isDecisionMaker && <span className="ml-2 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">Décideur</span>}
                       </p>
-                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-slate-700">
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-base font-semibold text-slate-900">
                         {c.phones.map((p) => (
-                          <span key={p} className="tabular-nums">📞 {formatPhone(p)}</span>
+                          <span key={p} className="inline-flex items-center gap-1.5 tabular-nums">
+                            <PhoneIcon className="h-4 w-4 text-slate-500" />
+                            {formatPhone(p)}
+                          </span>
                         ))}
                         {c.emails.map((m) => (
-                          <span key={m} className="break-all">✉ {m}</span>
+                          <span key={m} className="inline-flex min-w-0 items-center gap-1.5 wrap-anywhere">
+                            <MailIcon className="h-4 w-4 shrink-0 text-slate-500" />
+                            {m}
+                          </span>
                         ))}
                         {c.linkedin && (
                           <a href={cleanHref(c.linkedin)} target="_blank" rel="noopener noreferrer" className="text-blue-800 hover:underline">
