@@ -19,8 +19,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-      - run: npm ci
+      # Pas de package-lock.json dans ce dépôt (désactivé dans la config npm) : installation classique.
+      - run: npm install
       - run: npx tsc --noEmit
       - run: npx eslint .
       - name: Base de test (migrations + jeu de données)
