@@ -45,13 +45,17 @@ export async function restoreSnapshot(raw: unknown) {
   await prisma.$transaction([
     prisma.company.create({ data: data.company }),
     prisma.contact.createMany({ data: data.contacts }),
-    prisma.interaction.createMany({ data: data.interactions ?? [] }),
+    // Une note reste reliée à sa tâche si celle-ci revient avec la fiche (créées juste après : on relie en dernier).
+    prisma.interaction.createMany({ data: (data.interactions ?? []).map((i) => ({ ...i, authorId: known(i.authorId), calendarEntryId: null })) }),
     prisma.calendarEntry.createMany({ data: data.entries.map((e) => ({ ...e, parentId: null, assignedTaskId: null, ownerId: known(e.ownerId) })) }),
     // Chaînage des relances : seulement vers une tâche remise en place avec la fiche.
     ...data.entries
       .filter((e) => e.parentId && entryIds.has(e.parentId))
       .map((e) => prisma.calendarEntry.update({ where: { id: e.id! }, data: { parentId: e.parentId } })),
-    prisma.statusChange.createMany({ data: data.statusChanges }),
+    ...(data.interactions ?? [])
+      .filter((i) => i.calendarEntryId && entryIds.has(i.calendarEntryId))
+      .map((i) => prisma.interaction.update({ where: { id: i.id! }, data: { calendarEntryId: i.calendarEntryId } })),
+    prisma.statusChange.createMany({ data: data.statusChanges.map((c) => ({ ...c, userId: known(c.userId) })) }),
   ]);
   return id;
 }

@@ -98,6 +98,17 @@ enum CompanyRelevance {
   LOW
 }
 
+/// D'où vient l'entreprise : sert à mesurer quel canal d'acquisition rapporte.
+enum LeadSource {
+  MANUAL
+  IMPORT
+  LINKEDIN
+  WEBSITE
+  REFERRAL
+  EVENT
+  OTHER
+}
+
 enum CompanyCms {
   SHOPIFY
   PRESTASHOP
@@ -135,6 +146,7 @@ model Company {
   tags             String[]          @default([])
   relevance        CompanyRelevance?
   cms              CompanyCms?
+  source           LeadSource?
   status           PipelineStatus    @default(TO_CONTACT)
   firstContactDate DateTime?
   assignedToId     String?
@@ -153,6 +165,7 @@ model Company {
   @@index([sector])
   @@index([siren])
   @@index([assignedToId])
+  @@index([source])
 }
 
 model Contact {
@@ -184,18 +197,27 @@ model Interaction {
   type       InteractionType
   subject    String?
   content    String
+  /// Nom affiché (personne de l'équipe, ou le prospect pour un mail reçu).
   authorName String?
+  /// Personne de l'équipe qui a écrit la note ou fait l'action (vide : prospect ou action automatique).
+  authorId   String?
   date       DateTime        @default(now())
   companyId  String
   contactId  String?
+  /// Tâche dont cette entrée d'historique est le résultat.
+  calendarEntryId String?
   /// Identifiant du message Gmail à l'origine de l'entrée (évite de traiter deux fois le même mail).
   externalId String?         @unique
   createdAt  DateTime        @default(now())
 
-  company Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  contact Contact? @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  company       Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  contact       Contact?       @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  author        User?          @relation("InteractionAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  calendarEntry CalendarEntry? @relation(fields: [calendarEntryId], references: [id], onDelete: SetNull)
 
   @@index([companyId])
+  @@index([authorId])
+  @@index([calendarEntryId])
 }
 
 model CalendarEntry {
@@ -226,6 +248,7 @@ model CalendarEntry {
   owner        User?           @relation(fields: [ownerId], references: [id], onDelete: SetNull)
   parent       CalendarEntry?  @relation("FollowUpChain", fields: [parentId], references: [id], onDelete: SetNull)
   followUps    CalendarEntry[] @relation("FollowUpChain")
+  interactions Interaction[]
 
   @@index([companyId])
   @@index([date, status])
@@ -254,11 +277,15 @@ model StatusChange {
   id        String         @id @default(cuid())
   companyId String
   status    PipelineStatus
+  /// Qui a changé le statut (vide : changement automatique).
+  userId    String?
   createdAt DateTime       @default(now())
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user    User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
 
   @@index([companyId])
+  @@index([userId])
   @@index([status, createdAt])
 }
 
@@ -421,6 +448,49 @@ model User {
   assignedProductTasks ProductTask[]   @relation("ProductTaskAssignees")
   adminTasks           AdminTask[]
   assignedTasks        AssignedTask[]
+  interactions         Interaction[]   @relation("InteractionAuthor")
+  statusChanges        StatusChange[]
+  messages             Message[]
+  messageReads         MessageRead[]
+  dayPlans             DayPlan[]
+}
+
+/// Messagerie de l'équipe : le fil « team » et une conversation privée par paire (« dm:<id>:<id> », identifiants triés).
+model Message {
+  id        String    @id @default(cuid())
+  conv      String
+  fromId    String?
+  text      String
+  /// Fiche citée (entreprise ou tâche de l'agenda), affichée en carte cliquable.
+  ref       Json?
+  createdAt DateTime  @default(now())
+
+  from User? @relation(fields: [fromId], references: [id], onDelete: SetNull)
+
+  @@index([conv, createdAt])
+}
+
+/// Dernier message lu par une personne dans une conversation.
+model MessageRead {
+  userId String
+  conv   String
+  readAt DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, conv])
+}
+
+/// Journée de prospection préparée pour une personne (file remplie automatiquement, une fois par jour ouvré).
+model DayPlan {
+  userId    String
+  day       String
+  data      Json
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, day])
 }
 
 model AssignedTask {

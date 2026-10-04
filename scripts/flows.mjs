@@ -83,7 +83,7 @@ async function main() {
   owner = await prisma.user.findUniqueOrThrow({ where: { name: "balthazar" } });
   cookie = await sessionCookie("balthazar");
   await prisma.company.deleteMany({ where: { name: { startsWith: PREFIX } } });
-  await prisma.setting.deleteMany({ where: { key: { startsWith: "dayPlan:" } } });
+  await prisma.dayPlan.deleteMany({});
   // Les scénarios historiques tournent avec l'ancien fonctionnement (tous les canaux en parallèle) ; la cadence est testée à part.
   const savedCadence = await prisma.setting.findUnique({ where: { key: "cadence" } });
   const setCadence = (value) => prisma.setting.upsert({ where: { key: "cadence" }, create: { key: "cadence", value: JSON.stringify(value) }, update: { value: JSON.stringify(value) } });
@@ -313,10 +313,10 @@ async function main() {
     const dow = new Date().getDay();
     const html = await fetch(`${BASE}/today`, { headers: { cookie } }).then((r) => r.text());
     if (dow === 0 || dow === 6) {
-      check(!(await prisma.setting.findFirst({ where: { key: { startsWith: `dayPlan:${planner.id}` } } })), "week-end : pas de journée préparée");
+      check(!(await prisma.dayPlan.findFirst({ where: { userId: planner.id } })), "week-end : pas de journée préparée");
     } else {
-      const planRow = await prisma.setting.findFirst({ where: { key: { startsWith: `dayPlan:${planner.id}` } } });
-      const plan = planRow ? JSON.parse(planRow.value) : null;
+      const planRow = await prisma.dayPlan.findFirst({ where: { userId: planner.id } });
+      const plan = planRow ? planRow.data : null;
       check(!!plan && plan.due.EMAIL === 1 && plan.added.EMAIL === 2, "capacité 3 mails : 1 relance due + 2 nouveaux prospects", JSON.stringify(plan));
       const queued = await prisma.calendarEntry.findMany({ where: { ownerId: planner.id, type: "EMAIL", status: "PLANNED", followUpNumber: 0 }, include: { company: true } });
       check(queued.length === 2 && queued.some((q) => q.companyId === fresh[0].id) && queued.some((q) => q.companyId === fresh[1].id), "les plus pertinents d'abord (Extrêmement, Très)", queued.map((q) => q.company?.name).join(", "));
@@ -610,7 +610,7 @@ async function main() {
 
   console.log("Messagerie : fil d'équipe, conversation privée, non lus, fiche citée, suppression");
   {
-    await prisma.setting.deleteMany({ where: { OR: [{ key: { startsWith: "msg:" } }, { key: { startsWith: "msgRead:" } }] } });
+    await Promise.all([prisma.message.deleteMany({}), prisma.messageRead.deleteMany({})]);
     const vianney = await prisma.user.findUniqueOrThrow({ where: { name: "vianney" } });
     const alexis = await prisma.user.findUniqueOrThrow({ where: { name: "alexis" } });
     const c = await company("Message Citee");
@@ -650,6 +650,8 @@ async function main() {
     check((await api("/api/messages/unread", "alexis")).body.total === 1 && (await api("/api/messages/unread", "vianney")).body.total === 1, "un message d'équipe arrive chez tout le monde", "");
     const shared = await act("shareWithColleague", alexis.id, "à rappeler", { kind: "company", id: c.id });
     check(shared.ok && shared.result.conv === `dm:${[owner.id, alexis.id].sort().join(":")}`, "« Partager » une fiche ouvre la conversation privée avec le collègue");
+    const fiche = (who) => fetch(`${BASE}/companies/${c.id}`, { headers: { cookie: who } }).then((r) => r.text());
+    check((await fiche(cookie)).includes("à rappeler") && !(await fiche(await sessionCookie("vianney"))).includes("à rappeler"), "fiche : le partage apparaît dans « Discussions de l'équipe », seulement pour les membres de la conversation");
     check(!(await act("postMessage", dm, "   ")).ok, "message vide refusé");
     const del = await asUser("alexis", () => act("removeMessage", sent.result.key));
     check(!del.ok, "on ne supprime pas le message d'un autre");
@@ -657,7 +659,7 @@ async function main() {
     check(!(await prisma.setting.findUnique({ where: { key: sent.result.key } })), "son propre message supprimé");
     const convs = (await api("/api/messages", owner.name)).body.conversations;
     check(convs[0]?.conv === "team" && convs.length === 3 && convs.every((x) => x.unread >= 0), "liste des conversations : Équipe puis chaque collègue");
-    await prisma.setting.deleteMany({ where: { OR: [{ key: { startsWith: "msg:" } }, { key: { startsWith: "msgRead:" } }] } });
+    await Promise.all([prisma.message.deleteMany({}), prisma.messageRead.deleteMany({})]);
   }
 
   console.log("Cadence : mail J0, LinkedIn J+2, appel J+4, relance mail J+7 ; réglable dans Gestion");
@@ -772,6 +774,24 @@ async function main() {
 
     const cron = await fetch(`${BASE}/api/cron/backup`, { redirect: "manual" });
     check(cron.status === 503 || cron.status === 401, `tâche planifiée sans secret : refusée (${cron.status}), jamais renvoyée vers la connexion`);
+  }
+
+  console.log("Données : source du lead, auteurs, note reliée à sa tâche");
+  {
+    const created = await act("createCompany", form({ name: `${PREFIX}Source Manuelle`, source: "REFERRAL" }));
+    const manual = await prisma.company.findFirst({ where: { name: `${PREFIX}Source Manuelle` }, include: { statusChanges: true } });
+    check(created.ok && manual?.source === "REFERRAL" && manual.statusChanges[0]?.userId === owner.id, "création : source choisie enregistrée, statut initial signé par son auteur", JSON.stringify(created));
+    const c = await company("Auteurs");
+    await act("createNote", c.id, form({ content: "note signée" }));
+    const note = await prisma.interaction.findFirst({ where: { companyId: c.id, content: "note signée" } });
+    check(note?.authorId === owner.id, "note : reliée à la personne qui l'a écrite (pas seulement son nom)");
+    await act("updateCompanyStatus", c.id, "DEMO_SCHEDULED");
+    const change = await prisma.statusChange.findFirst({ where: { companyId: c.id, status: "DEMO_SCHEDULED" } });
+    check(change?.userId === owner.id, "changement de statut : on sait qui l'a fait");
+    const t = await task(c, "CALL");
+    await act("recordProspectOutcome", t.id, "VOICEMAIL", form({}));
+    const fromTask = await prisma.interaction.findFirst({ where: { companyId: c.id, calendarEntryId: t.id } });
+    check(!!fromTask && fromTask.authorId === owner.id, "résultat d'un appel : l'entrée d'historique est reliée à sa tâche et à son auteur");
   }
 
   console.log("Profil restreint : pas de génération de file");

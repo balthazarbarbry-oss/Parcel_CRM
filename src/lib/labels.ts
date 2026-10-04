@@ -11,6 +11,7 @@ import type {
   TaskPriority,
   CompanyRelevance,
   CompanyCms,
+  LeadSource,
 } from "@/generated/prisma";
 
 export const pipelineStatusLabels: Record<PipelineStatus, string> = {
@@ -321,6 +322,17 @@ export const companyCmsLabels: Record<CompanyCms, string> = {
   SQUARESPACE: "Squarespace",
   OTHER: "Autre",
 };
+
+export const leadSourceLabels: Record<LeadSource, string> = {
+  MANUAL: "Saisie manuelle",
+  IMPORT: "Import",
+  LINKEDIN: "LinkedIn",
+  WEBSITE: "Site web",
+  REFERRAL: "Recommandation",
+  EVENT: "Salon / événement",
+  OTHER: "Autre",
+};
+export const leadSourceOrder: LeadSource[] = ["MANUAL", "IMPORT", "LINKEDIN", "WEBSITE", "REFERRAL", "EVENT", "OTHER"];
 
 export const companyCmsOrder: CompanyCms[] = ["SHOPIFY", "PRESTASHOP", "WOOCOMMERCE", "MAGENTO", "BIGCOMMERCE", "WIX", "SQUARESPACE", "OTHER"];
 

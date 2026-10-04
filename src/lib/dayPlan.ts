@@ -19,7 +19,7 @@ export type Capacity = { CALL: number; EMAIL: number; LINKEDIN: number; auto: bo
 export const DEFAULT_CAPACITY: Capacity = { CALL: 15, EMAIL: 20, LINKEDIN: 20, auto: true, dayStart: "09:00", dayEnd: "18:00" };
 const CHANNELS: Channel[] = ["CALL", "EMAIL", "LINKEDIN"];
 const capKey = (userId: string) => `capacity:${userId}`;
-const planKey = (userId: string, day: string) => `dayPlan:${userId}:${day}`;
+const planId = (userId: string, day: string) => ({ userId_day: { userId, day } });
 const HHMM = /^\d{2}:\d{2}$/;
 
 const clampCount = (v: unknown, fallback: number) => {
@@ -70,13 +70,8 @@ export type DayPlan = {
 };
 
 export async function readDayPlan(userId: string, day = format(new Date(), "yyyy-MM-dd")): Promise<DayPlan | null> {
-  const row = await prisma.setting.findUnique({ where: { key: planKey(userId, day) } });
-  if (!row) return null;
-  try {
-    return JSON.parse(row.value) as DayPlan;
-  } catch {
-    return null;
-  }
+  const row = await prisma.dayPlan.findUnique({ where: planId(userId, day) });
+  return row ? (row.data as unknown as DayPlan) : null;
 }
 
 const atTime = (day: Date, hhmm: string) => {
@@ -146,8 +141,8 @@ export async function ensureDayPlan(user: { uid: string; role?: string } | null,
 
   const lock: DayPlan = { day, due: { CALL: 0, EMAIL: 0, LINKEDIN: 0 }, added: { CALL: 0, EMAIL: 0, LINKEDIN: 0 }, freeRatio: 1, busyMinutes: 0, at: new Date().toISOString(), pending: true };
   try {
-    if (existing) await prisma.setting.update({ where: { key: planKey(user.uid, day) }, data: { value: JSON.stringify(lock) } });
-    else await prisma.setting.create({ data: { key: planKey(user.uid, day), value: JSON.stringify(lock) } });
+    if (existing) await prisma.dayPlan.update({ where: planId(user.uid, day), data: { data: lock } });
+    else await prisma.dayPlan.create({ data: { userId: user.uid, day, data: lock } });
   } catch {
     // Une autre page prépare déjà la journée.
     return readDayPlan(user.uid, day);
@@ -167,11 +162,11 @@ export async function ensureDayPlan(user: { uid: string; role?: string } | null,
       added[c] = want ? await enqueueCandidates(c, user.uid, want, date) : 0;
     }
     const plan: DayPlan = { day, due, added, freeRatio, busyMinutes: busy, at: new Date().toISOString() };
-    await prisma.setting.update({ where: { key: planKey(user.uid, day) }, data: { value: JSON.stringify(plan) } });
+    await prisma.dayPlan.update({ where: planId(user.uid, day), data: { data: plan } });
     return plan;
   } catch (e) {
     console.error("[dayPlan]", (e as Error).message);
-    await prisma.setting.delete({ where: { key: planKey(user.uid, day) } }).catch(() => {});
+    await prisma.dayPlan.delete({ where: planId(user.uid, day) }).catch(() => {});
     return null;
   }
 }

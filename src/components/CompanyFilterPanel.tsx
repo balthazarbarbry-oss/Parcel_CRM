@@ -15,6 +15,8 @@ import {
   filterStatusChip,
   filterStatusLabel,
   type FilterStatus,
+  leadSourceLabels,
+  leadSourceOrder,
 } from "@/lib/labels";
 
 type Href = (patch: Record<string, string | undefined>) => string;
@@ -144,6 +146,21 @@ export function CompanyFilterPanel({
               title={STATUS_HINTS[s]}
             >
               {filterStatusLabel(s)} <Count n={statusCounts[s] ?? 0} />
+            </Chip>
+          ))}
+        </div>
+      </FilterSection>
+
+      <FilterSection id="source" title="Source" defaultOpen={false} forceOpen={!!filters.source}>
+        <div className="flex flex-wrap gap-1.5">
+          {[...leadSourceOrder, "none" as const].map((src) => (
+            <Chip
+              key={src}
+              href={filters.source === src ? hrefFor({ source: undefined }) : hrefFor({ source: src })}
+              active={filters.source === src}
+              className="border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+            >
+              {src === "none" ? "Non renseignée" : leadSourceLabels[src]}
             </Chip>
           ))}
         </div>

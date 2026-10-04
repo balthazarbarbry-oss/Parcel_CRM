@@ -31,9 +31,9 @@ export async function POST(request: Request) {
     const name = String(body?.newCompany?.name ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
     if (!name) return extJson({ ok: false, error: "Choisis une entreprise du CRM ou donne le nom de la nouvelle" }, 400);
     const c = await prisma.company.create({
-      data: { name, linkedin: normalizeLinkedinCompany(body?.newCompany?.linkedin), status: "TO_CONTACT", assignedToId: user.id, notes: "Ajoutée depuis LinkedIn (extension, import des décideurs) : à classer dans Tri." },
+      data: { name, linkedin: normalizeLinkedinCompany(body?.newCompany?.linkedin), status: "TO_CONTACT", source: "LINKEDIN", assignedToId: user.id, notes: "Ajoutée depuis LinkedIn (extension, import des décideurs) : à classer dans Tri." },
     });
-    await prisma.statusChange.create({ data: { companyId: c.id, status: "TO_CONTACT" } });
+    await prisma.statusChange.create({ data: { companyId: c.id, status: "TO_CONTACT", userId: user.id } });
     companyId = c.id;
     created = true;
   }
@@ -60,7 +60,7 @@ export async function POST(request: Request) {
   }
   if (added.length) {
     await prisma.interaction.create({
-      data: { companyId, type: "NOTE", authorName: user.displayName, content: `${added.length} contact(s) importé(s) depuis LinkedIn : ${added.join(", ")}` },
+      data: { companyId, type: "NOTE", authorName: user.displayName, authorId: user.id, content: `${added.length} contact(s) importé(s) depuis LinkedIn : ${added.join(", ")}` },
     });
   }
   revalidatePath("/companies");

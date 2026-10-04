@@ -63,11 +63,12 @@ export async function POST(request: Request) {
         linkedin: normalizeLinkedinCompany(body.newCompany?.linkedin),
         website: /^https?:\/\//i.test(website) ? website : null,
         status: "TO_CONTACT",
+        source: "LINKEDIN",
         assignedToId: user.id,
         notes: "Ajoutée depuis LinkedIn (extension) : à classer dans Tri.",
       },
     });
-    await prisma.statusChange.create({ data: { companyId: company.id, status: "TO_CONTACT" } });
+    await prisma.statusChange.create({ data: { companyId: company.id, status: "TO_CONTACT", userId: user.id } });
     companyId = company.id;
     created = true;
   }
@@ -92,7 +93,7 @@ export async function POST(request: Request) {
       contactId: contact.id,
       type: "NOTE",
       content: `Contact ajouté depuis LinkedIn : ${name}${role ? ` (${role})` : ""}`,
-      authorName: user.displayName,
+      authorName: user.displayName, authorId: user.id,
     },
   });
   revalidatePath("/companies");

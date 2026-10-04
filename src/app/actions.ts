@@ -26,7 +26,7 @@ import {
   type UndoToken,
 } from "@/lib/outcomes";
 import { parseCsv } from "@/lib/csv";
-import { ARCHIVED, calendarEntryTypeLabels, hasTime, isFilterStatus, isProspectStatus, statusName } from "@/lib/labels";
+import { ARCHIVED, calendarEntryTypeLabels, hasTime, isFilterStatus, isProspectStatus, leadSourceOrder, statusName } from "@/lib/labels";
 import { TEAM, deleteMessage, dmConv, markRead, sendMessage, type MessageRef } from "@/lib/messages";
 import { createMeetEvent, createMeetInvite, disconnectGoogleAccount, getGoogleAccount, hasGmailAccess, isGoogleConfigured, pushEntry, removeEvent } from "@/lib/google";
 import { GmailAuthError, getMessages, listMessageIds } from "@/lib/gmail";
@@ -71,6 +71,7 @@ import type {
   CompanyRelevance,
   CompanyCms,
   InteractionType,
+  LeadSource,
 } from "@/generated/prisma";
 
 const VOLETS: Volet[] = ["SALES", "TECH", "ADMIN"];
@@ -222,12 +223,13 @@ export async function createCompany(formData: FormData) {
       tags,
       relevance: COMPANY_RELEVANCES.includes(relevanceRaw as CompanyRelevance) ? (relevanceRaw as CompanyRelevance) : null,
       cms: COMPANY_CMS_OPTIONS.includes(cmsRaw as CompanyCms) ? (cmsRaw as CompanyCms) : null,
+      source: leadSourceOrder.includes(String(formData.get("source")) as LeadSource) ? (String(formData.get("source")) as LeadSource) : "MANUAL",
       assignedToId: assignedToId && (await prisma.user.findUnique({ where: { id: assignedToId }, select: { id: true } })) ? assignedToId : null,
       ...(contact ? { contacts: { create: [contact] } } : {}),
     },
   });
 
-  await prisma.statusChange.create({ data: { companyId: company.id, status: company.status } });
+  await prisma.statusChange.create({ data: { companyId: company.id, status: company.status, userId: (await currentUser())?.uid ?? null } });
   await settle();
   redirect(`/companies/${company.id}`);
 }
@@ -474,7 +476,7 @@ export async function changeStatusWithDetails(companyId: string, status: string,
     await prisma.calendarEntry.create({ data: { companyId, contactId, ownerId: assignee, volet: "SALES", type, date, notes } });
   };
   const note = async (content: string) => {
-    await prisma.interaction.create({ data: { companyId, contactId: lead?.id ?? null, type: "NOTE", content, authorName: me.displayName } });
+    await prisma.interaction.create({ data: { companyId, contactId: lead?.id ?? null, type: "NOTE", content, authorName: me.displayName, authorId: me.uid } });
   };
 
   if (status === "DEMO_SCHEDULED") {
@@ -587,6 +589,12 @@ export async function updateCompanyRelevance(companyId: string, relevance: strin
 
 const COMPANY_CMS_OPTIONS: CompanyCms[] = ["SHOPIFY", "PRESTASHOP", "WOOCOMMERCE", "MAGENTO", "BIGCOMMERCE", "WIX", "SQUARESPACE", "OTHER"];
 
+export async function updateCompanySource(companyId: string, source: string) {
+  const value = leadSourceOrder.includes(source as LeadSource) ? (source as LeadSource) : null;
+  await prisma.company.update({ where: { id: companyId }, data: { source: value } });
+  refreshAll();
+}
+
 export async function updateCompanyCms(companyId: string, cms: string) {
   const value = COMPANY_CMS_OPTIONS.includes(cms as CompanyCms) ? (cms as CompanyCms) : null;
   await prisma.company.update({ where: { id: companyId }, data: { cms: value } });
@@ -661,6 +669,7 @@ export async function removeCompanyTag(companyId: string, tag: string) {
 
 export async function quickAddFromLinkedin(formData: FormData) {
   await blockIfRestricted();
+  const me = await currentUser();
   const raw = String(formData.get("urls") ?? "");
   const urls = raw.split(/\r?\n/).map((u) => u.trim()).filter(Boolean);
 
@@ -678,10 +687,11 @@ export async function quickAddFromLinkedin(formData: FormData) {
         name,
         linkedin: url,
         status: "TO_CONTACT",
+        source: "LINKEDIN",
         notes: "Ajouté rapidement depuis un profil LinkedIn — fiche à compléter.",
       },
     });
-    await prisma.statusChange.create({ data: { companyId: company.id, status: "TO_CONTACT" } });
+    await prisma.statusChange.create({ data: { companyId: company.id, status: "TO_CONTACT", userId: me?.uid ?? null } });
     added++;
   }
 
@@ -704,7 +714,7 @@ async function setStatus(companyId: string, status: PipelineStatus): Promise<str
           : undefined,
     },
   });
-  const change = await prisma.statusChange.create({ data: { companyId, status } });
+  const change = await prisma.statusChange.create({ data: { companyId, status, userId: (await currentUser())?.uid ?? null } });
   return change.id;
 }
 
@@ -766,7 +776,7 @@ export async function addProspectContact(entryId: string, formData: FormData) {
     // Séquence déjà entamée : le nouveau contact peut la rejoindre. Sinon elle démarrera au premier résultat enregistré.
     const started = await prisma.calendarEntry.count({ where: { companyId: entry.companyId, status: "DONE", type: { in: PROSPECTING_TYPES } } });
     if (started > 0) {
-      await advanceSequence(entry.companyId, { ownerId: entry.ownerId ?? me?.uid ?? null, volet: entry.volet, authorName: me?.displayName });
+      await advanceSequence(entry.companyId, { ownerId: entry.ownerId ?? me?.uid ?? null, volet: entry.volet, authorName: me?.displayName, authorId: me?.uid });
     }
   }
   await settle();
@@ -918,6 +928,7 @@ export async function createNote(companyId: string, formData: FormData) {
       companyId,
       contactId: contactId ?? undefined,
       authorName: user?.displayName,
+      authorId: user?.uid ?? null,
     },
   });
   refreshAll();
@@ -1328,7 +1339,7 @@ const CHANNEL_NAME: Record<Channel, string> = { CALL: "appel", EMAIL: "mail", LI
  */
 async function advanceSequence(
   companyId: string,
-  opts: { ownerId: string | null; volet: Volet; authorName?: string | null; undo?: UndoToken }
+  opts: { ownerId: string | null; volet: Volet; authorName?: string | null; authorId?: string | null; undo?: UndoToken }
 ): Promise<string[]> {
   const company = await prisma.company.findUnique({ where: { id: companyId }, include: { contacts: true } });
   // Jamais d'entreprise « non classifiée » dans la file de prospection : pas de séquence tant qu'elle n'est pas classée (Tri).
@@ -1415,6 +1426,7 @@ async function advanceSequence(
       type: "NOTE",
       content: "Séquences de prospection terminées sans réponse pour tous les contacts (mails, LinkedIn, appels) : passage automatique en Perdu",
       authorName: opts.authorName,
+      authorId: opts.authorId ?? null,
     },
   });
   opts.undo?.interactionIds.push(note.id);
@@ -1469,6 +1481,8 @@ async function logInteraction(ctx: CockpitContext, type: InteractionType, conten
       subject,
       content,
       authorName: ctx.me?.displayName,
+      authorId: ctx.me?.uid ?? null,
+      calendarEntryId: ctx.entry.id,
       date: ctx.at,
       externalId: ctx.externalId,
     },
@@ -1600,7 +1614,7 @@ async function linkedinRequestDate(ctx: CockpitContext) {
 }
 
 async function continueSequence(ctx: CockpitContext, summary: string[]) {
-  summary.push(...(await advanceSequence(ctx.entry.companyId, { ...ctx.base, authorName: ctx.me?.displayName, undo: ctx.undo })));
+  summary.push(...(await advanceSequence(ctx.entry.companyId, { ...ctx.base, authorName: ctx.me?.displayName, authorId: ctx.me?.uid, undo: ctx.undo })));
 }
 
 /**
@@ -2272,7 +2286,7 @@ export async function syncMailbox(opts: { force?: boolean } = {}): Promise<MailS
 /** Note l'événement dans l'historique en le rattachant au message Gmail ; renvoie null si ce message a déjà été traité. */
 async function claimMail(
   ev: MailEvent,
-  d: { type: InteractionType; subject: string; content: string; contactId: string | null; authorName?: string | null }
+  d: { type: InteractionType; subject: string; content: string; contactId: string | null; authorName?: string | null; authorId?: string | null }
 ): Promise<string | null> {
   try {
     const i = await prisma.interaction.create({
@@ -2283,6 +2297,7 @@ async function claimMail(
         subject: d.subject,
         content: d.content,
         authorName: d.authorName ?? null,
+        authorId: d.authorId ?? null,
         date: new Date(ev.msg.internalDate || Date.now()),
         externalId: `gmail:${ev.msg.id}`,
       },
@@ -2392,7 +2407,7 @@ async function applyMailEvent(ev: MailEvent, me: NonNullable<Awaited<ReturnType<
       });
       const cancel = open.filter((e) => !isReplyTask(e.notes)).map((e) => e.id);
       if (cancel.length) await prisma.calendarEntry.updateMany({ where: { id: { in: cancel } }, data: { status: "CANCELLED" } });
-      await advanceSequence(company.id, { ownerId: company.assignedToId ?? me.uid, volet: "SALES", authorName: me.displayName });
+      await advanceSequence(company.id, { ownerId: company.assignedToId ?? me.uid, volet: "SALES", authorName: me.displayName, authorId: me.uid });
       result.details.push(`${company.name} : adresse de ${contactName} invalide, mails arrêtés pour ce contact`);
     }
     return;
@@ -2425,6 +2440,7 @@ async function applyMailEvent(ev: MailEvent, me: NonNullable<Awaited<ReturnType<
     type: "EMAIL",
     subject: ev.subject,
     content: `Mail envoyé à ${contactName} (${ev.address}) — « ${ev.subject} »`,
+    authorId: me.uid,
     contactId: ev.contactId,
     authorName: me.displayName,
   });
@@ -2556,7 +2572,7 @@ export async function disconnectGoogle(purpose: "CALENDAR" | "MAIL") {
 // ---------- Import CSV ----------
 
 export async function importCompaniesCsv(formData: FormData) {
-  await requireAdmin();
+  const me = await requireAdmin();
   const file = formData.get("file");
   if (!(file instanceof File) || file.size === 0) {
     throw new Error("Choisis un fichier CSV");
@@ -2613,10 +2629,11 @@ export async function importCompaniesCsv(formData: FormData) {
         score: Number.isFinite(Number(row.score)) && row.score?.trim() ? Number(row.score) : null,
         notes: row.notes?.trim() || null,
         status: validStatuses.has(row.status) ? (row.status as PipelineStatus) : "TO_CONTACT",
+        source: leadSourceOrder.includes(row.source?.trim().toUpperCase() as LeadSource) ? (row.source.trim().toUpperCase() as LeadSource) : "IMPORT",
       },
     });
 
-    await prisma.statusChange.create({ data: { companyId: company.id, status: company.status } });
+    await prisma.statusChange.create({ data: { companyId: company.id, status: company.status, userId: me.uid } });
 
     if (row.contact_name?.trim()) {
       await prisma.contact.create({
@@ -3136,7 +3153,7 @@ export async function startProspectSession(target: BulkTarget, channelRaw: strin
 }
 
 export async function bulkUpdateStatus(target: BulkTarget, status: PipelineStatus) {
-  await requireAdmin();
+  const me = await requireAdmin();
   if (!STATUSES.includes(status)) throw new Error("Statut invalide");
   const ids = await resolveTarget(target);
   let changed = 0;
@@ -3151,7 +3168,7 @@ export async function bulkUpdateStatus(target: BulkTarget, status: PipelineStatu
     if (status !== "TO_CONTACT") {
       await prisma.company.updateMany({ where: { id: { in: todo }, firstContactDate: null }, data: { firstContactDate: new Date() } });
     }
-    await prisma.statusChange.createMany({ data: todo.map((companyId) => ({ companyId, status })) });
+    await prisma.statusChange.createMany({ data: todo.map((companyId) => ({ companyId, status, userId: me.uid })) });
     changed += todo.length;
   }
   await settle();
@@ -3383,9 +3400,9 @@ export async function applyLinkedinJobChange(input: {
     const name = String(input.newCompany?.name ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
     if (!name) throw new Error("Choisis sa nouvelle entreprise ou donne son nom");
     const c = await prisma.company.create({
-      data: { name, linkedin: normalizeLinkedinCompany(input.newCompany?.linkedin), status: "TO_CONTACT", assignedToId: user.id, notes: "Ajoutée depuis LinkedIn (changement de poste d'un contact) : à classer dans Tri." },
+      data: { name, linkedin: normalizeLinkedinCompany(input.newCompany?.linkedin), status: "TO_CONTACT", source: "LINKEDIN", assignedToId: user.id, notes: "Ajoutée depuis LinkedIn (changement de poste d'un contact) : à classer dans Tri." },
     });
-    await prisma.statusChange.create({ data: { companyId: c.id, status: "TO_CONTACT" } });
+    await prisma.statusChange.create({ data: { companyId: c.id, status: "TO_CONTACT", userId: user.id } });
     companyId = c.id;
     created = true;
   }
@@ -3423,12 +3440,12 @@ export async function applyLinkedinJobChange(input: {
   }
   await prisma.calendarEntry.updateMany({ where: { contactId: old.id, status: "PLANNED", type: { in: PROSPECTING_TYPES } }, data: { status: "CANCELLED" } });
   await prisma.interaction.create({
-    data: { companyId: old.companyId, contactId: old.id, type: "NOTE", subject: "Changement de poste", authorName: user.displayName, content: `🔄 ${old.name} a quitté l'entreprise : désormais${role ? ` ${role}` : ""} chez ${target.name} (vu sur LinkedIn). Sa prospection ici est arrêtée.` },
+    data: { companyId: old.companyId, contactId: old.id, type: "NOTE", subject: "Changement de poste", authorName: user.displayName, authorId: user.id, content: `🔄 ${old.name} a quitté l'entreprise : désormais${role ? ` ${role}` : ""} chez ${target.name} (vu sur LinkedIn). Sa prospection ici est arrêtée.` },
   });
   await prisma.interaction.create({
-    data: { companyId, contactId: fresh.id, type: "NOTE", subject: "Changement de poste", authorName: user.displayName, content: `🔄 ${old.name} arrive de ${old.company.name}${role ? ` (${role})` : ""} — un contact qui nous connaît déjà.` },
+    data: { companyId, contactId: fresh.id, type: "NOTE", subject: "Changement de poste", authorName: user.displayName, authorId: user.id, content: `🔄 ${old.name} arrive de ${old.company.name}${role ? ` (${role})` : ""} — un contact qui nous connaît déjà.` },
   });
-  await advanceSequence(old.companyId, { ownerId: old.company.assignedToId ?? user.id, volet: "SALES", authorName: user.displayName });
+  await advanceSequence(old.companyId, { ownerId: old.company.assignedToId ?? user.id, volet: "SALES", authorName: user.displayName, authorId: user.id });
   await settle();
   return { ok: true, companyId, created, newContactId: fresh.id };
 }

@@ -1,17 +1,16 @@
-import { randomBytes } from "node:crypto";
+import type { Prisma } from "@/generated/prisma";
 import { prisma } from "@/lib/prisma";
 
 /**
  * Messagerie entre collaborateurs : un fil « Équipe » (tout le monde) et une conversation privée par paire de personnes.
- * Pas de table dédiée (pas de migration) : chaque message est une ligne de Setting dont la clé se trie dans l'ordre d'envoi :
- *   msg:<conversation>:<horodatage sur 13 chiffres>:<aléa>  →  { from, text, ref?, edited? }
- *   msgRead:<utilisateur>:<conversation>                     →  horodatage du dernier message lu
- * Un message peut citer une fiche (entreprise, tâche de l'agenda) : elle s'affiche en carte cliquable.
+ * Tables Message (un message, éventuellement avec une fiche citée : entreprise ou tâche de l'agenda, affichée en carte cliquable)
+ * et MessageRead (dernier message lu par personne et par conversation).
  */
 export const TEAM = "team";
 const MAX_TEXT = 4000;
 
 export type MessageRef = { kind: "company" | "entry"; id: string; label: string; href: string; detail?: string | null };
+/** `key` : identifiant du message ; `ts` : horodatage en millisecondes (sert de curseur au rafraîchissement). */
 export type ChatMessage = { key: string; conv: string; from: string; fromName: string; text: string; at: string; ts: string; ref: MessageRef | null; mine: boolean };
 export type Conversation = {
   conv: string;
@@ -22,12 +21,8 @@ export type Conversation = {
   unread: number;
 };
 
-type Stored = { from: string; text: string; ref?: MessageRef | null };
-
 export const dmConv = (a: string, b: string) => `dm:${[a, b].sort().join(":")}`;
-const prefix = (conv: string) => `msg:${conv}:`;
-const readKey = (uid: string, conv: string) => `msgRead:${uid}:${conv}`;
-const tsOf = (key: string) => key.split(":").at(-2) ?? "0";
+const tsOf = (d: Date) => String(d.getTime()).padStart(13, "0");
 
 /** La personne fait-elle partie de la conversation ? */
 export function isMember(conv: string, uid: string) {
@@ -36,25 +31,20 @@ export function isMember(conv: string, uid: string) {
   return !!m && (m[1] === uid || m[2] === uid);
 }
 
-function parse(row: { key: string; value: string }, uid: string, names: Map<string, string>): ChatMessage | null {
-  try {
-    const v = JSON.parse(row.value) as Stored;
-    const ts = tsOf(row.key);
-    const conv = row.key.split(":").slice(1, -2).join(":");
-    return {
-      key: row.key,
-      conv,
-      from: v.from,
-      fromName: names.get(v.from) ?? "Ancien compte",
-      text: v.text,
-      at: new Date(Number(ts)).toISOString(),
-      ts,
-      ref: v.ref ?? null,
-      mine: v.from === uid,
-    };
-  } catch {
-    return null;
-  }
+type Row = { id: string; conv: string; fromId: string | null; text: string; ref: Prisma.JsonValue; createdAt: Date };
+
+function toChat(row: Row, uid: string, names: Map<string, string>): ChatMessage {
+  return {
+    key: row.id,
+    conv: row.conv,
+    from: row.fromId ?? "",
+    fromName: (row.fromId && names.get(row.fromId)) || "Ancien compte",
+    text: row.text,
+    at: row.createdAt.toISOString(),
+    ts: tsOf(row.createdAt),
+    ref: (row.ref as MessageRef | null) ?? null,
+    mine: row.fromId === uid,
+  };
 }
 
 async function userNames() {
@@ -66,15 +56,12 @@ async function userNames() {
 export async function listMessages(conv: string, uid: string, opts: { after?: string; limit?: number } = {}): Promise<ChatMessage[]> {
   if (!isMember(conv, uid)) return [];
   const { names } = await userNames();
-  const rows = await prisma.setting.findMany({
-    where: { key: opts.after ? { startsWith: prefix(conv), gt: `${prefix(conv)}${opts.after}:~` } : { startsWith: prefix(conv) } },
-    orderBy: { key: "desc" },
+  const rows = await prisma.message.findMany({
+    where: { conv, ...(opts.after ? { createdAt: { gt: new Date(Number(opts.after)) } } : {}) },
+    orderBy: { createdAt: "desc" },
     take: Math.min(200, opts.limit ?? 120),
   });
-  return rows
-    .reverse()
-    .map((r) => parse(r, uid, names))
-    .filter((m): m is ChatMessage => !!m && (!opts.after || m.ts > opts.after));
+  return rows.reverse().map((r) => toChat(r, uid, names));
 }
 
 export async function sendMessage(uid: string, conv: string, text: string, ref: MessageRef | null = null): Promise<ChatMessage> {
@@ -86,37 +73,27 @@ export async function sendMessage(uid: string, conv: string, text: string, ref: 
   }
   const clean = text.replace(/\r\n/g, "\n").trim().slice(0, MAX_TEXT);
   if (!clean && !ref) throw new Error("Message vide");
-  const ts = String(Date.now()).padStart(13, "0");
-  const key = `${prefix(conv)}${ts}:${randomBytes(4).toString("hex")}`;
-  const stored: Stored = { from: uid, text: clean, ...(ref ? { ref } : {}) };
-  await prisma.setting.create({ data: { key, value: JSON.stringify(stored) } });
-  await markRead(uid, conv, ts);
+  const row = await prisma.message.create({ data: { conv, fromId: uid, text: clean, ...(ref ? { ref } : {}) } });
+  await markRead(uid, conv, tsOf(row.createdAt));
   const { names } = await userNames();
-  return parse({ key, value: JSON.stringify(stored) }, uid, names)!;
+  return toChat(row, uid, names);
 }
 
 /** Supprimer un de ses propres messages. */
 export async function deleteMessage(uid: string, key: string) {
-  if (!key.startsWith("msg:")) throw new Error("Message introuvable");
-  const row = await prisma.setting.findUnique({ where: { key } });
+  const row = await prisma.message.findUnique({ where: { id: key }, select: { fromId: true } });
   if (!row) return;
-  const v = JSON.parse(row.value) as Stored;
-  if (v.from !== uid) throw new Error("On ne peut supprimer que ses propres messages");
-  await prisma.setting.delete({ where: { key } });
+  if (row.fromId !== uid) throw new Error("On ne peut supprimer que ses propres messages");
+  await prisma.message.delete({ where: { id: key } });
 }
 
 export async function markRead(uid: string, conv: string, ts?: string) {
   if (!isMember(conv, uid)) return;
-  let mark = ts;
-  if (!mark) {
-    const last = await prisma.setting.findFirst({ where: { key: { startsWith: prefix(conv) } }, orderBy: { key: "desc" }, select: { key: true } });
-    if (!last) return;
-    mark = tsOf(last.key);
-  }
-  const key = readKey(uid, conv);
-  const current = await prisma.setting.findUnique({ where: { key } });
-  if (current && current.value >= mark) return;
-  await prisma.setting.upsert({ where: { key }, create: { key, value: mark }, update: { value: mark } });
+  const at = ts ? new Date(Number(ts)) : (await prisma.message.findFirst({ where: { conv }, orderBy: { createdAt: "desc" }, select: { createdAt: true } }))?.createdAt;
+  if (!at) return;
+  const current = await prisma.messageRead.findUnique({ where: { userId_conv: { userId: uid, conv } } });
+  if (current && current.readAt >= at) return;
+  await prisma.messageRead.upsert({ where: { userId_conv: { userId: uid, conv } }, create: { userId: uid, conv, readAt: at }, update: { readAt: at } });
 }
 
 /** Conversations de la personne (Équipe puis chaque collègue), avec le dernier message et le nombre de non lus. */
@@ -126,21 +103,15 @@ export async function listConversations(uid: string): Promise<Conversation[]> {
     { conv: TEAM, title: "Équipe", peerId: null },
     ...users.filter((u) => u.id !== uid).map((u) => ({ conv: dmConv(uid, u.id), title: u.displayName, peerId: u.id })),
   ];
-  const reads = await prisma.setting.findMany({ where: { key: { in: convs.map((c) => readKey(uid, c.conv)) } } });
-  const readOf = new Map(reads.map((r) => [r.key, r.value]));
+  const reads = await prisma.messageRead.findMany({ where: { userId: uid, conv: { in: convs.map((c) => c.conv) } } });
+  const readOf = new Map(reads.map((r) => [r.conv, r.readAt]));
   return Promise.all(
     convs.map(async (c) => {
-      const lastRead = readOf.get(readKey(uid, c.conv)) ?? "0";
-      const [lastRow, unreadRows] = await Promise.all([
-        prisma.setting.findFirst({ where: { key: { startsWith: prefix(c.conv) } }, orderBy: { key: "desc" } }),
-        prisma.setting.findMany({
-          where: { key: { startsWith: prefix(c.conv), gt: `${prefix(c.conv)}${lastRead}:~` } },
-          select: { key: true, value: true },
-          take: 100,
-        }),
+      const [lastRow, unread] = await Promise.all([
+        prisma.message.findFirst({ where: { conv: c.conv }, orderBy: { createdAt: "desc" } }),
+        prisma.message.count({ where: { conv: c.conv, NOT: { fromId: uid }, createdAt: { gt: readOf.get(c.conv) ?? new Date(0) } } }),
       ]);
-      const last = lastRow ? parse(lastRow, uid, names) : null;
-      const unread = unreadRows.map((r) => parse(r, uid, names)).filter((m) => m && !m.mine && m.ts > lastRead).length;
+      const last = lastRow ? toChat(lastRow, uid, names) : null;
       return {
         ...c,
         last: last ? { text: last.text || (last.ref ? `📎 ${last.ref.label}` : ""), fromName: last.mine ? "Vous" : last.fromName, at: last.at } : null,
@@ -153,12 +124,12 @@ export async function listConversations(uid: string): Promise<Conversation[]> {
 /** Messages qui citent une fiche entreprise, dans les conversations de la personne, les plus récents d'abord (fiche entreprise). */
 export async function messagesAbout(companyId: string, uid: string, limit = 5): Promise<ChatMessage[]> {
   const { names } = await userNames();
-  const rows = await prisma.setting.findMany({ where: { key: { startsWith: "msg:" }, value: { contains: `"id":"${companyId}"` } } });
-  return rows
-    .map((r) => parse(r, uid, names))
-    .filter((m): m is ChatMessage => !!m && m.ref?.kind === "company" && m.ref.id === companyId && isMember(m.conv, uid))
-    .sort((a, b) => b.ts.localeCompare(a.ts))
-    .slice(0, limit);
+  const rows = await prisma.message.findMany({
+    where: { AND: [{ ref: { path: ["kind"], equals: "company" } }, { ref: { path: ["id"], equals: companyId } }] },
+    orderBy: { createdAt: "desc" },
+    take: 50,
+  });
+  return rows.filter((r) => isMember(r.conv, uid)).slice(0, limit).map((r) => toChat(r, uid, names));
 }
 
 /** Messages non lus des autres, les plus récents d'abord (pastille de la barre du haut et notifications). */

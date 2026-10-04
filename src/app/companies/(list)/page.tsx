@@ -15,7 +15,7 @@ import { KanbanBoard } from "@/components/KanbanBoard";
 import { CompanyFilterPanel } from "@/components/CompanyFilterPanel";
 import { CompanySearchBar } from "@/components/CompanySearchBar";
 import { RememberCompaniesUrl } from "@/components/CompaniesListMemory";
-import { ARCHIVED, FILTER_STATUS_ORDER, STAGE_STATUSES, calendarEntryTypeLabels, companyRelevanceLabels, hasTime, reachOf, statusLabel, type FilterStatus } from "@/lib/labels";
+import { ARCHIVED, FILTER_STATUS_ORDER, STAGE_STATUSES, calendarEntryTypeLabels, companyRelevanceLabels, leadSourceLabels, hasTime, reachOf, statusLabel, type FilterStatus } from "@/lib/labels";
 import type { Prisma } from "@/generated/prisma";
 import {
   ARCHIVED_WHERE,
@@ -289,6 +289,7 @@ export default async function CompaniesPage({
     q: (v) => `Recherche : « ${v} »`,
     status: (v) => `Statut : ${(FILTER_STATUS_ORDER as string[]).includes(v) ? statusLabel(v as FilterStatus) : v}`,
     relevance: (v) => `Pertinence : ${v === "none" ? "non classifiée" : (companyRelevanceLabels[v as keyof typeof companyRelevanceLabels] ?? v)}`,
+    source: (v) => `Source : ${v === "none" ? "non renseignée" : (leadSourceLabels[v as keyof typeof leadSourceLabels] ?? v)}`,
     pipeline: () => "Dans la pipeline (hors « Peu »)",
     sector: (v) => `Secteur : ${v}`,
     tag: (v) => `Tag : ${v}`,

@@ -25,7 +25,7 @@ import { treatHref } from "@/lib/treat";
 import { FollowUpBadge } from "@/components/FollowUpBadge";
 import { StatusSelect } from "@/components/StatusSelect";
 import { RelevanceSelect } from "@/components/RelevanceSelect";
-import { CmsSelect } from "@/components/CmsSelect";
+import { CmsSelect, SourceSelect } from "@/components/CmsSelect";
 import { AssigneeSelect } from "@/components/AssigneeSelect";
 import { CompanyInfoSection } from "@/components/CompanyInfoSection";
 import { ConfirmButton } from "@/components/ConfirmButton";
@@ -96,8 +96,8 @@ export default async function CompanyDetailPage({
       where: { id },
       include: {
         contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }] },
-        interactions: { orderBy: { date: "desc" }, include: { contact: true } },
-        statusChanges: { orderBy: { createdAt: "desc" } },
+        interactions: { orderBy: { date: "desc" }, include: { contact: true, calendarEntry: { select: { id: true, type: true, date: true } } } },
+        statusChanges: { orderBy: { createdAt: "desc" }, include: { user: { select: { displayName: true } } } },
         calendarEntries: {
           where: { OR: [{ status: "PLANNED" }, { status: "DONE" }] },
           orderBy: { date: "asc" },
@@ -291,6 +291,7 @@ export default async function CompanyDetailPage({
               <StatusSelect companyId={company.id} status={company.status} companyName={company.name} archived={company.relevance === "LOW"} contact={reach.contact} call={reach.call} />
               <RelevanceSelect companyId={company.id} relevance={company.relevance} />
               <CmsSelect companyId={company.id} cms={company.cms} />
+              <SourceSelect companyId={company.id} source={company.source} />
             </div>
             <AiMailButton companyId={company.id} label="Mail IA" />
             <ShareButton kind="company" id={company.id} />
@@ -766,6 +767,11 @@ export default async function CompanyDetailPage({
                             </a>
                           )}
                           {interaction.authorName && <span>· par {interaction.authorName}</span>}
+                          {interaction.calendarEntry && (
+                            <Link href={agendaHref(interaction.calendarEntry)} className="hover:text-slate-900 hover:underline" title="Tâche dont cette entrée est le résultat">
+                              · tâche {calendarEntryTypeLabels[interaction.calendarEntry.type]} du {format(interaction.calendarEntry.date, "dd/MM")}
+                            </Link>
+                          )}
                           <ConfirmButton
                             action={deleteInteraction.bind(null, interaction.id)}
                             message="Supprimer cette entrée de l'historique ?"
@@ -798,6 +804,7 @@ export default async function CompanyDetailPage({
                             {pipelineStatusLabels[c.status]}
                           </span>
                         )}
+                        {c.user && <span className="text-xs text-slate-500">par {c.user.displayName}</span>}
                       </li>
                     ))}
                     <li className="flex items-center gap-2">
