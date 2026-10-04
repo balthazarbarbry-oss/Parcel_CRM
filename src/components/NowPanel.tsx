@@ -1,10 +1,13 @@
 import Link from "next/link";
-import { endOfDay, format, isWeekend, nextMonday, startOfDay } from "date-fns";
+import { endOfDay, format, startOfDay } from "date-fns";
+import { isHoliday, isOffDay, workday } from "@/lib/dates";
+import { backFrom, leaveOn } from "@/lib/leaves";
 import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
 import { REPLY_NOTE_PREFIX, isFixedTime, isReplyTask } from "@/lib/outcomes";
 import { treatHref } from "@/lib/treat";
 import { LinkedText } from "@/components/LinkedText";
+import { BriefButton } from "@/components/BriefButton";
 import type { CalendarEntryType, Prisma } from "@/generated/prisma";
 import { ENTRY_IN_PIPELINE, ENTRY_RATED } from "@/lib/companyFilters";
 import { ENTRY_FOLLOW, ENTRY_PROSPECTING, isFollowStatus } from "@/lib/followUp";
@@ -15,14 +18,20 @@ const CHANNELS: { key: "CALL" | "EMAIL" | "LINKEDIN"; label: string; verb: strin
   { key: "LINKEDIN", label: "LinkedIn", verb: "Démarrer LinkedIn", types: ["LINKEDIN"], className: "bg-blue-950 hover:bg-blue-900" },
 ];
 
-/** Samedi et dimanche sont off : ni prospection ni tâches ces jours-là. */
-export function WeekendNotice({ day }: { day: Date }) {
+/** Jour off (week-end, jour férié, congé) : ni prospection ni tâches ce jour-là. */
+export function OffDayNotice({ day, until }: { day: Date; until?: string }) {
+  const back = until ? backFrom(until) : workday(day);
+  const [title, why] = until
+    ? ["Tu es en congé", `Pas de prospection jusqu'au ${format(new Date(`${until}T12:00`), "d MMMM", { locale: fr })} inclus : tes tâches t'attendent à ton retour.`]
+    : isHoliday(day)
+      ? ["C'est un jour férié", "Pas de prospection les jours fériés : aucune tâche aujourd'hui."]
+      : ["C'est le week-end", "Pas de prospection le samedi et le dimanche : aucune tâche ces jours-là."];
   return (
     <section className="rounded-lg border border-black/10 bg-white p-6 flex flex-col gap-2">
-      <h2 className="font-semibold text-lg">C&apos;est le week-end</h2>
-      <p className="text-sm text-slate-600">Pas de prospection le samedi et le dimanche : aucune tâche ces jours-là, tout reprend lundi.</p>
-      <Link href={`/today?date=${format(nextMonday(day), "yyyy-MM-dd")}`} className="self-start text-sm font-semibold text-blue-800 hover:underline">
-        Voir lundi →
+      <h2 className="font-semibold text-lg">{title}</h2>
+      <p className="text-sm text-slate-600">{why} Tout reprend {format(back, "EEEE d MMMM", { locale: fr })}.</p>
+      <Link href={`/today?date=${format(back, "yyyy-MM-dd")}`} className="self-start text-sm font-semibold text-blue-800 hover:underline">
+        Voir ce jour-là →
       </Link>
     </section>
   );
@@ -31,7 +40,8 @@ export function WeekendNotice({ day }: { day: Date }) {
 /** « Quoi faire maintenant » : démos du jour, réponses de prospects à traiter, puis la prospection due (relances en retard comprises). */
 export async function NowPanel({ userId, restricted = false }: { userId: string; restricted?: boolean }) {
   const now = new Date();
-  if (isWeekend(now)) return <WeekendNotice day={now} />;
+  const leave = await leaveOn(userId, now);
+  if (isOffDay(now) || leave) return <OffDayNotice day={now} until={leave?.end} />;
   const start = startOfDay(now);
   const end = endOfDay(now);
   // Un profil restreint ne voit que ses propres tâches (pas celles sans responsable).
@@ -116,9 +126,12 @@ export async function NowPanel({ userId, restricted = false }: { userId: string;
                   {d.contact && <span className="text-sm text-slate-500">— {d.contact.name}</span>}
                   {d.notes && <LinkedText text={d.notes} className="text-sm text-slate-600" />}
                 </div>
-                <Link href={`/companies/${d.company.id}`} className="rounded-md border border-black/15 px-3 py-1.5 text-sm font-medium hover:bg-slate-50">
-                  Préparer la démo
-                </Link>
+                <span className="flex items-center gap-2">
+                  <BriefButton companyId={d.company.id} />
+                  <Link href={`/companies/${d.company.id}`} className="rounded-md border border-black/15 px-3 py-1.5 text-sm font-medium hover:bg-slate-50">
+                    Préparer la démo
+                  </Link>
+                </span>
               </li>
             ))}
           </ul>

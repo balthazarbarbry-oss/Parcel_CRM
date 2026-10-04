@@ -38,7 +38,7 @@ function toChat(row: Row, uid: string, names: Map<string, string>): ChatMessage 
     key: row.id,
     conv: row.conv,
     from: row.fromId ?? "",
-    fromName: (row.fromId && names.get(row.fromId)) || "Ancien compte",
+    fromName: row.fromId ? (names.get(row.fromId) ?? "Ancien compte") : "Automatisation",
     text: row.text,
     at: row.createdAt.toISOString(),
     ts: tsOf(row.createdAt),

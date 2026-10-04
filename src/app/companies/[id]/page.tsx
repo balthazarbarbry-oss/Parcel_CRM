@@ -37,6 +37,7 @@ import { preferredChannel } from "@/lib/contactPref";
 import Link from "next/link";
 import { ShareButton } from "@/components/ShareButton";
 import { AiMailButton } from "@/components/AiMailButton";
+import { BriefButton } from "@/components/BriefButton";
 import { isMobileNumber, phonesOf, pickForChannel, sortContacts } from "@/lib/contactPlan";
 import { CHANNEL_ENTRY_TYPES, type Channel } from "@/lib/outcomes";
 import { withBuiltinTemplates } from "@/lib/stageTemplates";
@@ -294,6 +295,7 @@ export default async function CompanyDetailPage({
               <SourceSelect companyId={company.id} source={company.source} />
             </div>
             <AiMailButton companyId={company.id} label="Mail IA" />
+            <BriefButton companyId={company.id} />
             <ShareButton kind="company" id={company.id} />
             <MoreMenu>
               <Link href="/companies/duplicates" role="menuitem" className="rounded-md px-3 py-2 text-slate-700 hover:bg-slate-50">

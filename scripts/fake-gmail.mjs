@@ -100,7 +100,22 @@ export function createFakeGmail() {
     if (path === "/anthropic/v1/messages" && req.method === "POST") {
       const body = raw ? JSON.parse(raw) : {};
       const prompt = String(body.messages?.[0]?.content ?? "");
-      state.ai.push({ model: body.model, system: body.system, prompt, key: req.headers["x-api-key"] });
+      state.ai.push({ model: body.model, system: body.system, prompt, key: req.headers["x-api-key"], output_config: body.output_config, fallbacks: body.fallbacks });
+      const reply = (text) => json({ id: "msg_fake", type: "message", role: "assistant", content: [{ type: "text", text }], stop_reason: "end_turn" });
+      // Classement d'une réponse de prospect : décidé par des mots-clés, pour des tests prévisibles.
+      if (/Classe la réponse/.test(String(body.system))) {
+        const msg = prompt.match(/Début du message : (.*)/)?.[1] ?? "";
+        const date = msg.match(/(\d{4}-\d{2}-\d{2})/)?.[1] ?? null;
+        const email = msg.match(/[\w.+-]+@[\w.-]+\.\w+/)?.[0] ?? null;
+        const category = /absent|congés/i.test(msg) ? "OUT_OF_OFFICE" : /ne plus (me )?contacter|désinscri/i.test(msg) ? "UNSUBSCRIBE" : /pas intéressé/i.test(msg) ? "NOT_INTERESTED"
+          : /voyez plutôt|contactez plutôt/i.test(msg) ? "WRONG_PERSON" : /plus tard|pas le moment|recontactez/i.test(msg) ? "NOT_NOW" : "INTERESTED";
+        const referralName = category === "WRONG_PERSON" ? (msg.match(/plutôt ([A-ZÉ][\wé]+ [A-ZÉ][\wé]+)/)?.[1] ?? null) : null;
+        return reply(JSON.stringify({ category, returnDate: date, referralName, referralEmail: category === "WRONG_PERSON" ? email : null, summary: `Résumé : ${msg.slice(0, 60)}` }));
+      }
+      if (/brief/i.test(String(body.system))) {
+        const name = prompt.match(/Entreprise : ([^\n(]+)/)?.[1]?.trim() ?? "?";
+        return reply(`Brief de ${name}\n- Où en est-on : premier échange à faire\n- À creuser : leur catalogue`);
+      }
       const company = prompt.match(/Entreprise : ([^\n(]+)/)?.[1]?.trim() ?? "votre boutique";
       const who = prompt.match(/Destinataire : ([^\s,]+)/)?.[1] ?? "";
       const relance = /Type de mail : relance/.test(prompt);

@@ -147,6 +147,8 @@ model Company {
   relevance        CompanyRelevance?
   cms              CompanyCms?
   source           LeadSource?
+  /// Enrichissement automatique (annuaire des entreprises + analyse du site) déjà passé ; vide = à faire.
+  enrichedAt       DateTime?
   status           PipelineStatus    @default(TO_CONTACT)
   firstContactDate DateTime?
   assignedToId     String?
@@ -166,6 +168,7 @@ model Company {
   @@index([siren])
   @@index([assignedToId])
   @@index([source])
+  @@index([enrichedAt])
 }
 
 model Contact {
@@ -424,6 +427,26 @@ model DeletedCompany {
   @@index([companyId])
 }
 
+/// Automatisation « Quand… alors… » réglée dans Gestion › Automatisations.
+model Rule {
+  id        String    @id @default(cuid())
+  name      String
+  enabled   Boolean   @default(true)
+  /// STATUS_CHANGED · TASK_DONE · REPLY_RECEIVED · COMPANY_CREATED
+  trigger   String
+  /// Précision du déclencheur (statut visé, type de tâche, catégorie de réponse) ; vide = tous.
+  value     String?
+  /// CREATE_TASK · SET_STATUS · ADD_TAG · ASSIGN_TO · NOTIFY
+  action    String
+  /// Paramètres de l'action : type et délai de la tâche, statut, tag, personne, texte.
+  params    Json
+  runs      Int       @default(0)
+  lastRunAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([trigger, enabled])
+}
+
 model Setting {
   key   String @id
   value String
@@ -453,6 +476,21 @@ model User {
   messages             Message[]
   messageReads         MessageRead[]
   dayPlans             DayPlan[]
+  leaves               Leave[]
+}
+
+/// Congés d'une personne (dates incluses, AAAA-MM-JJ) : ni journée préparée ni tâches de prospection ces jours-là ; ses tâches passent au premier jour ouvré après.
+model Leave {
+  id        String   @id @default(cuid())
+  userId    String
+  start     String
+  end       String
+  note      String?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, end])
 }
 
 /// Messagerie de l'équipe : le fil « team » et une conversation privée par paire (« dm:<id>:<id> », identifiants triés).

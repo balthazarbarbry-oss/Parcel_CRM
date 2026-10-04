@@ -1,5 +1,7 @@
 import Link from "next/link";
-import { addDays, endOfDay, format, isSameDay, isWeekend, startOfDay, subDays } from "date-fns";
+import { addDays, endOfDay, format, isSameDay, startOfDay, subDays } from "date-fns";
+import { isOffDay } from "@/lib/dates";
+import { leaveOn } from "@/lib/leaves";
 import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
 import { updateCalendarEntryStatus } from "@/app/actions";
@@ -15,7 +17,7 @@ import { LinkedText } from "@/components/LinkedText";
 import { ProductTaskBoard } from "@/components/ProductTaskBoard";
 import { AdminTaskBoard } from "@/components/AdminTaskBoard";
 import { DayHero } from "@/components/DayHero";
-import { WeekendNotice } from "@/components/NowPanel";
+import { OffDayNotice } from "@/components/NowPanel";
 import { isStorageConfigured } from "@/lib/supabaseStorage";
 import { adminTaskCategoryLabels, adminTaskCategoryOrder } from "@/lib/labels";
 import type { CalendarEntryType, Prisma, Volet } from "@/generated/prisma";
@@ -67,10 +69,12 @@ export default async function TodayPage({
   const who = restricted ? "me" : (whoParam ?? "me");
   const userOptions = users.map((u) => ({ id: u.id, displayName: u.displayName }));
 
-  if (isWeekend(viewDay)) {
+  // Jour off (week-end, férié) pour tout le monde ; congé seulement dans sa propre vue.
+  const leave = who === "me" && user ? await leaveOn(user.uid, viewDay) : null;
+  if (isOffDay(viewDay) || leave) {
     return (
       <TodayShell viewDay={viewDay} now={now} isToday={isToday} who={who} volet={volet} user={user} restricted={restricted}>
-        <WeekendNotice day={viewDay} />
+        <OffDayNotice day={viewDay} until={leave?.end} />
       </TodayShell>
     );
   }

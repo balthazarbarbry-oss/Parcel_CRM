@@ -7,6 +7,10 @@ import { addMonths, addWeeks, format, subMonths, subWeeks } from "date-fns";
 import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
 import {
+  createLeave,
+  deleteLeave,
+  setRuleEnabled,
+  deleteRule,
   createGoal,
   deleteGoal,
   createEmailTemplate,
@@ -31,7 +35,10 @@ import { extensionTokenInfo } from "@/lib/extensionAuth";
 import { ExtensionKeyPanel } from "@/components/ExtensionKeyPanel";
 import { AdminSection } from "@/components/admin/AdminSection";
 import { CadenceEditor } from "@/components/CadenceEditor";
-import { MailTrackingToggle } from "@/components/MailTrackingToggle";
+import { DailyDigestToggle, MailTrackingToggle } from "@/components/MailTrackingToggle";
+import { dailyDigestEnabled } from "@/lib/reports";
+import { RuleForm } from "@/components/RuleForm";
+import { ACTION_LABELS, RULE_STATUSES, RULE_TASKS, TRIGGER_OPTIONS, actionLabel, triggerLabel, type RuleParams } from "@/lib/rules";
 import { trackingEnabled } from "@/lib/mailTracking";
 import { RECOMMENDED_STEPS, getCadence } from "@/lib/cadence";
 import { headers } from "next/headers";
@@ -42,7 +49,7 @@ import { TemplateEditButton } from "@/components/TemplateEditButton";
 import { DateField, TimeInput } from "@/components/DateFields";
 import { goalsWithProgress, metricOptions } from "@/lib/goals";
 import { GoalBars } from "@/components/GoalBars";
-import { voletOrder, voletLabels, voletColors, taskPriorityOrder, taskPriorityLabels, taskPriorityColors } from "@/lib/labels";
+import { calendarEntryTypeLabels, pipelineStatusLabels, voletOrder, voletLabels, voletColors, taskPriorityOrder, taskPriorityLabels, taskPriorityColors } from "@/lib/labels";
 import type { TemplateChannel, Volet } from "@/generated/prisma";
 
 export const dynamic = "force-dynamic";
@@ -130,7 +137,17 @@ export default async function GestionPage({
     prisma.crmSuggestion.findMany({ orderBy: { createdAt: "desc" } }),
   ]);
   const isBalthazar = me.name === "balthazar";
-  const [myVars, capacity, todayPlan, extKey, cadence, tracking] = await Promise.all([getMyVars(me.uid), getCapacity(me.uid), readDayPlan(me.uid), extensionTokenInfo(me.uid), getCadence(), trackingEnabled(me.uid)]);
+  const [myVars, capacity, todayPlan, extKey, cadence, tracking, leaves, digestOn, rules] = await Promise.all([
+    getMyVars(me.uid),
+    getCapacity(me.uid),
+    readDayPlan(me.uid),
+    extensionTokenInfo(me.uid),
+    getCadence(),
+    trackingEnabled(me.uid),
+    prisma.leave.findMany({ where: { end: { gte: format(new Date(), "yyyy-MM-dd") } }, orderBy: { start: "asc" }, include: { user: { select: { displayName: true } } } }),
+    dailyDigestEnabled(me.uid),
+    prisma.rule.findMany({ orderBy: { createdAt: "asc" } }),
+  ]);
   const reqHeaders = await headers();
   const host = reqHeaders.get("x-forwarded-host") ?? reqHeaders.get("host") ?? "localhost:3000";
   const proto = reqHeaders.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
@@ -154,6 +171,7 @@ export default async function GestionPage({
     { id: "objectifs", label: "Objectifs" },
     { id: "journee", label: "Ma journée" },
     { id: "cadence", label: "Cadence" },
+    { id: "automatisations", label: "Automatisations", count: rules.length },
     { id: "modeles", label: "Modèles", count: templateCounts.reduce((n, t) => n + t._count, 0) },
     { id: "variables", label: "Mes variables" },
     { id: "extension", label: "Extension LinkedIn" },
@@ -259,6 +277,59 @@ export default async function GestionPage({
               )}
               <div className="border-t border-slate-200 pt-4">
                 <MailTrackingToggle initial={tracking} />
+              </div>
+              <div className="border-t border-slate-200 pt-4">
+                <DailyDigestToggle initial={digestOn} />
+              </div>
+              <div className="border-t border-slate-200 pt-4 flex flex-col gap-3">
+                <div>
+                  <h3 className="font-medium">Congés</h3>
+                  <p className="text-sm text-slate-600">
+                    Pendant un congé : pas de journée préparée, et les tâches de prospection prévues passent au premier jour ouvré du retour (les démos et
+                    visites restent à leur date). Les week-ends et jours fériés sont déjà off pour tout le monde.
+                  </p>
+                </div>
+                <ul className="flex flex-col gap-1.5 text-sm">
+                  {leaves.map((l) => (
+                    <li key={l.id} className="flex flex-wrap items-center gap-2">
+                      <span className="font-medium">{l.user.displayName}</span>
+                      <span className="text-slate-600">
+                        du {format(new Date(`${l.start}T12:00`), "d MMM", { locale: fr })} au {format(new Date(`${l.end}T12:00`), "d MMM yyyy", { locale: fr })}
+                        {l.note ? ` · ${l.note}` : ""}
+                      </span>
+                      <form action={deleteLeave.bind(null, l.id)}>
+                        <button className="text-xs text-red-600 hover:underline">Supprimer</button>
+                      </form>
+                    </li>
+                  ))}
+                  {leaves.length === 0 && <li className="text-slate-500">Aucun congé à venir.</li>}
+                </ul>
+                <form
+                  action={async (fd: FormData) => {
+                    "use server";
+                    await createLeave(fd);
+                  }}
+                  className="flex flex-wrap items-end gap-2"
+                >
+                  <label className="flex flex-col gap-1 text-xs">
+                    <span className="font-medium text-slate-700">Qui</span>
+                    <select name="userId" defaultValue={me.uid} className={input}>
+                      {users.map((u) => (
+                        <option key={u.id} value={u.id}>{u.displayName}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="flex flex-col gap-1 text-xs">
+                    <span className="font-medium text-slate-700">Du</span>
+                    <input type="date" name="start" required className={input} />
+                  </label>
+                  <label className="flex flex-col gap-1 text-xs">
+                    <span className="font-medium text-slate-700">Au (inclus)</span>
+                    <input type="date" name="end" className={input} />
+                  </label>
+                  <input name="note" placeholder="Note (facultatif)" className={`${input} min-w-[160px]`} />
+                  <button className="rounded-md bg-blue-950 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-900">Ajouter le congé</button>
+                </form>
               </div>
             </section>
           ),
@@ -466,6 +537,46 @@ export default async function GestionPage({
                       </>
                     )}
                   </section>
+          ),
+          automatisations: (
+            <section className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-4 max-w-3xl">
+              <div>
+                <h2 className="font-medium text-lg">Automatisations</h2>
+                <p className="text-sm text-slate-600 mt-1">
+                  « Quand… alors… » : le CRM enchaîne seul la suite d&apos;un évènement. Chaque automatisation laisse une note sur la fiche concernée.
+                  Exemples : quand une démo est faite, créer la tâche « Envoyer la proposition » le lendemain ; quand un deal est signé, prévenir l&apos;équipe.
+                </p>
+              </div>
+              <ul className="flex flex-col gap-2">
+                {rules.map((r) => (
+                  <li key={r.id} className={`flex flex-wrap items-center gap-3 rounded-lg border px-4 py-3 text-sm ${r.enabled ? "border-slate-200" : "border-dashed border-slate-300 text-slate-500"}`}>
+                    <span className="min-w-0 flex-1">
+                      <span className="font-semibold text-slate-900">{r.name}</span>
+                      <span className="block">
+                        Quand {triggerLabel(r.trigger, r.value)}, alors {actionLabel(r.action, r.params as RuleParams, users)}.
+                      </span>
+                      <span className="block text-xs text-slate-500">
+                        {r.runs ? `${r.runs} exécution(s), la dernière le ${format(r.lastRunAt!, "d MMM 'à' HH:mm", { locale: fr })}` : "Pas encore exécutée"}
+                      </span>
+                    </span>
+                    <form action={setRuleEnabled.bind(null, r.id, !r.enabled)}>
+                      <button className="text-xs font-semibold text-blue-800 hover:underline">{r.enabled ? "Mettre en pause" : "Réactiver"}</button>
+                    </form>
+                    <form action={deleteRule.bind(null, r.id)}>
+                      <button className="text-xs text-red-600 hover:underline">Supprimer</button>
+                    </form>
+                  </li>
+                ))}
+                {rules.length === 0 && <li className="text-sm text-slate-500">Aucune automatisation pour le moment.</li>}
+              </ul>
+              <RuleForm
+                triggers={TRIGGER_OPTIONS.map((o) => ({ value: `${o.trigger}|${o.value ?? ""}`, label: o.label }))}
+                actions={Object.entries(ACTION_LABELS).map(([value, label]) => ({ value, label }))}
+                taskTypes={RULE_TASKS.map((t) => ({ value: t, label: calendarEntryTypeLabels[t] }))}
+                statuses={RULE_STATUSES.map((s) => ({ value: s, label: pipelineStatusLabels[s] }))}
+                users={users.map((u) => ({ value: u.id, label: u.displayName }))}
+              />
+            </section>
           ),
           idees: (
                   isBalthazar ? (

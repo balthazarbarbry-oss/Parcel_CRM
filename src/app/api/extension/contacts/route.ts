@@ -1,4 +1,5 @@
 import { revalidatePath } from "next/cache";
+import { fireRules } from "@/lib/rules";
 import { prisma } from "@/lib/prisma";
 import { DECIDER_RE, extJson, extOptions, normalizeLinkedinCompany, normalizeLinkedinProfile, userFromExtensionRequest } from "@/lib/extensionAuth";
 
@@ -34,6 +35,7 @@ export async function POST(request: Request) {
       data: { name, linkedin: normalizeLinkedinCompany(body?.newCompany?.linkedin), status: "TO_CONTACT", source: "LINKEDIN", assignedToId: user.id, notes: "Ajoutée depuis LinkedIn (extension, import des décideurs) : à classer dans Tri." },
     });
     await prisma.statusChange.create({ data: { companyId: c.id, status: "TO_CONTACT", userId: user.id } });
+    fireRules({ trigger: "COMPANY_CREATED", companyId: c.id, actorId: user.id });
     companyId = c.id;
     created = true;
   }

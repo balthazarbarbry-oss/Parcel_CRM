@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { isSmtpConfigured, sendMail } from "@/lib/mail";
-import { buildWeeklyReportText } from "@/lib/weeklyReport";
+import { buildWeeklyReport } from "@/lib/reports";
 import { runCron } from "@/lib/cron";
 
 export const dynamic = "force-dynamic";
@@ -12,8 +12,7 @@ export async function GET(request: Request) {
     const recipients = await prisma.user.findMany({ where: { email: { not: null } }, select: { email: true } });
     const to = recipients.map((r) => r.email).filter((e): e is string => Boolean(e));
     if (to.length === 0) return { skipped: "Aucun utilisateur avec une adresse email" };
-    const { subject, text } = await buildWeeklyReportText();
-    await sendMail({ to: to.join(","), subject, text });
+    await sendMail({ to: to.join(","), ...(await buildWeeklyReport()) });
     return { sent: to.length };
   });
 }

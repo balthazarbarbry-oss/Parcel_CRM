@@ -1,4 +1,4 @@
-import { addBusinessDays, addDays, format, isWeekend, nextMonday, startOfWeek } from "date-fns";
+import { addDays, format, isWeekend, startOfWeek } from "date-fns";
 
 /**
  * Dates de l'interface : toujours celles d'AUJOURD'HUI dans le fuseau du navigateur. Le serveur, lui, est en UTC : une date calculée
@@ -8,11 +8,60 @@ import { addBusinessDays, addDays, format, isWeekend, nextMonday, startOfWeek } 
 export const localDay = (offset = 0) => format(addDays(new Date(), offset), "yyyy-MM-dd");
 export const localTime = () => format(new Date(), "HH:mm");
 
-/** Le samedi et le dimanche sont off (ni prospection ni tâches) : une date de week-end passe au lundi suivant, même heure. */
-export const workday = (d: Date) => (isWeekend(d) ? nextMonday(d) : d);
+/** Dimanche de Pâques (algorithme grégorien de Meeus/Jones/Butcher). */
+function easter(y: number) {
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  return new Date(y, Math.floor((h + l - 7 * m + 114) / 31) - 1, ((h + l - 7 * m + 114) % 31) + 1);
+}
+
+const holidayCache = new Map<number, Set<string>>();
+/** Jours fériés en France (métropole), lundi de Pentecôte compris. */
+export function holidays(year: number): Set<string> {
+  let set = holidayCache.get(year);
+  if (!set) {
+    const e = easter(year);
+    set = new Set([
+      ...["01-01", "05-01", "05-08", "07-14", "08-15", "11-01", "11-11", "12-25"].map((md) => `${year}-${md}`),
+      ...[1, 39, 50].map((n) => format(addDays(e, n), "yyyy-MM-dd")), // lundi de Pâques, Ascension, lundi de Pentecôte
+    ]);
+    holidayCache.set(year, set);
+  }
+  return set;
+}
+export const isHoliday = (d: Date) => holidays(d.getFullYear()).has(format(d, "yyyy-MM-dd"));
+/** Jour sans prospection ni tâches : samedi, dimanche ou jour férié. */
+export const isOffDay = (d: Date) => isWeekend(d) || isHoliday(d);
+
+/** Une date tombant un jour off passe au premier jour ouvré suivant, même heure. */
+export function workday(d: Date) {
+  const r = new Date(d);
+  while (isOffDay(r)) r.setDate(r.getDate() + 1);
+  return r;
+}
+
+/** J+n en jours ouvrés (week-ends et jours fériés ne comptent pas). */
+export function addWorkdays(d: Date, n: number) {
+  const r = new Date(d);
+  for (let left = n; left > 0; ) {
+    r.setDate(r.getDate() + 1);
+    if (!isOffDay(r)) left--;
+  }
+  return r;
+}
+
+/** Nombre de jours ouvrés entre deux dates (de « from » exclu à « to » inclus). */
+export function workdaysBetween(from: Date, to: Date) {
+  let n = 0;
+  for (const r = new Date(from); r < to; ) {
+    r.setDate(r.getDate() + 1);
+    if (r <= to && !isOffDay(r)) n++;
+  }
+  return n;
+}
 
 /** J+n en jours ouvrés, comme le serveur (le week-end ne compte pas) : pour les suites proposées par défaut (rappel demain, dans 3 jours…). */
-export const localWorkday = (offset = 0) => format(workday(addBusinessDays(new Date(), offset)), "yyyy-MM-dd");
+export const localWorkday = (offset = 0) => format(workday(addWorkdays(new Date(), offset)), "yyyy-MM-dd");
 
 /** Raccourcis de date : chacun est calculé au moment du clic. « La semaine prochaine » = lundi de la semaine prochaine. */
 export const DATE_PRESETS: { key: string; label: string; day: () => string }[] = [
@@ -31,3 +80,16 @@ export const TIME_PRESETS: { label: string; value: string }[] = [
   { label: "16 h", value: "16:00" },
   { label: "Fin de journée", value: "17:30" },
 ];
+
+// Vérification : node src/lib/dates.ts
+if (typeof process !== "undefined" && process.argv?.[1]?.endsWith("dates.ts")) {
+  const h = holidays(2026);
+  for (const d of ["2026-04-06", "2026-05-14", "2026-05-25", "2026-11-11", "2026-07-14"]) if (!h.has(d)) throw new Error(`jour férié manquant : ${d}`);
+  if (h.has("2026-04-05") || h.size !== 11) throw new Error("jours fériés 2026 incorrects");
+  const ymd = (d: Date) => format(d, "yyyy-MM-dd");
+  if (ymd(addWorkdays(new Date(2026, 4, 13, 9), 1)) !== "2026-05-15") throw new Error("Ascension non sautée");
+  if (ymd(workday(new Date(2026, 4, 23, 9))) !== "2026-05-26") throw new Error("week-end + lundi de Pentecôte non sautés");
+  if (ymd(addWorkdays(new Date(2026, 9, 2, 9), 2)) !== "2026-10-06") throw new Error("J+2 un vendredi");
+  if (workdaysBetween(new Date(2026, 9, 2), new Date(2026, 9, 5)) !== 1) throw new Error("jours ouvrés entre vendredi et lundi");
+  console.log("dates OK");
+}

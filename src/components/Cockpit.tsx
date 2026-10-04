@@ -55,6 +55,7 @@ import {
   type StatusKey,
 } from "@/lib/labels";
 import { StatusPill } from "@/components/StatusPill";
+import { BriefButton } from "@/components/BriefButton";
 import type { CalendarEntryType, CompanyCms, CompanyRelevance, InteractionType, PipelineStatus } from "@/generated/prisma";
 
 export type CockpitContact = {
@@ -1025,13 +1026,16 @@ export function Cockpit({
                     <RelevanceSelect key={`rel-${current.company.id}`} companyId={current.company.id} relevance={current.company.relevance} large />
                   </div>
                 </div>
-                <Link
-                  href={`/companies/${current.company.id}`}
-                  target="_blank"
-                  className="shrink-0 rounded-md border border-black/15 px-3 py-1.5 text-sm hover:bg-slate-50"
-                >
-                  Fiche complète ↗
-                </Link>
+                <span className="flex shrink-0 flex-col items-end gap-2">
+                  <Link
+                    href={`/companies/${current.company.id}`}
+                    target="_blank"
+                    className="rounded-md border border-black/15 px-3 py-1.5 text-sm hover:bg-slate-50"
+                  >
+                    Fiche complète ↗
+                  </Link>
+                  <BriefButton key={`brief-${current.company.id}`} companyId={current.company.id} />
+                </span>
               </div>
 
               <div className="flex flex-wrap gap-1.5">

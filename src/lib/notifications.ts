@@ -1,7 +1,9 @@
 import { endOfDay, format, startOfDay } from "date-fns";
 import type { Prisma } from "@/generated/prisma";
 import { prisma } from "@/lib/prisma";
-import { entrySubject } from "@/lib/labels";
+import { entrySubject, statusName } from "@/lib/labels";
+import { STALE_DAYS, staleDeals } from "@/lib/staleDeals";
+import { isOffDay } from "@/lib/dates";
 import { REPLY_NOTE_PREFIX, isFixedTime } from "@/lib/outcomes";
 import { treatHref } from "@/lib/treat";
 import { ENTRY_IN_PIPELINE } from "@/lib/companyFilters";
@@ -18,7 +20,7 @@ import { recentOpens } from "@/lib/mailTracking";
  */
 export type Notice = {
   id: string;
-  kind: "soon" | "missed" | "reply" | "open" | "message" | "brief" | "nudge" | "recap";
+  kind: "soon" | "missed" | "reply" | "open" | "message" | "stale" | "brief" | "nudge" | "recap";
   title: string;
   body: string;
   href: string | null;
@@ -115,9 +117,26 @@ export async function buildNotifications(user: { uid: string; role?: string }, n
     console.error("Notifications : messages indisponibles", e);
   }
 
+  // Deals qui stagnent : rien depuis STALE_DAYS jours ouvrés et aucune tâche prévue (une alerte par deal et par jour).
+  try {
+    const day = format(now, "yyyy-MM-dd");
+    for (const d of await staleDeals(user.uid)) {
+      out.push({
+        id: `stale:${d.id}:${day}`,
+        kind: "stale",
+        title: `🧊 ${d.name} : rien depuis ${STALE_DAYS} jours ouvrés`,
+        body: `${statusName(d.status)} — aucune tâche prévue. Planifie la suite avant que le deal refroidisse.`,
+        href: `/companies/${d.id}#taches`,
+        at: now.toISOString(),
+        urgent: false,
+      });
+    }
+  } catch (e) {
+    console.error("Notifications : deals en attente indisponibles", e);
+  }
+
   // Le rythme de la journée (jours ouvrés, pas pour un profil restreint).
-  const dow = now.getDay();
-  if (!restricted && dow !== 0 && dow !== 6) {
+  if (!restricted && !isOffDay(now)) {
     const day = format(now, "yyyy-MM-dd");
     const [cap, plan, due, stats] = await Promise.all([getCapacity(user.uid), readDayPlan(user.uid, day), dueByChannel(user.uid, now), dayStats(user.uid, now)]);
     const remaining = due.CALL + due.EMAIL + due.LINKEDIN;
@@ -160,6 +179,6 @@ export async function buildNotifications(user: { uid: string; role?: string }, n
     }
   }
 
-  const rank = { soon: 0, missed: 1, reply: 2, open: 3, message: 4, nudge: 5, brief: 6, recap: 7 } as const;
+  const rank = { soon: 0, missed: 1, reply: 2, open: 3, message: 4, stale: 5, nudge: 6, brief: 7, recap: 8 } as const;
   return out.sort((a, b) => rank[a.kind] - rank[b.kind] || a.at.localeCompare(b.at));
 }

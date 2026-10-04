@@ -2,26 +2,22 @@
 
 import Link from "next/link";
 import { useEffect, useState, useTransition } from "react";
-import { format } from "date-fns";
+import { addDays, format } from "date-fns";
 import { fr } from "date-fns/locale";
 import { CalendarClock, Check, ExternalLink, Mail, Pencil, Phone, X } from "lucide-react";
 import { saveEntryNotes, scheduleEntry, updateCalendarEntryStatus } from "@/app/actions";
 import { ShareButton } from "@/components/ShareButton";
 import type { AgendaEvent } from "@/lib/agendaData";
 import { formatPhone } from "@/lib/format";
+import { workday } from "@/lib/dates";
 import { hhmm, toneOf } from "./agendaStyle";
 import { EventEditForm } from "./EventEditForm";
 import type { AgendaPerson } from "./AgendaView";
 
 const dayOf = (key: string) => new Date(`${key}T12:00`);
 const keyOf = (d: Date) => format(d, "yyyy-MM-dd");
-/** Jour ouvré suivant (le week-end est sauté). */
-function nextWorkday(key: string, n = 1) {
-  const d = dayOf(key);
-  d.setDate(d.getDate() + n);
-  while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + 1);
-  return keyOf(d);
-}
+/** Jour ouvré suivant (week-ends et jours fériés sautés). */
+const nextWorkday = (key: string, n = 1) => keyOf(workday(addDays(dayOf(key), n)));
 function nextMonday(key: string) {
   const d = dayOf(key);
   d.setDate(d.getDate() + ((8 - d.getDay()) % 7 || 7));

@@ -794,6 +794,60 @@ async function main() {
     check(!!fromTask && fromTask.authorId === owner.id, "résultat d'un appel : l'entrée d'historique est reliée à sa tâche et à son auteur");
   }
 
+  console.log("Automatisations, deals qui stagnent, congés, rapports");
+  {
+    const waitFor = async (fn, ms = 8000) => {
+      for (const t0 = Date.now(); Date.now() - t0 < ms; await new Promise((r) => setTimeout(r, 250))) {
+        const v = await fn();
+        if (v) return v;
+      }
+      return null;
+    };
+    // Règle : quand le statut passe à « Proposition à envoyer », tâche mail à J+1 pour le responsable.
+    await prisma.rule.deleteMany({});
+    const made = await act("createRule", form({ name: "Proposition après démo", when: "STATUS_CHANGED|PROPOSAL_TO_SEND", action: "CREATE_TASK", type: "EMAIL", days: "1", owner: "owner", notes: "Envoyer la proposition" }));
+    check(made.ok, "automatisation créée", JSON.stringify(made));
+    const c = await company("Regles", { status: "DEMO_SCHEDULED" });
+    await act("updateCompanyStatus", c.id, "PROPOSAL_TO_SEND");
+    const created = await waitFor(() => prisma.calendarEntry.findFirst({ where: { companyId: c.id, notes: "Envoyer la proposition", status: "PLANNED" } }));
+    const trace = await prisma.interaction.findFirst({ where: { companyId: c.id, subject: "Automatisation" } });
+    check(!!created && created.type === "EMAIL" && created.ownerId === owner.id && sameDay(created.date, workday(1)) && !!trace, "règle : la tâche se crée seule à J+1 ouvré, avec une note « 🤖 » sur la fiche", JSON.stringify(created));
+    // Deux règles qui se renvoient la balle : l'enchaînement s'arrête (deux niveaux au plus).
+    await act("createRule", form({ name: "Ping", when: "STATUS_CHANGED|WON", action: "SET_STATUS", status: "DEPLOYMENT" }));
+    await act("createRule", form({ name: "Pong", when: "STATUS_CHANGED|DEPLOYMENT", action: "SET_STATUS", status: "WON" }));
+    await act("updateCompanyStatus", c.id, "WON");
+    await new Promise((r) => setTimeout(r, 2500));
+    const runs = await prisma.rule.findMany({ where: { name: { in: ["Ping", "Pong"] } } });
+    check(runs.reduce((n, r) => n + r.runs, 0) <= 2, "règles en boucle : l'enchaînement s'arrête tout seul", JSON.stringify(runs.map((r) => [r.name, r.runs])));
+    await act("createRule", form({ name: "Signature", when: "TASK_DONE|DEMO", action: "NOTIFY", text: "démo faite" }));
+    const demo = await task(c, "DEMO");
+    await act("updateCalendarEntryStatus", demo.id, "DONE");
+    const msg = await waitFor(() => prisma.message.findFirst({ where: { conv: "team", text: { contains: "démo faite" } } }));
+    check(!!msg && msg.fromId === null, "règle « prévenir l'équipe » : message de l'Automatisation dans le fil Équipe");
+    await prisma.rule.deleteMany({});
+
+    // Deal sans activité depuis plus de 7 jours ouvrés et sans tâche : alerte.
+    const stale = await company("Stagne", { status: "PROPOSAL_TO_SEND", contacts: [{ name: "Zoé Stagne", phone: "06 10 10 10 10", isPrimary: true }] });
+    await prisma.statusChange.create({ data: { companyId: stale.id, status: "PROPOSAL_TO_SEND", createdAt: day(-20) } });
+    const notes = await fetch(`${BASE}/api/notifications`, { headers: { cookie } }).then((r) => r.json());
+    check(notes.some((n) => n.kind === "stale" && n.href?.includes(stale.id)), "deal qui stagne : alerte dans les notifications");
+
+    // Congé : les tâches de prospection prévues pendant l'absence passent au retour.
+    const leaveCo = await company("Conge");
+    const during = await task(leaveCo, "CALL", { date: workday(1) });
+    const from = ymd(workday(1));
+    const leave = await act("createLeave", form({ userId: owner.id, start: from, end: from }));
+    const moved = await prisma.calendarEntry.findUnique({ where: { id: during.id } });
+    check(leave.ok && moved.date > workday(1) && sameDay(moved.date, workday(2)), "congé : la tâche prévue ce jour-là passe au premier jour ouvré du retour", JSON.stringify([leave, moved?.date]));
+    await prisma.leave.deleteMany({ where: { userId: owner.id } });
+
+    // Rapports par mail : contenu HTML.
+    const weekly = await act("buildWeeklyReport");
+    check(weekly.ok && weekly.result.html.includes("Par personne") && weekly.result.html.includes("Objectifs") && weekly.result.text.includes("Récap de la semaine"), "rapport de la semaine en HTML (chiffres, par personne, objectifs, deals qui stagnent)");
+    const digest = await act("buildDailyDigest", { id: owner.id, displayName: owner.displayName });
+    check(digest.ok && (digest.result === null || digest.result.html.includes("Ta journée")), "récap du matin : construit (ou rien à signaler)");
+  }
+
   console.log("Profil restreint : pas de génération de file");
   {
     const saved = cookie;

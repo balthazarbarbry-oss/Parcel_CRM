@@ -4,12 +4,20 @@
   ],
   "crons": [
     {
-      "path": "/api/cron/weekly-report",
-      "schedule": "0 12 * * 5"
+      "path": "/api/cron/frequent",
+      "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/morning",
+      "schedule": "30 5 * * 1-5"
     },
     {
       "path": "/api/cron/backup",
       "schedule": "0 2 * * *"
+    },
+    {
+      "path": "/api/cron/weekly-report",
+      "schedule": "0 12 * * 5"
     }
   ]
 }

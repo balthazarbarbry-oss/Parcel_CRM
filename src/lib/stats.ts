@@ -1,4 +1,5 @@
 import { format, startOfDay, subDays } from "date-fns";
+import { isOffDay } from "@/lib/dates";
 import { prisma } from "@/lib/prisma";
 
 /**
@@ -33,8 +34,7 @@ export async function dayStats(userId: string, now = new Date()): Promise<DaySta
   const active = new Set(history.map((h) => (h.completedAt ? format(h.completedAt, "yyyy-MM-dd") : "")));
   let streak = calls + messages > 0 ? 1 : 0;
   for (let d = subDays(today, 1); d >= since; d = subDays(d, 1)) {
-    const dow = d.getDay();
-    if (dow === 0 || dow === 6) continue;
+    if (isOffDay(d)) continue;
     if (!active.has(format(d, "yyyy-MM-dd"))) break;
     streak++;
   }

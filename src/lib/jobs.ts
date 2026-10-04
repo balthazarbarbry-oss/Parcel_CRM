@@ -1,0 +1,75 @@
+import { prisma } from "@/lib/prisma";
+import { runAs } from "@/lib/currentUser";
+import { syncMailbox } from "@/app/actions";
+import { ensureDayPlan } from "@/lib/dayPlan";
+import { dailyAutoMerge } from "@/lib/autoMerge";
+import { alertAdmins } from "@/lib/alerts";
+import { enrichPending } from "@/lib/enrich";
+import { leaveOn, sweepLeaves } from "@/lib/leaves";
+import { isOffDay } from "@/lib/dates";
+import { isSmtpConfigured, sendMail } from "@/lib/mail";
+import { buildDailyDigest, dailyDigestEnabled } from "@/lib/reports";
+
+// Accessibles au harnais de test (/api/test/action) : aperçus des mails, enrichissement d'un lot.
+export { buildDailyDigest, buildWeeklyReport } from "@/lib/reports";
+export { enrichPending } from "@/lib/enrich";
+
+/**
+ * Tâches planifiées, appelées par les routes /api/cron/* (rythmes dans vercel.json) : le CRM tourne seul, même quand personne
+ * n'a l'onglet ouvert. Chaque personne est traitée « à son nom » (runAs), et une panne chez l'une ne bloque pas les autres.
+ */
+async function forEachUser<T>(users: { id: string; name: string; displayName: string; role: "ADMIN" | "RESTRICTED" }[], label: string, job: (u: (typeof users)[number]) => Promise<T>) {
+  const out: Record<string, T | string> = {};
+  for (const u of users) {
+    try {
+      out[u.name] = await runAs(u, () => job(u));
+    } catch (e) {
+      out[u.name] = `échec : ${e instanceof Error ? e.message : String(e)}`;
+      await alertAdmins(`${label} en échec pour ${u.displayName}`, e instanceof Error ? (e.stack ?? e.message) : String(e));
+    }
+  }
+  return out;
+}
+
+/** Boîtes Gmail connectées : réponses, mails envoyés et rejets traités toutes les 5 minutes, côté serveur. */
+export async function syncAllMailboxes() {
+  const accounts = await prisma.googleAccount.findMany({ where: { purpose: "MAIL" }, select: { user: { select: { id: true, name: true, displayName: true, role: true } } } });
+  return forEachUser(accounts.map((a) => a.user), "Synchro Gmail", async () => {
+    const r = await syncMailbox();
+    if (r.status === "error" || r.status === "reconnect") throw new Error(r.message ?? r.status);
+    return { replies: r.replies, sent: r.sent, bounces: r.bounces };
+  });
+}
+
+/** Chaque matin de semaine : la journée de prospection de chacun est prête avant son arrivée, et les doublons sûrs sont fusionnés. */
+export async function morningRoutine() {
+  const leaves = await sweepLeaves();
+  const users = await prisma.user.findMany({ where: { role: "ADMIN" }, select: { id: true, name: true, displayName: true, role: true } });
+  const plans = await forEachUser(users, "Préparation de la journée", async (u) => {
+    const plan = await ensureDayPlan({ uid: u.id, role: u.role });
+    return plan ? plan.added : "rien à préparer";
+  });
+  const merged = await dailyAutoMerge();
+  // Récap du matin par mail (désactivable dans Gestion › Ma journée), pour qui travaille aujourd'hui.
+  const digests: Record<string, string> = {};
+  if (isSmtpConfigured() && !isOffDay(new Date())) {
+    const people = await prisma.user.findMany({ where: { email: { not: null } }, select: { id: true, name: true, displayName: true, email: true } });
+    for (const u of people) {
+      if (!(await dailyDigestEnabled(u.id)) || (await leaveOn(u.id, new Date()))) continue;
+      try {
+        const digest = await buildDailyDigest(u);
+        if (digest) await sendMail({ to: u.email!, ...digest });
+        digests[u.name] = digest ? "envoyé" : "rien à signaler";
+      } catch (e) {
+        digests[u.name] = "échec";
+        await alertAdmins(`Récap du matin non envoyé à ${u.displayName}`, e instanceof Error ? e.message : String(e));
+      }
+    }
+  }
+  return { leaves, plans, merged: merged?.removed ?? 0, digests };
+}
+
+/** Toutes les 5 minutes. */
+export async function frequentJobs() {
+  return { mail: await syncAllMailboxes(), enriched: await enrichPending() };
+}

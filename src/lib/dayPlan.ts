@@ -1,4 +1,6 @@
 import { endOfDay, format, startOfDay } from "date-fns";
+import { isOffDay } from "@/lib/dates";
+import { leaveOn } from "@/lib/leaves";
 import type { Prisma } from "@/generated/prisma";
 import { prisma } from "@/lib/prisma";
 import { busySlots } from "@/lib/google";
@@ -130,8 +132,7 @@ export async function dueByChannel(userId: string, day = new Date()): Promise<Re
  */
 export async function ensureDayPlan(user: { uid: string; role?: string } | null, now = new Date()): Promise<DayPlan | null> {
   if (!user || user.role === "RESTRICTED") return null;
-  const dow = now.getDay();
-  if (dow === 0 || dow === 6) return null;
+  if (isOffDay(now) || (await leaveOn(user.uid, now))) return null;
   const day = format(now, "yyyy-MM-dd");
   const existing = await readDayPlan(user.uid, day);
   if (existing && !(existing.pending && Date.now() - new Date(existing.at).getTime() > 120_000)) return existing;

@@ -4,6 +4,7 @@
 
 import { FAKE_GMAIL_PORT, createFakeGmail } from "./fake-gmail.mjs";
 import { FAKE_WEB_PORTS, startFakeWeb } from "./fake-web.mjs";
+import { isOffDay } from "../src/lib/dates.ts";
 
 const BASE = process.env.SMOKE_BASE ?? "http://localhost:3100";
 const SECRET = process.env.SESSION_SECRET_TEST ?? "local-test-secret-not-for-production";
@@ -38,9 +39,9 @@ async function get(path, cookie) {
   return { status: res.status, html };
 }
 
-// Samedi et dimanche sont off : Aujourd'hui et « À faire maintenant » n'affichent aucune tâche, seulement l'annonce du week-end.
-const WEEKEND = [0, 6].includes(new Date().getDay());
-const WEEKEND_NOTE = "est le week-end";
+// Samedi, dimanche et jours fériés sont off : Aujourd'hui et « À faire maintenant » n'affichent aucune tâche, seulement l'annonce du week-end.
+const WEEKEND = isOffDay(new Date());
+const WEEKEND_NOTE = "Pas de prospection";
 
 const ERROR_MARKERS = ["Application error", "This page couldn’t load", "Unhandled Runtime Error", "NEXT_REDIRECT"];
 
@@ -472,6 +473,39 @@ async function main() {
   check(cockpitAi.status === 200, "Prospecter (mails) s'affiche avec le bouton IA");
   check((await get(`/companies/${aiCo.id}`, admin)).html.includes("Mail IA"), "fiche entreprise : bouton « Mail IA »");
 
+  // Synchro Gmail côté serveur (tâche planifiée, sans onglet ouvert) + réponses classées par l'IA.
+  console.log("Gmail traité par le serveur, réponses lues par l'IA, brief");
+  const job = (action, ...args) =>
+    fetch(`${BASE}/api/test/action`, { method: "POST", headers: { cookie: admin, "content-type": "application/json" }, body: JSON.stringify({ action, args }) }).then((r) => r.json());
+  await control("reset");
+  await prisma.interaction.deleteMany({ where: { externalId: { startsWith: "gmail:" } } });
+  const aiCo2 = await prisma.company.create({
+    data: {
+      name: "SmokeGmail IA",
+      status: "TO_CALL",
+      assignedToId: owner0.id,
+      contacts: { create: [{ name: "Max Absent", email: "max@smokeia.test", isPrimary: true }, { name: "Nina Stop", email: "nina@smokeia.test" }] },
+    },
+    include: { contacts: true },
+  });
+  const [maxC, ninaC] = [aiCo2.contacts.find((c) => c.name === "Max Absent"), aiCo2.contacts.find((c) => c.name === "Nina Stop")];
+  const maxTask = await prisma.calendarEntry.create({ data: { companyId: aiCo2.id, contactId: maxC.id, ownerId: owner0.id, type: "CALL", date: dayAt(1) } });
+  await control("messages", { labelIds: ["INBOX"], snippet: "Bonjour, je suis absent jusqu'au 2026-11-16, je reviens vers vous.", headers: { From: '"Max Absent" <max@smokeia.test>', To: "balthazar@example.test", Subject: "Re: SmokeGmail IA × Parcel" } });
+  await control("messages", { labelIds: ["INBOX"], snippet: "Merci de ne plus me contacter.", headers: { From: '"Nina Stop" <nina@smokeia.test>', To: "balthazar@example.test", Subject: "Re: SmokeGmail IA × Parcel" } });
+  await prisma.googleAccount.update({ where: { id: account.id }, data: { mailSyncedAt: new Date(Date.now() - 10 * 60_000), mailSyncStartedAt: null } });
+  const served = await job("syncAllMailboxes");
+  check(served.ok && served.result?.[owner0.name]?.replies === 2, "synchro Gmail lancée par le serveur (sans session) : les réponses sont traitées", JSON.stringify(served).slice(0, 400));
+  const maxAfter = await prisma.calendarEntry.findUnique({ where: { id: maxTask.id } });
+  check(maxAfter.status === "PLANNED" && maxAfter.date.toISOString().slice(0, 10) >= "2026-11-16", "IA : absent jusqu'au 16/11 → sa tâche passe à son retour, la séquence continue", JSON.stringify(maxAfter));
+  const ninaAfter = await prisma.contact.findUnique({ where: { id: ninaC.id } });
+  check(["EMAIL", "CALL", "LINKEDIN"].every((ch) => ninaAfter.stoppedChannels.includes(ch)), "IA : « ne plus me contacter » → tous les canaux arrêtés pour cette personne");
+  const aiCalls = await fetch(`${fakeUrl}/__control/ai`).then((r) => r.json());
+  const classify = aiCalls.find((c) => /Classe la réponse/.test(c.system ?? ""));
+  check(classify?.model === "claude-opus-5-5" && classify.output_config?.format?.type === "json_schema" && classify.fallbacks === "default", "IA : réponse JSON imposée (sorties structurées), modèle de secours activé", JSON.stringify(classify).slice(0, 300));
+  const brief = await job("generateCompanyBrief", aiCo2.id);
+  check(brief.ok && brief.result.includes("SmokeGmail IA"), "brief IA de la fiche", JSON.stringify(brief).slice(0, 200));
+  check((await get(`/companies/${aiCo2.id}`, admin)).html.includes("Brief IA"), "fiche entreprise : bouton « Brief IA »");
+
   await prisma.company.deleteMany({ where: { name: { startsWith: "SmokeGmail" } } });
   if (fakeServer) fakeServer.close();
 
@@ -597,6 +631,15 @@ async function main() {
   const dupBase = await prisma.company.create({ data: { name: "SmokeLookup Existante", siren: "900315151", website: `http://localhost:${FAKE_WEB_PORTS.presta}` } });
   const dup = await lookup({ pappers: "900315151", website: `http://localhost:${FAKE_WEB_PORTS.presta}` });
   check(dup.existing?.some((e) => e.id === dupBase.id), "doublon signalé (même SIREN ou même site) avant la création", `doublon : ${JSON.stringify(dup.existing)}`);
+  // Enrichissement automatique (tâche planifiée) : une nouvelle fiche avec SIREN et site se complète seule, sans écraser la saisie.
+  const fresh = await prisma.company.create({ data: { name: "SmokeLookup Auto", siren: "900315151", website: `http://localhost:${FAKE_WEB_PORTS.shopify}`, city: "Ville saisie" } });
+  const enriched = await fetch(`${BASE}/api/test/action`, { method: "POST", headers: { cookie: admin, "content-type": "application/json" }, body: JSON.stringify({ action: "enrichPending", args: [] }) }).then((r) => r.json());
+  const after = await prisma.company.findUnique({ where: { id: fresh.id }, include: { contacts: true } });
+  check(
+    enriched.ok && after.enrichedAt && after.cms === "SHOPIFY" && after.productCount === 260 && after.legalName && after.postalCode === "75002" && after.city === "Ville saisie" && after.contacts[0]?.name === "Oriana Peel",
+    "enrichissement automatique : annuaire + site, dirigeant en premier contact, saisie conservée",
+    JSON.stringify({ enriched, cms: after?.cms, city: after?.city, contacts: after?.contacts.map((c) => c.name) }).slice(0, 400)
+  );
   await prisma.company.deleteMany({ where: { name: { startsWith: "SmokeLookup" } } });
   const anonLookup = await fetch(`${BASE}/api/company-lookup`, { method: "POST", redirect: "manual", body: "{}" });
   check([307, 302, 401].includes(anonLookup.status), "remplissage automatique réservé aux utilisateurs connectés", `lookup anonyme : ${anonLookup.status}`);

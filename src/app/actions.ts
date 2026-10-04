@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { addBusinessDays, addDays, differenceInBusinessDays, endOfDay, format } from "date-fns";
+import { addDays, endOfDay, format } from "date-fns";
 import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
 import {
@@ -35,8 +35,13 @@ import { deleteProductTaskFile, isStorageConfigured, uploadProductTaskFile } fro
 import { RATED, buildWhere, pickFilters, statusWhere, type BulkTarget } from "@/lib/companyFilters";
 import { cleanEmail, cleanPhone, parseEmail, parsePhone } from "@/lib/contactInput";
 import { currentUser } from "@/lib/currentUser";
-import { workday } from "@/lib/dates";
+import { addWorkdays, workday, workdaysBetween } from "@/lib/dates";
 import { restoreFromTrash, trashCompanies } from "@/lib/trash";
+import { classifyReply, companyBrief, replyCategoryLabels } from "@/lib/aiAssist";
+import { rescheduleForLeave } from "@/lib/leaves";
+import { setStatus } from "@/lib/status";
+import { RULE_STATUSES, RULE_TASKS, TRIGGER_OPTIONS, fireRules, isRuleAction, isTrigger, type RuleParams } from "@/lib/rules";
+import { dailyDigestKey } from "@/lib/reports";
 import { FOLLOW_UP_DELAYS } from "@/lib/followUps";
 import { getCadence, relanceDelays, saveCadence, startOffset, type Cadence } from "@/lib/cadence";
 import { markTrackerSent, setTrackingEnabled } from "@/lib/mailTracking";
@@ -229,7 +234,9 @@ export async function createCompany(formData: FormData) {
     },
   });
 
-  await prisma.statusChange.create({ data: { companyId: company.id, status: company.status, userId: (await currentUser())?.uid ?? null } });
+  const creator = (await currentUser())?.uid ?? null;
+  await prisma.statusChange.create({ data: { companyId: company.id, status: company.status, userId: creator } });
+  fireRules({ trigger: "COMPANY_CREATED", companyId: company.id, actorId: creator });
   await settle();
   redirect(`/companies/${company.id}`);
 }
@@ -238,9 +245,11 @@ export async function updateCompany(companyId: string, formData: FormData) {
   const fields = companyFieldsFromForm(formData);
   if (!fields.name) throw new Error("Le nom de l'entreprise est obligatoire");
   // Un secteur déjà en base et inchangé reste tel quel (jamais réécrit à l'insu de l'utilisateur) ; un nouveau secteur est standardisé.
-  const current = await prisma.company.findUnique({ where: { id: companyId }, select: { sector: true } });
+  const current = await prisma.company.findUnique({ where: { id: companyId }, select: { sector: true, siren: true, website: true } });
   if (fields.sector !== (current?.sector ?? null)) fields.sector = standardizeSector(fields.sector, await getSectorExtras());
-  await prisma.company.update({ where: { id: companyId }, data: fields });
+  // Nouveau SIREN ou nouveau site : la fiche repasse par l'enrichissement automatique (champs vides seulement).
+  const reEnrich = (fields.siren ?? null) !== (current?.siren ?? null) || (fields.website ?? null) !== (current?.website ?? null);
+  await prisma.company.update({ where: { id: companyId }, data: { ...fields, ...(reEnrich ? { enrichedAt: null } : {}) } });
   refreshAll();
 }
 
@@ -250,6 +259,105 @@ export async function deleteCompany(companyId: string) {
   const [trashId] = await trashCompanies([companyId], me.uid);
   refreshAll();
   redirect(`/companies?supprime=${trashId}`);
+}
+
+/** Brief IA d'une fiche, avant un appel ou une démo. */
+export async function generateCompanyBrief(companyId: string): Promise<string> {
+  if (!(await currentUser())) throw new Error("Connecte-toi");
+  const c = await prisma.company.findUnique({
+    where: { id: companyId },
+    include: {
+      contacts: true,
+      interactions: { orderBy: { date: "desc" }, take: 15 },
+      calendarEntries: { where: { status: "PLANNED" }, orderBy: { date: "asc" }, take: 5 },
+    },
+  });
+  if (!c) throw new Error("Entreprise introuvable");
+  return companyBrief({
+    company: { name: c.name, sector: c.sector, city: c.city, website: c.website, cms: c.cms, productCount: c.productCount, revenue: c.revenue, status: statusName(c.status), notes: c.notes, competitors: competitorsOf(c.tags) },
+    contacts: sortContacts(c.contacts).map((p) => ({ name: p.name, role: p.role, isDecisionMaker: p.isDecisionMaker })),
+    history: c.interactions.map((i) => ({ date: i.date, type: i.subject === "LinkedIn" ? "LinkedIn" : i.type, text: [i.subject, i.content].filter(Boolean).join(" — ").slice(0, 400) })),
+    next: c.calendarEntries.map((e) => ({ date: e.date, type: calendarEntryTypeLabels[e.type], notes: e.notes })),
+  });
+}
+
+/** Récap du matin par mail : activé par défaut, désactivable. */
+export async function setDailyDigest(on: boolean) {
+  const me = await currentUser();
+  if (!me) throw new Error("Connecte-toi");
+  const key = dailyDigestKey(me.uid);
+  if (on) await prisma.setting.deleteMany({ where: { key } });
+  else await prisma.setting.upsert({ where: { key }, create: { key, value: "off" }, update: { value: "off" } });
+  refreshAll();
+}
+
+// ---------- Automatisations « Quand… alors… » ----------
+
+/** Crée une automatisation (Gestion › Automatisations). Déclencheur au format « TRIGGER|valeur ». */
+export async function createRule(formData: FormData) {
+  await requireAdmin();
+  const name = String(formData.get("name") ?? "").trim().slice(0, 80);
+  const [trigger, rawValue] = String(formData.get("when") ?? "").split("|");
+  const action = String(formData.get("action") ?? "");
+  if (!name) throw new Error("Donne un nom à l'automatisation");
+  if (!isTrigger(trigger) || !isRuleAction(action)) throw new Error("Déclencheur ou action invalide");
+  const value = rawValue || null;
+  if (!TRIGGER_OPTIONS.some((o) => o.trigger === trigger && o.value === value)) throw new Error("Déclencheur invalide");
+  const text = (k: string, max = 200) => String(formData.get(k) ?? "").trim().slice(0, max) || undefined;
+  const params: RuleParams =
+    action === "CREATE_TASK"
+      ? { type: RULE_TASKS.find((t) => t === formData.get("type")) ?? "CALL", days: Math.max(0, Math.min(60, Math.round(Number(formData.get("days")) || 0))), notes: text("notes"), owner: text("owner", 40) ?? "owner" }
+      : action === "SET_STATUS"
+        ? { status: RULE_STATUSES.find((s) => s === formData.get("status")) }
+        : action === "ADD_TAG"
+          ? { tag: text("tag", 40) }
+          : action === "ASSIGN_TO"
+            ? { userId: text("userId", 40) }
+            : { text: text("text") };
+  if ((action === "SET_STATUS" && !params.status) || (action === "ADD_TAG" && !params.tag) || (action === "ASSIGN_TO" && !params.userId)) {
+    throw new Error("Complète le réglage de l'action");
+  }
+  await prisma.rule.create({ data: { name, trigger, value, action, params } });
+  refreshAll();
+}
+
+export async function setRuleEnabled(ruleId: string, enabled: boolean) {
+  await requireAdmin();
+  await prisma.rule.update({ where: { id: ruleId }, data: { enabled } });
+  refreshAll();
+}
+
+export async function deleteRule(ruleId: string) {
+  await requireAdmin();
+  await prisma.rule.delete({ where: { id: ruleId } }).catch(() => {});
+  refreshAll();
+}
+
+// ---------- Congés ----------
+
+/** Pose un congé (pour soi, ou pour un collègue si on est administrateur) : ses tâches de prospection prévues pendant le congé passent à son retour. */
+export async function createLeave(formData: FormData) {
+  const me = await currentUser();
+  if (!me) throw new Error("Connecte-toi");
+  const userId = String(formData.get("userId") || me.uid);
+  if (userId !== me.uid && me.role === "RESTRICTED") throw new Error("Tu ne peux poser que tes propres congés");
+  const start = String(formData.get("start") ?? "");
+  const end = String(formData.get("end") ?? "") || start;
+  if (!DAY_RE.test(start) || !DAY_RE.test(end) || end < start) throw new Error("Dates de congé invalides");
+  const note = String(formData.get("note") ?? "").trim().slice(0, 120) || null;
+  const leave = await prisma.leave.create({ data: { userId, start, end, note } });
+  const moved = await rescheduleForLeave(leave);
+  refreshAll();
+  return { moved };
+}
+
+export async function deleteLeave(leaveId: string) {
+  const me = await currentUser();
+  const leave = await prisma.leave.findUnique({ where: { id: leaveId } });
+  if (!me || !leave) return;
+  if (leave.userId !== me.uid && me.role === "RESTRICTED") throw new Error("Tu ne peux retirer que tes propres congés");
+  await prisma.leave.delete({ where: { id: leaveId } });
+  refreshAll();
 }
 
 /** Remet en place une fiche de la corbeille. */
@@ -692,6 +800,7 @@ export async function quickAddFromLinkedin(formData: FormData) {
       },
     });
     await prisma.statusChange.create({ data: { companyId: company.id, status: "TO_CONTACT", userId: me?.uid ?? null } });
+    fireRules({ trigger: "COMPANY_CREATED", companyId: company.id, actorId: me?.uid ?? null });
     added++;
   }
 
@@ -699,24 +808,6 @@ export async function quickAddFromLinkedin(formData: FormData) {
   redirect(`/companies?linkedinAdded=${added}`);
 }
 
-async function setStatus(companyId: string, status: PipelineStatus): Promise<string | null> {
-  const company = await prisma.company.findUnique({ where: { id: companyId } });
-  if (!company) throw new Error("Entreprise introuvable");
-  if (company.status === status) return null;
-
-  await prisma.company.update({
-    where: { id: companyId },
-    data: {
-      status,
-      firstContactDate:
-        status !== "TO_CONTACT" && !company.firstContactDate
-          ? new Date()
-          : undefined,
-    },
-  });
-  const change = await prisma.statusChange.create({ data: { companyId, status, userId: (await currentUser())?.uid ?? null } });
-  return change.id;
-}
 
 // ---------- Contacts ----------
 
@@ -1061,7 +1152,7 @@ export async function planWeek(formData: FormData) {
   const data = companies.map(({ id: companyId }, index) => {
     const day = Math.floor(index / perDay);
     const slot = index % perDay;
-    const date = addBusinessDays(monday, day % 5);
+    const date = workday(addWorkdays(monday, day % 5));
     if (timed) date.setHours(h, m + slot * slotMinutes, 0, 0);
     else date.setHours(9, 0, slot % 60, 0);
     return { companyId, date, type, ownerId };
@@ -1086,6 +1177,7 @@ export async function updateCalendarEntryStatus(
   });
   if (status === "CANCELLED") await removeEvent(entry.ownerId, entry.googleEventId, entry.id);
   if (status === "DONE" && entry.assignedTaskId) await prisma.assignedTask.update({ where: { id: entry.assignedTaskId }, data: { done: true } }).catch(() => {});
+  if (status === "DONE" && existing?.status !== "DONE" && entry.companyId) fireRules({ trigger: "TASK_DONE", value: entry.type, companyId: entry.companyId, actorId: (await currentUser())?.uid ?? null });
   await settle();
 }
 
@@ -1103,6 +1195,7 @@ export async function markNoResponse(entryId: string) {
     return;
   }
   await prisma.calendarEntry.update({ where: { id: entryId }, data: { status: "DONE", completedAt: entry.completedAt ?? new Date() } });
+  fireRules({ trigger: "TASK_DONE", value: entry.type, companyId: entry.companyId, actorId: (await currentUser())?.uid ?? null });
   await settle();
 }
 
@@ -1309,7 +1402,7 @@ function dateFromForm(formData: FormData, fallbackDays: number, fallbackHour: nu
   const dateStr = String(formData.get("date") ?? "");
   const timeStr = String(formData.get("time") ?? "");
   if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return combineDateTime(dateStr, timeStr || `${String(fallbackHour).padStart(2, "0")}:00`);
-  const d = workday(addBusinessDays(new Date(), fallbackDays));
+  const d = workday(addWorkdays(new Date(), fallbackDays));
   d.setHours(fallbackHour, 0, 0, 0);
   return d;
 }
@@ -1317,9 +1410,9 @@ function dateFromForm(formData: FormData, fallbackDays: number, fallbackHour: nu
 const dayLabel = (d: Date) => format(d, "EEE d MMM", { locale: fr });
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-/** Date à J+n jours ouvrés (9 h par défaut) : le week-end ne compte pas (J+2 un vendredi = mardi), et une date de week-end passe au lundi. */
+/** Date à J+n jours ouvrés (9 h par défaut) : week-ends et jours fériés ne comptent pas (J+2 un vendredi = mardi), une date off passe au jour ouvré suivant. */
 function dayAt(offsetDays: number, hour = 9) {
-  const d = workday(addBusinessDays(new Date(), offsetDays));
+  const d = workday(addWorkdays(new Date(), offsetDays));
   d.setHours(hour, 0, 0, 0);
   return d;
 }
@@ -1371,7 +1464,7 @@ async function advanceSequence(
     if (first) {
       firstChannel = channelOfEntry(first.type);
       const at = first.completedAt ?? first.date;
-      elapsed = differenceInBusinessDays(startOfDayLocal(new Date()), startOfDayLocal(at));
+      elapsed = workdaysBetween(startOfDayLocal(at), startOfDayLocal(new Date()));
     }
   }
 
@@ -1468,8 +1561,9 @@ async function trackStatus(ctx: CockpitContext, status: PipelineStatus) {
 }
 
 async function completeEntry(ctx: CockpitContext, entryId: string) {
-  await prisma.calendarEntry.update({ where: { id: entryId }, data: { status: "DONE", completedAt: new Date() } });
+  const done = await prisma.calendarEntry.update({ where: { id: entryId }, data: { status: "DONE", completedAt: new Date() } });
   ctx.undo.reopenIds.push(entryId);
+  if (done.companyId) fireRules({ trigger: "TASK_DONE", value: done.type, companyId: done.companyId, actorId: ctx.me?.uid ?? null });
 }
 
 async function logInteraction(ctx: CockpitContext, type: InteractionType, content: string, subject: string | null = null) {
@@ -2330,10 +2424,13 @@ async function applyMailEvent(ev: MailEvent, me: NonNullable<Awaited<ReturnType<
   }
 
   if (ev.kind === "reply") {
+    // L'IA lit la réponse : l'action suivante se crée seule (sans IA, le traitement habituel s'applique).
+    const verdict = await classifyReply({ subject: ev.subject, snippet, contactName, companyName: company.name });
+    const aiLabel = verdict ? `IA : ${replyCategoryLabels[verdict.category]}` : "";
     const claimed = await claimMail(ev, {
       type: "NOTE",
       subject: "Réponse reçue",
-      content: `Réponse reçue de ${ev.senderName} (${ev.senderEmail}) — « ${ev.subject} »${snippet ? ` : ${snippet}` : ""}`,
+      content: `Réponse reçue de ${ev.senderName} (${ev.senderEmail}) — « ${ev.subject} »${snippet ? ` : ${snippet}` : ""}${verdict ? `\n${aiLabel} — ${verdict.summary}` : ""}`,
       contactId: ev.contactId,
       authorName: contactName,
     });
@@ -2344,11 +2441,44 @@ async function applyMailEvent(ev: MailEvent, me: NonNullable<Awaited<ReturnType<
         result.details.push(`${company.name} : réponse de ${contactName} (client, notée sur la fiche)`);
         return;
       }
-      // Une seule tâche « Répondre » ouverte à la fois par entreprise.
       const planned = await prisma.calendarEntry.findMany({
         where: { companyId: company.id, status: "PLANNED", type: { in: PROSPECTING_TYPES } },
-        select: { id: true, notes: true },
+        select: { id: true, notes: true, contactId: true, date: true },
       });
+      const ofContact = planned.filter((e) => !ev.contactId || e.contactId === ev.contactId);
+      // Absent : rien à répondre, la séquence continue et reprend à son retour.
+      if (verdict?.category === "OUT_OF_OFFICE") {
+        if (verdict.returnDate) {
+          const back = workday(new Date(`${verdict.returnDate}T09:00`));
+          const moved = ofContact.filter((e) => e.date < back).map((e) => e.id);
+          if (moved.length) await prisma.calendarEntry.updateMany({ where: { id: { in: moved } }, data: { date: back } });
+          result.details.push(`${company.name} : ${contactName} est absent(e) jusqu'au ${format(back, "dd/MM")} — ${moved.length} tâche(s) décalée(s) à son retour`);
+        } else result.details.push(`${company.name} : ${contactName} est absent(e), la séquence continue`);
+        return;
+      }
+      // Ne plus être contacté : tous les canaux arrêtés pour cette personne, ses tâches retirées.
+      if (verdict?.category === "UNSUBSCRIBE" && ev.contactId) {
+        await prisma.contact.update({ where: { id: ev.contactId }, data: { stoppedChannels: ["EMAIL", "CALL", "LINKEDIN"] } });
+        await prisma.calendarEntry.updateMany({ where: { id: { in: ofContact.map((e) => e.id) } }, data: { status: "CANCELLED" } });
+        result.details.push(`${company.name} : ${contactName} ne veut plus être contacté(e) — prospection arrêtée pour cette personne`);
+        return;
+      }
+      // Pas intéressé : plus de prospection vers cette personne ; la tâche « Répondre » sert à confirmer (et à classer en Perdu).
+      if (verdict?.category === "NOT_INTERESTED" && ev.contactId) {
+        await prisma.contact.update({ where: { id: ev.contactId }, data: { stoppedChannels: ["EMAIL", "CALL", "LINKEDIN"] } });
+      }
+      // Pas maintenant : on le recontacte à la date qu'il donne (dans 3 mois sinon).
+      if (verdict?.category === "NOT_NOW") {
+        const later = verdict.returnDate ? workday(new Date(`${verdict.returnDate}T09:00`)) : dayAt(63);
+        await prisma.calendarEntry.create({
+          data: { companyId: company.id, contactId: ev.contactId, ownerId: me.uid, volet: "SALES", type: "EMAIL", date: later, notes: `Recontacter (pas maintenant) : ${verdict.summary}` },
+        });
+      }
+      // Mauvaise personne : la personne indiquée rejoint les contacts de l'entreprise.
+      if (verdict?.category === "WRONG_PERSON" && verdict.referralEmail && !company.contacts.some((c) => [c.email, c.email2].some((m) => m?.toLowerCase() === verdict.referralEmail!.toLowerCase()))) {
+        await prisma.contact.create({ data: { companyId: company.id, name: verdict.referralName || verdict.referralEmail, email: verdict.referralEmail, role: `Indiqué(e) par ${contactName}` } });
+      }
+      // Une seule tâche « Répondre » ouverte à la fois par entreprise.
       let replyId = planned.find((e) => isReplyTask(e.notes))?.id;
       replyId ??= (
         await prisma.calendarEntry.create({
@@ -2359,7 +2489,7 @@ async function applyMailEvent(ev: MailEvent, me: NonNullable<Awaited<ReturnType<
             volet: "SALES",
             type: "EMAIL",
             date: new Date(),
-            notes: `${REPLY_NOTE_PREFIX} de ${contactName} : « ${ev.subject} »`,
+            notes: `${REPLY_NOTE_PREFIX} de ${contactName} : « ${ev.subject} »${verdict ? ` — ${aiLabel}${verdict.category === "NOT_INTERESTED" ? " (confirme et classe en Perdu si besoin)" : ""}` : ""}`,
           },
         })
       ).id;
@@ -2367,6 +2497,7 @@ async function applyMailEvent(ev: MailEvent, me: NonNullable<Awaited<ReturnType<
       const stop = planned.filter((e) => !isReplyTask(e.notes)).map((e) => e.id);
       if (stop.length) await prisma.calendarEntry.updateMany({ where: { id: { in: stop } }, data: { status: "CANCELLED" } });
       result.details.push(`${company.name} : ${contactName} a répondu${stop.length ? ` — ${stop.length} relance(s) annulée(s)` : ""}`);
+      fireRules({ trigger: "REPLY_RECEIVED", value: verdict?.category ?? null, companyId: company.id, actorId: me.uid });
     } catch (e) {
       await prisma.interaction.delete({ where: { id: claimed } }).catch(() => {});
       throw e;
@@ -2634,6 +2765,7 @@ export async function importCompaniesCsv(formData: FormData) {
     });
 
     await prisma.statusChange.create({ data: { companyId: company.id, status: company.status, userId: me.uid } });
+    fireRules({ trigger: "COMPANY_CREATED", companyId: company.id, actorId: me.uid });
 
     if (row.contact_name?.trim()) {
       await prisma.contact.create({
@@ -3403,6 +3535,7 @@ export async function applyLinkedinJobChange(input: {
       data: { name, linkedin: normalizeLinkedinCompany(input.newCompany?.linkedin), status: "TO_CONTACT", source: "LINKEDIN", assignedToId: user.id, notes: "Ajoutée depuis LinkedIn (changement de poste d'un contact) : à classer dans Tri." },
     });
     await prisma.statusChange.create({ data: { companyId: c.id, status: "TO_CONTACT", userId: user.id } });
+    fireRules({ trigger: "COMPANY_CREATED", companyId: c.id, actorId: user.id });
     companyId = c.id;
     created = true;
   }

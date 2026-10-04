@@ -1,4 +1,5 @@
 import { revalidatePath } from "next/cache";
+import { fireRules } from "@/lib/rules";
 import { prisma } from "@/lib/prisma";
 import { cleanEmail, cleanPhone } from "@/lib/contactInput";
 import { extJson, extOptions, normalizeLinkedinCompany, normalizeLinkedinProfile, userFromExtensionRequest } from "@/lib/extensionAuth";
@@ -69,6 +70,7 @@ export async function POST(request: Request) {
       },
     });
     await prisma.statusChange.create({ data: { companyId: company.id, status: "TO_CONTACT", userId: user.id } });
+    fireRules({ trigger: "COMPANY_CREATED", companyId: company.id, actorId: user.id });
     companyId = company.id;
     created = true;
   }
