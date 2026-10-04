@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { addDays, endOfDay, format, isSameDay, startOfDay, subDays } from "date-fns";
+import { addDays, endOfDay, format, isSameDay, isWeekend, startOfDay, subDays } from "date-fns";
 import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
 import { updateCalendarEntryStatus } from "@/app/actions";
@@ -15,6 +15,7 @@ import { LinkedText } from "@/components/LinkedText";
 import { ProductTaskBoard } from "@/components/ProductTaskBoard";
 import { AdminTaskBoard } from "@/components/AdminTaskBoard";
 import { DayHero } from "@/components/DayHero";
+import { WeekendNotice } from "@/components/NowPanel";
 import { isStorageConfigured } from "@/lib/supabaseStorage";
 import { adminTaskCategoryLabels, adminTaskCategoryOrder } from "@/lib/labels";
 import type { CalendarEntryType, Prisma, Volet } from "@/generated/prisma";
@@ -65,6 +66,14 @@ export default async function TodayPage({
   const restricted = user?.role === "RESTRICTED";
   const who = restricted ? "me" : (whoParam ?? "me");
   const userOptions = users.map((u) => ({ id: u.id, displayName: u.displayName }));
+
+  if (isWeekend(viewDay)) {
+    return (
+      <TodayShell viewDay={viewDay} now={now} isToday={isToday} who={who} volet={volet} user={user} restricted={restricted}>
+        <WeekendNotice day={viewDay} />
+      </TodayShell>
+    );
+  }
 
   if (volet === "TECH") {
     const productTasks = await prisma.productTask.findMany({
@@ -273,7 +282,7 @@ export default async function TodayPage({
                 {late ? ` · dont ${late} en retard` : ""}
               </span>
             </span>
-            <span className="whitespace-nowrap rounded-lg bg-white/90 px-3 py-1.5 text-sm font-semibold text-slate-900 group-hover:bg-white">Lancer la session →</span>
+            <span className="whitespace-nowrap rounded-lg bg-white/90 px-3 py-1.5 text-sm font-semibold text-slate-900 group-hover:bg-white">Démarrer →</span>
           </Link>
         ))}
       </nav>
@@ -475,7 +484,7 @@ function TodayShell({
               href={dayHref(viewDay, who, "all")}
               className={`px-3 py-1.5 ${volet === "all" ? "bg-blue-950 text-white" : "hover:bg-slate-50"}`}
             >
-              Tous les volets
+              Tous les pôles
             </Link>
             {voletOrder.map((v) => (
               <Link
@@ -597,8 +606,8 @@ function TaskRow({
           <DoneButton action={updateCalendarEntryStatus.bind(null, e.id, "DONE")} />
         )}
         <form action={updateCalendarEntryStatus.bind(null, e.id, "CANCELLED")}>
-          <button className="rounded-md px-1.5 py-1 text-xs text-slate-400 hover:bg-red-50 hover:text-red-600" title="Annuler la tâche (elle sort des listes)" aria-label="Annuler la tâche">
-            Annuler
+          <button className="rounded-md px-1.5 py-1 text-xs text-red-600 hover:bg-red-50" title="Supprimer la tâche (elle sort des listes)" aria-label="Supprimer la tâche">
+            Supprimer
           </button>
         </form>
       </span>

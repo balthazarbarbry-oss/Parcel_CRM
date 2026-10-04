@@ -153,7 +153,7 @@ export default async function CalendarPage({
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Calendrier</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Agenda</h1>
           <p className="text-sm text-slate-500">Démos, rappels promis, sessions de prospection et Google Agenda, au même endroit.</p>
         </div>
       </div>
@@ -163,9 +163,25 @@ export default async function CalendarPage({
       {sp.google === "missing" && sp.purpose === "mail" && <Flash tone="warn">Renseigne GOOGLE_MAIL_CLIENT_ID et GOOGLE_MAIL_CLIENT_SECRET dans le fichier .env, puis relance le serveur (voir la marche à suivre ci-dessous).</Flash>}
       {sp.google === "missing" && sp.purpose !== "mail" && <Flash tone="warn">Renseigne GOOGLE_CLIENT_ID et GOOGLE_CLIENT_SECRET dans le fichier .env, puis relance le serveur (voir la marche à suivre ci-dessous).</Flash>}
       {sp.google === "error" && <Flash tone="error">Connexion à Google échouée : {sp.msg ?? "erreur inconnue"}.</Flash>}
-      {sync.errors.map((e) => (
-        <Flash key={e.ownerName} tone="error">Synchronisation Google impossible pour {e.ownerName} : {e.message}</Flash>
-      ))}
+      {sync.errors.map((e) => {
+        const mine = e.userId === user?.uid;
+        // Accès refusé ou expiré (jeton révoqué, mot de passe changé…) : seule une reconnexion règle le problème. Sinon, Google ne répond pas pour l'instant.
+        const expired = /invalid_grant|expired|revoked|invalid_token|unauthorized|401|403/i.test(e.message);
+        return (
+          <Flash key={e.userId} tone="error">
+            <span title={e.message}>
+              {expired
+                ? `L'accès au Google Agenda de ${mine ? "ton compte" : e.ownerName} a expiré : ses rendez-vous Google ne s'affichent plus ici.`
+                : `Google Agenda ne répond pas pour ${mine ? "ton compte" : e.ownerName} : ses rendez-vous Google ne s'affichent pas pour le moment.`}{" "}
+              {mine ? (
+                <a href="/api/google/connect" className="font-semibold underline">Reconnecter</a>
+              ) : (
+                `Demande à ${e.ownerName} de le reconnecter depuis sa page Agenda.`
+              )}
+            </span>
+          </Flash>
+        );
+      })}
       {sync.updated > 0 && <Flash tone="ok">{sync.updated} tâche(s) mise(s) à jour depuis Google Agenda.</Flash>}
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_260px]">
@@ -244,7 +260,7 @@ export default async function CalendarPage({
                       {BLOCK_TONE[b.channel].label.toLowerCase()} ({b.count})
                     </span>
                     <Link href={`/prospecter?canal=${b.channel}`} className="text-xs font-semibold text-violet-800 hover:underline">
-                      Lancer →
+                      Démarrer →
                     </Link>
                   </li>
                 ))}

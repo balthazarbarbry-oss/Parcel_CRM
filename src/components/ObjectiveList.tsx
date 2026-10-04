@@ -68,7 +68,7 @@ export function ObjectiveList({ objectives, users }: { objectives: Objective[]; 
                   </td>
                   <td className="px-3 py-2 align-top">
                     <form action={deleteProductObjective.bind(null, o.id)}>
-                      <button className="text-red-600 text-xs hover:underline">Suppr.</button>
+                      <button className="text-red-600 text-xs hover:underline">Supprimer</button>
                     </form>
                   </td>
                 </tr>

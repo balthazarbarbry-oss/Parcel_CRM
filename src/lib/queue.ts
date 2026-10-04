@@ -4,12 +4,14 @@ import { queueWhere } from "@/lib/companyFilters";
 import { mailRank } from "@/lib/mailKind";
 import { pickForChannel, sortContacts } from "@/lib/contactPlan";
 import { LINKEDIN_REQUEST_NOTE, type Channel } from "@/lib/outcomes";
+import { workday } from "@/lib/dates";
 
 const QUEUE_TYPE: Record<Channel, CalendarEntryType> = { EMAIL: "EMAIL", LINKEDIN: "LINKEDIN", CALL: "CALL" };
 
 /** Met en file les meilleurs prospects (pertinence puis score) d'un canal pour un utilisateur, à la date donnée. Renvoie le nombre ajouté. */
 export async function enqueueCandidates(channel: Channel, userId: string, count: number, date: Date) {
   if (count <= 0) return 0;
+  date = workday(date); // jamais de prospection posée un samedi ou un dimanche
   const type = QUEUE_TYPE[channel];
   const where = queueWhere(channel, userId);
   // File de mails : on regarde plus large que le nombre demandé pour y choisir d'abord les adresses de personnes (prenom.nom@…) avant les boîtes

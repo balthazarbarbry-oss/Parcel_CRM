@@ -2,7 +2,7 @@ import { SPLIT_TONES, statusLabel, statusTone, type StatusKey } from "@/lib/labe
 
 /**
  * Pastille de statut d'une entreprise, en teinte claire. Un prospect à contacter ET à appeler (email et numéro) a une pastille coupée en deux :
- * moitié rouge « Contacter », moitié violette « Appeler ».
+ * moitié rouge « À contacter · », moitié violette « à appeler » : on lit un état, pas deux boutons.
  */
 export function StatusPill({ k, compact = false, tiny = false, className = "" }: { k: StatusKey; compact?: boolean; /** Version des résultats de recherche. */ tiny?: boolean; className?: string }) {
   const size = tiny ? "h-5 px-2 text-xs font-semibold" : compact ? "h-6 px-2.5 text-xs font-semibold" : "h-7 px-3 text-sm font-semibold";
@@ -11,8 +11,8 @@ export function StatusPill({ k, compact = false, tiny = false, className = "" }:
     const h = tiny ? "h-5 text-xs" : compact ? "h-6 text-xs" : "h-7 text-sm";
     return (
       <span title="À contacter (email) et à appeler (numéro)" className={`inline-flex overflow-hidden rounded-full font-semibold ring-1 ring-inset ring-slate-200 ${h} ${className}`}>
-        <span className={`inline-flex items-center ${half} ${SPLIT_TONES.contact}`}>Contacter</span>
-        <span className={`inline-flex items-center ${half} ${SPLIT_TONES.call}`}>Appeler</span>
+        <span className={`inline-flex items-center ${half} ${SPLIT_TONES.contact}`}>À contacter ·</span>
+        <span className={`inline-flex items-center ${half} ${SPLIT_TONES.call}`}>à appeler</span>
       </span>
     );
   }

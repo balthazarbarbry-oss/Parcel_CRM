@@ -104,15 +104,15 @@ export function DayHero({
           )}
           {canFill && (
             <div className="flex flex-wrap justify-end gap-1.5 text-xs">
-              <span className="self-center text-blue-200">Encore du temps ?</span>
+              <span className="self-center text-blue-200">Ajouter des prospects à ta file :</span>
               <button type="button" disabled={pending} onClick={() => fill("CALL", 5)} className="rounded-full bg-white/10 px-2.5 py-1 font-semibold hover:bg-white/20 disabled:opacity-50">
-                +5 appels
+                5 à appeler
               </button>
               <button type="button" disabled={pending} onClick={() => fill("EMAIL", 10)} className="rounded-full bg-white/10 px-2.5 py-1 font-semibold hover:bg-white/20 disabled:opacity-50">
-                +10 mails
+                10 à contacter par mail
               </button>
               <button type="button" disabled={pending} onClick={() => fill("LINKEDIN", 10)} className="rounded-full bg-white/10 px-2.5 py-1 font-semibold hover:bg-white/20 disabled:opacity-50">
-                +10 LinkedIn
+                10 sur LinkedIn
               </button>
             </div>
           )}

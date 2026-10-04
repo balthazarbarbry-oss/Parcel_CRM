@@ -148,7 +148,7 @@ export function CommandPalette({ isAdmin }: { isAdmin: boolean }) {
     fetch("/api/mail/sync", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ force: true }) })
       .then((r) => r.json() as Promise<{ status: string; message?: string; changed: boolean; details: string[] }>)
       .then((r) => {
-        if (r.status === "off") setStatus("Gmail n'est pas connecté (page Calendrier).");
+        if (r.status === "off") setStatus("Gmail n'est pas connecté (page Agenda).");
         else if (r.status === "reconnect" || r.status === "error") setStatus(r.message ?? "Gmail indisponible");
         else {
           setStatus(r.changed ? r.details.join(" · ") : "Rien de nouveau dans Gmail.");
@@ -171,10 +171,10 @@ export function CommandPalette({ isAdmin }: { isAdmin: boolean }) {
       { title: "Suivi", keywords: "tableau de bord accueil quoi faire maintenant", href: "/" },
       { title: "Entreprises", keywords: "liste pipeline", href: "/companies" },
       { title: "Nouvelle entreprise", keywords: "créer ajouter", href: "/companies/new" },
-      { title: "Calendrier", keywords: "agenda démos", href: "/calendar" },
-      { title: "Calendrier — ma journée heure par heure", keywords: "agenda jour planning créneaux", href: "/calendar?view=day&who=me" },
+      { title: "Agenda", keywords: "calendrier démos", href: "/calendar" },
+      { title: "Agenda — ma journée heure par heure", keywords: "calendrier jour planning créneaux", href: "/calendar?view=day&who=me" },
       { title: "Messages", keywords: "messagerie discuter équipe collègue chat", href: "/messages" },
-      { title: "Produits", keywords: "tâches produit", href: "/produits" },
+      { title: "Tech", keywords: "tâches produit tech", href: "/produits" },
       { title: "Admin & Compta", keywords: "admin compta finance p&l documents", href: isAdmin ? "/gestion#admin" : "/admin" },
       ...(isAdmin ? [{ title: "Gestion", keywords: "objectifs modèles variables utilisateurs", href: "/gestion" }] : []),
       { title: "Vérifier Gmail maintenant", keywords: "réponses mails envoyés boîte", run: syncGmail },

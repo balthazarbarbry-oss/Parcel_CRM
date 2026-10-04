@@ -8,7 +8,7 @@ import { loadProspectSession } from "@/lib/prospectSession";
 import { CHANNEL_ENTRY_TYPES, REPLY_NOTE_PREFIX, isChannel, isReplyTask, type Channel } from "@/lib/outcomes";
 import { Cockpit, type CockpitItem } from "@/components/Cockpit";
 import { companyRelevanceOrder, reachOf, statusKey } from "@/lib/labels";
-import { pickForChannel, sortContacts } from "@/lib/contactPlan";
+import { eligibleFor, pickForChannel, sortContacts } from "@/lib/contactPlan";
 import type { Prisma } from "@/generated/prisma";
 import { ENTRY_IN_PIPELINE, ENTRY_RATED } from "@/lib/companyFilters";
 import { ENTRY_FOLLOW, ENTRY_PROSPECTING } from "@/lib/followUp";
@@ -133,6 +133,18 @@ export async function CockpitPage({
   ]);
 
   const entries = withCompany(rawEntries);
+  // Tâche qui vise une personne injoignable sur ce canal (appel à un contact sans numéro, mail sans adresse…) : elle bascule pour de bon sur
+  // un contact joignable de l'entreprise, pour que l'écran et les actions (résultat, relances) visent la même personne.
+  await Promise.all(
+    entries.map(async (e) => {
+      if (e.contact && eligibleFor(e.contact, channel)) return;
+      const reachable = pickForChannel(e.company.contacts, channel);
+      if (!reachable || reachable.id === e.contactId) return;
+      await prisma.calendarEntry.update({ where: { id: e.id }, data: { contactId: reachable.id } });
+      e.contact = reachable;
+      e.contactId = reachable.id;
+    })
+  );
   // Le compte de points de « Ma journée » continue dans le cockpit (sa propre file uniquement).
   const [stats, contacted] = await Promise.all([
     mode === "prospect" && user && !restricted ? dayStats(user.uid) : null,

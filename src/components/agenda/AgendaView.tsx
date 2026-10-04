@@ -346,7 +346,7 @@ export function AgendaView(p: Props) {
             <span className="text-slate-400">≈ {formatDuration(s.ids.length * s.minutesPerTask)}</span>
           </div>
           <Link href={`/prospecter?canal=${tone.canal}&jour=${day.key}`} className="mb-2 flex items-center justify-center rounded-lg bg-blue-950 px-3 py-1.5 font-semibold text-white hover:bg-blue-900">
-            Lancer la session →
+            Démarrer →
           </Link>
           <ul className="flex max-h-64 flex-col gap-1 overflow-y-auto">
             {s.tasks.map((t) => (
@@ -365,7 +365,7 @@ export function AgendaView(p: Props) {
                     )
                   )}
                   {t.status !== "DONE" && p.canEdit && (
-                    <button type="button" className="text-slate-400 hover:text-red-600" title="Annuler" onClick={() => startTransition(() => updateCalendarEntryStatus(t.id, "CANCELLED"))}>Annuler</button>
+                    <button type="button" className="text-red-600 hover:underline" title="Supprimer la tâche" onClick={() => startTransition(() => updateCalendarEntryStatus(t.id, "CANCELLED"))}>Supprimer</button>
                   )}
                 </span>
               </li>
@@ -630,7 +630,7 @@ export function AgendaView(p: Props) {
                               <span className="font-semibold">{st.label}</span> · {b.count} · conseillé
                             </span>
                             <Link href={`/prospecter?canal=${b.channel}`} className={`shrink-0 rounded px-1.5 py-0.5 font-semibold text-white ${st.btn}`}>
-                              Lancer
+                              Démarrer
                             </Link>
                           </div>
                         );

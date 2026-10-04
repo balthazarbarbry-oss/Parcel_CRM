@@ -97,7 +97,7 @@ function QuickField({ onSave, placeholder, label }: { onSave: (value: string) =>
         {pending ? "…" : "OK"}
       </button>
       <button type="button" onClick={() => setOpen(false)} className="text-xs text-slate-500 hover:underline">
-        ✕
+        Annuler
       </button>
       {error && <span className="text-xs text-red-600">{error}</span>}
     </form>
@@ -424,7 +424,7 @@ export function TriSession({ mode, items, total, competitorOptions, canDelete = 
                     title="Le site n'existe pas : supprimer cette fiche (annulable)"
                     className="ml-auto inline-flex items-center gap-1.5 rounded-md bg-red-600 px-3 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-red-700"
                   >
-                    <span aria-hidden>✕</span> Site inexistant
+                    Supprimer (site inexistant)
                   </button>
                 )}
               </div>

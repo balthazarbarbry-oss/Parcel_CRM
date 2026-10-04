@@ -29,7 +29,7 @@ export function SessionCalendarLink({
       rel="noopener noreferrer"
       className="text-sm font-medium underline"
     >
-      Ajouter au calendrier
+      Ajouter à l&apos;agenda
     </a>
   );
 }

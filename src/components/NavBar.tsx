@@ -19,7 +19,7 @@ import { ENTRY_FOLLOW, ENTRY_PROSPECTING } from "@/lib/followUp";
 const linksFor = (isAdmin: boolean) => [
   { href: "/", label: "Suivi" },
   { href: "/companies", label: "Entreprises" },
-  { href: "/produits", label: "Produits" },
+  { href: "/produits", label: "Tech" },
   ...(isAdmin ? [] : [{ href: "/admin", label: "Admin" }]),
 ];
 
@@ -106,7 +106,7 @@ export async function NavBar() {
             <PaletteButton />
             <NotificationCenter />
             <MessagesLink className={iconLink} />
-            <Link href="/calendar" title="Calendrier" aria-label="Calendrier" className={iconLink}>
+            <Link href="/calendar" title="Agenda" aria-label="Agenda" className={iconLink}>
               <CalendarDays aria-hidden className="h-5 w-5" />
             </Link>
             {isAdmin && (

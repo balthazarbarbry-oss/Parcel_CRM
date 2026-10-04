@@ -287,14 +287,14 @@ export async function syncGoogle(
 ): Promise<{
   external: ExternalEvent[];
   updated: number;
-  errors: { ownerName: string; message: string }[];
+  errors: { userId: string; ownerName: string; message: string }[];
 }> {
   const accounts = (await listConnectedAccounts("CALENDAR")).filter((a) => !opts.onlyUserId || a.userId === opts.onlyUserId);
   if (!accounts.length) return { external: [], updated: 0, errors: [] };
 
   const external: ExternalEvent[] = [];
   let updated = 0;
-  const errors: { ownerName: string; message: string }[] = [];
+  const errors: { userId: string; ownerName: string; message: string }[] = [];
 
   await Promise.all(
     accounts.map(async (account) => {
@@ -363,7 +363,7 @@ export async function syncGoogle(
           }
         }
       } catch (err) {
-        errors.push({ ownerName: account.user.displayName, message: (err as Error).message });
+        errors.push({ userId: account.userId, ownerName: account.user.displayName, message: (err as Error).message });
       }
     })
   );

@@ -46,7 +46,7 @@ export function AddActionForm({
       <Field label="Heure">
         <TimeField name="time" className={darkInput} />
       </Field>
-      <Field label="Volet">
+      <Field label="Pôle">
         <select name="volet" className={darkInput} value={volet} onChange={(e) => setVolet(e.target.value as Volet)}>
           {voletOrder.map((v) => (
             <option key={v} value={v}>{voletLabels[v]}</option>

@@ -38,6 +38,10 @@ async function get(path, cookie) {
   return { status: res.status, html };
 }
 
+// Samedi et dimanche sont off : Aujourd'hui et « À faire maintenant » n'affichent aucune tâche, seulement l'annonce du week-end.
+const WEEKEND = [0, 6].includes(new Date().getDay());
+const WEEKEND_NOTE = "est le week-end";
+
 const ERROR_MARKERS = ["Application error", "This page couldn’t load", "Unhandled Runtime Error", "NEXT_REDIRECT"];
 
 async function page(path, cookie, mustContain = []) {
@@ -77,12 +81,12 @@ async function main() {
     const r = await get(`/today/session/${key}`, admin);
     check([307, 308].includes(r.status) && (await fetch(`${BASE}/today/session/${key}`, { headers: { cookie: admin }, redirect: "manual" })).headers.get("location")?.includes(`/prospecter?canal=${canal}`), `/today/session/${key} → cockpit de prospection`, `/today/session/${key} : ${r.status}`);
   }
-  await page("/calendar", admin, ["Calendrier", "Nouveau", "Prochains rendez-vous", "Légende"]);
-  await page("/calendar?view=day&who=me", admin, ["Calendrier", "Nouveau"]);
-  await page("/calendar?view=month&who=all", admin, ["Calendrier", "Nouveau"]);
+  await page("/calendar", admin, ["Agenda", "Nouveau", "Prochains rendez-vous", "Légende"]);
+  await page("/calendar?view=day&who=me", admin, ["Agenda", "Nouveau"]);
+  await page("/calendar?view=month&who=all", admin, ["Agenda", "Nouveau"]);
   await page("/messages", admin, ["Messages", "Équipe"]);
   await page(`/companies/${company.id}`, admin, ["Partager"]);
-  await page("/produits", admin, ["Produits"]);
+  await page("/produits", admin, ["Tech"]);
   {
     const r = await get("/admin", admin);
     check([307, 308].includes(r.status) && (await fetch(`${BASE}/admin`, { headers: { cookie: admin }, redirect: "manual" })).headers.get("location")?.includes("/gestion#admin"), "Admin : la page mène à l'onglet « Admin & Compta » de Gestion", `/admin : ${r.status}`);
@@ -472,8 +476,9 @@ async function main() {
   if (fakeServer) fakeServer.close();
 
   console.log("Écran « À faire maintenant » et recherche ⌘K");
-  const home = await page("/", admin, ["À faire maintenant", "Prospection du jour", 'aria-label="Rechercher"']);
-  check(home.includes("Lancer les appels") || home.includes("Rien à faire") || home.includes("tout est traité"), "Suivi : actions de prospection du jour", "Suivi : boutons d'action absents");
+  const home = await page("/", admin, [...(WEEKEND ? [WEEKEND_NOTE] : ["À faire maintenant", "Prospection du jour"]), 'aria-label="Rechercher"']);
+  if (WEEKEND) check(!home.includes("Démarrer les appels"), "Suivi : week-end, pas de prospection proposée", "Suivi : prospection proposée le week-end");
+  else check(home.includes("Démarrer les appels") || home.includes("Rien à faire") || home.includes("tout est traité"), "Suivi : actions de prospection du jour", "Suivi : boutons d'action absents");
   const search = async (q, cookie = admin) => (await fetch(`${BASE}/api/search?q=${encodeURIComponent(q)}`, { headers: { cookie } })).json();
   const byName = await search("rando");
   check(byName.companies.length > 0 && /^rando/i.test(byName.companies[0].name), "recherche : le nom qui commence par la saisie passe en premier", `recherche rando : ${JSON.stringify(byName.companies.map((c) => c.name))}`);
@@ -506,7 +511,8 @@ async function main() {
   await mk(mgmtLater, tomorrow10);
 
   const mToday = await get("/today", restricted);
-  check(mToday.status === 200 && mToday.html.includes("SmokeMgmt aujourd&#x27;hui"), "Aujourd'hui : la tâche de Management du jour apparaît chez Alexis (sans entreprise)", "Aujourd'hui : tâche de Management absente");
+  if (WEEKEND) check(mToday.status === 200 && mToday.html.includes(WEEKEND_NOTE) && !mToday.html.includes("SmokeMgmt aujourd&#x27;hui"), "Aujourd'hui (week-end) : aucune tâche, l'annonce du week-end à la place", "Aujourd'hui (week-end) : des tâches sont affichées");
+  else check(mToday.status === 200 && mToday.html.includes("SmokeMgmt aujourd&#x27;hui"), "Aujourd'hui : la tâche de Management du jour apparaît chez Alexis (sans entreprise)", "Aujourd'hui : tâche de Management absente");
   const mCal = await get("/calendar", restricted);
   check(mCal.status === 200 && !mCal.html.includes("Nouvel événement (N)") && !mCal.html.includes("Tout le monde"), "Calendrier d'Alexis : pas de création ni de choix de personne (lecture de son agenda)", "Calendrier d'Alexis : création ou choix de personne visibles");
   const mAdmin2 = await get("/admin", restricted);
@@ -519,7 +525,7 @@ async function main() {
   const mAdmin = await get("/calendar?who=all", admin);
   check(mAdmin.status === 200 && mAdmin.html.includes("SmokeMgmt aujourd&#x27;hui"), "Calendrier (tout le monde) : la tâche de Management est visible", "Calendrier admin : tâche absente");
   const mGestion = await get("/gestion", admin);
-  check(mGestion.status === 200 && mGestion.html.includes("Au calendrier"), "Management : la date de la tâche est affichée avec son bouton de modification", "Management : date absente");
+  check(mGestion.status === 200 && mGestion.html.includes("À l&#x27;agenda"), "Management : la date de la tâche est affichée avec son bouton de modification", "Management : date absente");
   const mAdminHome = await get("/", admin);
   check(mAdminHome.status === 200, "Suivi (admin) : pas d'erreur avec des tâches sans entreprise", `Suivi admin : ${mAdminHome.status}`);
   const reminders = await (await fetch(`${BASE}/api/reminders`, { headers: { cookie: restricted } })).json();
@@ -693,7 +699,7 @@ async function main() {
   check((await queue(peuOk)).includes("SmokePeu Correcte") && !(await queue(peu)).includes("SmokePeu Faible"), "« Peu » : absente de la file de prospection (la pertinence normale y est)", "« Peu » : présente dans la file de prospection");
   // « Tout afficher » : chaque rubrique d'Aujourd'hui est plafonnée, on vérifie ici la règle de visibilité sur la liste complète.
   const today = flatHtml((await get("/today?who=all&retard=tout", admin)).html);
-  check(today.includes("SmokePeu Correcte") && !today.includes("SmokePeu Faible"), "« Peu » : absente de la page Aujourd'hui", "« Peu » : présente dans Aujourd'hui");
+  if (!WEEKEND) check(today.includes("SmokePeu Correcte") && !today.includes("SmokePeu Faible"), "« Peu » : absente de la page Aujourd'hui", "« Peu » : présente dans Aujourd'hui");
   const tile = (html) => Number(flatHtml(html).match(/>(\d+)<\/span><span[^>]*>À appeler(?: \((?:moi|équipe)\))?</)?.[1] ?? NaN);
   const withMedium = tile((await get("/", admin)).html);
   await prisma.company.update({ where: { id: peuOk.id }, data: { relevance: "LOW" } });
@@ -745,19 +751,19 @@ async function main() {
     return { co, html: flatHtml((await get(`/companies?q=${encodeURIComponent(co.name)}`, admin)).html) };
   };
   const rowG = await rowOf("G");
-  check(/bg-red-50 text-red-700">Contacter<\/span><span[^>]*bg-violet-50 text-violet-700">Appeler</.test(rowG.html), "liste : pastille coupée en deux (rouge « Contacter », violette « Appeler ») pour un prospect avec email et numéro", "liste : pastille coupée en deux absente");
+  check(/bg-red-50 text-red-700">À contacter ·<\/span><span[^>]*bg-violet-50 text-violet-700">à appeler</.test(rowG.html), "liste : pastille « À contacter · à appeler » (moitiés rouge et violette) pour un prospect avec email et numéro", "liste : pastille coupée en deux absente");
   const rowF = await rowOf("F");
   check(rowF.html.includes(">Sans statut<"), "liste : « Sans statut » quand il n'y a ni email ni numéro", "liste : « Sans statut » absent");
   const rowE = await rowOf("E");
   check(rowE.html.includes("Statut : archivée") && rowE.html.includes("Archivée"), "liste : « Archivée » à la place du statut", "liste : « Archivée » absent");
   const rowA = await rowOf("A");
-  check(/bg-red-50 text-red-700[^"]*"[^>]*>À contacter</.test(rowA.html) && !/>Appeler</.test(rowA.html), "liste : prospect avec un email seul = « À contacter » (rouge)", "liste : pastille « À contacter » incorrecte");
+  check(/bg-red-50 text-red-700[^"]*"[^>]*>À contacter</.test(rowA.html) && !/>à appeler</.test(rowA.html), "liste : prospect avec un email seul = « À contacter » (rouge)", "liste : pastille « À contacter » incorrecte");
   check(/<select[^>]*aria-label="Statut"[^>]*>[\s\S]*?Prospect \(selon email et numéro\)[\s\S]*?Call de démo planifié[\s\S]*?Perdu/.test(rowA.html) && !/<option[^>]*>(À contacter|À appeler|En attente)</.test(rowA.html), "menu de statut : Prospect, les étapes et Perdu (plus de choix À contacter / À appeler / En attente)", "menu de statut : options incorrectes");
   const searchOf = async (q) => fetch(`${BASE}/api/search?q=${encodeURIComponent(q)}`, { headers: { cookie: admin } }).then((r) => r.json());
   check((await searchOf("SmokePool E")).companies?.[0]?.status === "ARCHIVED" && (await searchOf("SmokePool G")).companies?.[0]?.status === "BOTH" && (await searchOf("SmokePool F")).companies?.[0]?.status === "NONE", "recherche : Archivée, les deux, sans statut", "recherche : statuts incorrects");
   const ficheE = flatHtml((await get(`/companies/${rowE.co.id}`, admin)).html);
   const ficheG = flatHtml((await get(`/companies/${rowG.co.id}`, admin)).html);
-  check(ficheE.includes("Statut : archivée") && ficheG.includes(">Contacter<") && ficheG.includes(">Appeler<") && ficheG.includes("Suivi de prospection"), "fiche : « Archivée », pastille coupée en deux, bloc « Suivi de prospection » pour un prospect", "fiche : statut incorrect");
+  check(ficheE.includes("Statut : archivée") && ficheG.includes(">À contacter ·<") && ficheG.includes(">à appeler<") && ficheG.includes("Suivi de prospection"), "fiche : « Archivée », pastille coupée en deux, bloc « Suivi de prospection » pour un prospect", "fiche : statut incorrect");
   const kanbanPool = flatHtml((await get("/companies?view=pipeline&q=SmokePool", admin)).html);
   const gAnchors = kanbanPool.split(`href="/companies/${rowG.co.id}"`).length - 1;
   check(gAnchors >= 2 && kanbanPool.includes(">Sans statut<") && kanbanPool.includes("hors pipeline"), "pipeline : une entreprise à contacter et à appeler figure dans les deux colonnes, colonnes « Sans statut » et « Archivée »", `pipeline : G dans ${gAnchors} colonne(s)`);
@@ -808,7 +814,7 @@ async function main() {
   await page("/tri", restricted, ["Tri", "Pertinence", "Contacts"]);
   const triAdmin = flatHtml((await get("/tri", admin)).html);
   const triRestricted = flatHtml((await get("/tri", restricted)).html);
-  check(triAdmin.includes("Site inexistant") && !triRestricted.includes("Site inexistant"), "Tri : bouton rouge « Site inexistant » (supprime la fiche) pour les profils complets, absent pour Alexis", "Tri : bouton « Site inexistant » incorrect");
+  check(triAdmin.includes("Supprimer (site inexistant)") && !triRestricted.includes("Supprimer (site inexistant)"), "Tri : bouton rouge « Supprimer (site inexistant) » (supprime la fiche) pour les profils complets, absent pour Alexis", "Tri : bouton « Site inexistant » incorrect");
   await page("/tri?mode=contacts&status=TO_CALL", restricted, ["Ce qui manque"]);
 
   console.log("Liste : colonnes « Dernier contact » et « Prochaine action » avec sélecteur ; panneau de filtres repliable avec recherche de secteur");
@@ -868,11 +874,11 @@ async function main() {
   check(navSuivre.includes("bg-sky-300"), "barre du haut : bouton bleu clair « Clients » entre Prospecter et Aujourd'hui", "barre du haut : bouton « Clients » absent");
   await page("/suivre", restricted, ["Clients"]);
 
-  // Aujourd'hui : « Lancer la session » ouvre le cockpit de prospection ; les clients en suivi ont leur propre carte
+  // Aujourd'hui : « Démarrer » ouvre le cockpit de prospection ; les clients en suivi ont leur propre carte (un jour de semaine)
   const todayHtml = flatHtml((await get("/today?who=all", admin)).html);
-  check(/href="\/prospecter\?canal=CALL&(amp;)?jour=\d{4}-\d{2}-\d{2}/.test(todayHtml), "Aujourd'hui : « Lancer la session » ouvre le cockpit de prospection (même écran que Prospecter)", "Aujourd'hui : « Lancer la session » ne mène pas au cockpit");
+  if (!WEEKEND) check(/href="\/prospecter\?canal=CALL&(amp;)?jour=\d{4}-\d{2}-\d{2}/.test(todayHtml), "Aujourd'hui : « Lancer la session » ouvre le cockpit de prospection (même écran que Prospecter)", "Aujourd'hui : « Lancer la session » ne mène pas au cockpit");
   const followCard = todayHtml.slice(todayHtml.indexOf("Voir les clients"));
-  check(todayHtml.includes("Voir les clients") && followCard.includes("SmokeSuivi Client") && !todayHtml.slice(0, todayHtml.indexOf("Voir les clients")).includes("SmokeSuivi Client"), "Aujourd'hui : le client en suivi est dans sa carte « Suivi des clients », pas dans les sessions", "Aujourd'hui : client en suivi mal placé");
+  if (!WEEKEND) check(todayHtml.includes("Voir les clients") && followCard.includes("SmokeSuivi Client") && !todayHtml.slice(0, todayHtml.indexOf("Voir les clients")).includes("SmokeSuivi Client"), "Aujourd'hui : le client en suivi est dans sa carte « Suivi des clients », pas dans les sessions", "Aujourd'hui : client en suivi mal placé");
   const futureDay = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
   const jourHtml = flatHtml((await get(`/prospecter?canal=CALL&who=all&jour=${futureDay}`, admin)).html);
   check(jourHtml.includes("Tâches jusqu&#x27;au") || jourHtml.includes("Tâches jusqu'au"), "session d'un autre jour : la file va jusqu'à ce jour, avec le rappel de la date", "session d'un autre jour : indication absente");
@@ -915,8 +921,27 @@ async function main() {
   const cleared = await get("/companies", admin);
   check(!cleared.html.includes("Filtres actifs"), "sans filtre : pas de barre de filtres actifs", "filtres actifs affichés sans filtre");
 
+  console.log("Prospecter : un appel ne vise jamais un contact sans numéro");
+  {
+    const co = await prisma.company.create({
+      data: {
+        name: "SmokeJoignable",
+        status: "TO_CALL",
+        relevance: "VERY",
+        contacts: { create: [{ name: "Sans Numero", email: "sans@joignable.test", isPrimary: true }, { name: "Avec Numero", phone: "06 12 34 56 78" }] },
+      },
+      include: { contacts: true },
+    });
+    const noPhone = co.contacts.find((c) => c.name === "Sans Numero");
+    const entry = await prisma.calendarEntry.create({ data: { companyId: co.id, contactId: noPhone.id, type: "CALL", date: new Date() } });
+    const html = flatHtml((await get(`/prospecter?canal=CALL&who=all&focus=${entry.id}`, admin)).html);
+    const after = await prisma.calendarEntry.findUniqueOrThrow({ where: { id: entry.id }, include: { contact: true } });
+    check(after.contact?.name === "Avec Numero" && html.includes("06 12 34 56 78"), "la tâche bascule sur le contact qui a un numéro (écran et base)", `contact visé : ${after.contact?.name}`);
+    await prisma.company.delete({ where: { id: co.id } });
+  }
+
   console.log("Profil restreint");
-  await page("/", restricted, ["Suivi", "À faire maintenant"]);
+  await page("/", restricted, ["Suivi", WEEKEND ? WEEKEND_NOTE : "À faire maintenant"]);
   await page("/prospecter", restricted, ["Prospecter"]);
   await page(`/companies/${company.id}`, restricted, ["Pertinence", "CMS"]);
   const g = await get("/gestion", restricted);
@@ -950,14 +975,15 @@ async function main() {
   };
 
   const aToday = await timed("/today", restricted);
-  check(aToday.html.includes("SmokeLoad Mine") && !aToday.html.includes("SmokeLoad Unowned") && !aToday.html.includes("SmokeLoad Autre"), "Aujourd'hui : Alexis ne voit que ses propres tâches (ni sans responsable, ni celles des autres)", "Aujourd'hui : mauvaises tâches chez Alexis");
+  if (WEEKEND) check(aToday.html.includes(WEEKEND_NOTE) && !aToday.html.includes("SmokeLoad"), "Aujourd'hui (week-end) : aucune tâche pour Alexis", "Aujourd'hui (week-end) : tâches affichées");
+  else check(aToday.html.includes("SmokeLoad Mine") && !aToday.html.includes("SmokeLoad Unowned") && !aToday.html.includes("SmokeLoad Autre"), "Aujourd'hui : Alexis ne voit que ses propres tâches (ni sans responsable, ni celles des autres)", "Aujourd'hui : mauvaises tâches chez Alexis");
   const lateShown = count(aToday.html, "SmokeLoad Retard");
   const aAll = await get("/today?retard=tout", restricted);
   const lateAll = count(aAll.html, "SmokeLoad Retard");
-  check(lateShown > 0 && lateShown < lateAll && aToday.html.includes("non affichée"), `Aujourd'hui : retards plafonnés (${lateShown} occurrences contre ${lateAll} en « tout afficher », avec l'explication)`, `Aujourd'hui : retards non plafonnés (${lateShown} / ${lateAll})`);
-  check(lateAll >= 45, "Aujourd'hui : « Tout afficher » montre tous les retards", "Aujourd'hui : retards incomplets avec retard=tout");
+  if (!WEEKEND) check(lateShown > 0 && lateShown < lateAll && aToday.html.includes("non affichée"), `Aujourd'hui : retards plafonnés (${lateShown} occurrences contre ${lateAll} en « tout afficher », avec l'explication)`, `Aujourd'hui : retards non plafonnés (${lateShown} / ${lateAll})`);
+  if (!WEEKEND) check(lateAll >= 45, "Aujourd'hui : « Tout afficher » montre tous les retards", "Aujourd'hui : retards incomplets avec retard=tout");
   const bToday = await get("/today?retard=tout", admin);
-  check(bToday.html.includes("SmokeLoad Unowned") && bToday.html.includes("SmokeLoad Autre") && !bToday.html.includes("SmokeLoad Mine"), "Aujourd'hui : un administrateur (vue « moi ») garde les tâches sans responsable", "Aujourd'hui : vue administrateur modifiée");
+  if (!WEEKEND) check(bToday.html.includes("SmokeLoad Unowned") && bToday.html.includes("SmokeLoad Autre") && !bToday.html.includes("SmokeLoad Mine"), "Aujourd'hui : un administrateur (vue « moi ») garde les tâches sans responsable", "Aujourd'hui : vue administrateur modifiée");
   const aCal = await timed("/calendar", restricted);
   const aCalAll = await get("/calendar?who=all", restricted);
   check(aCal.html.includes("SmokeLoad Mine") && !aCal.html.includes("SmokeLoad Unowned") && !aCal.html.includes("SmokeLoad Autre") && !aCalAll.html.includes("SmokeLoad Autre"), "Calendrier : Alexis ne voit que ses tâches (même avec ?who=all)", "Calendrier : tâches d'autres personnes visibles chez Alexis");

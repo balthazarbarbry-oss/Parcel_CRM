@@ -332,7 +332,7 @@ export function CompaniesTable({
 
           {canLaunch && (
             <div className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2.5">
-              <span className="font-semibold text-slate-900">Lancer une session</span>
+              <span className="font-semibold text-slate-900">Démarrer une session</span>
               {(
                 [
                   ["EMAIL", "Mails", "bg-red-600 hover:bg-red-700", <Mail key="i" aria-hidden className="h-4 w-4" />],

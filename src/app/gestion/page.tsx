@@ -71,12 +71,12 @@ function CalendarSlot({
     <div className="mt-1 flex flex-col gap-1.5 border-t border-black/10 pt-2">
       {entry && (
         <p className="text-xs font-medium text-blue-900 flex items-center gap-2 flex-wrap">
-          <span>📅 Au calendrier {de} : <span className="inline-block first-letter:uppercase">{format(entry.date, "EEE d MMM 'à' HH:mm", { locale: fr })}</span></span>
+          <span>📅 À l&apos;agenda {de} : <span className="inline-block first-letter:uppercase">{format(entry.date, "EEE d MMM 'à' HH:mm", { locale: fr })}</span></span>
           {hasGoogleEvent(entry.googleEventId) && <span className="rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 px-1.5 py-0.5 text-[10px]">✓ Google Agenda</span>}
         </p>
       )}
       <details>
-        <summary className="cursor-pointer text-xs text-blue-800 hover:underline">{entry ? "Changer la date" : `📅 Ajouter au calendrier ${de}`}</summary>
+        <summary className="cursor-pointer text-xs text-blue-800 hover:underline">{entry ? "Changer la date" : `📅 Ajouter à l'agenda ${de}`}</summary>
         <form action={scheduleAssignedTask.bind(null, task.id)} className="mt-2 flex flex-wrap items-center gap-2">
           <DateField name="date" required offsetDays={1} defaultValue={entry ? format(entry.date, "yyyy-MM-dd") : undefined} className={field} />
           <input type="time" name="time" defaultValue={entry ? format(entry.date, "HH:mm") : "09:00"} className={field} />
@@ -85,7 +85,7 @@ function CalendarSlot({
       </details>
       {entry && (
         <form action={unscheduleAssignedTask.bind(null, task.id)}>
-          <button className="text-xs text-slate-500 hover:text-red-600 hover:underline">Retirer du calendrier</button>
+          <button className="text-xs text-slate-500 hover:text-red-600 hover:underline">Retirer de l&apos;agenda</button>
         </form>
       )}
     </div>
@@ -280,7 +280,7 @@ export default async function GestionPage({
                                     <div className="flex items-start justify-between gap-2">
                                       <span className="font-medium">{t.title}</span>
                                       <form action={deleteAssignedTask.bind(null, t.id)}>
-                                        <button className="text-red-600 text-xs hover:underline shrink-0">Suppr.</button>
+                                        <button className="text-red-600 text-xs hover:underline shrink-0">Supprimer</button>
                                       </form>
                                     </div>
                                     {t.description && <p className="text-slate-600 whitespace-pre-wrap">{t.description}</p>}
@@ -305,7 +305,7 @@ export default async function GestionPage({
                               ))}
                             </select>
                             <label className="flex flex-col gap-1 text-xs text-blue-100">
-                              <span>Ajouter aussi à son calendrier (optionnel)</span>
+                              <span>Ajouter aussi à son agenda (optionnel)</span>
                               <span className="flex gap-2">
                                 <DateField name="date" offsetDays={null} dark className="rounded-md bg-white text-slate-900 border-0 px-3 py-2 text-sm" />
                                 <TimeInput name="time" defaultValue="09:00" dark className="rounded-md bg-white text-slate-900 border-0 px-3 py-2 text-sm" />
@@ -374,7 +374,7 @@ export default async function GestionPage({
                             <GoalBars goals={goals}>
                               {(g) => (
                                 <form action={deleteGoal.bind(null, g.id)}>
-                                  <button className="text-xs text-red-600 hover:underline">Suppr.</button>
+                                  <button className="text-xs text-red-600 hover:underline">Supprimer</button>
                                 </form>
                               )}
                             </GoalBars>
@@ -429,7 +429,7 @@ export default async function GestionPage({
                                         <button className="text-xs text-emerald-700 hover:underline">{o.done ? "Réouvrir" : "Fait"}</button>
                                       </form>
                                       <form action={deleteProductObjective.bind(null, o.id)}>
-                                        <button className="text-xs text-red-600 hover:underline">Suppr.</button>
+                                        <button className="text-xs text-red-600 hover:underline">Supprimer</button>
                                       </form>
                                     </div>
                                   </li>
@@ -470,7 +470,7 @@ export default async function GestionPage({
           idees: (
                   isBalthazar ? (
                     <section className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-3">
-                      <h2 className="font-medium text-lg">Améliorations CRM proposées</h2>
+                      <h2 className="font-medium text-lg">Idées CRM</h2>
                       {suggestions.length === 0 ? (
                         <p className="text-sm text-slate-500">Rien pour l&apos;instant.</p>
                       ) : (
@@ -484,7 +484,7 @@ export default async function GestionPage({
                                 </p>
                               </div>
                               <form action={deleteCrmSuggestion.bind(null, s.id)}>
-                                <button className="text-red-600 text-xs hover:underline shrink-0">Suppr.</button>
+                                <button className="text-red-600 text-xs hover:underline shrink-0">Supprimer</button>
                               </form>
                             </li>
                           ))}
@@ -660,7 +660,7 @@ export default async function GestionPage({
                         </select>
                       </label>
                       <label className="flex flex-col gap-1 text-xs">
-                        <span className="font-medium text-slate-700">Volet</span>
+                        <span className="font-medium text-slate-700">Pôle</span>
                         <select name="volet" defaultValue="" className={input}>
                           <option value="">— Non assigné —</option>
                           {voletOrder.map((v) => (

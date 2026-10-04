@@ -26,12 +26,12 @@ export function AssigneeSelect({
         });
       }}
       className={`${field} disabled:opacity-60`}
-      aria-label="Assigné à"
+      aria-label="Responsable"
     >
-      <option value="">Non assigné</option>
+      <option value="">Responsable : personne</option>
       {users.map((u) => (
         <option key={u.id} value={u.id}>
-          {u.displayName}
+          Responsable : {u.displayName}
         </option>
       ))}
     </select>

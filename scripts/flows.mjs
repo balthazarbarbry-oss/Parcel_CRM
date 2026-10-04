@@ -54,11 +54,15 @@ const day = (offset, hour = 9, minute = 0) => {
   return d;
 };
 const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-/** Jour ouvré à J+n (même règle que le serveur : samedi et dimanche repoussés au lundi). */
+/** J+n en jours ouvrés (même règle que le serveur : le week-end ne compte pas, et une date de week-end passe au lundi). */
+const weekend = (d) => d.getDay() === 0 || d.getDay() === 6;
 const workday = (offset) => {
-  const d = day(offset);
-  if (d.getDay() === 6) d.setDate(d.getDate() + 2);
-  else if (d.getDay() === 0) d.setDate(d.getDate() + 1);
+  const d = day(0);
+  for (let left = offset; left > 0; ) {
+    d.setDate(d.getDate() + 1);
+    if (!weekend(d)) left--;
+  }
+  while (weekend(d)) d.setDate(d.getDate() + 1);
   return d;
 };
 const sameDay = (a, b) => ymd(new Date(a)) === ymd(new Date(b));
@@ -748,6 +752,24 @@ async function main() {
   }
 
   if (typeof extraScenarios === "function") await extraScenarios();
+
+  console.log("Week-end off : aucune tâche de prospection posée un samedi ou un dimanche");
+  {
+    // Toutes les tâches que les scénarios ci-dessus ont fait créer au serveur (le test lui-même ne pose ses tâches de départ qu'à J0).
+    // Une date choisie à la main (rappel demandé pour un jour précis, tâche glissée dans l'agenda) est respectée : hors de cette règle.
+    const handPicked = ["CallbackFixed", "Agenda Glisser"].map((n) => `${PREFIX}${n}`);
+    const planned = await prisma.calendarEntry.findMany({
+      where: {
+        status: "PLANNED",
+        type: { in: ["CALL", "EMAIL", "LINKEDIN", "FOLLOW_UP"] },
+        date: { gt: day(0, 23, 59) },
+        company: { name: { startsWith: PREFIX, notIn: handPicked } },
+      },
+      select: { date: true, type: true, notes: true, followUpNumber: true, company: { select: { name: true } } },
+    });
+    const onWeekend = planned.filter((e) => weekend(new Date(e.date)));
+    check(planned.length > 0 && onWeekend.length === 0, `${planned.length} tâche(s) à venir créées par les scénarios, aucune le week-end`, JSON.stringify(onWeekend.map((e) => [ymd(new Date(e.date)), e.type, e.followUpNumber, e.company.name, e.notes?.slice(0, 40)])));
+  }
 
   if (savedCadence) await prisma.setting.update({ where: { key: "cadence" }, data: { value: savedCadence.value } });
   else await prisma.setting.deleteMany({ where: { key: "cadence" } });

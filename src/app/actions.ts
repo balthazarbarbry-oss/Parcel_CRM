@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { addDays, endOfDay, format } from "date-fns";
+import { addBusinessDays, addDays, differenceInBusinessDays, endOfDay, format } from "date-fns";
 import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
 import {
@@ -35,6 +35,7 @@ import { deleteProductTaskFile, isStorageConfigured, uploadProductTaskFile } fro
 import { RATED, buildWhere, pickFilters, statusWhere, type BulkTarget } from "@/lib/companyFilters";
 import { cleanEmail, cleanPhone, parseEmail, parsePhone } from "@/lib/contactInput";
 import { currentUser } from "@/lib/currentUser";
+import { workday } from "@/lib/dates";
 import { FOLLOW_UP_DELAYS } from "@/lib/followUps";
 import { getCadence, relanceDelays, saveCadence, startOffset, type Cadence } from "@/lib/cadence";
 import { markTrackerSent, setTrackingEnabled } from "@/lib/mailTracking";
@@ -1050,7 +1051,7 @@ export async function planWeek(formData: FormData) {
   const data = companies.map(({ id: companyId }, index) => {
     const day = Math.floor(index / perDay);
     const slot = index % perDay;
-    const date = addDays(monday, day % 7);
+    const date = addBusinessDays(monday, day % 5);
     if (timed) date.setHours(h, m + slot * slotMinutes, 0, 0);
     else date.setHours(9, 0, slot % 60, 0);
     return { companyId, date, type, ownerId };
@@ -1291,7 +1292,7 @@ function dateFromForm(formData: FormData, fallbackDays: number, fallbackHour: nu
   const dateStr = String(formData.get("date") ?? "");
   const timeStr = String(formData.get("time") ?? "");
   if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return combineDateTime(dateStr, timeStr || `${String(fallbackHour).padStart(2, "0")}:00`);
-  const d = addDays(new Date(), fallbackDays);
+  const d = workday(addBusinessDays(new Date(), fallbackDays));
   d.setHours(fallbackHour, 0, 0, 0);
   return d;
 }
@@ -1299,12 +1300,10 @@ function dateFromForm(formData: FormData, fallbackDays: number, fallbackHour: nu
 const dayLabel = (d: Date) => format(d, "EEE d MMM", { locale: fr });
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-/** Date à J+n (9 h par défaut) ; un samedi ou un dimanche est repoussé au lundi. */
+/** Date à J+n jours ouvrés (9 h par défaut) : le week-end ne compte pas (J+2 un vendredi = mardi), et une date de week-end passe au lundi. */
 function dayAt(offsetDays: number, hour = 9) {
-  const d = addDays(new Date(), offsetDays);
+  const d = workday(addBusinessDays(new Date(), offsetDays));
   d.setHours(hour, 0, 0, 0);
-  if (d.getDay() === 6) d.setDate(d.getDate() + 2);
-  else if (d.getDay() === 0) d.setDate(d.getDate() + 1);
   return d;
 }
 
@@ -1355,7 +1354,7 @@ async function advanceSequence(
     if (first) {
       firstChannel = channelOfEntry(first.type);
       const at = first.completedAt ?? first.date;
-      elapsed = Math.floor((startOfDayLocal(new Date()).getTime() - startOfDayLocal(at).getTime()) / 86_400_000);
+      elapsed = differenceInBusinessDays(startOfDayLocal(new Date()), startOfDayLocal(at));
     }
   }
 
@@ -1680,7 +1679,7 @@ async function scheduleDemo(ctx: DemoContext, formData: FormData) {
 
   if (wantAgenda) {
     if (!ready) {
-      text.push("agenda et invitation non mis à jour : Google Agenda n'est pas connecté (Calendrier)");
+      text.push("agenda et invitation non mis à jour : Google Agenda n'est pas connecté (page Agenda)");
     } else {
       try {
         const contactName = ctx.contact?.name && ctx.contact.name !== "Contact" ? ctx.contact.name : null;
@@ -2155,7 +2154,7 @@ export async function logExpressAction(entryId: string, kind: string, formData: 
       break;
     case "MEET_NOW": {
       label = "Réunion Meet immédiate";
-      if (!(await googleReady(ctx.base.ownerId))) throw new Error("Connecte Google Agenda (page Calendrier) pour créer une réunion Meet.");
+      if (!(await googleReady(ctx.base.ownerId))) throw new Error("Connecte Google Agenda (page Agenda) pour créer une réunion Meet.");
       const email = await captureEmail(ctx, formData);
       const r = await createMeetEvent(ctx.base.ownerId!, {
         summary: `Parcel × ${ctx.entry.company.name}`,
@@ -2215,7 +2214,7 @@ export async function syncMailbox(opts: { force?: boolean } = {}): Promise<MailS
   if (!me) return emptySync("off");
   const account = await getGoogleAccount(me.uid, "MAIL");
   if (!account) return emptySync("off");
-  if (!hasGmailAccess(account)) return emptySync("reconnect", "Reconnecte ton compte Gmail (page Calendrier) pour activer les brouillons et la détection des réponses.");
+  if (!hasGmailAccess(account)) return emptySync("reconnect", "Reconnecte ton compte Gmail (page Agenda) pour activer les brouillons et la détection des réponses.");
 
   const now = Date.now();
   const minGap = opts.force ? 10_000 : MAIL_SYNC_EVERY_MS;
@@ -2257,7 +2256,7 @@ export async function syncMailbox(opts: { force?: boolean } = {}): Promise<MailS
     return result;
   } catch (e) {
     await prisma.googleAccount.update({ where: { id: account.id }, data: { mailSyncStartedAt: null } }).catch(() => {});
-    if (e instanceof GmailAuthError) return emptySync("reconnect", `Gmail : ${e.message}. Reconnecte ton compte (page Calendrier).`);
+    if (e instanceof GmailAuthError) return emptySync("reconnect", `Gmail : ${e.message}. Reconnecte ton compte (page Agenda).`);
     console.error("Synchronisation Gmail impossible", e);
     return emptySync("error", e instanceof Error ? e.message : "Synchronisation Gmail impossible");
   }
@@ -2471,7 +2470,8 @@ export async function undoProspectAction(token: UndoToken) {
 export async function postponeEntryToTomorrow(entryId: string, tomorrow?: string) {
   // « Demain » vu du navigateur (le serveur est en UTC : entre minuit et 2 h à Paris, il croit encore être la veille).
   const day = tomorrow && /^\d{4}-\d{2}-\d{2}$/.test(tomorrow) ? tomorrow : format(addDays(new Date(), 1), "yyyy-MM-dd");
-  return moveEntries([entryId], day);
+  // Reporté un vendredi : lundi, pas samedi.
+  return moveEntries([entryId], format(workday(new Date(`${day}T00:00`)), "yyyy-MM-dd"));
 }
 
 /** Clé personnelle de l'extension Chrome LinkedIn : créée (et affichée) une seule fois, remplace la précédente. */

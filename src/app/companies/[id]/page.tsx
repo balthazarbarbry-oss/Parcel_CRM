@@ -685,7 +685,7 @@ export default async function CompanyDetailPage({
                           <DoneButton action={updateCalendarEntryStatus.bind(null, e.id, "DONE")} />
                         )}
                         <form action={updateCalendarEntryStatus.bind(null, e.id, "CANCELLED")}>
-                          <button className={iconBtn("danger")} title="Annuler la tâche (elle sort des listes)" aria-label="Annuler la tâche">
+                          <button className={iconBtn("danger")} title="Supprimer la tâche (elle sort des listes)" aria-label="Supprimer la tâche">
                             <Trash2 aria-hidden className="h-4 w-4" />
                           </button>
                         </form>

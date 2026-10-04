@@ -499,9 +499,9 @@ function TaskDetail({
               <button
                 type="button"
                 onClick={() => startTransition(() => deleteProductTaskChecklistItem(c.id))}
-                className="ml-auto text-slate-300 hover:text-red-600 text-xs"
+                className="ml-auto text-red-600 hover:underline text-xs"
               >
-                ✕
+                Supprimer
               </button>
             </label>
           ))}

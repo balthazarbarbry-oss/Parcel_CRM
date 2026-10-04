@@ -15,6 +15,7 @@ import {
   hasTime,
   voletOrder,
   voletColors,
+  PRE_DEMO_STATUSES,
   taskPriorityLabels,
   taskPriorityColors,
 } from "@/lib/labels";
@@ -25,6 +26,8 @@ import { ensureDayPlan } from "@/lib/dayPlan";
 import { dailyAutoMerge } from "@/lib/autoMerge";
 
 export const dynamic = "force-dynamic";
+
+const UPCOMING_PER_POLE = 8;
 
 /** Frise du parcours de prospection : « En attente » et « Perdu » n'y figurent pas, seulement dans la liste des entreprises. */
 const mainSteps = pipelineStatusOrder.filter((s) => s !== "ON_HOLD" && s !== "LOST" && s !== "DEPLOYMENT");
@@ -92,7 +95,7 @@ function ObjectivesPanel({ volet, goals, freeObjectives }: { volet: Volet; goals
 function SuggestionBox() {
   return (
     <section className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-3">
-      <h2 className="font-medium">Améliorations CRM</h2>
+      <h2 className="font-medium">Idées CRM</h2>
       <p className="text-xs text-slate-500">
         Une idée, un bug, une amélioration à proposer ? Note-la ici, elle part directement à Balthazar.
       </p>
@@ -148,7 +151,13 @@ export default async function Home() {
     user ? prisma.company.count({ where: { AND: [POOLS.TO_CONTACT, { assignedToId: user.uid }] } }) : Promise.resolve(0),
     prisma.company.count({ where: POOLS.TO_CALL }),
     prisma.calendarEntry.findMany({
-      where: { status: "PLANNED", date: { gte: startOfToday() }, AND: [ENTRY_IN_PIPELINE] },
+      // Prospection seulement : ni démos, ni entreprises déjà passées en démo (elles sont dans Clients). Les tâches sans entreprise (Tech, Admin) restent.
+      where: {
+        status: "PLANNED",
+        date: { gte: startOfToday() },
+        type: { not: "DEMO" },
+        AND: [ENTRY_IN_PIPELINE, { OR: [{ companyId: null }, { company: { is: { status: { in: PRE_DEMO_STATUSES } } } }] }],
+      },
       orderBy: { date: "asc" },
       take: 24,
       include: { company: true, contact: true },
@@ -256,12 +265,13 @@ export default async function Home() {
         <div className="px-5 py-4 border-b border-black/10 flex items-center justify-between">
           <h2 className="font-medium">Prochaines actions de prospection</h2>
           <Link href="/calendar" className="text-sm text-slate-600 hover:text-slate-900">
-            Voir le calendrier →
+            Voir l&apos;agenda →
           </Link>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-black/10">
           {voletOrder.map((v) => {
-            const entries = upcomingEntries.filter((e) => e.volet === v);
+            const all = upcomingEntries.filter((e) => e.volet === v);
+            const entries = all.slice(0, UPCOMING_PER_POLE);
             return (
               <div key={v} className="p-4 flex flex-col gap-3">
                 <VoletBadge volet={v} />
@@ -283,6 +293,13 @@ export default async function Home() {
                         {entry.contact && <span className="text-xs text-slate-500">— {entry.contact.name}</span>}
                       </li>
                     ))}
+                    {all.length > entries.length && (
+                      <li>
+                        <Link href="/calendar" className="text-xs font-medium text-slate-600 hover:text-slate-900 hover:underline">
+                          + {all.length - entries.length} autre(s) dans l&apos;agenda →
+                        </Link>
+                      </li>
+                    )}
                   </ul>
                 )}
               </div>
@@ -291,9 +308,9 @@ export default async function Home() {
         </div>
         {upcomingEntries.length === 0 && (
           <p className="px-5 py-6 text-sm text-slate-500 border-t border-black/10">
-            Aucune action planifiée. Ajoute des créneaux depuis le{" "}
+            Aucune action planifiée. Ajoute des créneaux depuis l&apos;{" "}
             <Link href="/calendar" className="underline">
-              calendrier
+              agenda
             </Link>
             .
           </p>
@@ -337,7 +354,7 @@ async function RestrictedDashboard({ userId, now }: { userId: string; now: Date 
         <div className="px-5 py-4 border-b border-black/10 flex items-center justify-between">
           <h2 className="font-medium">Prochaines actions</h2>
           <Link href="/calendar" className="text-sm text-slate-600 hover:text-slate-900">
-            Voir le calendrier →
+            Voir l&apos;agenda →
           </Link>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-black/10">

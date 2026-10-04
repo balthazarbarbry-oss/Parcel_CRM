@@ -3,7 +3,6 @@ import { prisma } from "@/lib/prisma";
 import { createProductTask, createProductObjective } from "@/app/actions";
 import { ProductTaskBoard } from "@/components/ProductTaskBoard";
 import { ObjectiveList } from "@/components/ObjectiveList";
-import { VoletBadge } from "@/components/VoletBadge";
 import { isStorageConfigured } from "@/lib/supabaseStorage";
 import { taskPriorityLabels, taskPriorityOrder, productTaskCategoryLabels, productTaskCategoryOrder } from "@/lib/labels";
 
@@ -59,8 +58,7 @@ export default async function ProduitsPage() {
     <div className="flex flex-col gap-6">
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div className="flex items-center gap-3">
-          <h1 className="text-2xl font-semibold tracking-tight">Produits</h1>
-          <VoletBadge volet="TECH" />
+          <h1 className="text-2xl font-semibold tracking-tight">Tech</h1>
         </div>
         <Link href="/gestion?gv=TECH#objectifs" className="text-sm text-slate-600 hover:text-slate-900 underline">
           Objectifs Tech →

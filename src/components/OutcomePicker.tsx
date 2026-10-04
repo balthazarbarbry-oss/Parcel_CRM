@@ -141,7 +141,7 @@ function CallbackDialog({
       >
         <div className="rounded-t-xl border-b border-slate-200 bg-slate-100 px-6 py-4">
           <h2 className="text-lg font-bold text-slate-900">{title}</h2>
-          <p className="text-sm text-slate-600">{isCall ? "L'appel sera dans ta file du jour choisi, et dans ton calendrier." : "La tâche sera dans ta file du jour choisi, et dans ton calendrier."}</p>
+          <p className="text-sm text-slate-600">{isCall ? "L'appel sera dans ta file du jour choisi, et dans ton agenda." : "La tâche sera dans ta file du jour choisi, et dans ton agenda."}</p>
         </div>
         <div className="flex flex-col gap-4 px-6 py-5">
           <DatePresetChips

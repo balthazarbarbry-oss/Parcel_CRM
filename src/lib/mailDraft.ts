@@ -119,7 +119,7 @@ export async function createMailDraft(input: {
     warning,
   });
   if (!account || !hasGmailAccess(account)) {
-    return compose(account ? "Reconnecte ton compte Gmail (page Calendrier) pour créer de vrais brouillons." : undefined);
+    return compose(account ? "Reconnecte ton compte Gmail (page Agenda) pour créer de vrais brouillons." : undefined);
   }
 
   try {
@@ -159,10 +159,10 @@ export async function createMailDraft(input: {
         ? `Aucune signature trouvée dans Gmail${sig.address ? ` pour ${sig.address}` : ""} (vérifie « Signature par défaut : pour les nouveaux e-mails » dans Gmail › Paramètres › Signature). Insère-la avec le stylo : le brouillon est en mise en forme, elle gardera son image et son style`
         : undefined,
       // La signature n'a pas pu être lue : le brouillon est créé sans elle, et on dit pourquoi (droits Gmail à renouveler, par exemple).
-      warning: sig.error ? `Signature Gmail non récupérée (${sig.error}) : le brouillon est sans signature. Reconnecte ton compte Gmail (page Calendrier) si cela continue.` : undefined,
+      warning: sig.error ? `Signature Gmail non récupérée (${sig.error}) : le brouillon est sans signature. Reconnecte ton compte Gmail (page Agenda) si cela continue.` : undefined,
     };
   } catch (e) {
-    if (e instanceof GmailAuthError) return compose(`Gmail : ${e.message}. Reconnecte ton compte (page Calendrier).`);
+    if (e instanceof GmailAuthError) return compose(`Gmail : ${e.message}. Reconnecte ton compte (page Agenda).`);
     console.error("Création du brouillon Gmail impossible", e);
     return compose("Brouillon Gmail indisponible pour le moment : fenêtre de rédaction ouverte à la place.");
   }
