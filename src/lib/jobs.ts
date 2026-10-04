@@ -31,7 +31,7 @@ async function forEachUser<T>(users: { id: string; name: string; displayName: st
   return out;
 }
 
-/** Boîtes Gmail connectées : réponses, mails envoyés et rejets traités toutes les 5 minutes, côté serveur. */
+/** Boîtes Gmail connectées : réponses, mails envoyés et rejets traités chaque nuit côté serveur (en journée, par l'onglet ouvert). */
 export async function syncAllMailboxes() {
   const accounts = await prisma.googleAccount.findMany({ where: { purpose: "MAIL" }, select: { user: { select: { id: true, name: true, displayName: true, role: true } } } });
   return forEachUser(accounts.map((a) => a.user), "Synchro Gmail", async () => {
@@ -69,7 +69,7 @@ export async function morningRoutine() {
   return { leaves, plans, merged: merged?.removed ?? 0, digests };
 }
 
-/** Toutes les 5 minutes. */
+/** Chaque nuit (vercel.json). */
 export async function frequentJobs() {
   return { mail: await syncAllMailboxes(), enriched: await enrichPending() };
 }

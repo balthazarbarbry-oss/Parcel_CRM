@@ -62,7 +62,7 @@ export async function enrichCompany(id: string) {
   return filled;
 }
 
-/** Les nouvelles fiches pas encore enrichies (avec un SIREN ou un site), par petits lots : appelé toutes les 5 minutes. */
+/** Les nouvelles fiches pas encore enrichies (avec un SIREN ou un site), par petits lots : à chaque synchro Gmail d'un onglet ouvert, et chaque nuit. */
 export async function enrichPending() {
   const todo = await prisma.company.findMany({
     where: { enrichedAt: null, OR: [{ siren: { not: null } }, { website: { not: null } }] },
@@ -71,7 +71,11 @@ export async function enrichPending() {
     select: { id: true, name: true },
   });
   const out: Record<string, string[] | null> = {};
-  for (const t of todo) out[t.name] = await enrichCompany(t.id);
+  for (const t of todo) {
+    // Réservée avant d'être traitée : deux onglets ouverts n'enrichissent jamais la même fiche (pas de dirigeant en double).
+    const { count } = await prisma.company.updateMany({ where: { id: t.id, enrichedAt: null }, data: { enrichedAt: new Date() } });
+    if (count) out[t.name] = await enrichCompany(t.id);
+  }
   // Fiches sans SIREN ni site : rien à chercher, elles ne repassent pas.
   await prisma.company.updateMany({ where: { enrichedAt: null, siren: null, website: null }, data: { enrichedAt: new Date() } });
   return out;
