@@ -226,6 +226,8 @@ model Interaction {
 model CalendarEntry {
   id             String              @id @default(cuid())
   date           DateTime
+  /// Durée en minutes (agenda) ; vide = durée par défaut du type (démo 45 min, visite 1 h, rappel 15 min, le reste 30 min).
+  durationMin    Int?
   type           CalendarEntryType   @default(CALL)
   status         CalendarEntryStatus @default(PLANNED)
   notes          String?

@@ -3,10 +3,10 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { ChevronLeft, ChevronRight, Plus, Users } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
-import { moveEntries, scheduleEntry, updateCalendarEntryStatus } from "@/app/actions";
+import { moveEntries, resizeEntry, scheduleEntry, updateCalendarEntryStatus } from "@/app/actions";
 import { layoutColumns, type AgendaAllDay, type AgendaEvent } from "@/lib/agendaData";
 import type { BoardSession } from "@/lib/calendarData";
 import { formatDuration } from "@/lib/sessions";
@@ -19,7 +19,7 @@ export type AgendaBlock = { channel: "CALL" | "EMAIL" | "LINKEDIN"; dayKey: stri
 export type AgendaPerson = { id: string; name: string; color: string };
 
 type Props = {
-  view: "day" | "week" | "month";
+  view: "day" | "week" | "month" | "agenda";
   label: string;
   days: AgendaDay[];
   events: AgendaEvent[];
@@ -30,16 +30,24 @@ type Props = {
   people: AgendaPerson[];
   showOwners: boolean;
   canEdit: boolean;
+  showWeekends: boolean;
+  /** Colonnes de la vue Mois : 5 (week-ends masqués) ou 7. */
+  monthCols: number;
   defaultOwnerId: string | null;
-  nav: { prev: string; next: string; today: string; day: string; week: string; month: string; dayBase: string };
+  nav: { prev: string; next: string; today: string; day: string; week: string; month: string; agenda: string; weekends: string; dayBase: string };
   focusId: string | null;
-  /** Agenda de qui : tout le monde, moi, un collègue (absent pour un profil restreint). */
-  whoLinks: { key: string; label: string; color: string; initial: string; href: string; active: boolean }[] | null;
+  /** Agendas cochables (une personne chacun), comme « Mes agendas » de Google Agenda ; absent pour un profil restreint. */
+  calendars: { id: string; label: string; color: string; checked: boolean; href: string }[] | null;
+  /** Colonne de gauche : mini-calendrier, puis le reste (prochains rendez-vous, créneaux conseillés, légende). */
+  miniMonth: React.ReactNode;
+  sidebar: React.ReactNode;
 };
 
 type Drag =
   | { kind: "event"; id: string; durMin: number; grabMin: number; label: string; dot: string; fromDay: string; fromMin: number }
   | { kind: "session"; ids: string[]; from: string; label: string; dot: string };
+/** Bord bas d'un événement tiré (durée) ou créneau balayé sur la grille pour créer (comme dans Google Agenda). */
+type Stretch = { kind: "resize"; id: string; dayKey: string; startMin: number; endMin: number } | { kind: "select"; dayKey: string; startMin: number; endMin: number };
 type Target = { dayKey: string; min: number | null };
 type Toast = { id: number; text: string; undo?: () => void };
 
@@ -49,11 +57,12 @@ export function AgendaView(p: Props) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   // Déplacements affichés tout de suite, en attendant la réponse du serveur (oubliés dès que les nouvelles données arrivent).
-  const [optimistic, setOptimistic] = useState<{ base: AgendaEvent[]; moved: Record<string, { dayKey: string; startMin: number }> }>({ base: p.events, moved: {} });
+  const [optimistic, setOptimistic] = useState<{ base: AgendaEvent[]; moved: Record<string, { dayKey: string; startMin: number; durMin?: number }> }>({ base: p.events, moved: {} });
   const moved = useMemo(() => (optimistic.base === p.events ? optimistic.moved : {}), [optimistic, p.events]);
   const [openId, setOpenId] = useState<string | null>(p.focusId);
   const [openEdit, setOpenEdit] = useState(false);
-  const [create, setCreate] = useState<{ dayKey: string; time: string } | null>(null);
+  const [create, setCreate] = useState<{ dayKey: string; time: string; duration?: number } | null>(null);
+  const [stretch, setStretch] = useState<Stretch | null>(null);
   const [openSession, setOpenSession] = useState<string | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [hover, setHover] = useState<Target | null>(null);
@@ -75,7 +84,7 @@ export function AgendaView(p: Props) {
       p.events.map((e) => {
         const m = moved[e.id];
         if (!m) return e;
-        const dur = e.endMin - e.startMin;
+        const dur = m.durMin ?? e.endMin - e.startMin;
         return { ...e, dayKey: m.dayKey, startMin: m.startMin, endMin: Math.min(24 * 60, m.startMin + dur), time: hhmm(m.startMin), endTime: hhmm(Math.min(24 * 60, m.startMin + dur)) };
       }),
     [p.events, moved]
@@ -121,7 +130,9 @@ export function AgendaView(p: Props) {
       else if (e.key === "j" || e.key === "J") go(p.nav.day);
       else if (e.key === "s" || e.key === "S") go(p.nav.week);
       else if (e.key === "m" || e.key === "M") go(p.nav.month);
-      else if ((e.key === "n" || e.key === "N") && p.canEdit) {
+      else if (e.key === "p" || e.key === "P") go(p.nav.agenda);
+      else if (e.key === "w" || e.key === "W") go(p.nav.weekends);
+      else if ((e.key === "n" || e.key === "N" || e.key === "c" || e.key === "C") && p.canEdit) {
         e.preventDefault();
         const d = new Date();
         const today = p.days.find((x) => x.isToday)?.key ?? p.days[0]?.key;
@@ -171,6 +182,77 @@ export function AgendaView(p: Props) {
       }
     });
   }
+
+  function resizeEvent(id: string, durMin: number) {
+    const ev = events.find((e) => e.id === id);
+    if (!ev) return;
+    const before = ev.endMin - ev.startMin;
+    if (before === durMin) return;
+    const set = (d: number) => setOptimistic((o) => ({ base: p.events, moved: { ...(o.base === p.events ? o.moved : {}), [id]: { dayKey: ev.dayKey, startMin: ev.startMin, durMin: d } } }));
+    set(durMin);
+    startTransition(async () => {
+      try {
+        await resizeEntry(id, durMin);
+        toast(`${hhmm(ev.startMin)} – ${hhmm(ev.startMin + durMin)}`, () => {
+          set(before);
+          startTransition(async () => {
+            await resizeEntry(id, before);
+          });
+        });
+      } catch (e) {
+        toast(e instanceof Error ? e.message : "Durée non modifiée");
+        router.refresh();
+      }
+    });
+  }
+
+  /**
+   * Tirer le bord bas d'un événement (durée) ou balayer un créneau vide pour créer (comme dans Google Agenda), au pas de 15 min.
+   * Un simple clic sur la grille garde son comportement (création à l'heure cliquée, durée par défaut).
+   */
+  const beginStretch = (init: Stretch, col: HTMLElement) => (e: React.PointerEvent) => {
+    if (!p.canEdit || e.button !== 0 || e.pointerType === "touch") return;
+    e.stopPropagation();
+    const anchorMin = init.kind === "select" ? init.startMin : init.startMin;
+    let current = init;
+    let movedEnough = false;
+    const y0 = e.clientY;
+    const at = (y: number) => {
+      const raw = p.fromHour * 60 + ((y - col.getBoundingClientRect().top) / HOUR_PX) * 60;
+      return Math.max(p.fromHour * 60, Math.min(p.toHour * 60, Math.round(raw / SNAP) * SNAP));
+    };
+    const move = (ev: PointerEvent) => {
+      if (!movedEnough && Math.abs(ev.clientY - y0) < 5) return;
+      movedEnough = true;
+      document.body.style.userSelect = "none";
+      const m = at(ev.clientY);
+      current =
+        init.kind === "resize"
+          ? { ...init, endMin: Math.max(init.startMin + SNAP, m) }
+          : { ...init, startMin: Math.min(anchorMin, m), endMin: Math.max(anchorMin + SNAP, m > anchorMin ? m : anchorMin + SNAP) };
+      setStretch(current);
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("keydown", esc);
+      document.body.style.userSelect = "";
+      setStretch(null);
+      if (!movedEnough) return;
+      suppressClick.current = true;
+      setTimeout(() => (suppressClick.current = false), 0);
+      if (current.kind === "resize") resizeEvent(current.id, current.endMin - current.startMin);
+      else setCreate({ dayKey: current.dayKey, time: hhmm(current.startMin), duration: current.endMin - current.startMin });
+    };
+    const esc = (ev: KeyboardEvent) => {
+      if (ev.key !== "Escape") return;
+      movedEnough = false;
+      up();
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("keydown", esc);
+  };
 
   function dropSession(ids: string[], from: string, dayKey: string) {
     if (from === dayKey) return;
@@ -297,12 +379,13 @@ export function AgendaView(p: Props) {
   const closeCreate = useCallback(() => setCreate(null), []);
   const closeDrawer = useCallback(() => setOpenId(null), []);
 
-  const cols = p.view === "day" ? 1 : 7;
+  // Semaine : 5 colonnes (week-ends masqués) ou 7 ; Mois : idem ; Jour : 1.
+  const cols = p.view === "day" ? 1 : p.view === "week" ? p.days.length : p.monthCols;
   const hours = Array.from({ length: p.toHour - p.fromHour }, (_, i) => p.fromHour + i);
   const gridH = (p.toHour - p.fromHour) * HOUR_PX;
   const nowMin = now ? now.getHours() * 60 + now.getMinutes() : null;
   const todayKey = p.days.find((d) => d.isToday)?.key ?? null;
-  const visibleDays = p.view === "month" ? p.days : p.days.slice(0, cols);
+  const visibleDays = p.view === "month" ? p.days : p.days.slice(0, p.view === "day" ? 1 : p.days.length);
   const totals = useMemo(() => {
     const crm = events.filter((e) => e.source === "crm" && e.status !== "CANCELLED");
     return { demos: crm.filter((e) => e.type === "DEMO").length, callbacks: crm.filter((e) => e.kind === "callback").length, tasks: p.days.reduce((s, d) => s + d.sessions.reduce((a, x) => a + x.ids.length, 0), 0) };
@@ -377,6 +460,18 @@ export function AgendaView(p: Props) {
     );
   };
 
+  const allDayChip = (x: AgendaAllDay) => (
+    <div
+      key={x.id}
+      className={`truncate rounded-md px-1.5 py-0.5 text-[11px] font-medium ${
+        x.kind === "holiday" ? "bg-amber-100 text-amber-900" : x.kind === "leave" ? "bg-emerald-100 text-emerald-900" : "bg-slate-100 text-slate-600"
+      }`}
+      title={x.kind === "holiday" ? `${x.title} : pas de prospection` : x.kind === "leave" ? x.title : `Google Agenda de ${x.ownerName} : ${x.title}`}
+    >
+      {x.title}
+    </div>
+  );
+
   const eventChip = (e: AgendaEvent) => {
     const tone = toneOf(e);
     return (
@@ -395,9 +490,48 @@ export function AgendaView(p: Props) {
     );
   };
 
+  const openNew = () => {
+    const d = new Date();
+    setCreate({ dayKey: todayKey ?? p.days[0].key, time: hhmm(Math.min(23 * 60, Math.ceil((d.getHours() * 60 + d.getMinutes()) / 30) * 30)) });
+  };
+
   return (
-    <div className={`flex flex-col gap-3 ${pending ? "cursor-progress" : ""}`}>
-      {/* Barre d'outils : aujourd'hui, précédent / suivant, période, vues, personnes, création. */}
+    <div className={`grid gap-6 lg:grid-cols-[232px_minmax(0,1fr)] ${pending ? "cursor-progress" : ""}`}>
+      {/* Colonne de gauche, comme Google Agenda : Créer, mini-calendrier, agendas cochables, puis le reste. */}
+      <aside className="flex flex-col gap-4">
+        {p.canEdit && (
+          <button
+            type="button"
+            onClick={openNew}
+            title="Créer (C)"
+            className="inline-flex items-center gap-2 self-start rounded-2xl bg-white px-5 py-3.5 text-sm font-semibold text-slate-800 shadow-md ring-1 ring-slate-200 transition-shadow hover:bg-slate-50 hover:shadow-lg"
+          >
+            <Plus aria-hidden className="h-5 w-5 text-blue-700" /> Créer
+          </button>
+        )}
+        {p.miniMonth}
+        {p.calendars && (
+          <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+            <h2 className="mb-2 text-sm font-semibold text-slate-900">Agendas</h2>
+            <ul className="flex flex-col gap-1">
+              {p.calendars.map((c) => (
+                <li key={c.id}>
+                  <Link href={c.href} className="flex items-center gap-2.5 rounded-lg px-1.5 py-1 text-sm text-slate-700 hover:bg-slate-50" title={c.checked ? "Masquer cet agenda" : "Afficher cet agenda"}>
+                    <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded ${c.checked ? c.color : "ring-2 ring-inset ring-slate-300"}`}>
+                      {c.checked && <Check aria-hidden className="h-3 w-3 text-white" strokeWidth={3} />}
+                    </span>
+                    <span className="truncate">{c.label}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {p.sidebar}
+      </aside>
+
+    <div className="flex min-w-0 flex-col gap-3">
+      {/* Barre d'outils : aujourd'hui, précédent / suivant, période, vues, week-ends. */}
       <div className="flex flex-wrap items-center gap-2">
         <Link href={p.nav.today} className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50" title="Aujourd'hui (T)">
           Aujourd&apos;hui
@@ -416,45 +550,20 @@ export function AgendaView(p: Props) {
             ["day", "Jour", "J"],
             ["week", "Semaine", "S"],
             ["month", "Mois", "M"],
+            ["agenda", "Planning", "P"],
           ] as const).map(([v, l, k]) => (
             <Link key={v} href={p.nav[v]} title={`${l} (${k})`} className={`rounded-md px-3 py-1 transition-all ${p.view === v ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-800"}`}>
               {l}
             </Link>
           ))}
         </div>
-        {p.canEdit && (
-          <button
-            type="button"
-            onClick={() => {
-              const d = new Date();
-              setCreate({ dayKey: todayKey ?? p.days[0].key, time: hhmm(Math.min(23 * 60, Math.ceil((d.getHours() * 60 + d.getMinutes()) / 30) * 30)) });
-            }}
-            title="Nouvel événement (N)"
-            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-950 px-3.5 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-blue-900"
-          >
-            <Plus aria-hidden className="h-4 w-4" /> Nouveau
-          </button>
+        {(p.view === "week" || p.view === "month") && (
+          <Link href={p.nav.weekends} title="Afficher ou masquer le samedi et le dimanche (W)" className={`rounded-lg px-3 py-1.5 text-sm font-medium ring-1 ${p.showWeekends ? "bg-slate-100 text-slate-800 ring-slate-200" : "text-slate-500 ring-slate-200 hover:bg-slate-50"}`}>
+            {p.showWeekends ? "Masquer les week-ends" : "Afficher les week-ends"}
+          </Link>
         )}
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        {p.whoLinks ? (
-          <div className="flex flex-wrap items-center gap-1.5">
-            {p.whoLinks.map((t) => (
-              <Link
-                key={t.key}
-                href={t.href}
-                className={`inline-flex items-center gap-1.5 rounded-full py-0.5 pl-0.5 pr-3 text-sm font-medium ring-1 transition-colors ${t.active ? "bg-blue-950 text-white ring-blue-950" : "bg-white text-slate-700 ring-slate-200 hover:bg-slate-50"}`}
-              >
-                <span className={`flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-bold text-white ${t.color}`}>
-                  {t.initial || <Users aria-hidden className="h-3.5 w-3.5" />}
-                </span>
-                {t.label}
-              </Link>
-            ))}
-          </div>
-        ) : (
-          <span />
-        )}
+      <div className="flex flex-wrap items-center justify-end gap-2">
         <p className="text-xs text-slate-500">
           {totals.demos > 0 && <span className="mr-3">🎥 {totals.demos} démo{totals.demos > 1 ? "s" : ""}</span>}
           {totals.callbacks > 0 && <span className="mr-3">📞 {totals.callbacks} rappel{totals.callbacks > 1 ? "s" : ""} promis</span>}
@@ -462,14 +571,61 @@ export function AgendaView(p: Props) {
         </p>
       </div>
 
-      {p.view === "month" ? (
+      {p.view === "agenda" ? (
         <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-          <div className="grid grid-cols-7 border-b border-slate-200 bg-slate-50/80 text-center text-xs font-semibold uppercase tracking-wide text-slate-500">
-            {p.days.slice(0, 7).map((d) => (
+          {p.days.map((d) => {
+            const dayEvents = events.filter((e) => e.dayKey === d.key && e.status !== "CANCELLED");
+            const dayAll = p.allDay.filter((x) => x.dayKey === d.key);
+            if (!dayEvents.length && !dayAll.length && !d.sessions.length) return null;
+            return (
+              <section key={d.key} className="flex gap-4 border-b border-slate-100 px-4 py-3 last:border-b-0">
+                <Link href={`${p.nav.dayBase}&date=${d.key}`} className="flex w-28 shrink-0 items-center gap-2 self-start" title="Voir la journée">
+                  <span className={`flex h-9 min-w-9 items-center justify-center rounded-full px-1 text-lg font-semibold ${d.isToday ? "bg-blue-950 text-white" : "text-slate-800"}`}>{d.dayNum}</span>
+                  <span className="text-xs font-semibold uppercase text-slate-500">
+                    {format(new Date(`${d.key}T12:00`), "MMM", { locale: fr }).replace(".", "")}, {d.short}
+                  </span>
+                </Link>
+                <div className="flex min-w-0 flex-1 flex-col gap-1">
+                  {dayAll.map((x) => allDayChip(x))}
+                  {d.sessions.map((x) => sessionPill(d, x, false))}
+                  {dayEvents.map((e) => (
+                    <button
+                      key={e.id}
+                      type="button"
+                      onClick={() => {
+                        setOpenEdit(false);
+                        setOpenId(e.id);
+                      }}
+                      className="flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-slate-50"
+                    >
+                      <span className="w-28 shrink-0 tabular-nums text-slate-500">
+                        {e.time} – {e.endTime}
+                      </span>
+                      <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${toneOf(e).dot}`} />
+                      <span className={`min-w-0 truncate font-medium ${e.status === "DONE" ? "text-slate-400 line-through" : "text-slate-900"}`}>{e.title}</span>
+                      <span className="hidden min-w-0 truncate text-slate-500 sm:inline">
+                        {e.typeLabel}
+                        {e.contact ? ` · ${e.contact}` : ""}
+                      </span>
+                      {ownerDot(e)}
+                    </button>
+                  ))}
+                </div>
+              </section>
+            );
+          })}
+          {p.days.every((d) => !d.sessions.length && !events.some((e) => e.dayKey === d.key && e.status !== "CANCELLED") && !p.allDay.some((x) => x.dayKey === d.key)) && (
+            <p className="px-4 py-10 text-center text-sm text-slate-500">Rien de prévu sur ces {p.days.length} jours.</p>
+          )}
+        </div>
+      ) : p.view === "month" ? (
+        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <div className="grid border-b border-slate-200 bg-slate-50/80 text-center text-xs font-semibold uppercase tracking-wide text-slate-500" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
+            {p.days.slice(0, cols).map((d) => (
               <div key={d.key} className="py-2">{d.short}</div>
             ))}
           </div>
-          <div className="grid grid-cols-7">
+          <div className="grid" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
             {p.days.map((d) => {
               const dayEvents = events.filter((e) => e.dayKey === d.key && e.status !== "CANCELLED");
               const dayAll = p.allDay.filter((x) => x.dayKey === d.key);
@@ -490,7 +646,7 @@ export function AgendaView(p: Props) {
                   key={d.key}
                   data-drop-day={d.key}
                   onDoubleClick={(e) => p.canEdit && e.target === e.currentTarget && setCreate({ dayKey: d.key, time: "10:00" })}
-                  className={`group flex min-h-[118px] flex-col gap-0.5 border-b border-r border-slate-100 p-1.5 transition-colors [&:nth-child(7n)]:border-r-0 ${isOver && drag ? "bg-blue-50 ring-2 ring-inset ring-blue-400" : d.inMonth ? "bg-white hover:bg-slate-50/60" : "bg-slate-50/70"}`}
+                  className={`group flex min-h-[118px] flex-col gap-0.5 border-b border-r border-slate-100 p-1.5 transition-colors ${isOver && drag ? "bg-blue-50 ring-2 ring-inset ring-blue-400" : d.inMonth ? "bg-white hover:bg-slate-50/60" : "bg-slate-50/70"}`}
                 >
                   <div className="flex items-center justify-between">
                     <Link
@@ -506,11 +662,7 @@ export function AgendaView(p: Props) {
                       </button>
                     )}
                   </div>
-                  {allShown.map((x) => (
-                    <div key={x.id} className="truncate rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-600" title={`Google Agenda de ${x.ownerName} : ${x.title}`}>
-                      {x.title}
-                    </div>
-                  ))}
+                  {allShown.map((x) => allDayChip(x))}
                   {sessShown.map((s) => sessionPill(d, s, true))}
                   {evShown.map((e) => eventChip(e))}
                   {lines > used && (
@@ -570,11 +722,7 @@ export function AgendaView(p: Props) {
                       <span className={`text-[11px] font-semibold uppercase tracking-wide ${d.isToday ? "text-blue-900" : "text-slate-500"}`}>{p.view === "day" ? d.weekday : d.short}</span>
                       <span className={`flex h-8 min-w-8 items-center justify-center rounded-full px-1 text-lg font-semibold ${d.isToday ? "bg-blue-950 text-white" : "text-slate-800"}`}>{d.dayNum}</span>
                     </Link>
-                    {dayAll.map((x) => (
-                      <div key={x.id} className="truncate rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-600" title={`Google Agenda de ${x.ownerName} : ${x.title}`}>
-                        {x.title}
-                      </div>
-                    ))}
+                    {dayAll.map((x) => allDayChip(x))}
                     {d.sessions.map((s) => sessionPill(d, s, false))}
                   </div>
                 );
@@ -611,7 +759,17 @@ export function AgendaView(p: Props) {
                         if (suppressClick.current || !p.canEdit || e.target !== e.currentTarget) return;
                         setCreate({ dayKey: d.key, time: hhmm(minuteAt(e, e.currentTarget)) });
                       }}
+                      onPointerDown={(e) => {
+                        if (e.target !== e.currentTarget) return;
+                        const m = minuteAt(e, e.currentTarget);
+                        beginStretch({ kind: "select", dayKey: d.key, startMin: m, endMin: m + SNAP }, e.currentTarget)(e);
+                      }}
                     >
+                      {stretch?.kind === "select" && stretch.dayKey === d.key && (
+                        <div className="pointer-events-none absolute inset-x-1 z-30 rounded-md bg-blue-600/85 px-1.5 py-0.5 text-[11px] font-semibold text-white shadow-lg" style={{ top: top(stretch.startMin), height: Math.max(14, top(stretch.endMin) - top(stretch.startMin)) }}>
+                          (Sans titre) {hhmm(stretch.startMin)} – {hhmm(stretch.endMin)}
+                        </div>
+                      )}
                       {hours.map((h) => (
                         <div key={h} className="pointer-events-none absolute inset-x-0 border-t border-slate-100" style={{ top: (h - p.fromHour) * HOUR_PX }}>
                           <div className="absolute inset-x-0 border-t border-dashed border-slate-50" style={{ top: HOUR_PX / 2 }} />
@@ -638,7 +796,8 @@ export function AgendaView(p: Props) {
 
                       {dayEvents.map((e) => {
                         const tone = toneOf(e);
-                        const h = Math.max(18, top(e.endMin) - top(e.startMin) - 2);
+                        const resizing = stretch?.kind === "resize" && stretch.id === e.id ? stretch : null;
+                        const h = Math.max(18, top(resizing?.endMin ?? e.endMin) - top(e.startMin) - 2);
                         const tiny = h < 34;
                         const draggable = p.canEdit && e.source === "crm" && e.status === "PLANNED";
                         const dragging = drag?.kind === "event" && drag.id === e.id;
@@ -685,10 +844,16 @@ export function AgendaView(p: Props) {
                             </span>
                             {!tiny && (
                               <span className="truncate text-[11px] leading-tight opacity-75">
-                                {e.status === "DONE" ? "✓ " : ""}
-                                {e.typeLabel}
-                                {e.contact ? ` · ${e.contact}` : ""}
+                                {resizing ? `${e.time} – ${hhmm(resizing.endMin)}` : `${e.status === "DONE" ? "✓ " : ""}${e.typeLabel}${e.contact ? ` · ${e.contact}` : ""}`}
                               </span>
+                            )}
+                            {draggable && (
+                              <span
+                                aria-hidden
+                                title="Tirer pour changer la durée"
+                                onPointerDown={(ev) => beginStretch({ kind: "resize", id: e.id, dayKey: e.dayKey, startMin: e.startMin, endMin: e.endMin }, ev.currentTarget.closest("[data-grid]") as HTMLElement)(ev)}
+                                className="absolute inset-x-0 bottom-0 h-2 cursor-ns-resize"
+                              />
                             )}
                           </button>
                         );
@@ -716,8 +881,8 @@ export function AgendaView(p: Props) {
       )}
 
       <p className="text-xs text-slate-400">
-        {p.canEdit ? "Clique sur un créneau pour créer · clique sur un événement pour le voir et le modifier · glisse-le pour le déplacer (Échap annule) · " : ""}
-        Raccourcis : ← → naviguer · T aujourd&apos;hui · J/S/M vue{p.canEdit ? " · N nouveau" : ""}
+        {p.canEdit ? "Clique ou balaie un créneau pour créer · glisse un événement pour le déplacer, tire son bord bas pour changer sa durée (Échap annule) · " : ""}
+        Raccourcis : ← → naviguer · T aujourd&apos;hui · J/S/M/P vue · W week-ends{p.canEdit ? " · C créer" : ""}
       </p>
 
       {drag && cursor && (
@@ -734,7 +899,7 @@ export function AgendaView(p: Props) {
       )}
 
       {opened && <EventDrawer key={`${opened.id}:${openEdit}`} event={opened} canEdit={p.canEdit} people={p.people} startEditing={openEdit} onClose={closeDrawer} onToast={toast} onMoved={(id, dayKey, startMin) => moveEvent(id, dayKey, startMin)} />}
-      {create && <QuickCreate dayKey={create.dayKey} time={create.time} users={p.people} defaultOwnerId={p.defaultOwnerId} onClose={closeCreate} onCreated={(t) => toast(`✓ ${t}`)} />}
+      {create && <QuickCreate key={`${create.dayKey}${create.time}${create.duration ?? ""}`} dayKey={create.dayKey} time={create.time} duration={create.duration} users={p.people} defaultOwnerId={p.defaultOwnerId} onClose={closeCreate} onCreated={(t) => toast(`✓ ${t}`)} />}
 
       {toasts.length > 0 && (
         <div className="fixed bottom-4 left-1/2 z-[60] flex -translate-x-1/2 flex-col items-center gap-2" aria-live="polite">
@@ -757,6 +922,7 @@ export function AgendaView(p: Props) {
           ))}
         </div>
       )}
+    </div>
     </div>
   );
 }

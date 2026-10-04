@@ -82,9 +82,11 @@ async function main() {
     const r = await get(`/today/session/${key}`, admin);
     check([307, 308].includes(r.status) && (await fetch(`${BASE}/today/session/${key}`, { headers: { cookie: admin }, redirect: "manual" })).headers.get("location")?.includes(`/prospecter?canal=${canal}`), `/today/session/${key} → cockpit de prospection`, `/today/session/${key} : ${r.status}`);
   }
-  await page("/calendar", admin, ["Agenda", "Nouveau", "Prochains rendez-vous", "Légende"]);
-  await page("/calendar?view=day&who=me", admin, ["Agenda", "Nouveau"]);
-  await page("/calendar?view=month&who=all", admin, ["Agenda", "Nouveau"]);
+  await page("/calendar", admin, ["Agenda", "Créer", "Agendas", "Prochains rendez-vous", "Légende", "Afficher les week-ends"]);
+  await page("/calendar?view=day&who=me", admin, ["Agenda", "Créer"]);
+  await page("/calendar?view=month&who=all", admin, ["Agenda", "Créer"]);
+  await page("/calendar?view=agenda", admin, ["Planning"]);
+  await page("/calendar?view=week&we=1", admin, ["Masquer les week-ends"]);
   await page("/messages", admin, ["Messages", "Équipe"]);
   await page(`/companies/${company.id}`, admin, ["Partager"]);
   await page("/produits", admin, ["Tech"]);
@@ -548,7 +550,7 @@ async function main() {
   if (WEEKEND) check(mToday.status === 200 && mToday.html.includes(WEEKEND_NOTE) && !mToday.html.includes("SmokeMgmt aujourd&#x27;hui"), "Aujourd'hui (week-end) : aucune tâche, l'annonce du week-end à la place", "Aujourd'hui (week-end) : des tâches sont affichées");
   else check(mToday.status === 200 && mToday.html.includes("SmokeMgmt aujourd&#x27;hui"), "Aujourd'hui : la tâche de Management du jour apparaît chez Alexis (sans entreprise)", "Aujourd'hui : tâche de Management absente");
   const mCal = await get("/calendar", restricted);
-  check(mCal.status === 200 && !mCal.html.includes("Nouvel événement (N)") && !mCal.html.includes("Tout le monde"), "Calendrier d'Alexis : pas de création ni de choix de personne (lecture de son agenda)", "Calendrier d'Alexis : création ou choix de personne visibles");
+  check(mCal.status === 200 && !mCal.html.includes("Créer (C)") && !mCal.html.includes(">Agendas<"), "Calendrier d'Alexis : pas de création ni de choix de personne (lecture de son agenda)", "Calendrier d'Alexis : création ou choix de personne visibles");
   const mAdmin2 = await get("/admin", restricted);
   check(mAdmin2.status === 200 && mAdmin2.html.includes("Compta &amp; Finance"), "Admin : toujours accessible au profil restreint (sans Gestion)", `Admin Alexis : ${mAdmin2.status}`);
   const mMsg = await get("/messages", restricted);

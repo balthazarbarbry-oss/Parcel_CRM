@@ -15,21 +15,24 @@ function easter(y: number) {
   return new Date(y, Math.floor((h + l - 7 * m + 114) / 31) - 1, ((h + l - 7 * m + 114) % 31) + 1);
 }
 
-const holidayCache = new Map<number, Set<string>>();
-/** Jours fériés en France (métropole), lundi de Pentecôte compris. */
-export function holidays(year: number): Set<string> {
-  let set = holidayCache.get(year);
-  if (!set) {
+const holidayCache = new Map<number, Map<string, string>>();
+/** Jours fériés en France (métropole), lundi de Pentecôte compris : date (AAAA-MM-JJ) → nom. */
+export function holidays(year: number): Map<string, string> {
+  let map = holidayCache.get(year);
+  if (!map) {
     const e = easter(year);
-    set = new Set([
-      ...["01-01", "05-01", "05-08", "07-14", "08-15", "11-01", "11-11", "12-25"].map((md) => `${year}-${md}`),
-      ...[1, 39, 50].map((n) => format(addDays(e, n), "yyyy-MM-dd")), // lundi de Pâques, Ascension, lundi de Pentecôte
-    ]);
-    holidayCache.set(year, set);
+    const fixed: [string, string][] = [
+      ["01-01", "Jour de l'an"], ["05-01", "Fête du travail"], ["05-08", "Victoire 1945"], ["07-14", "Fête nationale"],
+      ["08-15", "Assomption"], ["11-01", "Toussaint"], ["11-11", "Armistice"], ["12-25", "Noël"],
+    ];
+    const mobile: [number, string][] = [[1, "Lundi de Pâques"], [39, "Ascension"], [50, "Lundi de Pentecôte"]];
+    map = new Map([...fixed.map(([md, name]) => [`${year}-${md}`, name] as const), ...mobile.map(([n, name]) => [format(addDays(e, n), "yyyy-MM-dd"), name] as const)]);
+    holidayCache.set(year, map);
   }
-  return set;
+  return map;
 }
-export const isHoliday = (d: Date) => holidays(d.getFullYear()).has(format(d, "yyyy-MM-dd"));
+export const holidayName = (d: Date) => holidays(d.getFullYear()).get(format(d, "yyyy-MM-dd")) ?? null;
+export const isHoliday = (d: Date) => holidayName(d) !== null;
 /** Jour sans prospection ni tâches : samedi, dimanche ou jour férié. */
 export const isOffDay = (d: Date) => isWeekend(d) || isHoliday(d);
 

@@ -848,6 +848,19 @@ async function main() {
     check(digest.ok && (digest.result === null || digest.result.html.includes("Ta journée")), "récap du matin : construit (ou rien à signaler)");
   }
 
+  console.log("Agenda : durée, redimensionnement, création avec durée");
+  {
+    const c = await company("Agenda Duree");
+    const demo = await act("quickAddEntry", form({ type: "DEMO", companyId: c.id, date: ymd(workday(1)), time: "10:00", duration: "90" }));
+    const created = await prisma.calendarEntry.findUnique({ where: { id: demo.result.id } });
+    check(demo.ok && created.durationMin === 90, "création depuis l'agenda : la durée balayée est enregistrée (1 h 30)", JSON.stringify(demo));
+    const resized = await act("resizeEntry", demo.result.id, 45);
+    check(resized.ok && (await prisma.calendarEntry.findUnique({ where: { id: demo.result.id } })).durationMin === 45, "bord bas tiré : nouvelle durée enregistrée");
+    check(!(await act("resizeEntry", demo.result.id, 5)).ok, "durée trop courte refusée");
+    const week = await fetch(`${BASE}/calendar?view=week&date=${ymd(workday(1))}&who=all`, { headers: { cookie } }).then((r) => r.text());
+    check(week.includes("10:00–10:45") || week.includes("10:00 – 10:45") || week.includes("10:00&#x2013;10:45"), "agenda : l'événement s'affiche avec sa vraie durée");
+  }
+
   console.log("Profil restreint : pas de génération de file");
   {
     const saved = cookie;

@@ -25,6 +25,7 @@ const field = "w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text
 export function QuickCreate({
   dayKey,
   time,
+  duration,
   users,
   defaultOwnerId,
   onClose,
@@ -32,6 +33,8 @@ export function QuickCreate({
 }: {
   dayKey: string;
   time: string;
+  /** Durée choisie en balayant un créneau de la grille (sinon la durée par défaut du type). */
+  duration?: number;
   users: { id: string; name: string }[];
   defaultOwnerId: string | null;
   onClose: () => void;
@@ -45,6 +48,7 @@ export function QuickCreate({
   const [title, setTitle] = useState("");
   const [day, setDay] = useState(dayKey);
   const [at, setAt] = useState(time);
+  const [dur, setDur] = useState(duration ? String(duration) : "");
   const [owner, setOwner] = useState(defaultOwnerId ?? users[0]?.id ?? "");
   const [notes, setNotes] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -85,6 +89,7 @@ export function QuickCreate({
     fd.set("type", kind);
     fd.set("date", day);
     fd.set("time", at);
+    if (dur) fd.set("duration", dur);
     if (company) fd.set("companyId", company.id);
     if (contactId) fd.set("contactId", contactId);
     if (title.trim()) fd.set("title", title.trim());
@@ -182,7 +187,7 @@ export function QuickCreate({
           <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={company ? "Ex. présentation du module IA" : "Ex. point d'équipe, déjeuner client…"} className={field} />
         </label>
 
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-3 gap-2">
           <label className="block">
             <span className="mb-1 block text-xs font-semibold text-slate-500">Jour</span>
             <input type="date" value={day} onChange={(e) => setDay(e.target.value)} required className={field} />
@@ -190,6 +195,15 @@ export function QuickCreate({
           <label className="block">
             <span className="mb-1 block text-xs font-semibold text-slate-500">Heure</span>
             <input type="time" value={at} step={900} onChange={(e) => setAt(e.target.value)} required className={field} />
+          </label>
+          <label className="block">
+            <span className="mb-1 block text-xs font-semibold text-slate-500">Durée</span>
+            <select value={dur} onChange={(e) => setDur(e.target.value)} className={field}>
+              <option value="">Par défaut</option>
+              {[...new Set([15, 30, 45, 60, 90, 120, ...(duration ? [duration] : [])])].sort((a, b) => a - b).map((m) => (
+                <option key={m} value={m}>{m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60}` : ""}`}</option>
+              ))}
+            </select>
           </label>
         </div>
 

@@ -1293,6 +1293,18 @@ export async function scheduleEntry(entryId: string, dayKey: string, time?: stri
   return { date: next.toISOString() };
 }
 
+/** Agenda : nouvelle durée d'un événement (bord bas tiré à la souris, comme dans Google Agenda). */
+export async function resizeEntry(entryId: string, durationMin: number) {
+  await assertOwnEntries([entryId]);
+  const minutes = Math.round(durationMin / 5) * 5;
+  if (!Number.isFinite(minutes) || minutes < 15 || minutes > 720) throw new Error("Durée invalide");
+  const entry = await agendaEntryFor(entryId);
+  await prisma.calendarEntry.update({ where: { id: entry.id }, data: { durationMin: minutes } });
+  if (hasTime(entry.type)) await pushEntry(entry.id);
+  await settle();
+  return { durationMin: minutes };
+}
+
 /** Agenda : ce qu'il faut pour modifier un événement (contacts de son entreprise). */
 export async function agendaEntryOptions(entryId: string) {
   const entry = await agendaEntryFor(entryId);
@@ -1372,8 +1384,10 @@ export async function quickAddEntry(formData: FormData) {
   const contactId = emptyToNull(formData.get("contactId"));
   let date = combineDateTime(dateStr, timeStr || "09:00");
   if (timeStr && PROSPECT_ENTRY_TYPES.includes(type)) date = withFixedTime(date);
+  const duration = Math.round(Number(formData.get("duration")));
   const created = await prisma.calendarEntry.create({
     data: {
+      ...(duration >= 15 && duration <= 720 ? { durationMin: duration } : {}),
       companyId,
       title: companyId ? null : title,
       contactId: companyId ? (contactId ?? undefined) : undefined,

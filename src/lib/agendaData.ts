@@ -39,11 +39,13 @@ export type AgendaEvent = {
   volet: Volet | null;
 };
 
-export type AgendaAllDay = { id: string; dayKey: string; title: string; ownerName: string };
+/** Bandeau « toute la journée » : événement Google sans heure, jour férié ou congé d'une personne. */
+export type AgendaAllDay = { id: string; dayKey: string; title: string; ownerName: string; kind?: "google" | "holiday" | "leave" };
 
 type EntryInput = {
   id: string;
   date: Date;
+  durationMin?: number | null;
   type: CalendarEntryType;
   status: CalendarEntryStatus;
   notes: string | null;
@@ -57,7 +59,7 @@ type EntryInput = {
   volet: Volet;
 };
 
-/** Durée affichée (le CRM ne stocke pas de fin) : démo 45 min, visite 1 h, rappel promis 15 min, le reste 30 min. */
+/** Durée par défaut (quand l'événement n'a pas la sienne) : démo 45 min, visite 1 h, rappel promis 15 min, le reste 30 min. */
 export function entryMinutes(type: CalendarEntryType, fixed: boolean) {
   if (fixed) return 15;
   return type === "DEMO" ? 45 : type === "VISIT" ? 60 : 30;
@@ -73,7 +75,7 @@ export function agendaEvents(entries: EntryInput[], external: ExternalEvent[]): 
     const fixed = isFixedTime(e);
     if (!hasTime(e.type) && !fixed) continue;
     const startMin = minutesOf(e.date);
-    const endMin = Math.min(24 * 60, startMin + entryMinutes(e.type, fixed));
+    const endMin = Math.min(24 * 60, startMin + (e.durationMin ?? entryMinutes(e.type, fixed)));
     events.push({
       id: e.id,
       source: "crm",

@@ -2,6 +2,8 @@ import { NO_GOOGLE_EVENT } from "@/lib/calendarFlags";
 import { addMinutes } from "date-fns";
 import { prisma } from "@/lib/prisma";
 import { isSealed, seal, unseal } from "@/lib/secretBox";
+import { entryMinutes } from "@/lib/agendaData";
+import { isFixedTime } from "@/lib/outcomes";
 import { calendarEntryTypeLabels, entrySummary, hasTime } from "@/lib/labels";
 import type { GoogleAccountPurpose } from "@/generated/prisma";
 
@@ -168,6 +170,7 @@ async function api(userId: string, path: string, init: RequestInit = {}) {
 type EntryForGoogle = {
   id: string;
   date: Date;
+  durationMin: number | null;
   type: keyof typeof calendarEntryTypeLabels;
   notes: string | null;
   googleEventId: string | null;
@@ -192,7 +195,7 @@ function eventBody(e: EntryForGoogle) {
     summary: entrySummary(e),
     description,
     start: { dateTime: e.date.toISOString(), timeZone: timeZone() },
-    end: { dateTime: addMinutes(e.date, EVENT_MINUTES).toISOString(), timeZone: timeZone() },
+    end: { dateTime: addMinutes(e.date, e.durationMin ?? entryMinutes(e.type, isFixedTime(e))).toISOString(), timeZone: timeZone() },
     reminders: { useDefault: false, overrides: [{ method: "popup", minutes: REMINDER_MINUTES }] },
     extendedProperties: { private: { crmEntryId: e.id } },
   };
@@ -352,9 +355,13 @@ export async function syncGoogle(
                 updated++;
               }
             } else if (ev.start?.dateTime) {
+              // Déplacé ou rallongé dans Google Agenda : le CRM suit (début et durée).
               const newDate = new Date(ev.start.dateTime);
-              if (Math.abs(newDate.getTime() - entry.date.getTime()) > 60000) {
-                await prisma.calendarEntry.update({ where: { id: entryId }, data: { date: newDate } });
+              const minutes = ev.end?.dateTime ? Math.round((new Date(ev.end.dateTime).getTime() - newDate.getTime()) / 60000) : null;
+              const moved = Math.abs(newDate.getTime() - entry.date.getTime()) > 60000;
+              const resized = minutes !== null && minutes > 0 && minutes !== (entry.durationMin ?? entryMinutes(entry.type, isFixedTime(entry)));
+              if (moved || resized) {
+                await prisma.calendarEntry.update({ where: { id: entryId }, data: { date: newDate, ...(resized ? { durationMin: minutes } : {}) } });
                 updated++;
               }
             }
