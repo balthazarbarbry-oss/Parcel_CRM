@@ -1,0 +1,63 @@
+// Sauvegarde logique de toute la base (une liste de lignes par table) et restauration dans une base vide créée par les migrations.
+// Utilisé par la sauvegarde quotidienne (/api/cron/backup) et à la main :
+//   node scripts/db-backup.mjs dump fichier.json.gz            (base de DATABASE_URL)
+//   node scripts/db-backup.mjs restore fichier.json.gz         (base vide ; refuse une base qui n'est pas locale sans --production)
+import { gunzipSync, gzipSync } from "node:zlib";
+
+// Ordre d'insertion qui respecte les clés étrangères ; une table absente de la liste passe à la fin.
+const ORDER = ["User", "Company", "Contact", "AssignedTask", "CalendarEntry", "Interaction", "StatusChange", "EmailTemplate", "Goal", "ProductObjective",
+  "CrmSuggestion", "ProductTask", "_ProductTaskAssignees", "ProductTaskChecklistItem", "ProductTaskAttachment", "AdminTask", "SavedView", "GoogleAccount", "Setting"];
+// Références d'une table vers elle-même : posées après coup.
+const SELF = { CalendarEntry: "parentId" };
+
+export async function dumpDatabase(prisma) {
+  const tables = (await prisma.$queryRawUnsafe(
+    `SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema() AND table_type = 'BASE TABLE' AND table_name <> '_prisma_migrations'`
+  )).map((r) => r.table_name);
+  const data = { version: 1, at: new Date().toISOString(), tables: {} };
+  for (const t of tables) data.tables[t] = await prisma.$queryRawUnsafe(`SELECT * FROM "${t}"`);
+  return gzipSync(Buffer.from(JSON.stringify(data, (_k, v) => (typeof v === "bigint" ? Number(v) : v))));
+}
+
+export async function restoreDatabase(prisma, gz) {
+  const data = JSON.parse(gunzipSync(gz).toString("utf8"));
+  const names = Object.keys(data.tables);
+  const order = [...ORDER.filter((t) => names.includes(t)), ...names.filter((t) => !ORDER.includes(t))];
+  const counts = {};
+  for (const t of order) {
+    const rows = data.tables[t];
+    counts[t] = rows.length;
+    if (!rows.length) continue;
+    const self = SELF[t];
+    const json = JSON.stringify(self ? rows.map((r) => ({ ...r, [self]: null })) : rows);
+    await prisma.$executeRawUnsafe(`INSERT INTO "${t}" SELECT * FROM json_populate_recordset(NULL::"${t}", $1::json)`, json);
+    if (self) {
+      await prisma.$executeRawUnsafe(
+        `UPDATE "${t}" t SET "${self}" = x."${self}" FROM json_populate_recordset(NULL::"${t}", $1::json) x WHERE t.id = x.id AND x."${self}" IS NOT NULL`,
+        JSON.stringify(rows)
+      );
+    }
+  }
+  return counts;
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const [cmd, file] = process.argv.slice(2);
+  const { readFileSync, writeFileSync } = await import("node:fs");
+  const m = await import("../src/generated/prisma/index.js");
+  const prisma = new (m.default ?? m).PrismaClient();
+  try {
+    if (cmd === "dump" && file) {
+      writeFileSync(file, await dumpDatabase(prisma));
+      console.log(`Sauvegarde écrite : ${file}`);
+    } else if (cmd === "restore" && file) {
+      const url = process.env.DATABASE_URL ?? "";
+      if (!/localhost|127\.0\.0\.1/.test(url) && !process.argv.includes("--production")) throw new Error("Base distante : ajoute --production si tu es sûr (la base doit être vide).");
+      console.log(await restoreDatabase(prisma, readFileSync(file)));
+    } else {
+      console.log("Usage : node scripts/db-backup.mjs dump|restore fichier.json.gz");
+    }
+  } finally {
+    await prisma.$disconnect();
+  }
+}

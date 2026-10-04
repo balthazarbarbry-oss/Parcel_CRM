@@ -22,6 +22,8 @@ export async function sendMail(options: {
   to: string;
   subject: string;
   text: string;
+  /** Version mise en forme (rapports) ; `text` reste la version lisible partout. */
+  html?: string;
 }) {
   if (!isSmtpConfigured()) {
     throw new Error(
@@ -35,5 +37,6 @@ export async function sendMail(options: {
     to: options.to,
     subject: options.subject,
     text: options.text,
+    html: options.html,
   });
 }

@@ -384,6 +384,19 @@ model GoogleAccount {
   @@unique([userId, purpose])
 }
 
+/// Corbeille : une fiche supprimée y est gardée 30 jours (instantané complet : contacts, historique, tâches, statuts), puis purgée.
+model DeletedCompany {
+  id          String   @id @default(cuid())
+  companyId   String
+  name        String
+  snapshot    Json
+  deletedById String?
+  deletedAt   DateTime @default(now())
+
+  @@index([deletedAt])
+  @@index([companyId])
+}
+
 model Setting {
   key   String @id
   value String
@@ -397,6 +410,9 @@ model User {
   email        String?
   volet        Volet?
   role         UserRole @default(ADMIN)
+  /// Échecs de connexion consécutifs, et blocage temporaire après trop d'échecs.
+  failedLogins Int       @default(0)
+  lockedUntil  DateTime?
   createdAt    DateTime @default(now())
 
   googleAccounts       GoogleAccount[]

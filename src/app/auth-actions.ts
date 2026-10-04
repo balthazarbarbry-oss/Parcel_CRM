@@ -44,14 +44,30 @@ export async function setupAccounts(formData: FormData) {
   redirect("/login?setup=done");
 }
 
+const MAX_FAILED_LOGINS = 5;
+const LOCK_MINUTES = 15;
+
 export async function login(formData: FormData) {
   const name = String(formData.get("name") ?? "");
   const password = String(formData.get("password") ?? "");
 
   const user = await prisma.user.findUnique({ where: { name } });
-  if (!user || !verifyPassword(password, user.passwordHash)) {
-    redirect(`/login?error=${encodeURIComponent("Identifiants incorrects")}`);
+  const fail: (msg: string) => never = (msg) => redirect(`/login?error=${encodeURIComponent(msg)}`);
+  if (!user) fail("Identifiants incorrects");
+  // Après MAX_FAILED_LOGINS échecs d'affilée, le compte est bloqué LOCK_MINUTES (même avec le bon mot de passe) : pas de force brute.
+  if (user.lockedUntil && user.lockedUntil > new Date()) {
+    fail(`Trop d'essais : réessaie dans ${Math.ceil((user.lockedUntil.getTime() - Date.now()) / 60_000)} min`);
   }
+  if (!verifyPassword(password, user.passwordHash)) {
+    const failed = user.failedLogins + 1;
+    const locked = failed >= MAX_FAILED_LOGINS;
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { failedLogins: locked ? 0 : failed, lockedUntil: locked ? new Date(Date.now() + LOCK_MINUTES * 60_000) : null },
+    });
+    fail(locked ? `Trop d'essais : compte bloqué ${LOCK_MINUTES} min` : "Identifiants incorrects");
+  }
+  if (user.failedLogins || user.lockedUntil) await prisma.user.update({ where: { id: user.id }, data: { failedLogins: 0, lockedUntil: null } });
 
   const { token, maxAge } = await createSessionToken({
     uid: user.id,
@@ -61,6 +77,7 @@ export async function login(formData: FormData) {
   });
   (await cookies()).set(SESSION_COOKIE, token, {
     httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
     path: "/",
     maxAge,

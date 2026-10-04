@@ -1,6 +1,15 @@
 {
-  "regions": ["dub1"],
+  "regions": [
+    "dub1"
+  ],
   "crons": [
-    { "path": "/api/cron/weekly-report", "schedule": "0 12 * * 5" }
+    {
+      "path": "/api/cron/weekly-report",
+      "schedule": "0 12 * * 5"
+    },
+    {
+      "path": "/api/cron/backup",
+      "schedule": "0 2 * * *"
+    }
   ]
 }

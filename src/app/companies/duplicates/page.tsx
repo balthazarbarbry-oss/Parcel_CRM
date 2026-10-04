@@ -1,5 +1,7 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
+import { currentUser } from "@/lib/currentUser";
 import { mergeCompanies } from "@/app/actions";
 import { isProspectStatus, pipelineStatusColors, statusName } from "@/lib/labels";
 import { normalizeName as norm, domainOf } from "@/lib/dedupe";
@@ -16,6 +18,8 @@ export default async function DuplicatesPage({
   searchParams: Promise<{ page?: string }>;
 }) {
   const { page: pageParam } = await searchParams;
+  // Fusionner des fiches est réservé aux administrateurs.
+  if ((await currentUser())?.role === "RESTRICTED") redirect("/companies");
 
   const [certain, autoSetting] = await Promise.all([certainDuplicateGroups(), prisma.setting.findUnique({ where: { key: "autoMerge:enabled" } })]);
   const rows = await prisma.company.findMany({

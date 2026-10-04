@@ -1,6 +1,7 @@
 import { NO_GOOGLE_EVENT } from "@/lib/calendarFlags";
 import { addMinutes } from "date-fns";
 import { prisma } from "@/lib/prisma";
+import { isSealed, seal, unseal } from "@/lib/secretBox";
 import { calendarEntryTypeLabels, entrySummary, hasTime } from "@/lib/labels";
 import type { GoogleAccountPurpose } from "@/generated/prisma";
 
@@ -104,15 +105,15 @@ export async function connectWithCode(userId: string, code: string, purpose: Goo
       userId,
       purpose,
       email,
-      refreshToken: tokens.refresh_token,
-      accessToken: tokens.access_token,
+      refreshToken: seal(tokens.refresh_token),
+      accessToken: seal(tokens.access_token),
       expiresAt: new Date(Date.now() + tokens.expires_in * 1000),
       scope: tokens.scope ?? null,
     },
     update: {
       email,
-      refreshToken: tokens.refresh_token,
-      accessToken: tokens.access_token,
+      refreshToken: seal(tokens.refresh_token),
+      accessToken: seal(tokens.access_token),
       expiresAt: new Date(Date.now() + tokens.expires_in * 1000),
       scope: tokens.scope ?? null,
       mailSyncedAt: null,
@@ -134,12 +135,18 @@ export async function accessTokenFor(userId: string, purpose: GoogleAccountPurpo
   const account = await getGoogleAccount(userId, purpose);
   if (!account) return null;
   if (account.accessToken && account.expiresAt && account.expiresAt.getTime() > Date.now() + 60000) {
-    return account.accessToken;
+    return unseal(account.accessToken);
   }
-  const tokens = await tokenRequest(googleConfig(purpose), { refresh_token: account.refreshToken, grant_type: "refresh_token" });
+  const refreshToken = unseal(account.refreshToken);
+  const tokens = await tokenRequest(googleConfig(purpose), { refresh_token: refreshToken, grant_type: "refresh_token" });
   await prisma.googleAccount.update({
     where: { userId_purpose: { userId, purpose } },
-    data: { accessToken: tokens.access_token, expiresAt: new Date(Date.now() + tokens.expires_in * 1000) },
+    data: {
+      accessToken: seal(tokens.access_token),
+      expiresAt: new Date(Date.now() + tokens.expires_in * 1000),
+      // Jeton enregistré en clair avant le chiffrement : rechiffré au passage.
+      ...(isSealed(account.refreshToken) ? {} : { refreshToken: seal(refreshToken) }),
+    },
   });
   return tokens.access_token;
 }

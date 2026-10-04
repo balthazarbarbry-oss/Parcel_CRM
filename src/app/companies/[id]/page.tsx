@@ -300,7 +300,7 @@ export default async function CompanyDetailPage({
               </Link>
               <ConfirmButton
                 action={deleteCompany.bind(null, company.id)}
-                message={`Supprimer ${company.name} et tout son historique ?`}
+                message={`Mettre ${company.name} à la corbeille ? La fiche et son historique restent récupérables 30 jours.`}
                 className="w-full rounded-md px-3 py-2 text-left font-medium text-red-600 hover:bg-red-50"
               >
                 Supprimer la fiche…

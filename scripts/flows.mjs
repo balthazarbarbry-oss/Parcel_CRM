@@ -742,6 +742,38 @@ async function main() {
     check((await exists(e)) && (await exists(f)), "même nom + lien de réseau social : pas fusionnées");
   }
 
+  console.log("Droits vérifiés côté serveur, corbeille, connexion");
+  {
+    const saved = cookie;
+    const c = await company("Corbeille", { contacts: [{ name: "Jean Corbeille", phone: "06 55 44 33 22", isPrimary: true }] });
+    await prisma.interaction.create({ data: { companyId: c.id, type: "NOTE", content: "note à garder" } });
+    const theirs = await task(c, "CALL");
+
+    cookie = await sessionCookie("alexis");
+    check(!(await act("bulkDelete", { ids: [c.id] })).ok && !(await act("deleteCompany", c.id)).ok, "profil restreint : suppression de fiches refusée par le serveur");
+    check(!(await act("updateCalendarEntryStatus", theirs.id, "DONE")).ok, "profil restreint : pas de modification de la tâche d'un autre");
+    cookie = saved;
+
+    const del = await act("deleteCompany", c.id);
+    const trashId = new URLSearchParams((del.redirect ?? "").split("?")[1] ?? "").get("supprime");
+    check(del.ok && !!trashId && !(await prisma.company.findUnique({ where: { id: c.id } })), "suppression : la fiche part à la corbeille, la liste propose « Annuler »", JSON.stringify(del));
+    const back = await act("restoreDeletedCompany", trashId);
+    const restored = await prisma.company.findUnique({ where: { id: c.id }, include: { contacts: true, interactions: true, calendarEntries: true } });
+    check(back.ok && restored?.contacts.length === 1 && restored.interactions.length === 1 && restored.calendarEntries.length === 1 && !(await prisma.deletedCompany.findUnique({ where: { id: trashId } })), "restauration : même fiche, contacts, historique et tâches", JSON.stringify(back));
+
+    const bad = (pwd) => act("login", form({ name: "vianney", password: pwd }));
+    for (let i = 0; i < 4; i++) await bad("mauvais");
+    const fifth = await bad("mauvais");
+    const goodWhileLocked = await bad("test1234");
+    check(/bloqu/.test(decodeURIComponent(fifth.redirect ?? "")) && /essais/.test(decodeURIComponent(goodWhileLocked.redirect ?? "")), "connexion : bloquée 15 min après 5 échecs, même avec le bon mot de passe", JSON.stringify([fifth.redirect, goodWhileLocked.redirect]));
+    await prisma.user.update({ where: { name: "vianney" }, data: { failedLogins: 0, lockedUntil: null } });
+    const ok = await bad("test1234");
+    check(ok.redirect === "/", "connexion : bon mot de passe accepté une fois le blocage levé", JSON.stringify(ok));
+
+    const cron = await fetch(`${BASE}/api/cron/backup`, { redirect: "manual" });
+    check(cron.status === 503 || cron.status === 401, `tâche planifiée sans secret : refusée (${cron.status}), jamais renvoyée vers la connexion`);
+  }
+
   console.log("Profil restreint : pas de génération de file");
   {
     const saved = cookie;
@@ -757,7 +789,7 @@ async function main() {
   {
     // Toutes les tâches que les scénarios ci-dessus ont fait créer au serveur (le test lui-même ne pose ses tâches de départ qu'à J0).
     // Une date choisie à la main (rappel demandé pour un jour précis, tâche glissée dans l'agenda) est respectée : hors de cette règle.
-    const handPicked = ["CallbackFixed", "Agenda Glisser"].map((n) => `${PREFIX}${n}`);
+    const handPicked = ["CallbackFixed", "Agenda Glisser", "FocusLater"].map((n) => `${PREFIX}${n}`);
     const planned = await prisma.calendarEntry.findMany({
       where: {
         status: "PLANNED",

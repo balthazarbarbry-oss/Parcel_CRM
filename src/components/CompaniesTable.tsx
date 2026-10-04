@@ -447,6 +447,7 @@ export function CompaniesTable({
             )}
           </div>
 
+          {canLaunch && (
           <div className="flex flex-wrap gap-x-6 gap-y-3 items-end">
             <div className="flex items-center gap-2">
               <select className={input} value={status} onChange={(e) => setStatus(e.target.value as PipelineStatus)}>
@@ -528,16 +529,17 @@ export function CompaniesTable({
               className={button("danger", "sm")}
               disabled={pending}
               onClick={() => {
-                if (!confirm(`Supprimer définitivement ${count.toLocaleString("fr-FR")} fiche(s) et tout leur historique ?`)) return;
+                if (!confirm(`Mettre ${count.toLocaleString("fr-FR")} fiche(s) à la corbeille ? Elles restent récupérables 30 jours (Entreprises › Corbeille).`)) return;
                 run("suppression", async () => {
                   const r = await bulkDelete(target());
-                  return `${r.deleted} fiche(s) supprimée(s).`;
+                  return `${r.deleted} fiche(s) mise(s) à la corbeille (récupérables 30 jours).`;
                 });
               }}
             >
               Supprimer
             </button>
           </div>
+          )}
         </div>
       )}
 

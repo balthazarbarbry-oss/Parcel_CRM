@@ -1,11 +1,13 @@
 import Link from "next/link";
-import { ChevronDown, ChevronLeft, ChevronRight, Columns3, Copy, Download, List, Plus, Tags, X } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Columns3, Copy, Download, List, Plus, Tags, Trash2, X } from "lucide-react";
+import { redirect } from "next/navigation";
+import { TRASH_DAYS } from "@/lib/trash";
 import { btn, card, field, pageTitle, textarea, toolPageInner, toolPageOuter } from "@/lib/ui";
 import { endOfDay, format, formatDistanceToNowStrict, startOfDay } from "date-fns";
 import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
 import { currentUser } from "@/lib/currentUser";
-import { deleteView, importCompaniesCsv, quickAddFromLinkedin, saveView, splitToContact } from "@/app/actions";
+import { deleteView, importCompaniesCsv, quickAddFromLinkedin, restoreDeletedCompany, saveView, splitToContact } from "@/app/actions";
 import { CompaniesTable, type Column } from "@/components/CompaniesTable";
 import { phonesOf } from "@/lib/contactPlan";
 import { ConfirmButton } from "@/components/ConfirmButton";
@@ -46,6 +48,7 @@ export default async function CompaniesPage({
 }) {
   const sp = await searchParams;
   const restricted = (await currentUser())?.role === "RESTRICTED";
+  const trashed = sp.supprime && !restricted ? await prisma.deletedCompany.findUnique({ where: { id: sp.supprime }, select: { id: true, name: true } }) : null;
   const view: "liste" | "pipeline" = sp.view === "pipeline" ? "pipeline" : "liste";
   const filters = pickFilters(sp);
   const sortKey: SortKey = sp.sort && sp.sort in SORTS ? (sp.sort as SortKey) : DEFAULT_SORT;
@@ -297,13 +300,29 @@ export default async function CompaniesPage({
   const activeFilters = FILTER_KEYS.filter((k) => filters[k]).map((k) => ({ key: k, label: (filterLabels[k] ?? ((v: string) => `${k} : ${v}`))(filters[k]!) }));
 
   const currentQuery = new URLSearchParams(
-    Object.entries(sp).filter((e): e is [string, string] => typeof e[1] === "string" && e[1] !== "" && !["imported", "skipped", "linkedinAdded"].includes(e[0]))
+    Object.entries(sp).filter((e): e is [string, string] => typeof e[1] === "string" && e[1] !== "" && !["imported", "skipped", "linkedinAdded", "supprime"].includes(e[0]))
   ).toString();
 
   return (
     <div className={toolPageOuter}>
     <div className={`${toolPageInner} flex flex-col gap-5`}>
       <RememberCompaniesUrl href={`/companies${currentQuery ? `?${currentQuery}` : ""}`} />
+      {trashed && (
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm">
+          <span>
+            « {trashed.name} » est dans la corbeille (récupérable {TRASH_DAYS} jours).
+          </span>
+          <form
+            action={async () => {
+              "use server";
+              redirect(`/companies/${await restoreDeletedCompany(trashed.id)}`);
+            }}
+          >
+            <button className="font-semibold text-blue-800 hover:underline">Annuler</button>
+          </form>
+          <Link href="/companies/corbeille" className="text-slate-600 hover:underline">Voir la corbeille</Link>
+        </div>
+      )}
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div className="flex items-center gap-4 flex-wrap">
           <h1 className={pageTitle}>Entreprises</h1>
@@ -322,15 +341,21 @@ export default async function CompaniesPage({
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <Link href="/companies/duplicates" className={btn("ghost")}>
-            <Copy aria-hidden className="h-4 w-4" />
-            Doublons
-          </Link>
           {!restricted && (
-            <Link href="/companies/secteurs" className={btn("ghost")}>
-              <Tags aria-hidden className="h-4 w-4" />
-              Secteurs
-            </Link>
+            <>
+              <Link href="/companies/duplicates" className={btn("ghost")}>
+                <Copy aria-hidden className="h-4 w-4" />
+                Doublons
+              </Link>
+              <Link href="/companies/secteurs" className={btn("ghost")}>
+                <Tags aria-hidden className="h-4 w-4" />
+                Secteurs
+              </Link>
+              <Link href="/companies/corbeille" className={btn("ghost")}>
+                <Trash2 aria-hidden className="h-4 w-4" />
+                Corbeille
+              </Link>
+            </>
           )}
           <details className="relative">
             <summary className={`${btn("secondary")} cursor-pointer list-none`}>

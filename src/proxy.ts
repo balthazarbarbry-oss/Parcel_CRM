@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { SESSION_COOKIE, verifySessionToken } from "@/lib/session";
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const token = request.cookies.get(SESSION_COOKIE)?.value;
   const session = await verifySessionToken(token);
 
@@ -15,6 +15,6 @@ export async function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
-    "/((?!_next/|api/calendar\\.ics|api/extension/|api/t/|login|favicon\\.ico|logo-white\\.png|next\\.svg|vercel\\.svg|globe\\.svg|window\\.svg|file\\.svg).*)",
+    "/((?!_next/|api/calendar\\.ics|api/extension/|api/t/|api/cron/|login|favicon\\.ico|logo-white\\.png|next\\.svg|vercel\\.svg|globe\\.svg|window\\.svg|file\\.svg).*)",
   ],
 };

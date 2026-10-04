@@ -1,0 +1,39 @@
+# Vérifications à chaque push et pull request : types, lint, puis les tests de bout en bout sur une base Postgres locale
+# (embedded-postgres) avec le CRM lancé en mode test (aucun envoi réel : Gmail, Google Agenda, IA et sites sont simulés).
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Jamais la production : base locale de test pour la CLI Prisma comme pour les scripts.
+      DATABASE_URL: postgresql://postgres:postgres@localhost:54329/crm_test
+      DIRECT_URL: postgresql://postgres:postgres@localhost:54329/crm_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npx eslint .
+      - name: Base de test (migrations + jeu de données)
+        run: |
+          node scripts/testdb.mjs --reset > testdb.log 2>&1 &
+          for i in $(seq 1 90); do grep -q "Base de test prête" testdb.log && break; sleep 2; done
+          cat testdb.log
+      - name: CRM en mode test
+        run: |
+          sh scripts/dev-test.sh > next.log 2>&1 &
+          for i in $(seq 1 90); do curl -s -o /dev/null http://localhost:3100/login && break; sleep 2; done
+      - run: node scripts/smoke.mjs
+      - run: node scripts/flows.mjs
+      - name: Journaux du serveur en cas d'échec
+        if: failure()
+        run: tail -200 next.log

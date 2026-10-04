@@ -7,7 +7,7 @@ export function isStorageConfigured() {
   return Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY);
 }
 
-function storageClient() {
+export function storageClient() {
   const url = process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) throw new Error("Stockage non configuré : SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY manquants");

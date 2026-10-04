@@ -13,10 +13,7 @@ export function CompanyPicker() {
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
-    if (selected || query.trim().length < 2) {
-      setResults([]);
-      return;
-    }
+    if (selected || query.trim().length < 2) return;
     const controller = new AbortController();
     const timer = setTimeout(() => {
       fetch(`/api/companies/search?q=${encodeURIComponent(query.trim())}`, { signal: controller.signal })
@@ -48,7 +45,7 @@ export function CompanyPicker() {
           }}
           required
         />
-        {open && !selected && results.length > 0 && (
+        {open && !selected && query.trim().length >= 2 && results.length > 0 && (
           <ul className="absolute top-full left-0 z-20 mt-1 w-72 max-h-64 overflow-y-auto rounded-md border border-black/15 bg-white shadow-lg text-sm">
             {results.map((r) => (
               <li key={r.id}>

@@ -36,6 +36,7 @@ import { RATED, buildWhere, pickFilters, statusWhere, type BulkTarget } from "@/
 import { cleanEmail, cleanPhone, parseEmail, parsePhone } from "@/lib/contactInput";
 import { currentUser } from "@/lib/currentUser";
 import { workday } from "@/lib/dates";
+import { restoreFromTrash, trashCompanies } from "@/lib/trash";
 import { FOLLOW_UP_DELAYS } from "@/lib/followUps";
 import { getCadence, relanceDelays, saveCadence, startOffset, type Cadence } from "@/lib/cadence";
 import { markTrackerSent, setTrackingEnabled } from "@/lib/mailTracking";
@@ -78,6 +79,13 @@ async function requireAdmin() {
   const me = await currentUser();
   if (!me || me.role === "RESTRICTED") throw new Error("Action réservée aux comptes administrateurs");
   return me;
+}
+
+/** Un profil restreint ne touche qu'à ses propres tâches : ses écrans ne lui montrent que celles-là, le serveur le vérifie aussi. */
+async function assertOwnEntries(ids: string[]) {
+  const me = await currentUser();
+  if (me?.role !== "RESTRICTED") return;
+  if (await prisma.calendarEntry.count({ where: { id: { in: ids }, NOT: { ownerId: me.uid } } })) throw new Error("Cette tâche n'est pas la tienne");
 }
 
 async function blockIfRestricted() {
@@ -234,10 +242,20 @@ export async function updateCompany(companyId: string, formData: FormData) {
   refreshAll();
 }
 
+/** Met la fiche à la corbeille (30 jours) ; la liste affiche ensuite « Annuler ». */
 export async function deleteCompany(companyId: string) {
-  await prisma.company.delete({ where: { id: companyId } });
+  const me = await requireAdmin();
+  const [trashId] = await trashCompanies([companyId], me.uid);
   refreshAll();
-  redirect("/companies");
+  redirect(`/companies?supprime=${trashId}`);
+}
+
+/** Remet en place une fiche de la corbeille. */
+export async function restoreDeletedCompany(trashId: string) {
+  await requireAdmin();
+  const id = await restoreFromTrash(trashId);
+  refreshAll();
+  return id;
 }
 
 export async function updateCompanyStatus(companyId: string, status: PipelineStatus) {
@@ -286,38 +304,16 @@ export async function triDeleteCompany(companyId: string): Promise<{ ok: true; s
   if (company.interactions.length > 0 || company.calendarEntries.some((e) => e.status === "DONE" || e.type === "DEMO" || e.googleEventId)) {
     return { ok: false, error: "Cette fiche a déjà un historique (échange, tâche faite ou démo) : supprime-la depuis sa fiche si tu en es sûr." };
   }
-  const { contacts, interactions: _interactions, calendarEntries, statusChanges, ...row } = company;
-  void _interactions;
-  const snapshot = JSON.stringify({ company: row, contacts, entries: calendarEntries, statusChanges });
-  await prisma.company.delete({ where: { id: companyId } });
-  return { ok: true, snapshot };
+  const [trashId] = await trashCompanies([companyId], user.uid);
+  return { ok: true, snapshot: trashId };
 }
 
-const SNAPSHOT_DATES = new Set(["createdAt", "updatedAt", "firstContactDate", "date", "completedAt"]);
-
-/** Remet en place une fiche supprimée depuis Tri (annulation) : même identifiant, contacts, tâches prévues et historique de statut. */
-export async function triRestoreCompany(snapshot: string): Promise<void> {
+/** Remet en place une fiche supprimée depuis Tri (annulation) : elle ressort de la corbeille. */
+export async function triRestoreCompany(trashId: string): Promise<void> {
   const user = await currentUser();
   if (!user) throw new Error("Non connecté");
   if (user.role === "RESTRICTED") throw new Error("Action non autorisée pour ce compte");
-  const data = JSON.parse(snapshot, (key, value) => (SNAPSHOT_DATES.has(key) && typeof value === "string" ? new Date(value) : value)) as {
-    company: Prisma.CompanyUncheckedCreateInput;
-    contacts: Prisma.ContactCreateManyInput[];
-    entries: Prisma.CalendarEntryCreateManyInput[];
-    statusChanges: Prisma.StatusChangeCreateManyInput[];
-  };
-  const id = String(data.company.id ?? "");
-  if (!id) throw new Error("Sauvegarde illisible");
-  if (await prisma.company.findUnique({ where: { id }, select: { id: true } })) return;
-  // L'agent assigné a pu être supprimé entre-temps.
-  if (data.company.assignedToId && !(await prisma.user.findUnique({ where: { id: data.company.assignedToId }, select: { id: true } }))) data.company.assignedToId = null;
-  await prisma.$transaction([
-    prisma.company.create({ data: data.company }),
-    prisma.contact.createMany({ data: data.contacts }),
-    // Le chaînage des relances (parentId) pouvait viser une tâche annulée : on le détache.
-    prisma.calendarEntry.createMany({ data: data.entries.map((e) => ({ ...e, parentId: null, ownerId: e.ownerId ?? null })) }),
-    prisma.statusChange.createMany({ data: data.statusChanges }),
-  ]);
+  await restoreFromTrash(trashId);
 }
 
 /** Ajoute un contact depuis « Tri » : un nom, un numéro ou un email suffit. */
@@ -886,6 +882,7 @@ export async function resumeContact(contactId: string) {
 
 /** Cible une autre personne de l'entreprise pour une tâche de prospection (depuis le cockpit). */
 export async function switchEntryContact(entryId: string, contactId: string) {
+  await assertOwnEntries([entryId]);
   const entry = await prisma.calendarEntry.findUnique({ where: { id: entryId }, select: { companyId: true, status: true, type: true } });
   if (!entry || !entry.companyId || entry.status !== "PLANNED") throw new Error("Tâche introuvable");
   const contact = await prisma.contact.findFirst({ where: { id: contactId, companyId: entry.companyId }, select: { id: true, name: true, stoppedChannels: true } });
@@ -934,6 +931,7 @@ export async function deleteInteraction(interactionId: string) {
 // ---------- Emails ----------
 
 export async function createEmailTemplate(formData: FormData) {
+  await requireAdmin();
   const name = String(formData.get("name") ?? "").trim();
   const subject = String(formData.get("subject") ?? "").trim();
   const body = String(formData.get("body") ?? "").trim();
@@ -974,6 +972,7 @@ export async function saveTemplate(input: { id?: string; channel: string; name: 
 }
 
 export async function deleteEmailTemplate(templateId: string) {
+  await requireAdmin();
   await prisma.emailTemplate.delete({ where: { id: templateId } });
   refreshAll();
 }
@@ -1065,6 +1064,7 @@ export async function updateCalendarEntryStatus(
   entryId: string,
   status: CalendarEntryStatus
 ) {
+  await assertOwnEntries([entryId]);
   const existing = await prisma.calendarEntry.findUnique({ where: { id: entryId } });
   const entry = await prisma.calendarEntry.update({
     where: { id: entryId },
@@ -1083,6 +1083,7 @@ export async function updateCalendarEntryStatus(
  * message LinkedIn envoyé sans réponse planifie la relance suivante. Les autres tâches sont simplement marquées faites.
  */
 export async function markNoResponse(entryId: string) {
+  await assertOwnEntries([entryId]);
   const entry = await prisma.calendarEntry.findUnique({ where: { id: entryId } });
   if (!entry || !entry.companyId) throw new Error("Tâche introuvable");
   if (entry.status !== "PLANNED") return;
@@ -1115,6 +1116,7 @@ function legacyCallForm(outcome: CallOutcome, formData: FormData) {
 
 /** Résultat d'un appel rattaché à une tâche planifiée (anciens boutons). */
 export async function completeCallOutcome(entryId: string, outcome: string, formData: FormData) {
+  await assertOwnEntries([entryId]);
   if (!CALL_OUTCOMES.includes(outcome as CallOutcome)) throw new Error("Résultat invalide");
   const { key, fd } = legacyCallForm(outcome as CallOutcome, formData);
   await processOutcome(entryId, key, fd);
@@ -1129,6 +1131,7 @@ export async function logCallOutcome(companyId: string, contactId: string | null
 }
 
 export async function deleteCalendarEntry(entryId: string) {
+  await requireAdmin();
   const entry = await prisma.calendarEntry.findUnique({ where: { id: entryId } });
   await prisma.calendarEntry.delete({ where: { id: entryId } });
   if (entry?.googleEventId) await removeEvent(entry.ownerId, entry.googleEventId);
@@ -1136,6 +1139,7 @@ export async function deleteCalendarEntry(entryId: string) {
 }
 
 export async function moveEntries(ids: string[], dayKey: string) {
+  await assertOwnEntries(ids);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dayKey) || !ids.length) throw new Error("Déplacement invalide");
   const [y, m, d] = dayKey.split("-").map(Number);
   const entries = await prisma.calendarEntry.findMany({ where: { id: { in: ids.slice(0, 1000) } } });
@@ -1168,6 +1172,7 @@ const PROSPECT_ENTRY_TYPES: CalendarEntryType[] = ["CALL", "EMAIL", "LINKEDIN", 
  * un rappel à heure fixe (elle passe en tête de la journée à cette heure-là) ; sans heure, elle garde la sienne.
  */
 export async function scheduleEntry(entryId: string, dayKey: string, time?: string | null) {
+  await assertOwnEntries([entryId]);
   if (!DAY_RE.test(dayKey) || (time && !TIME_RE.test(time))) throw new Error("Date invalide");
   const entry = await agendaEntryFor(entryId);
   const [y, m, d] = dayKey.split("-").map(Number);
@@ -1236,6 +1241,7 @@ export async function updateAgendaEntry(entryId: string, formData: FormData) {
 
 /** Agenda : notes d'une tâche, modifiées depuis sa fiche dans l'agenda. */
 export async function saveEntryNotes(entryId: string, notes: string) {
+  await assertOwnEntries([entryId]);
   const entry = await agendaEntryFor(entryId);
   await prisma.calendarEntry.update({ where: { id: entry.id }, data: { notes: notes.trim().slice(0, 2000) || null } });
   if (hasTime(entry.type)) await pushEntry(entry.id);
@@ -1417,6 +1423,7 @@ async function advanceSequence(
 
 /** Charge une tâche du cockpit avec son entreprise et le bon contact (celui de la tâche, sinon le contact principal). */
 async function loadCockpitContext(entryId: string) {
+  await assertOwnEntries([entryId]);
   const found = await prisma.calendarEntry.findUnique({ where: { id: entryId }, include: { company: true } });
   if (!found) throw new Error("Tâche introuvable");
   // Le cockpit ne traite que des tâches de prospection, toujours liées à une entreprise.
@@ -2549,6 +2556,7 @@ export async function disconnectGoogle(purpose: "CALENDAR" | "MAIL") {
 // ---------- Import CSV ----------
 
 export async function importCompaniesCsv(formData: FormData) {
+  await requireAdmin();
   const file = formData.get("file");
   if (!(file instanceof File) || file.size === 0) {
     throw new Error("Choisis un fichier CSV");
@@ -2636,6 +2644,7 @@ export async function importCompaniesCsv(formData: FormData) {
 // ---------- Objectifs ----------
 
 export async function createGoal(formData: FormData) {
+  await requireAdmin();
   const period = String(formData.get("period")) as GoalPeriod;
   const metric = String(formData.get("metric") ?? "");
   const target = Math.floor(Number(formData.get("target")));
@@ -2648,6 +2657,7 @@ export async function createGoal(formData: FormData) {
 }
 
 export async function deleteGoal(goalId: string) {
+  await requireAdmin();
   await prisma.goal.delete({ where: { id: goalId } });
   refreshAll();
 }
@@ -2829,6 +2839,7 @@ export async function createCrmSuggestion(formData: FormData) {
 }
 
 export async function deleteCrmSuggestion(suggestionId: string) {
+  await requireAdmin();
   await prisma.crmSuggestion.delete({ where: { id: suggestionId } });
   refreshAll();
 }
@@ -3125,6 +3136,7 @@ export async function startProspectSession(target: BulkTarget, channelRaw: strin
 }
 
 export async function bulkUpdateStatus(target: BulkTarget, status: PipelineStatus) {
+  await requireAdmin();
   if (!STATUSES.includes(status)) throw new Error("Statut invalide");
   const ids = await resolveTarget(target);
   let changed = 0;
@@ -3179,13 +3191,15 @@ export async function bulkPlanTasks(
 }
 
 export async function bulkDelete(target: BulkTarget) {
+  const me = await requireAdmin();
   const ids = await resolveTarget(target);
-  for (const part of chunk(ids)) await prisma.company.deleteMany({ where: { id: { in: part } } });
+  for (const part of chunk(ids)) await trashCompanies(part, me.uid);
   refreshAll();
   return { deleted: ids.length };
 }
 
 export async function bulkAssignOwner(target: BulkTarget, userId: string | null) {
+  await requireAdmin();
   const ids = await resolveTarget(target);
   for (const part of chunk(ids)) {
     await prisma.company.updateMany({ where: { id: { in: part } }, data: { assignedToId: userId } });
@@ -3201,6 +3215,7 @@ export async function setCompanyAssignee(companyId: string, userId: string | nul
 
 /** Répartit au hasard, le plus équitablement possible, les fiches "À contacter" entre tous les comptes. */
 export async function splitToContact(formData: FormData) {
+  await requireAdmin();
   const resetAll = formData.get("resetAll") === "on";
   const status = String(formData.get("status") ?? "TO_CONTACT");
   if (!isFilterStatus(status) || status === ARCHIVED) throw new Error("Statut invalide");
@@ -3252,6 +3267,7 @@ export async function deleteView(viewId: string) {
 // ---------- Doublons ----------
 
 export async function mergeCompanies(formData: FormData) {
+  await requireAdmin();
   const keeperId = String(formData.get("keeper") ?? "");
   const ids = formData.getAll("ids").map(String);
   const otherIds = ids.filter((id) => id !== keeperId);
