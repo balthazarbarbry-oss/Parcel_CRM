@@ -914,6 +914,8 @@ async function main() {
       });
       const mine = await prisma.company.findMany({ where: { name: { startsWith: `${PREFIX}Plan ` } } });
       await prisma.contact.createMany({ data: mine.map((m, i) => ({ companyId: m.id, name: `Paul Plan${i}`, phone: `06 20 30 ${String(i).padStart(2, "0")} 00`, email: `paul.plan${i}@plan${i}.fr`, isPrimary: true, isDecisionMaker: true })) });
+      // L'enregistrement des réglages a déjà préparé la journée : on repart d'une journée vide pour mesurer.
+      await prisma.calendarEntry.deleteMany({ where: { ownerId: planner.id, type: { in: ["CALL", "EMAIL", "LINKEDIN", "FOLLOW_UP"] } } });
       await prisma.dayPlan.deleteMany({ where: { userId: planner.id } });
       await fetch(`${BASE}/today`, { headers: { cookie } }).then((r) => r.text());
       const plan = (await prisma.dayPlan.findUnique({ where: { userId_day: { userId: planner.id, day: today } } }))?.data;
@@ -950,6 +952,41 @@ async function main() {
     cookie = saved;
     await prisma.calendarEntry.deleteMany({ where: { ownerId: planner.id } });
     await prisma.user.delete({ where: { id: planner.id } });
+  }
+
+  console.log("Plafond de la journée : un gros arriéré est ramené à 8 h, le reste étalé sur les jours suivants");
+  {
+    await prisma.user.deleteMany({ where: { name: "flowbacklog" } });
+    const u = await prisma.user.create({ data: { name: "flowbacklog", displayName: "Flow Backlog", passwordHash: "x", role: "ADMIN" } });
+    const saved = cookie;
+    cookie = await sessionCookie("flowbacklog");
+    const c = await company("Arriere");
+    // 300 appels en retard (≈ 25 h) et une journée préparée avant le plafond (ancienne version).
+    await prisma.calendarEntry.createMany({ data: Array.from({ length: 300 }, (_, i) => ({ companyId: c.id, ownerId: u.id, type: "CALL", date: day(-1 - (i % 5)) })) });
+    const today = ymd(day(0));
+    await prisma.dayPlan.create({ data: { userId: u.id, day: today, data: { day: today, due: { CALL: 300, EMAIL: 0, LINKEDIN: 0 }, added: { CALL: 0, EMAIL: 0, LINKEDIN: 0 }, freeRatio: 1, busyMinutes: 0, at: new Date().toISOString() } } });
+    if (weekend(day(0))) {
+      ok("plafond : pas testé le week-end");
+    } else {
+      await fetch(`${BASE}/today`, { headers: { cookie } }).then((r) => r.text());
+      const dueToday = await prisma.calendarEntry.count({ where: { ownerId: u.id, status: "PLANNED", date: { lte: day(0, 23, 59) } } });
+      // 8 h, dont 60 % d'appels de 5 min : 57 appels au plus.
+      check(dueToday === 57, "journée déjà préparée : plafond appliqué au passage suivant (57 appels = 60 % de 8 h)", String(dueToday));
+      const all = await prisma.calendarEntry.findMany({ where: { ownerId: u.id, status: "PLANNED" }, select: { date: true } });
+      // Les jours suivants (les 57 gardées aujourd'hui gardent leur date de retard d'origine).
+      const perDay = new Map();
+      for (const e of all.filter((e) => e.date > day(0, 23, 59))) perDay.set(ymd(e.date), (perDay.get(ymd(e.date)) ?? 0) + 1);
+      check(all.length === 300, "aucune tâche perdue : toutes reportées", String(all.length));
+      check([...perDay.values()].every((n) => n <= 57) && ![...perDay.keys()].some((k) => weekend(new Date(`${k}T12:00`))), "reports : jamais plus de 8 h par jour, jamais le week-end", JSON.stringify([...perDay]));
+      const r = await act("saveDayCapacity", form({ hours: "20", mixCALL: "60", mixEMAIL: "20", mixLINKEDIN: "20", dayStart: "09:00", dayEnd: "18:00", auto: "on" }));
+      check(r.ok && r.result.text.includes("limité à 8 h") && r.result.text.includes("Aujourd'hui recalculé"), "enregistrement : confirmation affichée, 20 h ramenées à 8 h, journée recalculée", JSON.stringify(r));
+      const r2 = await act("saveDayCapacity", form({ hours: "4", mixCALL: "60", mixEMAIL: "20", mixLINKEDIN: "20", dayStart: "09:00", dayEnd: "18:00", auto: "on" }));
+      const after = await prisma.calendarEntry.count({ where: { ownerId: u.id, type: "CALL", status: "PLANNED", date: { lte: day(0, 23, 59) } } });
+      check(r2.ok && after === 28 && r2.result.text.includes("reportée"), "passage à 4 h : la journée est recalculée tout de suite (28 appels)", `${after} ${JSON.stringify(r2)}`);
+    }
+    cookie = saved;
+    await prisma.calendarEntry.deleteMany({ where: { ownerId: u.id } });
+    await prisma.user.delete({ where: { id: u.id } });
   }
 
   if (typeof extraScenarios === "function") await extraScenarios();

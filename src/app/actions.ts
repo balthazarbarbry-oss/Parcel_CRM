@@ -52,7 +52,8 @@ import { SEQUENCE_CHANNELS, eligibleFor, hasRealName, maxActiveContacts, pickFor
 import { getMyVars, setMyVars } from "@/lib/myVars";
 import { saveProspectSession } from "@/lib/prospectSession";
 import { enqueueCandidates } from "@/lib/queue";
-import { saveCapacity } from "@/lib/dayPlan";
+import { ensureDayPlan, LATEST_END, MAX_PROSPECT_HOURS, readDayPlan, saveCapacity } from "@/lib/dayPlan";
+import { formatDuration } from "@/lib/sessions";
 import { DECIDER_RE, createExtensionToken, extensionUserFromHeaders, normalizeLinkedinCompany, revokeExtensionToken } from "@/lib/extensionAuth";
 import { MAX_STAGE_RELANCES, stageOutcomesFor } from "@/lib/stagePlaybook";
 import { getSectorExtras, setSectorExtras } from "@/lib/sectorSettings";
@@ -2684,19 +2685,42 @@ export async function revokeMyExtensionToken() {
   revalidatePath("/gestion");
 }
 
-/** « Ma journée » (Gestion) : heures de prospection par jour (8 h au plus), mix des canaux, plage de travail, préparation automatique. */
-export async function saveDayCapacity(formData: FormData) {
+/**
+ * « Ma journée » (Gestion) : heures de prospection par jour (8 h au plus), mix des canaux, plage de travail, préparation automatique.
+ * La journée d'aujourd'hui est recalculée tout de suite (plafond, reports, nouveaux prospects) ; renvoie le texte de confirmation.
+ */
+export async function saveDayCapacity(formData: FormData): Promise<{ text: string; hours: number; mix: Record<Channel, number> }> {
   const user = await currentUser();
   if (!user) throw new Error("Connecte-toi");
   if (user.role === "RESTRICTED") throw new Error("Action non autorisée pour ce compte");
-  await saveCapacity(user.uid, {
-    hours: Number(formData.get("hours")),
+  const askedHours = Number(String(formData.get("hours") ?? "").replace(",", "."));
+  const askedEnd = String(formData.get("dayEnd") ?? "");
+  const cap = await saveCapacity(user.uid, {
+    hours: askedHours,
     mix: { CALL: formData.get("mixCALL"), EMAIL: formData.get("mixEMAIL"), LINKEDIN: formData.get("mixLINKEDIN") },
     auto: formData.get("auto") === "on",
     dayStart: String(formData.get("dayStart") ?? ""),
-    dayEnd: String(formData.get("dayEnd") ?? ""),
+    dayEnd: askedEnd,
   });
+  const notes = [
+    askedHours > MAX_PROSPECT_HOURS ? `limité à ${MAX_PROSPECT_HOURS} h par jour` : null,
+    askedEnd > LATEST_END ? `fin de journée ramenée à ${LATEST_END}` : null,
+  ].filter(Boolean);
+  const parts = [
+    `✓ Enregistré : ${String(cap.hours).replace(".", ",")} h de prospection par jour au plus (${cap.mix.CALL} % appels, ${cap.mix.EMAIL} % mails, ${cap.mix.LINKEDIN} % LinkedIn), de ${cap.dayStart} à ${cap.dayEnd}${notes.length ? ` — ${notes.join(", ")}` : ""}.`,
+  ];
+  // Journée d'aujourd'hui recalculée avec les nouveaux réglages.
+  await prisma.dayPlan.deleteMany({ where: { userId: user.uid, day: format(new Date(), "yyyy-MM-dd") } });
+  await ensureDayPlan(user);
+  const plan = await readDayPlan(user.uid);
+  if (plan && !plan.pending) {
+    const added = plan.added.CALL + plan.added.EMAIL + plan.added.LINKEDIN;
+    parts.push(
+      `Aujourd'hui recalculé : ${formatDuration(plan.minutes ?? 0)} de prospection${plan.moved ? `, ${plan.moved} tâche(s) en trop reportée(s) aux jours suivants` : ""}${added ? `, ${added} nouveau(x) prospect(s) ajouté(s)` : ""}.`
+    );
+  }
   await settle();
+  return { text: parts.join(" "), hours: cap.hours, mix: cap.mix };
 }
 
 /** Remplit la file du cockpit avec les meilleurs prospects (pertinence Parcel puis score) pour le canal choisi. */

@@ -28,10 +28,9 @@ import {
   deleteCrmSuggestion,
   saveMyVar,
   deleteMyVar,
-  saveDayCapacity,
 } from "@/app/actions";
-import { getCapacity, LATEST_END, LUNCH, MAX_PROSPECT_HOURS, readDayPlan, tasksForMinutes } from "@/lib/dayPlan";
-import { MINUTES_PER_TASK } from "@/lib/agendaPlan";
+import { getCapacity, LATEST_END, LUNCH, MAX_PROSPECT_HOURS, readDayPlan } from "@/lib/dayPlan";
+import { DayCapacityForm } from "@/components/DayCapacityForm";
 import { formatDuration } from "@/lib/sessions";
 import { NO_END } from "@/lib/leaves";
 import { extensionTokenInfo } from "@/lib/extensionAuth";
@@ -151,7 +150,6 @@ export default async function GestionPage({
     dailyDigestEnabled(me.uid),
     prisma.rule.findMany({ orderBy: { createdAt: "asc" } }),
   ]);
-  const fullDay = tasksForMinutes(capacity.hours * 60, capacity.mix);
   const reqHeaders = await headers();
   const host = reqHeaders.get("x-forwarded-host") ?? reqHeaders.get("host") ?? "localhost:3000";
   const proto = reqHeaders.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
@@ -247,54 +245,13 @@ export default async function GestionPage({
                   <li>Rien le samedi, le dimanche, les jours fériés et tes journées non travaillées (plus bas).</li>
                 </ul>
               </div>
-              <form action={saveDayCapacity} className="flex flex-col gap-4">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  {(
-                    [
-                      ["CALL", "Cold call", "bg-violet-50 border-violet-200"],
-                      ["EMAIL", "Mails", "bg-red-50 border-red-200"],
-                      ["LINKEDIN", "LinkedIn", "bg-orange-50 border-orange-200"],
-                    ] as const
-                  ).map(([key, label, tone]) => (
-                    <label key={key} className={`flex flex-col gap-1 rounded-lg border p-3 text-sm ${tone}`}>
-                      <span className="font-semibold text-slate-800">{label}</span>
-                      <span className="flex items-center gap-1">
-                        <input type="number" name={`mix${key}`} min={0} max={100} defaultValue={capacity.mix[key]} className={`${input} bg-white w-20`} />%
-                      </span>
-                      <span className="text-xs text-slate-500">
-                        ≈ {fullDay[key]} {key === "CALL" ? "appels" : key === "EMAIL" ? "mails" : "messages"} sur une journée pleine ({MINUTES_PER_TASK[key]} min chacun)
-                      </span>
-                    </label>
-                  ))}
-                </div>
-                <p className="-mt-2 text-xs text-slate-500">Part du temps de prospection pour chaque canal, relances comprises (ramenée à 100 % à l&apos;enregistrement).</p>
-                <div className="flex flex-wrap items-end gap-4 text-sm">
-                  <label className="flex flex-col gap-1">
-                    <span className="font-medium text-slate-700">Prospection par jour</span>
-                    <span className="flex items-center gap-1">
-                      <input type="number" name="hours" min={0.5} max={MAX_PROSPECT_HOURS} step={0.5} defaultValue={capacity.hours} className={`${input} w-20`} /> h (max {MAX_PROSPECT_HOURS})
-                    </span>
-                  </label>
-                  <label className="flex flex-col gap-1">
-                    <span className="font-medium text-slate-700">Début de journée</span>
-                    <input type="time" name="dayStart" defaultValue={capacity.dayStart} max={LATEST_END} className={input} />
-                  </label>
-                  <label className="flex flex-col gap-1">
-                    <span className="font-medium text-slate-700">Fin de journée</span>
-                    <input type="time" name="dayEnd" defaultValue={capacity.dayEnd} max={LATEST_END} className={input} />
-                  </label>
-                  <label className="flex items-center gap-2 pb-2">
-                    <input type="checkbox" name="auto" defaultChecked={capacity.auto} />
-                    Préparer ma journée automatiquement
-                  </label>
-                </div>
-                <button className="self-start rounded-md bg-blue-950 text-white text-sm font-semibold px-4 py-2 hover:bg-blue-900">Enregistrer</button>
-              </form>
+              <DayCapacityForm capacity={capacity} />
               {todayPlan && !todayPlan.pending && (
                 <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">
                   Aujourd&apos;hui (préparée à {format(new Date(todayPlan.at), "HH:mm")}) : {todayPlan.due.CALL + todayPlan.due.EMAIL + todayPlan.due.LINKEDIN} tâche(s) déjà due(s),{" "}
                   {todayPlan.added.CALL} appel(s), {todayPlan.added.EMAIL} mail(s) et {todayPlan.added.LINKEDIN} message(s) LinkedIn ajoutés
-                  {todayPlan.minutes != null ? `, pour ${formatDuration(todayPlan.minutes)} de prospection` : ""}.
+                  {todayPlan.minutes != null ? `, pour ${formatDuration(todayPlan.minutes)} de prospection` : ""}
+                  {todayPlan.moved ? `, ${todayPlan.moved} tâche(s) en trop reportée(s) aux jours suivants` : ""}.
                 </p>
               )}
               <div className="border-t border-slate-200 pt-4">

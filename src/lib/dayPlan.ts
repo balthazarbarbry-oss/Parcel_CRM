@@ -1,12 +1,16 @@
-import { endOfDay, format, startOfDay } from "date-fns";
+import { addDays, endOfDay, format, startOfDay } from "date-fns";
 import { isOffDay } from "@/lib/dates";
-import { leaveOn, unavailableSlots } from "@/lib/leaves";
+import { leaveOn, nextWorkingDay, unavailableSlots } from "@/lib/leaves";
+import { contactedChannels } from "@/lib/contactHistory";
+import { priorityRank } from "@/lib/priority";
+import { companyRelevanceOrder } from "@/lib/labels";
 import type { Prisma } from "@/generated/prisma";
 import { prisma } from "@/lib/prisma";
 import { busySlots } from "@/lib/google";
 import { freeSlots, MINUTES_PER_TASK, type Busy } from "@/lib/agendaPlan";
+import { CHANNELS, channelMinutes, DEFAULT_MIX, LATEST_END, LUNCH, MAX_PROSPECT_HOURS, normalizeMix, toAdd, type Mix } from "@/lib/dayRules";
 import { enqueueCandidates } from "@/lib/queue";
-import { CHANNEL_ENTRY_TYPES, type Channel } from "@/lib/outcomes";
+import { CHANNEL_ENTRY_TYPES, isFixedTime, isReplyTask, type Channel } from "@/lib/outcomes";
 import { ENTRY_IN_PIPELINE, ENTRY_RATED } from "@/lib/companyFilters";
 import { ENTRY_PROSPECTING } from "@/lib/followUp";
 
@@ -20,42 +24,21 @@ import { ENTRY_PROSPECTING } from "@/lib/followUp";
  * Week-ends, jours fériés et journées non travaillées (congés, indisponibilités d'une journée) : rien.
  */
 
-export type Mix = Record<Channel, number>;
+export { DEFAULT_MIX, LATEST_END, LUNCH, MAX_PROSPECT_HOURS, normalizeMix, tasksForMinutes, toAdd, type Mix } from "@/lib/dayRules";
 export type Capacity = { hours: number; mix: Mix; auto: boolean; dayStart: string; dayEnd: string };
-/** Plafond de prospection par jour, pour tout le monde. */
-export const MAX_PROSPECT_HOURS = 8;
-/** Pas de prospection après cette heure. */
-export const LATEST_END = "19:00";
-/** Pause déjeuner : pas de prospection. */
-export const LUNCH = { start: "12:00", end: "13:00" };
-export const DEFAULT_MIX: Mix = { CALL: 60, EMAIL: 20, LINKEDIN: 20 };
 export const DEFAULT_CAPACITY: Capacity = { hours: MAX_PROSPECT_HOURS, mix: DEFAULT_MIX, auto: true, dayStart: "09:00", dayEnd: "18:00" };
-const CHANNELS: Channel[] = ["CALL", "EMAIL", "LINKEDIN"];
 const capKey = (userId: string) => `capacity:${userId}`;
 const planId = (userId: string, day: string) => ({ userId_day: { userId, day } });
 const HHMM = /^\d{2}:\d{2}$/;
 
-/** Parts du mix en entiers qui font 100 (mix par défaut si tout est à zéro). */
-export function normalizeMix(raw: Partial<Record<Channel, unknown>> | null | undefined): Mix {
-  const v = CHANNELS.map((c) => {
-    const n = Math.round(Number(raw?.[c]));
-    return Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 0;
-  });
-  const sum = v.reduce((a, b) => a + b, 0);
-  if (!sum) return { ...DEFAULT_MIX };
-  const scaled = v.map((n) => Math.round((n * 100) / sum));
-  scaled[scaled.indexOf(Math.max(...scaled))] += 100 - scaled.reduce((a, b) => a + b, 0);
-  return { CALL: scaled[0], EMAIL: scaled[1], LINKEDIN: scaled[2] };
-}
-
 export function normalizeCapacity(raw: (Partial<Omit<Capacity, "mix">> & { mix?: Partial<Record<Channel, unknown>> }) | null | undefined): Capacity {
   const r = raw ?? {};
-  const hours = Number(r.hours);
+  const hours = Number(String(r.hours ?? "").replace(",", "."));
   let dayStart = typeof r.dayStart === "string" && HHMM.test(r.dayStart) ? r.dayStart : DEFAULT_CAPACITY.dayStart;
   if (dayStart >= LATEST_END) dayStart = DEFAULT_CAPACITY.dayStart;
   const end = typeof r.dayEnd === "string" && HHMM.test(r.dayEnd) && r.dayEnd > dayStart ? r.dayEnd : DEFAULT_CAPACITY.dayEnd;
   return {
-    hours: Number.isFinite(hours) && hours > 0 ? Math.min(MAX_PROSPECT_HOURS, Math.round(hours * 2) / 2) : DEFAULT_CAPACITY.hours,
+    hours: Number.isFinite(hours) && hours > 0 ? Math.max(0.5, Math.min(MAX_PROSPECT_HOURS, Math.round(hours * 2) / 2)) : DEFAULT_CAPACITY.hours,
     mix: r.mix ? normalizeMix(r.mix) : { ...DEFAULT_MIX },
     auto: r.auto !== false,
     dayStart,
@@ -74,33 +57,10 @@ export async function getCapacity(userId: string): Promise<Capacity> {
 }
 
 export async function saveCapacity(userId: string, c: Parameters<typeof normalizeCapacity>[0]) {
-  const value = JSON.stringify(normalizeCapacity(c));
+  const cap = normalizeCapacity(c);
+  const value = JSON.stringify(cap);
   await prisma.setting.upsert({ where: { key: capKey(userId) }, create: { key: capKey(userId), value }, update: { value } });
-}
-
-/** Nombre de tâches par canal pour remplir `minutes` de prospection selon le mix (estimations de durée de lib/agendaPlan). */
-export function tasksForMinutes(minutes: number, mix: Mix): Mix {
-  return {
-    CALL: Math.floor((minutes * mix.CALL) / 100 / MINUTES_PER_TASK.CALL),
-    EMAIL: Math.floor((minutes * mix.EMAIL) / 100 / MINUTES_PER_TASK.EMAIL),
-    LINKEDIN: Math.floor((minutes * mix.LINKEDIN) / 100 / MINUTES_PER_TASK.LINKEDIN),
-  };
-}
-
-/**
- * Nouveaux prospects à ajouter : le temps déjà pris par les tâches dues est retiré du budget, le reste va aux canaux selon le mix
- * (un canal déjà rempli par ses relances ne prend pas plus ; si le reste ne suffit pas, chaque canal est réduit d'autant).
- */
-export function toAdd(budgetMinutes: number, mix: Mix, due: Record<Channel, number>): Record<Channel, number> {
-  const per = MINUTES_PER_TASK;
-  const remaining = budgetMinutes - CHANNELS.reduce((sum, c) => sum + due[c] * per[c], 0);
-  const out: Record<Channel, number> = { CALL: 0, EMAIL: 0, LINKEDIN: 0 };
-  if (remaining <= 0) return out;
-  const desired = CHANNELS.map((c) => Math.max(0, (budgetMinutes * mix[c]) / 100 - due[c] * per[c]));
-  const total = desired.reduce((a, b) => a + b, 0);
-  const scale = total > remaining ? remaining / total : 1;
-  CHANNELS.forEach((c, i) => (out[c] = Math.floor((desired[i] * scale) / per[c])));
-  return out;
+  return cap;
 }
 
 export type DayPlan = {
@@ -111,6 +71,12 @@ export type DayPlan = {
   added: Record<Channel, number>;
   /** Temps de prospection du jour en minutes (8 h au plus). Absent sur les journées préparées avant le plafond. */
   minutes?: number;
+  /** Tâches dues au-delà du plafond, reportées aux jours suivants. */
+  moved?: number;
+  /** Plafond appliqué (journées préparées avant le plafond : appliqué une fois au passage suivant). */
+  balanced?: boolean;
+  /** Préparation automatique désactivée : seul le plafond a été appliqué. */
+  manual?: boolean;
   /** Part du temps de prospection voulu qui est libre dans l'agenda (1 = journée vide). */
   freeRatio: number;
   busyMinutes: number;
@@ -172,32 +138,111 @@ export async function prospectingMinutes(userId: string, day: Date, cap: Capacit
   return { minutes: Math.min(Math.round(free), cap.hours * 60), busy: Math.round(window - free) };
 }
 
-/** Tâches de prospection dues (aujourd'hui et en retard) d'un utilisateur, par canal, avec les règles de la file. */
-export async function dueByChannel(userId: string, day = new Date()): Promise<Record<Channel, number>> {
-  const scope: Prisma.CalendarEntryWhereInput = {
-    status: "PLANNED",
-    ownerId: userId,
-    date: { lte: endOfDay(day) },
-    AND: [ENTRY_IN_PIPELINE, ENTRY_PROSPECTING, ENTRY_RATED],
-  };
-  const counts = await Promise.all(CHANNELS.map((c) => prisma.calendarEntry.count({ where: { ...scope, type: { in: [...CHANNEL_ENTRY_TYPES[c]] } } })));
+/** Tâches de prospection d'un utilisateur, avec les règles de la file (pipe, prospection, entreprise classée). */
+const prospectScope = (userId: string, date: Prisma.DateTimeFilter): Prisma.CalendarEntryWhereInput => ({
+  status: "PLANNED",
+  ownerId: userId,
+  date,
+  type: { in: ["CALL", "EMAIL", "FOLLOW_UP", "LINKEDIN"] },
+  AND: [ENTRY_IN_PIPELINE, ENTRY_PROSPECTING, ENTRY_RATED],
+});
+const channelOfType = (t: string): Channel => (t === "CALL" ? "CALL" : t === "LINKEDIN" ? "LINKEDIN" : "EMAIL");
+
+async function countByChannel(where: Prisma.CalendarEntryWhereInput): Promise<Record<Channel, number>> {
+  const counts = await Promise.all(CHANNELS.map((c) => prisma.calendarEntry.count({ where: { ...where, type: { in: [...CHANNEL_ENTRY_TYPES[c]] } } })));
   return { CALL: counts[0], EMAIL: counts[1], LINKEDIN: counts[2] };
+}
+
+/** Tâches de prospection dues (aujourd'hui et en retard) d'un utilisateur, par canal, avec les règles de la file. */
+export const dueByChannel = (userId: string, day = new Date()) => countByChannel(prospectScope(userId, { lte: endOfDay(day) }));
+
+const relevanceRank = (r: string | null | undefined) => {
+  const i = companyRelevanceOrder.indexOf(r as (typeof companyRelevanceOrder)[number]);
+  return i === -1 ? companyRelevanceOrder.length : i;
+};
+
+/**
+ * Plafond de la journée : les tâches dues (du jour et en retard) ne dépassent jamais le temps de prospection du jour (8 h au plus, hors démos,
+ * indisponibilités et pause), et chaque canal garde sa part du mix. On garde les plus prioritaires (rappels promis, réponses, échanges en cours,
+ * appels à retenter, relances, nouveaux ; à rang égal la plus pertinente) ; le reste passe aux jours travaillés suivants, sans dépasser leur
+ * propre plafond. Les rappels promis à une heure d'aujourd'hui et les réponses de prospects restent toujours là.
+ */
+export async function balanceDay(userId: string, now = new Date(), capIn?: Capacity): Promise<{ moved: number; minutes: number }> {
+  const cap = capIn ?? (await getCapacity(userId));
+  const { minutes } = await prospectingMinutes(userId, now, cap);
+  const entries = await prisma.calendarEntry.findMany({
+    where: prospectScope(userId, { lte: endOfDay(now) }),
+    select: { id: true, type: true, notes: true, followUpNumber: true, date: true, companyId: true, company: { select: { status: true, relevance: true, score: true } } },
+  });
+  const per = MINUTES_PER_TASK;
+  const budget = channelMinutes(minutes, cap.mix);
+  const load = CHANNELS.reduce((sum, c) => sum + entries.filter((e) => channelOfType(e.type) === c).length * per[c], 0);
+  if (load <= minutes && CHANNELS.every((c) => entries.filter((e) => channelOfType(e.type) === c).length * per[c] <= budget[c])) return { moved: 0, minutes };
+
+  const contacted = await contactedChannels([...new Set(entries.map((e) => e.companyId).filter((id): id is string => !!id))]);
+  const dayStart = startOfDay(now);
+  const nowMs = now.getTime();
+  const rank = (e: (typeof entries)[number]) =>
+    priorityRank({ ...e, contacted: e.companyId ? (contacted.get(e.companyId) ?? []) : [], companyStatus: e.company?.status ?? null }, nowMs);
+  const sorted = [...entries].sort(
+    (a, b) =>
+      rank(a) - rank(b) ||
+      relevanceRank(a.company?.relevance) - relevanceRank(b.company?.relevance) ||
+      Number(a.date < dayStart) - Number(b.date < dayStart) ||
+      b.date.getTime() - a.date.getTime() ||
+      (b.company?.score ?? 0) - (a.company?.score ?? 0)
+  );
+  const used: Record<Channel, number> = { CALL: 0, EMAIL: 0, LINKEDIN: 0 };
+  const overflow: Record<Channel, string[]> = { CALL: [], EMAIL: [], LINKEDIN: [] };
+  for (const e of sorted) {
+    const c = channelOfType(e.type);
+    const pinned = isReplyTask(e.notes) || (isFixedTime(e) && e.date >= dayStart);
+    // Un canal dont la part ne permet pas une seule tâche par jour (mix à 0 %) n'est pas reporté sans fin : ses tâches restent.
+    const movable = channelMinutes(cap.hours * 60, cap.mix)[c] >= per[c];
+    if (pinned || !movable || used[c] + per[c] <= budget[c] + 1e-9) used[c] += per[c];
+    else overflow[c].push(e.id);
+  }
+
+  // Report : jour travaillé après jour travaillé, dans la place libre de chaque canal (plafond plein, moins ce qui y est déjà prévu).
+  let moved = 0;
+  let d = startOfDay(now);
+  const fullDay = channelMinutes(cap.hours * 60, cap.mix);
+  for (let i = 0; i < 60 && CHANNELS.some((c) => overflow[c].length); i++) {
+    d = await nextWorkingDay(userId, addDays(d, 1));
+    const planned = await countByChannel(prospectScope(userId, { gte: startOfDay(d), lte: endOfDay(d) }));
+    const at = new Date(d);
+    at.setHours(9, 0, 0, 0);
+    for (const c of CHANNELS) {
+      const room = i === 59 ? overflow[c].length : Math.max(0, Math.floor((fullDay[c] - planned[c] * per[c]) / per[c]));
+      const ids = overflow[c].splice(0, room);
+      if (ids.length) moved += (await prisma.calendarEntry.updateMany({ where: { id: { in: ids } }, data: { date: at } })).count;
+    }
+  }
+  return { moved, minutes };
 }
 
 /**
  * Prépare la journée si ce n'est pas déjà fait (idempotent, sûr en cas de deux pages ouvertes en même temps : la première pose un verrou).
- * Rien le week-end, rien pour un profil restreint, rien si la préparation automatique est désactivée.
+ * D'abord le plafond (balanceDay), puis les nouveaux prospects dans le temps qui reste.
+ * Rien le week-end, rien pour un profil restreint ; préparation automatique désactivée : le plafond s'applique quand même, sans nouveaux prospects.
  */
 export async function ensureDayPlan(user: { uid: string; role?: string } | null, now = new Date()): Promise<DayPlan | null> {
   if (!user || user.role === "RESTRICTED") return null;
   if (isOffDay(now) || (await leaveOn(user.uid, now))) return null;
   const day = format(now, "yyyy-MM-dd");
   const existing = await readDayPlan(user.uid, day);
-  if (existing && !(existing.pending && Date.now() - new Date(existing.at).getTime() > 120_000)) return existing;
+  if (existing && !(existing.pending && Date.now() - new Date(existing.at).getTime() > 120_000)) {
+    // Journée préparée avant le plafond de 8 h : on l'applique une fois.
+    if (!existing.pending && !existing.balanced) {
+      const { moved, minutes } = await balanceDay(user.uid, now);
+      const plan: DayPlan = { ...existing, minutes, moved: (existing.moved ?? 0) + moved, balanced: true };
+      await prisma.dayPlan.update({ where: planId(user.uid, day), data: { data: plan } });
+      return existing.manual ? null : plan;
+    }
+    return existing.manual ? null : existing;
+  }
 
   const cap = await getCapacity(user.uid);
-  if (!cap.auto) return null;
-
   const lock: DayPlan = { day, due: { CALL: 0, EMAIL: 0, LINKEDIN: 0 }, added: { CALL: 0, EMAIL: 0, LINKEDIN: 0 }, freeRatio: 1, busyMinutes: 0, at: new Date().toISOString(), pending: true };
   try {
     if (existing) await prisma.dayPlan.update({ where: planId(user.uid, day), data: { data: lock } });
@@ -208,17 +253,18 @@ export async function ensureDayPlan(user: { uid: string; role?: string } | null,
   }
 
   try {
+    const { moved } = await balanceDay(user.uid, now, cap);
     const { minutes, busy } = await prospectingMinutes(user.uid, now, cap);
     const freeRatio = Math.round((minutes / (cap.hours * 60)) * 100) / 100;
     const due = await dueByChannel(user.uid, now);
     const date = startOfDay(now);
     date.setHours(9, 0, 0, 0);
-    const want = toAdd(minutes, cap.mix, due);
+    const want = cap.auto ? toAdd(minutes, cap.mix, due) : { CALL: 0, EMAIL: 0, LINKEDIN: 0 };
     const added: Record<Channel, number> = { CALL: 0, EMAIL: 0, LINKEDIN: 0 };
     for (const c of CHANNELS) added[c] = want[c] ? await enqueueCandidates(c, user.uid, want[c], date) : 0;
-    const plan: DayPlan = { day, due, added, minutes, freeRatio, busyMinutes: busy, at: new Date().toISOString() };
+    const plan: DayPlan = { day, due, added, minutes, moved, balanced: true, ...(cap.auto ? {} : { manual: true }), freeRatio, busyMinutes: busy, at: new Date().toISOString() };
     await prisma.dayPlan.update({ where: planId(user.uid, day), data: { data: plan } });
-    return plan;
+    return cap.auto ? plan : null;
   } catch (e) {
     console.error("[dayPlan]", (e as Error).message);
     await prisma.dayPlan.delete({ where: planId(user.uid, day) }).catch(() => {});
