@@ -38,7 +38,7 @@ import { currentUser } from "@/lib/currentUser";
 import { addWorkdays, workday, workdaysBetween } from "@/lib/dates";
 import { restoreFromTrash, trashCompanies } from "@/lib/trash";
 import { classifyReply, companyBrief, replyCategoryLabels } from "@/lib/aiAssist";
-import { rescheduleForLeave } from "@/lib/leaves";
+import { NO_END, rescheduleForLeave } from "@/lib/leaves";
 import { setStatus } from "@/lib/status";
 import { RULE_STATUSES, RULE_TASKS, TRIGGER_OPTIONS, fireRules, isRuleAction, isTrigger, type RuleParams } from "@/lib/rules";
 import { dailyDigestKey } from "@/lib/reports";
@@ -335,18 +335,32 @@ export async function deleteRule(ruleId: string) {
 
 // ---------- Congés ----------
 
-/** Pose un congé (pour soi, ou pour un collègue si on est administrateur) : ses tâches de prospection prévues pendant le congé passent à son retour. */
+/**
+ * Pose un congé ou une indisponibilité (pour soi, pour un collègue ou pour toute l'équipe si on est administrateur) :
+ * journée entière (sans heures) ou plage horaire, une fois ou chaque semaine. Les tâches de prospection prévues une journée non travaillée
+ * passent au jour travaillé suivant ; une plage horaire est seulement retirée du temps de prospection.
+ */
 export async function createLeave(formData: FormData) {
   const me = await currentUser();
   if (!me) throw new Error("Connecte-toi");
-  const userId = String(formData.get("userId") || me.uid);
-  if (userId !== me.uid && me.role === "RESTRICTED") throw new Error("Tu ne peux poser que tes propres congés");
+  const who = String(formData.get("userId") || me.uid);
+  if (who !== me.uid && me.role === "RESTRICTED") throw new Error("Tu ne peux poser que tes propres congés");
+  const weekly = formData.get("weekly") === "on";
   const start = String(formData.get("start") ?? "");
-  const end = String(formData.get("end") ?? "") || start;
-  if (!DAY_RE.test(start) || !DAY_RE.test(end) || end < start) throw new Error("Dates de congé invalides");
+  const end = String(formData.get("end") ?? "") || (weekly ? NO_END : start);
+  if (!DAY_RE.test(start) || !DAY_RE.test(end) || end < start) throw new Error("Dates invalides");
+  const fromTime = String(formData.get("fromTime") ?? "") || null;
+  const toTime = String(formData.get("toTime") ?? "") || null;
+  if (!!fromTime !== !!toTime || (fromTime && (!TIME_RE.test(fromTime) || !TIME_RE.test(toTime!) || toTime! <= fromTime))) {
+    throw new Error("Heures invalides : indique un début et une fin (ou aucune heure pour la journée entière)");
+  }
   const note = String(formData.get("note") ?? "").trim().slice(0, 120) || null;
-  const leave = await prisma.leave.create({ data: { userId, start, end, note } });
-  const moved = await rescheduleForLeave(leave);
+  const userIds = who === "all" ? (await prisma.user.findMany({ select: { id: true } })).map((u) => u.id) : [who];
+  let moved = 0;
+  for (const userId of userIds) {
+    const leave = await prisma.leave.create({ data: { userId, start, end, note, fromTime, toTime, weekly } });
+    moved += await rescheduleForLeave(leave);
+  }
   refreshAll();
   return { moved };
 }
@@ -1106,6 +1120,7 @@ export async function createCalendarEntry(formData: FormData) {
       volet,
       notes: emptyToNull(formData.get("notes")),
       ownerId,
+      participants: { connect: await participantsFrom(formData, ownerId) },
     },
   });
   if (hasTime(type)) await pushEntry(created.id);
@@ -1319,6 +1334,15 @@ export async function agendaEntryOptions(entryId: string) {
  * Un rendez-vous reste un rendez-vous (Démo, Visite, Autre) ; une tâche de prospection garde son type et devient à heure fixe.
  * Changer de responsable déplace l'événement Google dans son agenda à lui.
  */
+/** « Avec aussi » : autres personnes sur une tâche (identifiants séparés par des virgules ou champs répétés), sans le responsable. */
+async function participantsFrom(formData: FormData, ownerId: string | null) {
+  const ids = [...new Set(formData.getAll("participantIds").flatMap((v) => String(v).split(",")).map((v) => v.trim()).filter(Boolean))].filter((id) => id !== ownerId);
+  if (!ids.length) return [];
+  const found = await prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true } });
+  if (found.length !== ids.length) throw new Error("Personne introuvable");
+  return found;
+}
+
 export async function updateAgendaEntry(entryId: string, formData: FormData) {
   await blockIfRestricted();
   const entry = await agendaEntryFor(entryId);
@@ -1349,8 +1373,10 @@ export async function updateAgendaEntry(entryId: string, formData: FormData) {
     if (ownerId !== entry.ownerId && entry.googleEventId) await removeEvent(entry.ownerId, entry.googleEventId, entry.id);
     data.ownerId = ownerId;
   }
+  const finalOwner = data.ownerId !== undefined ? (data.ownerId as string | null) : entry.ownerId;
+  const participants = formData.has("participantIds") ? { participants: { set: await participantsFrom(formData, finalOwner) } } : {};
   if (formData.has("notes")) data.notes = String(formData.get("notes") ?? "").trim().slice(0, 2000) || null;
-  await prisma.calendarEntry.update({ where: { id: entry.id }, data });
+  await prisma.calendarEntry.update({ where: { id: entry.id }, data: { ...data, ...participants } });
   if (hasTime(type)) await pushEntry(entry.id);
   await settle();
 }
@@ -1385,6 +1411,7 @@ export async function quickAddEntry(formData: FormData) {
   let date = combineDateTime(dateStr, timeStr || "09:00");
   if (timeStr && PROSPECT_ENTRY_TYPES.includes(type)) date = withFixedTime(date);
   const duration = Math.round(Number(formData.get("duration")));
+  const ownerId = emptyToNull(formData.get("ownerId")) ?? user?.uid ?? null;
   const created = await prisma.calendarEntry.create({
     data: {
       ...(duration >= 15 && duration <= 720 ? { durationMin: duration } : {}),
@@ -1395,7 +1422,8 @@ export async function quickAddEntry(formData: FormData) {
       type,
       volet: parseVolet(formData.get("volet")),
       notes: emptyToNull(formData.get("notes")) ?? (companyId && title ? title : null),
-      ownerId: emptyToNull(formData.get("ownerId")) ?? user?.uid ?? null,
+      ownerId,
+      participants: { connect: await participantsFrom(formData, ownerId) },
     },
   });
   if (hasTime(type)) await pushEntry(created.id);
@@ -2656,15 +2684,14 @@ export async function revokeMyExtensionToken() {
   revalidatePath("/gestion");
 }
 
-/** « Ma journée » (Gestion) : capacité quotidienne par canal, plage de travail, préparation automatique. */
+/** « Ma journée » (Gestion) : heures de prospection par jour (8 h au plus), mix des canaux, plage de travail, préparation automatique. */
 export async function saveDayCapacity(formData: FormData) {
   const user = await currentUser();
   if (!user) throw new Error("Connecte-toi");
   if (user.role === "RESTRICTED") throw new Error("Action non autorisée pour ce compte");
   await saveCapacity(user.uid, {
-    CALL: Number(formData.get("CALL")),
-    EMAIL: Number(formData.get("EMAIL")),
-    LINKEDIN: Number(formData.get("LINKEDIN")),
+    hours: Number(formData.get("hours")),
+    mix: { CALL: formData.get("mixCALL"), EMAIL: formData.get("mixEMAIL"), LINKEDIN: formData.get("mixLINKEDIN") },
     auto: formData.get("auto") === "on",
     dayStart: String(formData.get("dayStart") ?? ""),
     dayEnd: String(formData.get("dayEnd") ?? ""),

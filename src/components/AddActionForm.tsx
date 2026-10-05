@@ -40,6 +40,18 @@ export function AddActionForm({
           ))}
         </select>
       </Field>
+      {users.length > 1 && (
+        <fieldset className="flex flex-col gap-1 text-xs">
+          <legend className="mb-1 font-medium text-blue-100">Avec aussi</legend>
+          <div className="flex flex-wrap gap-x-3 gap-y-1 rounded-md bg-white/10 px-2 py-2">
+            {users.map((u) => (
+              <label key={u.id} className="flex items-center gap-1 text-white">
+                <input type="checkbox" name="participantIds" value={u.id} /> {u.displayName}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      )}
       <Field label="Date">
         <DateField name="date" required dark className={darkInput} />
       </Field>

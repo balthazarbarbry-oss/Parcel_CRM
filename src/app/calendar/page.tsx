@@ -30,8 +30,9 @@ import { currentUser } from "@/lib/currentUser";
 import { getIcsToken } from "@/lib/settings";
 import { calendarEntryTypeLabels, STAGE_STATUSES, pipelineStatusLabels } from "@/lib/labels";
 import { suggestBlocks, type Busy } from "@/lib/agendaPlan";
-import { holidayName } from "@/lib/dates";
-import { dueByChannel, getCapacity } from "@/lib/dayPlan";
+import { holidayName, isOffDay } from "@/lib/dates";
+import { isFullDay, leaveMatches, leaveOn } from "@/lib/leaves";
+import { blockedSlots, dueByChannel, getCapacity, prospectingWindow } from "@/lib/dayPlan";
 
 export const dynamic = "force-dynamic";
 
@@ -73,12 +74,17 @@ export default async function CalendarPage({
   const [sync, entries, users] = await Promise.all([
     syncGoogle(startOfDay(rangeStart), endOfDay(rangeEnd), ownerId ? { onlyUserId: ownerId } : {}),
     prisma.calendarEntry.findMany({
-      where: { date: { gte: startOfDay(rangeStart), lte: endOfDay(rangeEnd) }, ...(ownerIds ? { ownerId: { in: ownerIds } } : {}) },
+      // Une tâche s'affiche dans l'agenda de son responsable et dans celui des personnes « avec aussi ».
+      where: {
+        date: { gte: startOfDay(rangeStart), lte: endOfDay(rangeEnd) },
+        ...(ownerIds ? { OR: [{ ownerId: { in: ownerIds } }, { participants: { some: { id: { in: ownerIds } } } }] } : {}),
+      },
       orderBy: [{ date: "asc" }, { createdAt: "asc" }],
       include: {
         company: { select: { name: true, status: true } },
         contact: { select: { name: true, email: true, phone: true } },
         owner: { select: { displayName: true } },
+        participants: { select: { id: true, displayName: true } },
       },
     }),
     prisma.user.findMany({ orderBy: { createdAt: "asc" } }),
@@ -109,8 +115,10 @@ export default async function CalendarPage({
     include: { user: { select: { displayName: true } } },
   });
   for (const l of leaves) {
-    for (const key of dayKeys.filter((k) => k >= l.start && k <= l.end)) {
-      allDay.push({ id: `l:${l.id}:${key}`, dayKey: key, title: `${l.user.displayName} en congé${l.note ? ` · ${l.note}` : ""}`, ownerName: l.user.displayName, kind: "leave" });
+    for (const d of days.filter((d) => leaveMatches(l, d))) {
+      const what = isFullDay(l) ? (l.weekly ? "ne travaille pas" : "en congé") : `indisponible ${l.fromTime}–${l.toTime}`;
+      const key = format(d, "yyyy-MM-dd");
+      allDay.push({ id: `l:${l.id}:${key}`, dayKey: key, title: `${l.user.displayName} ${what}${l.note ? ` · ${l.note}` : ""}`, ownerName: l.user.displayName, kind: "leave" });
     }
   }
 
@@ -125,7 +133,7 @@ export default async function CalendarPage({
   if (ownView && user && view !== "month") {
     const todayKey = format(new Date(), "yyyy-MM-dd");
     const target = view === "day" ? (format(anchor, "yyyy-MM-dd") >= todayKey ? startOfDay(anchor) : null) : days.some((d) => format(d, "yyyy-MM-dd") === todayKey) ? new Date() : null;
-    if (target) {
+    if (target && !isOffDay(target) && !(await leaveOn(user.uid, target))) {
       const key = format(target, "yyyy-MM-dd");
       const isToday = key === todayKey;
       const [cap, due] = await Promise.all([getCapacity(user.uid), dueByChannel(user.uid, target)]);
@@ -134,11 +142,13 @@ export default async function CalendarPage({
         d.setHours(Number(hm.slice(0, 2)), Number(hm.slice(3)), 0, 0);
         return d;
       };
-      const busy: Busy[] = events
+      // Jamais pendant un rendez-vous (CRM, Google), une indisponibilité, la pause de midi ni après 19 h ; 8 h au plus.
+      const shown: Busy[] = events
         .filter((e) => e.dayKey === key && e.status === "PLANNED")
         .map((e) => ({ start: new Date(at("00:00").getTime() + e.startMin * 60_000), end: new Date(at("00:00").getTime() + e.endMin * 60_000) }));
-      busy.push({ start: at("12:30"), end: at("13:30") });
-      for (const b of suggestBlocks({ from: at(cap.dayStart), to: at(cap.dayEnd), busy, due, now: isToday ? new Date() : undefined })) {
+      const busy = await blockedSlots(user.uid, at("00:00"), cap, shown);
+      const { from, to } = prospectingWindow(at("00:00"), cap);
+      for (const b of suggestBlocks({ from, to, busy, due, now: isToday ? new Date() : undefined, maxMinutes: cap.hours * 60 })) {
         blocks.push({ channel: b.channel, dayKey: key, startMin: b.start.getHours() * 60 + b.start.getMinutes(), endMin: b.end.getHours() * 60 + b.end.getMinutes(), count: b.count });
       }
     }
@@ -146,7 +156,12 @@ export default async function CalendarPage({
 
   // Prochains rendez-vous (7 jours) de la personne affichée, pour la colonne de droite.
   const upcoming = await prisma.calendarEntry.findMany({
-    where: { status: "PLANNED", type: { in: ["DEMO", "VISIT", "OTHER"] }, date: { gte: new Date(), lte: addDays(new Date(), 7) }, ...(ownerIds ? { ownerId: { in: ownerIds } } : {}) },
+    where: {
+      status: "PLANNED",
+      type: { in: ["DEMO", "VISIT", "OTHER"] },
+      date: { gte: new Date(), lte: addDays(new Date(), 7) },
+      ...(ownerIds ? { OR: [{ ownerId: { in: ownerIds } }, { participants: { some: { id: { in: ownerIds } } } }] } : {}),
+    },
     orderBy: { date: "asc" },
     take: 6,
     include: { company: { select: { name: true } }, owner: { select: { displayName: true } } },

@@ -246,6 +246,8 @@ model CalendarEntry {
   ownerId        String?
   createdAt      DateTime            @default(now())
   updatedAt      DateTime            @updatedAt
+  /// Autres personnes sur la tâche (en plus du responsable) : elle apparaît aussi dans leur agenda et leur journée, et bloque leur temps.
+  participants   User[]              @relation("EntryParticipants")
 
   company      Company?        @relation(fields: [companyId], references: [id], onDelete: Cascade)
   assignedTask AssignedTask?   @relation(fields: [assignedTaskId], references: [id], onDelete: Cascade)
@@ -479,15 +481,22 @@ model User {
   messageReads         MessageRead[]
   dayPlans             DayPlan[]
   leaves               Leave[]
+  sharedEntries        CalendarEntry[] @relation("EntryParticipants")
 }
 
-/// Congés d'une personne (dates incluses, AAAA-MM-JJ) : ni journée préparée ni tâches de prospection ces jours-là ; ses tâches passent au premier jour ouvré après.
+/// Congés et indisponibilités d'une personne (dates incluses, AAAA-MM-JJ).
+/// Journée entière (fromTime vide) : ni journée préparée ni tâches de prospection ces jours-là ; ses tâches passent au premier jour ouvré après.
+/// Avec des heures (fromTime–toTime, HH:MM) : seulement cette plage est retirée du temps de prospection.
+/// weekly : se répète chaque semaine, le jour de la semaine de « start », jusqu'à « end ».
 model Leave {
   id        String   @id @default(cuid())
   userId    String
   start     String
   end       String
   note      String?
+  fromTime  String?
+  toTime    String?
+  weekly    Boolean  @default(false)
   createdAt DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)

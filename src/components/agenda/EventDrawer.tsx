@@ -153,7 +153,7 @@ export function EventDrawer({
             </p>
           )}
 
-          {(event.contact || event.ownerName) && (
+          {(event.contact || event.ownerName || event.participantNames.length > 0) && (
             <div className="flex flex-col gap-1.5 text-sm">
               {event.contact && (
                 <div className="flex flex-col gap-1">
@@ -170,7 +170,11 @@ export function EventDrawer({
                   )}
                 </div>
               )}
-              {event.ownerName && <p className="text-slate-500">{event.source === "google" ? "Agenda de" : "Avec"} {event.ownerName}</p>}
+              {event.ownerName && (
+                <p className="text-slate-500">
+                  {event.source === "google" ? "Agenda de" : "Avec"} {[event.ownerName, ...event.participantNames].join(", ")}
+                </p>
+              )}
             </div>
           )}
 

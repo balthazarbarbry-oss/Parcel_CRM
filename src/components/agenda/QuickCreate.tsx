@@ -5,6 +5,7 @@ import { format } from "date-fns";
 import { fr } from "date-fns/locale";
 import { X } from "lucide-react";
 import { quickAddEntry } from "@/app/actions";
+import { PeoplePicker } from "./PeoplePicker";
 
 type Company = { id: string; name: string; city: string | null; contacts: { id: string; name: string }[] };
 type Kind = "DEMO" | "VISIT" | "CALL" | "OTHER";
@@ -50,6 +51,7 @@ export function QuickCreate({
   const [at, setAt] = useState(time);
   const [dur, setDur] = useState(duration ? String(duration) : "");
   const [owner, setOwner] = useState(defaultOwnerId ?? users[0]?.id ?? "");
+  const [others, setOthers] = useState<string[]>([]);
   const [notes, setNotes] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -95,6 +97,7 @@ export function QuickCreate({
     if (title.trim()) fd.set("title", title.trim());
     if (notes.trim()) fd.set("notes", notes.trim());
     if (owner) fd.set("ownerId", owner);
+    fd.set("participantIds", others.join(","));
     start(async () => {
       try {
         await quickAddEntry(fd);
@@ -207,23 +210,7 @@ export function QuickCreate({
           </label>
         </div>
 
-        {users.length > 1 && (
-          <div>
-            <span className="mb-1 block text-xs font-semibold text-slate-500">Pour</span>
-            <div className="flex flex-wrap gap-1.5">
-              {users.map((u) => (
-                <button
-                  key={u.id}
-                  type="button"
-                  onClick={() => setOwner(u.id)}
-                  className={`rounded-full px-3 py-1 text-xs font-semibold ring-1 ${owner === u.id ? "bg-blue-950 text-white ring-blue-950" : "bg-white text-slate-600 ring-slate-200 hover:bg-slate-50"}`}
-                >
-                  {u.name}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
+        <PeoplePicker people={users} owner={owner} onOwner={setOwner} others={others} onOthers={setOthers} />
 
         <label className="block">
           <span className="mb-1 block text-xs font-semibold text-slate-500">Notes</span>

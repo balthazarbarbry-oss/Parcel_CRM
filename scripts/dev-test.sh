@@ -9,6 +9,8 @@ export GOOGLE_MAIL_CLIENT_ID="" GOOGLE_MAIL_CLIENT_SECRET=""
 # Google Agenda fictif (node scripts/fake-gmail.mjs) : événements, Meet et invitations sans jamais toucher un vrai agenda.
 export GOOGLE_CLIENT_ID="fake-client" GOOGLE_CLIENT_SECRET="fake-secret" GOOGLE_API_BASE="http://localhost:54330/calendar/events"
 export SUPABASE_URL="" SUPABASE_SERVICE_ROLE_KEY=""
+# IA : toujours la fausse API Claude (scripts/fake-gmail.mjs), même si le terminal a ses propres variables Anthropic.
+unset ANTHROPIC_API_KEY ANTHROPIC_BASE_URL
 # Gmail fictif (node scripts/fake-gmail.mjs) : brouillons et lecture de boîte sans jamais toucher un vrai compte.
 # Signature Gmail relue à chaque brouillon (pas de cache) pour pouvoir la changer pendant les tests.
 export SIGNATURE_CACHE_MS=0

@@ -221,8 +221,9 @@ export async function CockpitPage({
         Number(isReplyTask(b.notes)) - Number(isReplyTask(a.notes)) ||
         // File de mails : les adresses de personnes (prenom.nom@…) avant les boîtes génériques (contact@, info@…).
         (mailRanks.get(b.id) ?? MAIL_UNKNOWN) - (mailRanks.get(a.id) ?? MAIL_UNKNOWN) ||
-        Number(b.overdue) - Number(a.overdue) ||
+        // Puis la pertinence de l'entreprise, avant l'ancienneté de la tâche.
         relevanceRank(a.company.relevance) - relevanceRank(b.company.relevance) ||
+        Number(b.overdue) - Number(a.overdue) ||
         (b.company.score ?? 0) - (a.company.score ?? 0)
     );
 

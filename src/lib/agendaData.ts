@@ -31,6 +31,9 @@ export type AgendaEvent = {
   email: string | null;
   ownerId: string | null;
   ownerName: string | null;
+  /** Autres personnes sur la tâche (« Avec aussi »). */
+  participantIds: string[];
+  participantNames: string[];
   notes: string | null;
   status: CalendarEntryStatus;
   synced: boolean;
@@ -56,6 +59,7 @@ type EntryInput = {
   contact: { name: string; email: string | null; phone: string | null } | null;
   ownerId: string | null;
   owner: { displayName: string } | null;
+  participants?: { id: string; displayName: string }[];
   volet: Volet;
 };
 
@@ -94,6 +98,8 @@ export function agendaEvents(entries: EntryInput[], external: ExternalEvent[]): 
       email: e.contact?.email ?? null,
       ownerId: e.ownerId,
       ownerName: e.owner?.displayName ?? null,
+      participantIds: (e.participants ?? []).map((p) => p.id),
+      participantNames: (e.participants ?? []).map((p) => p.displayName),
       notes: e.notes,
       status: e.status,
       synced: hasGoogleEvent(e.googleEventId),
@@ -131,6 +137,8 @@ export function agendaEvents(entries: EntryInput[], external: ExternalEvent[]): 
       email: null,
       ownerId: null,
       ownerName: x.ownerName,
+      participantIds: [],
+      participantNames: [],
       notes: null,
       status: "PLANNED",
       synced: true,

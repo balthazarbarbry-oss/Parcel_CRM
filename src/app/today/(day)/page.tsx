@@ -74,7 +74,7 @@ export default async function TodayPage({
   if (isOffDay(viewDay) || leave) {
     return (
       <TodayShell viewDay={viewDay} now={now} isToday={isToday} who={who} volet={volet} user={user} restricted={restricted}>
-        <OffDayNotice day={viewDay} until={leave?.end} />
+        <OffDayNotice day={viewDay} leave={leave} />
       </TodayShell>
     );
   }
@@ -151,11 +151,13 @@ export default async function TodayPage({
 
   // Règle de chargement : le filtre par responsable se fait en base (jamais « tout charger puis trier dans la page »).
   // Un profil restreint ne voit que ses propres tâches. Les tâches en retard s'accumulent : on n'en affiche qu'un nombre raisonnable.
+  // Une tâche à plusieurs (« Avec aussi ») apparaît aussi dans la journée de chaque personne ajoutée.
+  const personId = restricted || who === "me" ? (user?.uid ?? "") : who;
   const ownerWhere: Prisma.CalendarEntryWhereInput = restricted
-    ? { ownerId: user?.uid ?? "" }
+    ? { OR: [{ ownerId: personId }, { participants: { some: { id: personId } } }] }
     : who === "all"
       ? {}
-      : { OR: [{ ownerId: who === "me" ? (user?.uid ?? "") : who }, { ownerId: null }] };
+      : { OR: [{ ownerId: personId }, { ownerId: null }, { participants: { some: { id: personId } } }] };
 
   // Journée préparée toute seule (une fois par jour, au premier passage) : plus de bouton « Générer ma journée ».
   const mine = isToday && !restricted && who === "me";
@@ -220,12 +222,13 @@ export default async function TodayPage({
   const byLane = new Map<Lane, Entry[]>(LANE_ORDER.map((l) => [l, []]));
   for (const e of dueEntries) byLane.get(laneOf(cls(e)))!.push(e);
   for (const list of byLane.values()) {
-    // Le travail du jour d'abord (un arriéré ne doit pas l'enterrer), puis les retards du plus récent au plus ancien.
+    // Puis le travail du jour d'abord (un arriéré ne doit pas l'enterrer), puis les retards du plus récent au plus ancien.
+    // Dans chaque rubrique, la pertinence de l'entreprise passe en premier.
     list.sort(
       (a, b) =>
+        relevanceRank(a.company?.relevance ?? null) - relevanceRank(b.company?.relevance ?? null) ||
         Number(a.date < dayStart) - Number(b.date < dayStart) ||
         (a.date < dayStart ? b.date.getTime() - a.date.getTime() : 0) ||
-        relevanceRank(a.company?.relevance ?? null) - relevanceRank(b.company?.relevance ?? null) ||
         (b.company?.score ?? 0) - (a.company?.score ?? 0) ||
         a.date.getTime() - b.date.getTime()
     );

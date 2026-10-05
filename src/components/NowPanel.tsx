@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { endOfDay, format, startOfDay } from "date-fns";
+import { addDays, endOfDay, format, startOfDay } from "date-fns";
 import { isHoliday, isOffDay, workday } from "@/lib/dates";
 import { backFrom, leaveOn } from "@/lib/leaves";
 import { fr } from "date-fns/locale";
@@ -18,14 +18,17 @@ const CHANNELS: { key: "CALL" | "EMAIL" | "LINKEDIN"; label: string; verb: strin
   { key: "LINKEDIN", label: "LinkedIn", verb: "Démarrer LinkedIn", types: ["LINKEDIN"], className: "bg-blue-950 hover:bg-blue-900" },
 ];
 
-/** Jour off (week-end, jour férié, congé) : ni prospection ni tâches ce jour-là. */
-export function OffDayNotice({ day, until }: { day: Date; until?: string }) {
-  const back = until ? backFrom(until) : workday(day);
+/** Jour off (week-end, jour férié, congé, journée non travaillée chaque semaine) : ni prospection ni tâches ce jour-là. */
+export function OffDayNotice({ day, leave }: { day: Date; leave?: { end: string; weekly: boolean } | null }) {
+  const until = leave && !leave.weekly ? leave.end : undefined;
+  const back = until ? backFrom(until) : leave ? workday(addDays(day, 1)) : workday(day);
   const [title, why] = until
     ? ["Tu es en congé", `Pas de prospection jusqu'au ${format(new Date(`${until}T12:00`), "d MMMM", { locale: fr })} inclus : tes tâches t'attendent à ton retour.`]
-    : isHoliday(day)
-      ? ["C'est un jour férié", "Pas de prospection les jours fériés : aucune tâche aujourd'hui."]
-      : ["C'est le week-end", "Pas de prospection le samedi et le dimanche : aucune tâche ces jours-là."];
+    : leave
+      ? ["Jour non travaillé", "Tu ne travailles pas ce jour-là chaque semaine : pas de prospection, tes tâches passent au jour suivant."]
+      : isHoliday(day)
+        ? ["C'est un jour férié", "Pas de prospection les jours fériés : aucune tâche aujourd'hui."]
+        : ["C'est le week-end", "Pas de prospection le samedi et le dimanche : aucune tâche ces jours-là."];
   return (
     <section className="rounded-lg border border-black/10 bg-white p-6 flex flex-col gap-2">
       <h2 className="font-semibold text-lg">{title}</h2>
@@ -41,14 +44,17 @@ export function OffDayNotice({ day, until }: { day: Date; until?: string }) {
 export async function NowPanel({ userId, restricted = false }: { userId: string; restricted?: boolean }) {
   const now = new Date();
   const leave = await leaveOn(userId, now);
-  if (isOffDay(now) || leave) return <OffDayNotice day={now} until={leave?.end} />;
+  if (isOffDay(now) || leave) return <OffDayNotice day={now} leave={leave} />;
   const start = startOfDay(now);
   const end = endOfDay(now);
   // Un profil restreint ne voit que ses propres tâches (pas celles sans responsable).
   // Les entreprises de pertinence « Peu » sont hors pipeline : rien à faire pour elles.
   const mine: Prisma.CalendarEntryWhereInput = {
     AND: [ENTRY_IN_PIPELINE],
-    ...(restricted ? { ownerId: userId } : { OR: [{ ownerId: userId }, { ownerId: null }] }),
+    // Tâches dont on est responsable, ou sur lesquelles on a été ajouté (« Avec aussi »).
+    ...(restricted
+      ? { OR: [{ ownerId: userId }, { participants: { some: { id: userId } } }] }
+      : { OR: [{ ownerId: userId }, { ownerId: null }, { participants: { some: { id: userId } } }] }),
   };
 
   const scoped = (scope: Prisma.CalendarEntryWhereInput): Prisma.CalendarEntryWhereInput => ({ ...mine, AND: [ENTRY_IN_PIPELINE, scope] });

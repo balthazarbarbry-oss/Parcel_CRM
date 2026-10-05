@@ -1,61 +1,106 @@
 import { endOfDay, format, startOfDay } from "date-fns";
 import { isOffDay } from "@/lib/dates";
-import { leaveOn } from "@/lib/leaves";
+import { leaveOn, unavailableSlots } from "@/lib/leaves";
 import type { Prisma } from "@/generated/prisma";
 import { prisma } from "@/lib/prisma";
 import { busySlots } from "@/lib/google";
+import { freeSlots, MINUTES_PER_TASK, type Busy } from "@/lib/agendaPlan";
 import { enqueueCandidates } from "@/lib/queue";
 import { CHANNEL_ENTRY_TYPES, type Channel } from "@/lib/outcomes";
 import { ENTRY_IN_PIPELINE, ENTRY_RATED } from "@/lib/companyFilters";
 import { ENTRY_PROSPECTING } from "@/lib/followUp";
 
 /**
- * Journée de prospection préparée toute seule, une fois par jour ouvré et par personne, au premier passage sur le CRM :
- * 1. ce qui est déjà dû passe d'abord (rappels promis, réponses, relances, appels à retenter) ;
- * 2. la capacité du jour (réglée dans Gestion › Ma journée) est ajustée au temps libre de l'agenda (démos, rendez-vous Google) ;
- * 3. les nouveaux prospects (les plus pertinents d'abord) remplissent ce qui reste.
- * Plus de bouton « Générer ma journée » : on arrive, c'est prêt.
+ * Journée de prospection préparée toute seule, une fois par jour travaillé et par personne, au premier passage sur le CRM (ou par la tâche du matin) :
+ * 1. le temps de prospection du jour = le temps libre de la plage de travail, plafonné à 8 h (réglable plus bas dans Gestion › Ma journée) ;
+ *    jamais pendant une démo ou un rendez-vous (CRM ou Google Agenda), une indisponibilité, la pause de 12 h à 13 h, ni après 19 h ;
+ * 2. ce temps est réparti entre les canaux selon le mix (60 % cold call, 20 % mails, 20 % LinkedIn par défaut) ;
+ * 3. ce qui est déjà dû passe d'abord (rappels promis, réponses, relances, appels à retenter), puis les nouveaux prospects (les plus pertinents
+ *    d'abord) remplissent le temps qui reste.
+ * Week-ends, jours fériés et journées non travaillées (congés, indisponibilités d'une journée) : rien.
  */
 
-export type Capacity = { CALL: number; EMAIL: number; LINKEDIN: number; auto: boolean; dayStart: string; dayEnd: string };
-export const DEFAULT_CAPACITY: Capacity = { CALL: 15, EMAIL: 20, LINKEDIN: 20, auto: true, dayStart: "09:00", dayEnd: "18:00" };
+export type Mix = Record<Channel, number>;
+export type Capacity = { hours: number; mix: Mix; auto: boolean; dayStart: string; dayEnd: string };
+/** Plafond de prospection par jour, pour tout le monde. */
+export const MAX_PROSPECT_HOURS = 8;
+/** Pas de prospection après cette heure. */
+export const LATEST_END = "19:00";
+/** Pause déjeuner : pas de prospection. */
+export const LUNCH = { start: "12:00", end: "13:00" };
+export const DEFAULT_MIX: Mix = { CALL: 60, EMAIL: 20, LINKEDIN: 20 };
+export const DEFAULT_CAPACITY: Capacity = { hours: MAX_PROSPECT_HOURS, mix: DEFAULT_MIX, auto: true, dayStart: "09:00", dayEnd: "18:00" };
 const CHANNELS: Channel[] = ["CALL", "EMAIL", "LINKEDIN"];
 const capKey = (userId: string) => `capacity:${userId}`;
 const planId = (userId: string, day: string) => ({ userId_day: { userId, day } });
 const HHMM = /^\d{2}:\d{2}$/;
 
-const clampCount = (v: unknown, fallback: number) => {
-  const n = Math.floor(Number(v));
-  return Number.isFinite(n) ? Math.max(0, Math.min(200, n)) : fallback;
-};
+/** Parts du mix en entiers qui font 100 (mix par défaut si tout est à zéro). */
+export function normalizeMix(raw: Partial<Record<Channel, unknown>> | null | undefined): Mix {
+  const v = CHANNELS.map((c) => {
+    const n = Math.round(Number(raw?.[c]));
+    return Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 0;
+  });
+  const sum = v.reduce((a, b) => a + b, 0);
+  if (!sum) return { ...DEFAULT_MIX };
+  const scaled = v.map((n) => Math.round((n * 100) / sum));
+  scaled[scaled.indexOf(Math.max(...scaled))] += 100 - scaled.reduce((a, b) => a + b, 0);
+  return { CALL: scaled[0], EMAIL: scaled[1], LINKEDIN: scaled[2] };
+}
 
-export function normalizeCapacity(raw: Partial<Capacity> | null | undefined): Capacity {
+export function normalizeCapacity(raw: (Partial<Omit<Capacity, "mix">> & { mix?: Partial<Record<Channel, unknown>> }) | null | undefined): Capacity {
   const r = raw ?? {};
-  const dayStart = typeof r.dayStart === "string" && HHMM.test(r.dayStart) ? r.dayStart : DEFAULT_CAPACITY.dayStart;
-  const dayEnd = typeof r.dayEnd === "string" && HHMM.test(r.dayEnd) && r.dayEnd > dayStart ? r.dayEnd : DEFAULT_CAPACITY.dayEnd;
+  const hours = Number(r.hours);
+  let dayStart = typeof r.dayStart === "string" && HHMM.test(r.dayStart) ? r.dayStart : DEFAULT_CAPACITY.dayStart;
+  if (dayStart >= LATEST_END) dayStart = DEFAULT_CAPACITY.dayStart;
+  const end = typeof r.dayEnd === "string" && HHMM.test(r.dayEnd) && r.dayEnd > dayStart ? r.dayEnd : DEFAULT_CAPACITY.dayEnd;
   return {
-    CALL: clampCount(r.CALL, DEFAULT_CAPACITY.CALL),
-    EMAIL: clampCount(r.EMAIL, DEFAULT_CAPACITY.EMAIL),
-    LINKEDIN: clampCount(r.LINKEDIN, DEFAULT_CAPACITY.LINKEDIN),
+    hours: Number.isFinite(hours) && hours > 0 ? Math.min(MAX_PROSPECT_HOURS, Math.round(hours * 2) / 2) : DEFAULT_CAPACITY.hours,
+    mix: r.mix ? normalizeMix(r.mix) : { ...DEFAULT_MIX },
     auto: r.auto !== false,
     dayStart,
-    dayEnd,
+    dayEnd: end > LATEST_END ? LATEST_END : end,
   };
 }
 
 export async function getCapacity(userId: string): Promise<Capacity> {
   const row = await prisma.setting.findUnique({ where: { key: capKey(userId) } });
-  if (!row) return DEFAULT_CAPACITY;
+  if (!row) return normalizeCapacity(null);
   try {
-    return normalizeCapacity(JSON.parse(row.value) as Partial<Capacity>);
+    return normalizeCapacity(JSON.parse(row.value));
   } catch {
-    return DEFAULT_CAPACITY;
+    return normalizeCapacity(null);
   }
 }
 
-export async function saveCapacity(userId: string, c: Partial<Capacity>) {
+export async function saveCapacity(userId: string, c: Parameters<typeof normalizeCapacity>[0]) {
   const value = JSON.stringify(normalizeCapacity(c));
   await prisma.setting.upsert({ where: { key: capKey(userId) }, create: { key: capKey(userId), value }, update: { value } });
+}
+
+/** Nombre de tâches par canal pour remplir `minutes` de prospection selon le mix (estimations de durée de lib/agendaPlan). */
+export function tasksForMinutes(minutes: number, mix: Mix): Mix {
+  return {
+    CALL: Math.floor((minutes * mix.CALL) / 100 / MINUTES_PER_TASK.CALL),
+    EMAIL: Math.floor((minutes * mix.EMAIL) / 100 / MINUTES_PER_TASK.EMAIL),
+    LINKEDIN: Math.floor((minutes * mix.LINKEDIN) / 100 / MINUTES_PER_TASK.LINKEDIN),
+  };
+}
+
+/**
+ * Nouveaux prospects à ajouter : le temps déjà pris par les tâches dues est retiré du budget, le reste va aux canaux selon le mix
+ * (un canal déjà rempli par ses relances ne prend pas plus ; si le reste ne suffit pas, chaque canal est réduit d'autant).
+ */
+export function toAdd(budgetMinutes: number, mix: Mix, due: Record<Channel, number>): Record<Channel, number> {
+  const per = MINUTES_PER_TASK;
+  const remaining = budgetMinutes - CHANNELS.reduce((sum, c) => sum + due[c] * per[c], 0);
+  const out: Record<Channel, number> = { CALL: 0, EMAIL: 0, LINKEDIN: 0 };
+  if (remaining <= 0) return out;
+  const desired = CHANNELS.map((c) => Math.max(0, (budgetMinutes * mix[c]) / 100 - due[c] * per[c]));
+  const total = desired.reduce((a, b) => a + b, 0);
+  const scale = total > remaining ? remaining / total : 1;
+  CHANNELS.forEach((c, i) => (out[c] = Math.floor((desired[i] * scale) / per[c])));
+  return out;
 }
 
 export type DayPlan = {
@@ -64,7 +109,9 @@ export type DayPlan = {
   due: Record<Channel, number>;
   /** Nouveaux prospects ajoutés, par canal. */
   added: Record<Channel, number>;
-  /** Part de la journée libre dans l'agenda (1 = journée vide). */
+  /** Temps de prospection du jour en minutes (8 h au plus). Absent sur les journées préparées avant le plafond. */
+  minutes?: number;
+  /** Part du temps de prospection voulu qui est libre dans l'agenda (1 = journée vide). */
   freeRatio: number;
   busyMinutes: number;
   at: string;
@@ -76,42 +123,53 @@ export async function readDayPlan(userId: string, day = format(new Date(), "yyyy
   return row ? (row.data as unknown as DayPlan) : null;
 }
 
-const atTime = (day: Date, hhmm: string) => {
+export const atTime = (day: Date, hhmm: string) => {
   const [h, m] = hhmm.split(":").map(Number);
   const d = new Date(day);
   d.setHours(h, m, 0, 0);
   return d;
 };
 
-/** Minutes occupées dans la plage de travail : l'agenda Google s'il est connecté (les démos du CRM y sont), sinon les rendez-vous du CRM. */
-async function busyMinutes(userId: string, day: Date, cap: Capacity): Promise<number> {
-  const from = atTime(day, cap.dayStart);
-  const to = atTime(day, cap.dayEnd);
-  let slots = await busySlots(userId, from, to);
-  if (!slots.length) {
-    const own = await prisma.calendarEntry.findMany({
-      where: { ownerId: userId, status: "PLANNED", type: { in: ["DEMO", "VISIT", "OTHER"] }, date: { gte: from, lte: to } },
-      select: { date: true, type: true },
-    });
-    slots = own.map((e) => ({ start: e.date, end: new Date(e.date.getTime() + (e.type === "DEMO" ? 45 : 30) * 60_000) }));
-  }
-  // Fusion des créneaux qui se chevauchent, limités à la plage de travail.
-  const clipped = slots
-    .map((s) => ({ start: Math.max(s.start.getTime(), from.getTime()), end: Math.min(s.end.getTime(), to.getTime()) }))
-    .filter((s) => s.end > s.start)
-    .sort((a, b) => a.start - b.start);
-  let total = 0;
-  let curStart = -1;
-  let curEnd = -1;
-  for (const s of clipped) {
-    if (s.start > curEnd) {
-      if (curEnd > curStart) total += curEnd - curStart;
-      curStart = s.start;
-      curEnd = s.end;
-    } else curEnd = Math.max(curEnd, s.end);
-  }
-  if (curEnd > curStart) total += curEnd - curStart;
-  return Math.round(total / 60_000);
+/** Plage où la prospection est possible ce jour-là : début de journée → fin de journée (19 h au plus tard). */
+export const prospectingWindow = (day: Date, cap: Capacity) => ({ from: atTime(day, cap.dayStart), to: atTime(day, cap.dayEnd < LATEST_END ? cap.dayEnd : LATEST_END) });
+
+/** Rendez-vous où la personne est prise (responsable ou participante) : durée enregistrée, sinon démo 45 min, visite 1 h, le reste 30 min. */
+const MEETING_MIN: Record<string, number> = { DEMO: 45, VISIT: 60, OTHER: 30 };
+
+/**
+ * Plages sans prospection ce jour-là : rendez-vous du CRM (démos, visites, autres, y compris ceux où la personne est seulement participante),
+ * événements Google Agenda, indisponibilités à l'heure et pause déjeuner. `extra` : plages déjà connues de l'appelant (ex. l'agenda affiché).
+ */
+export async function blockedSlots(userId: string, day: Date, cap: Capacity, extra: Busy[] = []): Promise<Busy[]> {
+  const { from, to } = prospectingWindow(day, cap);
+  const [google, own, unavailable] = await Promise.all([
+    busySlots(userId, from, to).catch(() => []),
+    prisma.calendarEntry.findMany({
+      where: {
+        status: "PLANNED",
+        type: { in: ["DEMO", "VISIT", "OTHER"] },
+        date: { gte: startOfDay(day), lte: to },
+        OR: [{ ownerId: userId }, { participants: { some: { id: userId } } }],
+      },
+      select: { date: true, type: true, durationMin: true },
+    }),
+    unavailableSlots(userId, day),
+  ]);
+  return [
+    ...google,
+    ...own.map((e) => ({ start: e.date, end: new Date(e.date.getTime() + (e.durationMin ?? MEETING_MIN[e.type] ?? 30) * 60_000) })),
+    ...unavailable,
+    { start: atTime(day, LUNCH.start), end: atTime(day, LUNCH.end) },
+    ...extra,
+  ];
+}
+
+/** Minutes libres pour prospecter ce jour-là (après rendez-vous, indisponibilités et pause), plafonnées au réglage (8 h au plus). */
+export async function prospectingMinutes(userId: string, day: Date, cap: Capacity) {
+  const { from, to } = prospectingWindow(day, cap);
+  const free = freeSlots(from, to, await blockedSlots(userId, day, cap)).reduce((sum, s) => sum + (s.end.getTime() - s.start.getTime()) / 60_000, 0);
+  const window = Math.max(0, (to.getTime() - from.getTime()) / 60_000);
+  return { minutes: Math.min(Math.round(free), cap.hours * 60), busy: Math.round(window - free) };
 }
 
 /** Tâches de prospection dues (aujourd'hui et en retard) d'un utilisateur, par canal, avec les règles de la file. */
@@ -150,19 +208,15 @@ export async function ensureDayPlan(user: { uid: string; role?: string } | null,
   }
 
   try {
-    const workMinutes = Math.max(60, (atTime(now, cap.dayEnd).getTime() - atTime(now, cap.dayStart).getTime()) / 60_000);
-    const busy = await busyMinutes(user.uid, now, cap);
-    const ratio = Math.max(0, Math.min(1, (workMinutes - busy) / workMinutes));
-    const freeRatio = ratio < 0.15 ? 0 : Math.round(ratio * 100) / 100;
+    const { minutes, busy } = await prospectingMinutes(user.uid, now, cap);
+    const freeRatio = Math.round((minutes / (cap.hours * 60)) * 100) / 100;
     const due = await dueByChannel(user.uid, now);
     const date = startOfDay(now);
     date.setHours(9, 0, 0, 0);
+    const want = toAdd(minutes, cap.mix, due);
     const added: Record<Channel, number> = { CALL: 0, EMAIL: 0, LINKEDIN: 0 };
-    for (const c of CHANNELS) {
-      const want = Math.max(0, Math.round(cap[c] * freeRatio) - due[c]);
-      added[c] = want ? await enqueueCandidates(c, user.uid, want, date) : 0;
-    }
-    const plan: DayPlan = { day, due, added, freeRatio, busyMinutes: busy, at: new Date().toISOString() };
+    for (const c of CHANNELS) added[c] = want[c] ? await enqueueCandidates(c, user.uid, want[c], date) : 0;
+    const plan: DayPlan = { day, due, added, minutes, freeRatio, busyMinutes: busy, at: new Date().toISOString() };
     await prisma.dayPlan.update({ where: planId(user.uid, day), data: { data: plan } });
     return plan;
   } catch (e) {

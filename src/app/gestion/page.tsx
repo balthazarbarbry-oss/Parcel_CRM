@@ -30,7 +30,10 @@ import {
   deleteMyVar,
   saveDayCapacity,
 } from "@/app/actions";
-import { getCapacity, readDayPlan } from "@/lib/dayPlan";
+import { getCapacity, LATEST_END, LUNCH, MAX_PROSPECT_HOURS, readDayPlan, tasksForMinutes } from "@/lib/dayPlan";
+import { MINUTES_PER_TASK } from "@/lib/agendaPlan";
+import { formatDuration } from "@/lib/sessions";
+import { NO_END } from "@/lib/leaves";
 import { extensionTokenInfo } from "@/lib/extensionAuth";
 import { ExtensionKeyPanel } from "@/components/ExtensionKeyPanel";
 import { AdminSection } from "@/components/admin/AdminSection";
@@ -148,6 +151,7 @@ export default async function GestionPage({
     dailyDigestEnabled(me.uid),
     prisma.rule.findMany({ orderBy: { createdAt: "asc" } }),
   ]);
+  const fullDay = tasksForMinutes(capacity.hours * 60, capacity.mix);
   const reqHeaders = await headers();
   const host = reqHeaders.get("x-forwarded-host") ?? reqHeaders.get("host") ?? "localhost:3000";
   const proto = reqHeaders.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
@@ -231,35 +235,53 @@ export default async function GestionPage({
               <div>
                 <h2 className="font-medium text-lg">Ma journée de prospection</h2>
                 <p className="text-sm text-slate-600 mt-1">
-                  Chaque jour ouvré, au premier passage sur le CRM, ta journée se prépare toute seule : d&apos;abord ce qui est dû (rappels promis,
-                  réponses, relances, appels à retenter), puis de nouveaux prospects (les plus pertinents d&apos;abord) jusqu&apos;à ta capacité.
-                  Si ton agenda Google est connecté, la capacité suit ton temps libre (une journée à moitié prise en démos = moitié moins de nouveaux).
+                  Chaque jour travaillé, ta journée se prépare toute seule : d&apos;abord ce qui est dû (rappels promis, réponses, relances, appels à
+                  retenter), puis de nouveaux prospects, les plus pertinents d&apos;abord, jusqu&apos;à remplir ton temps de prospection selon le mix des canaux.
                 </p>
+                <ul className="mt-2 list-disc pl-5 text-sm text-slate-600">
+                  <li>Jamais plus de {MAX_PROSPECT_HOURS} h de prospection par jour.</li>
+                  <li>
+                    Pas de prospection pendant les démos et rendez-vous (CRM et Google Agenda, y compris ceux où tu es seulement invité), ni de{" "}
+                    {LUNCH.start.replace(":00", " h")} à {LUNCH.end.replace(":00", " h")}, ni après {LATEST_END.replace(":00", " h")}.
+                  </li>
+                  <li>Rien le samedi, le dimanche, les jours fériés et tes journées non travaillées (plus bas).</li>
+                </ul>
               </div>
               <form action={saveDayCapacity} className="flex flex-col gap-4">
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   {(
                     [
-                      ["CALL", "Appels par jour", "bg-violet-50 border-violet-200"],
-                      ["EMAIL", "Mails par jour", "bg-red-50 border-red-200"],
-                      ["LINKEDIN", "Messages LinkedIn par jour", "bg-orange-50 border-orange-200"],
+                      ["CALL", "Cold call", "bg-violet-50 border-violet-200"],
+                      ["EMAIL", "Mails", "bg-red-50 border-red-200"],
+                      ["LINKEDIN", "LinkedIn", "bg-orange-50 border-orange-200"],
                     ] as const
                   ).map(([key, label, tone]) => (
                     <label key={key} className={`flex flex-col gap-1 rounded-lg border p-3 text-sm ${tone}`}>
                       <span className="font-semibold text-slate-800">{label}</span>
-                      <input type="number" name={key} min={0} max={200} defaultValue={capacity[key]} className={`${input} bg-white w-28`} />
-                      <span className="text-xs text-slate-500">relances comprises</span>
+                      <span className="flex items-center gap-1">
+                        <input type="number" name={`mix${key}`} min={0} max={100} defaultValue={capacity.mix[key]} className={`${input} bg-white w-20`} />%
+                      </span>
+                      <span className="text-xs text-slate-500">
+                        ≈ {fullDay[key]} {key === "CALL" ? "appels" : key === "EMAIL" ? "mails" : "messages"} sur une journée pleine ({MINUTES_PER_TASK[key]} min chacun)
+                      </span>
                     </label>
                   ))}
                 </div>
+                <p className="-mt-2 text-xs text-slate-500">Part du temps de prospection pour chaque canal, relances comprises (ramenée à 100 % à l&apos;enregistrement).</p>
                 <div className="flex flex-wrap items-end gap-4 text-sm">
                   <label className="flex flex-col gap-1">
+                    <span className="font-medium text-slate-700">Prospection par jour</span>
+                    <span className="flex items-center gap-1">
+                      <input type="number" name="hours" min={0.5} max={MAX_PROSPECT_HOURS} step={0.5} defaultValue={capacity.hours} className={`${input} w-20`} /> h (max {MAX_PROSPECT_HOURS})
+                    </span>
+                  </label>
+                  <label className="flex flex-col gap-1">
                     <span className="font-medium text-slate-700">Début de journée</span>
-                    <input type="time" name="dayStart" defaultValue={capacity.dayStart} className={input} />
+                    <input type="time" name="dayStart" defaultValue={capacity.dayStart} max={LATEST_END} className={input} />
                   </label>
                   <label className="flex flex-col gap-1">
                     <span className="font-medium text-slate-700">Fin de journée</span>
-                    <input type="time" name="dayEnd" defaultValue={capacity.dayEnd} className={input} />
+                    <input type="time" name="dayEnd" defaultValue={capacity.dayEnd} max={LATEST_END} className={input} />
                   </label>
                   <label className="flex items-center gap-2 pb-2">
                     <input type="checkbox" name="auto" defaultChecked={capacity.auto} />
@@ -272,7 +294,7 @@ export default async function GestionPage({
                 <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">
                   Aujourd&apos;hui (préparée à {format(new Date(todayPlan.at), "HH:mm")}) : {todayPlan.due.CALL + todayPlan.due.EMAIL + todayPlan.due.LINKEDIN} tâche(s) déjà due(s),{" "}
                   {todayPlan.added.CALL} appel(s), {todayPlan.added.EMAIL} mail(s) et {todayPlan.added.LINKEDIN} message(s) LinkedIn ajoutés
-                  {todayPlan.freeRatio < 1 ? `, agenda libre à ${Math.round(todayPlan.freeRatio * 100)} %` : ""}.
+                  {todayPlan.minutes != null ? `, pour ${formatDuration(todayPlan.minutes)} de prospection` : ""}.
                 </p>
               )}
               <div className="border-t border-slate-200 pt-4">
@@ -283,10 +305,11 @@ export default async function GestionPage({
               </div>
               <div className="border-t border-slate-200 pt-4 flex flex-col gap-3">
                 <div>
-                  <h3 className="font-medium">Congés</h3>
+                  <h3 className="font-medium">Congés et jours / heures non travaillés</h3>
                   <p className="text-sm text-slate-600">
-                    Pendant un congé : pas de journée préparée, et les tâches de prospection prévues passent au premier jour ouvré du retour (les démos et
-                    visites restent à leur date). Les week-ends et jours fériés sont déjà off pour tout le monde.
+                    Sans heures : journée non travaillée (pas de journée préparée, et les tâches de prospection prévues passent au jour travaillé suivant ;
+                    les démos et visites restent à leur date). Avec des heures : seule cette plage est retirée du temps de prospection. « Chaque semaine »
+                    répète l&apos;indisponibilité le même jour de la semaine (ex. tous les mercredis après-midi). Les week-ends et jours fériés sont déjà off pour tout le monde.
                   </p>
                 </div>
                 <ul className="flex flex-col gap-1.5 text-sm">
@@ -294,7 +317,12 @@ export default async function GestionPage({
                     <li key={l.id} className="flex flex-wrap items-center gap-2">
                       <span className="font-medium">{l.user.displayName}</span>
                       <span className="text-slate-600">
-                        du {format(new Date(`${l.start}T12:00`), "d MMM", { locale: fr })} au {format(new Date(`${l.end}T12:00`), "d MMM yyyy", { locale: fr })}
+                        {l.weekly
+                          ? `chaque ${format(new Date(`${l.start}T12:00`), "EEEE", { locale: fr })} à partir du ${format(new Date(`${l.start}T12:00`), "d MMM", { locale: fr })}${l.end === NO_END ? "" : ` jusqu'au ${format(new Date(`${l.end}T12:00`), "d MMM yyyy", { locale: fr })}`}`
+                          : l.start === l.end
+                            ? `le ${format(new Date(`${l.start}T12:00`), "d MMM yyyy", { locale: fr })}`
+                            : `du ${format(new Date(`${l.start}T12:00`), "d MMM", { locale: fr })} au ${format(new Date(`${l.end}T12:00`), "d MMM yyyy", { locale: fr })}`}
+                        {l.fromTime && l.toTime ? `, de ${l.fromTime} à ${l.toTime}` : ", journée entière"}
                         {l.note ? ` · ${l.note}` : ""}
                       </span>
                       <form action={deleteLeave.bind(null, l.id)}>
@@ -302,7 +330,7 @@ export default async function GestionPage({
                       </form>
                     </li>
                   ))}
-                  {leaves.length === 0 && <li className="text-slate-500">Aucun congé à venir.</li>}
+                  {leaves.length === 0 && <li className="text-slate-500">Aucun congé ni indisponibilité à venir.</li>}
                 </ul>
                 <form
                   action={async (fd: FormData) => {
@@ -317,6 +345,7 @@ export default async function GestionPage({
                       {users.map((u) => (
                         <option key={u.id} value={u.id}>{u.displayName}</option>
                       ))}
+                      <option value="all">Toute l&apos;équipe</option>
                     </select>
                   </label>
                   <label className="flex flex-col gap-1 text-xs">
@@ -324,11 +353,22 @@ export default async function GestionPage({
                     <input type="date" name="start" required className={input} />
                   </label>
                   <label className="flex flex-col gap-1 text-xs">
-                    <span className="font-medium text-slate-700">Au (inclus)</span>
+                    <span className="font-medium text-slate-700">Au (inclus, facultatif)</span>
                     <input type="date" name="end" className={input} />
                   </label>
+                  <label className="flex flex-col gap-1 text-xs">
+                    <span className="font-medium text-slate-700">De (facultatif)</span>
+                    <input type="time" name="fromTime" step={900} className={input} />
+                  </label>
+                  <label className="flex flex-col gap-1 text-xs">
+                    <span className="font-medium text-slate-700">À</span>
+                    <input type="time" name="toTime" step={900} className={input} />
+                  </label>
+                  <label className="flex items-center gap-1.5 pb-2 text-sm">
+                    <input type="checkbox" name="weekly" /> Chaque semaine
+                  </label>
                   <input name="note" placeholder="Note (facultatif)" className={`${input} min-w-[160px]`} />
-                  <button className="rounded-md bg-blue-950 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-900">Ajouter le congé</button>
+                  <button className="rounded-md bg-blue-950 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-900">Ajouter</button>
                 </form>
               </div>
             </section>

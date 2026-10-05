@@ -4,6 +4,7 @@ import { useEffect, useState, useTransition } from "react";
 import { agendaEntryOptions, updateAgendaEntry } from "@/app/actions";
 import type { AgendaEvent } from "@/lib/agendaData";
 import type { AgendaPerson } from "./AgendaView";
+import { PeoplePicker } from "./PeoplePicker";
 
 const field = "w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-100";
 const label = "mb-1 block text-xs font-semibold text-slate-500";
@@ -13,7 +14,7 @@ const TYPES = [
   { key: "OTHER", label: "Autre", emoji: "📌", on: "bg-indigo-600 text-white ring-indigo-600" },
 ] as const;
 
-/** Modifier un événement depuis sa fiche : jour, heure, type, titre, contact, responsable, notes. */
+/** Modifier un événement depuis sa fiche : jour, heure, type, titre, contact, responsable et autres personnes, notes. */
 export function EventEditForm({
   event,
   people,
@@ -32,6 +33,7 @@ export function EventEditForm({
   const [title, setTitle] = useState(event.companyId ? "" : event.title);
   const [contactId, setContactId] = useState<string>("");
   const [ownerId, setOwnerId] = useState<string>(event.ownerId ?? "");
+  const [others, setOthers] = useState<string[]>(event.participantIds);
   const [notes, setNotes] = useState(event.notes ?? "");
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -61,6 +63,7 @@ export function EventEditForm({
     if (!event.companyId) fd.set("title", title);
     if (event.companyId && opts) fd.set("contactId", contactId);
     fd.set("ownerId", ownerId);
+    fd.set("participantIds", others.join(","));
     fd.set("notes", notes);
     start(async () => {
       try {
@@ -122,24 +125,7 @@ export function EventEditForm({
         </label>
       )}
 
-      {people.length > 1 && (
-        <div>
-          <span className={label}>Pour</span>
-          <div className="flex flex-wrap gap-1.5">
-            {people.map((u) => (
-              <button
-                key={u.id}
-                type="button"
-                onClick={() => setOwnerId(u.id)}
-                className={`inline-flex items-center gap-1.5 rounded-full py-0.5 pl-0.5 pr-3 text-xs font-semibold ring-1 ${ownerId === u.id ? "bg-blue-950 text-white ring-blue-950" : "bg-white text-slate-600 ring-slate-200 hover:bg-slate-50"}`}
-              >
-                <span className={`flex h-5 w-5 items-center justify-center rounded-full text-[10px] text-white ${u.color}`}>{u.name.charAt(0).toUpperCase()}</span>
-                {u.name}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
+      <PeoplePicker people={people} owner={ownerId} onOwner={setOwnerId} others={others} onOthers={setOthers} />
 
       <label className="block">
         <span className={label}>Notes</span>

@@ -292,7 +292,7 @@ async function main() {
     check(html.includes("Flow FocusLater"), "tâche future affichée dans le cockpit");
   }
 
-  console.log("Journée préparée toute seule : relances d'abord, nouveaux prospects jusqu'à la capacité, une seule fois par jour");
+  console.log("Journée préparée toute seule : relances d'abord, nouveaux prospects jusqu'à remplir le temps de prospection, une seule fois par jour");
   {
     await prisma.user.deleteMany({ where: { name: "flowplan" } });
     const planner = await prisma.user.create({ data: { name: "flowplan", displayName: "Flow Plan", passwordHash: "x", role: "ADMIN" } });
@@ -302,12 +302,14 @@ async function main() {
     cookie = await sessionCookie("flowplan");
     await prisma.setting.upsert({
       where: { key: `capacity:${planner.id}` },
-      create: { key: `capacity:${planner.id}`, value: JSON.stringify({ CALL: 0, EMAIL: 3, LINKEDIN: 0, auto: true }) },
-      update: { value: JSON.stringify({ CALL: 0, EMAIL: 3, LINKEDIN: 0, auto: true }) },
+      // 30 min, tout en mails (1 min chacun) : 30 mails au plus.
+      create: { key: `capacity:${planner.id}`, value: JSON.stringify({ hours: 0.5, mix: { CALL: 0, EMAIL: 100, LINKEDIN: 0 }, auto: true }) },
+      update: { value: JSON.stringify({ hours: 0.5, mix: { CALL: 0, EMAIL: 100, LINKEDIN: 0 }, auto: true }) },
     });
     const mk = (name, relevance) => company(name, { relevance, status: "TO_CONTACT", contacts: [{ name: "Plan Test", email: `${name.toLowerCase()}@plan.test`, isPrimary: true }] });
     const relanceCo = await mk("PlanRelance", "VERY");
-    await task(relanceCo, "EMAIL", { followUpNumber: 1 });
+    // 28 relances dues prennent 28 des 30 minutes : il reste de quoi faire 2 nouveaux mails.
+    for (let i = 0; i < 28; i++) await task(relanceCo, "EMAIL", { followUpNumber: 1 });
     const fresh = [await mk("PlanA", "EXTREMELY"), await mk("PlanB", "VERY"), await mk("PlanC", "MEDIUM")];
     const unrated = await mk("PlanUnrated", null);
     const dow = new Date().getDay();
@@ -317,7 +319,7 @@ async function main() {
     } else {
       const planRow = await prisma.dayPlan.findFirst({ where: { userId: planner.id } });
       const plan = planRow ? planRow.data : null;
-      check(!!plan && plan.due.EMAIL === 1 && plan.added.EMAIL === 2, "capacité 3 mails : 1 relance due + 2 nouveaux prospects", JSON.stringify(plan));
+      check(!!plan && plan.minutes === 30 && plan.due.EMAIL === 28 && plan.added.EMAIL === 2, "30 min de mails : 28 relances dues d'abord + 2 nouveaux prospects", JSON.stringify(plan));
       const queued = await prisma.calendarEntry.findMany({ where: { ownerId: planner.id, type: "EMAIL", status: "PLANNED", followUpNumber: 0 }, include: { company: true } });
       check(queued.length === 2 && queued.some((q) => q.companyId === fresh[0].id) && queued.some((q) => q.companyId === fresh[1].id), "les plus pertinents d'abord (Extrêmement, Très)", queued.map((q) => q.company?.name).join(", "));
       check(!queued.some((q) => q.companyId === unrated.id), "jamais une entreprise non classée");
@@ -326,12 +328,13 @@ async function main() {
       await fetch(`${BASE}/today`, { headers: { cookie } }).then((r) => r.text());
       await fetch(`${BASE}/prospecter?canal=EMAIL`, { headers: { cookie } }).then((r) => r.text());
       const again = await prisma.calendarEntry.count({ where: { ownerId: planner.id, type: "EMAIL", status: "PLANNED" } });
-      check(again === 3, "une seule préparation par jour (rien d'ajouté en rechargeant)", String(again));
+      check(again === 30, "une seule préparation par jour (rien d'ajouté en rechargeant)", String(again));
     }
-    const off = await act("saveDayCapacity", form({ CALL: "4", EMAIL: "5", LINKEDIN: "6", dayStart: "08:30", dayEnd: "17:00" }));
+    const off = await act("saveDayCapacity", form({ hours: "6", mixCALL: "70", mixEMAIL: "10", mixLINKEDIN: "20", dayStart: "08:30", dayEnd: "17:00" }));
     check(off.ok, "réglage « Ma journée » enregistré", off.error);
     const capRow = JSON.parse((await prisma.setting.findUnique({ where: { key: `capacity:${planner.id}` } })).value);
-    check(capRow.CALL === 4 && capRow.EMAIL === 5 && capRow.LINKEDIN === 6 && capRow.auto === false && capRow.dayStart === "08:30", "capacité, plage et préparation automatique (décochée) relues", JSON.stringify(capRow));
+    check(capRow.hours === 6 && capRow.mix.CALL === 70 && capRow.mix.EMAIL === 10 && capRow.mix.LINKEDIN === 20 && capRow.auto === false && capRow.dayStart === "08:30", "heures, mix, plage et préparation automatique (décochée) relus", JSON.stringify(capRow));
+    await prisma.calendarEntry.deleteMany({ where: { ownerId: planner.id } });
     await prisma.company.deleteMany({ where: { assignedToId: planner.id } });
     await prisma.setting.deleteMany({ where: { key: { contains: planner.id } } });
     await prisma.user.delete({ where: { id: planner.id } });
@@ -347,7 +350,7 @@ async function main() {
     const savedOwner = owner;
     owner = planner;
     cookie = await sessionCookie("flowplan2");
-    await prisma.setting.create({ data: { key: `capacity:${planner.id}`, value: JSON.stringify({ CALL: 5, EMAIL: 5, LINKEDIN: 5, auto: true }) } });
+    await prisma.setting.create({ data: { key: `capacity:${planner.id}`, value: JSON.stringify({ hours: 0.5, mix: { CALL: 34, EMAIL: 33, LINKEDIN: 33 }, auto: true }) } });
     const both = (name, extra = {}) => company(name, { status: "TO_CALL", contacts: [{ name: `${name} Contact`, phone: "06 22 33 44 55", email: `${name.toLowerCase()}@pipe.test`, linkedin: `https://linkedin.com/in/${name.toLowerCase()}`, isPrimary: true, isDecisionMaker: true }], ...extra });
     const mailed = await both("PipeMailed");
     await task(mailed, "EMAIL", { date: day(-3), status: "DONE", completedAt: day(-3) });
@@ -373,6 +376,7 @@ async function main() {
       const flat = html.replace(/<!-- -->/g, "");
       check(flat.includes("Déjà contactée (mail) : suite par appel"), "« Ma journée » : l'appel de l'entreprise déjà contactée est une suite de séquence, pas un premier contact");
     }
+    await prisma.calendarEntry.deleteMany({ where: { ownerId: planner.id } });
     await prisma.company.deleteMany({ where: { assignedToId: planner.id } });
     await prisma.setting.deleteMany({ where: { key: { contains: planner.id } } });
     await prisma.user.delete({ where: { id: planner.id } });
@@ -868,6 +872,84 @@ async function main() {
     const r = await act("fillProspectQueue", "CALL", 5);
     check(!r.ok, "remplissage refusé au profil restreint");
     cookie = saved;
+  }
+
+  console.log("Organisation des journées : 8 h max, mix des canaux, indisponibilités, tâches à plusieurs");
+  {
+    await prisma.user.deleteMany({ where: { name: "flowplanner" } });
+    const planner = await prisma.user.create({ data: { name: "flowplanner", displayName: "Flow Planner", passwordHash: "x", role: "ADMIN" } });
+    const saved = cookie;
+    cookie = await sessionCookie("flowplanner");
+
+    // Réglages ramenés aux règles : 8 h au plus, mix à 100 %, pas après 19 h.
+    await act("saveDayCapacity", form({ hours: "12", mixCALL: "50", mixEMAIL: "50", mixLINKEDIN: "50", dayStart: "09:00", dayEnd: "21:00", auto: "on" }));
+    const capRow = JSON.parse((await prisma.setting.findUnique({ where: { key: `capacity:${planner.id}` } })).value);
+    check(capRow.hours === 8 && capRow.mix.CALL + capRow.mix.EMAIL + capRow.mix.LINKEDIN === 100 && capRow.dayEnd === "19:00", "réglages : 8 h au plus, mix ramené à 100 %, fin de journée à 19 h au plus tard", JSON.stringify(capRow));
+    await act("saveDayCapacity", form({ hours: "8", mixCALL: "60", mixEMAIL: "20", mixLINKEDIN: "20", dayStart: "09:00", dayEnd: "18:00", auto: "on" }));
+
+    // Tâche à plusieurs : créée avec « Avec aussi », visible dans l'agenda de la personne ajoutée.
+    const c = await company("Equipe Demo");
+    const today = ymd(day(0));
+    const meet = await act("quickAddEntry", form({ type: "DEMO", companyId: c.id, date: today, time: "10:00", duration: "60", ownerId: owner.id, participantIds: `${planner.id},${owner.id}` }));
+    const withPeople = await prisma.calendarEntry.findUnique({ where: { id: meet.result.id }, include: { participants: true } });
+    check(meet.ok && withPeople.participants.length === 1 && withPeople.participants[0].id === planner.id, "tâche à plusieurs : la personne ajoutée est enregistrée (le responsable n'est pas compté deux fois)", JSON.stringify(meet));
+    const agenda = await fetch(`${BASE}/calendar?view=week&date=${today}&who=${planner.id}`, { headers: { cookie } }).then((r) => r.text());
+    check(agenda.includes(`${PREFIX}Equipe Demo`), "tâche à plusieurs : elle apparaît dans l'agenda de la personne ajoutée");
+    const edited = await act("updateAgendaEntry", meet.result.id, form({ date: today, time: "10:00", type: "DEMO", ownerId: owner.id, participantIds: "" }));
+    check(edited.ok && (await prisma.calendarEntry.findUnique({ where: { id: meet.result.id }, include: { participants: true } })).participants.length === 0, "tâche à plusieurs : on peut retirer les personnes ajoutées");
+    await act("updateAgendaEntry", meet.result.id, form({ date: today, time: "10:00", type: "DEMO", ownerId: owner.id, participantIds: planner.id }));
+
+    // Plage horaire indisponible : ne déplace rien, mais réduit le temps de prospection.
+    const partial = await act("createLeave", form({ userId: planner.id, start: today, end: today, fromTime: "16:00", toTime: "17:00", note: "Médecin" }));
+    check(partial.ok && partial.result.moved === 0, "indisponibilité à l'heure : aucune tâche déplacée", JSON.stringify(partial));
+
+    if (weekend(day(0))) {
+      ok("journée préparée : pas testée le week-end");
+    } else {
+      // Sa propre démo de 14 h à 16 h, la démo où il est invité (10 h – 11 h), l'indisponibilité (16 h – 17 h) et la pause de midi :
+      // 9 h – 18 h = 540 min − 60 − 120 − 60 − 60 = 240 min de prospection, réparties 60/20/20 (appel 5 min, mail et LinkedIn 1 min).
+      await prisma.calendarEntry.create({ data: { companyId: c.id, ownerId: planner.id, type: "DEMO", date: day(0, 14), durationMin: 120 } });
+      await prisma.company.createMany({
+        data: Array.from({ length: 40 }, (_, i) => ({ name: `${PREFIX}Plan ${i}`, status: "TO_CALL", relevance: "VERY", assignedToId: planner.id })),
+      });
+      const mine = await prisma.company.findMany({ where: { name: { startsWith: `${PREFIX}Plan ` } } });
+      await prisma.contact.createMany({ data: mine.map((m, i) => ({ companyId: m.id, name: `Paul Plan${i}`, phone: `06 20 30 ${String(i).padStart(2, "0")} 00`, email: `paul.plan${i}@plan${i}.fr`, isPrimary: true, isDecisionMaker: true })) });
+      await prisma.dayPlan.deleteMany({ where: { userId: planner.id } });
+      await fetch(`${BASE}/today`, { headers: { cookie } }).then((r) => r.text());
+      const plan = (await prisma.dayPlan.findUnique({ where: { userId_day: { userId: planner.id, day: today } } }))?.data;
+      check(plan?.minutes === 240, "journée préparée : temps de prospection = temps libre hors démos (y compris en invité), indisponibilité et pause de midi", JSON.stringify(plan));
+      check(plan?.added.CALL === 28, "mix 60 % cold call : 144 min d'appels = 28 appels", JSON.stringify(plan?.added));
+      const minutes = plan ? (plan.due.CALL + plan.added.CALL) * 5 + plan.due.EMAIL + plan.added.EMAIL + plan.due.LINKEDIN + plan.added.LINKEDIN : Infinity;
+      check(minutes <= 240 && plan.added.EMAIL <= 48 && plan.added.LINKEDIN <= 48, "journée préparée : jamais plus que le temps disponible (mails et LinkedIn à 20 % chacun au plus)", JSON.stringify(plan));
+      const calls = await prisma.calendarEntry.findMany({ where: { ownerId: planner.id, type: "CALL", status: "PLANNED" }, include: { company: true } });
+      check(calls.length === 28 && calls.every((e) => e.company.relevance === "VERY" || e.company.relevance === "EXTREMELY"), "nouveaux prospects : les plus pertinents d'abord");
+    }
+
+    // Journée non travaillée chaque semaine : les tâches de prospection de ce jour-là passent au jour travaillé suivant, semaine après semaine.
+    const weekly = await company("Hebdo");
+    const d1 = workday(1);
+    const d1next = new Date(d1);
+    d1next.setDate(d1next.getDate() + 7);
+    const t1 = await prisma.calendarEntry.create({ data: { companyId: weekly.id, ownerId: planner.id, type: "CALL", date: d1 } });
+    const t2 = await prisma.calendarEntry.create({ data: { companyId: weekly.id, ownerId: planner.id, type: "EMAIL", date: d1next } });
+    const w = await act("createLeave", form({ userId: planner.id, start: ymd(d1), weekly: "on", note: "Temps partiel" }));
+    const [m1, m2] = await Promise.all([t1, t2].map((t) => prisma.calendarEntry.findUnique({ where: { id: t.id } })));
+    const leaveRow = await prisma.leave.findFirst({ where: { userId: planner.id, weekly: true } });
+    check(w.ok && leaveRow?.end === "9999-12-31" && !sameDay(m1.date, d1) && !sameDay(m2.date, d1next) && !weekend(new Date(m1.date)) && !weekend(new Date(m2.date)), "jour non travaillé chaque semaine : les tâches de ce jour-là (cette semaine et la suivante) passent au jour travaillé suivant", JSON.stringify([w, m1.date, m2.date]));
+    const off = await fetch(`${BASE}/today?date=${ymd(d1next)}`, { headers: { cookie } }).then((r) => r.text());
+    check(off.includes("Jour non travaillé"), "jour non travaillé : « Aujourd'hui » l'indique au lieu de proposer des tâches");
+
+    // Toute l'équipe : une indisponibilité pour chacun.
+    const users = await prisma.user.count();
+    const before = await prisma.leave.count();
+    const all = await act("createLeave", form({ userId: "all", start: ymd(workday(30)), fromTime: "09:00", toTime: "10:00", note: "Séminaire" }));
+    check(all.ok && (await prisma.leave.count()) - before === users, "indisponibilité pour toute l'équipe : posée pour chacun");
+    await prisma.leave.deleteMany({ where: { note: "Séminaire" } });
+    check(!(await act("createLeave", form({ userId: planner.id, start: today, fromTime: "15:00" }))).ok, "indisponibilité : une heure de début sans heure de fin est refusée");
+
+    cookie = saved;
+    await prisma.calendarEntry.deleteMany({ where: { ownerId: planner.id } });
+    await prisma.user.delete({ where: { id: planner.id } });
   }
 
   if (typeof extraScenarios === "function") await extraScenarios();

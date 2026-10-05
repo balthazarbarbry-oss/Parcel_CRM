@@ -4,6 +4,8 @@ import { prisma } from "@/lib/prisma";
 import { entrySubject, statusName } from "@/lib/labels";
 import { STALE_DAYS, staleDeals } from "@/lib/staleDeals";
 import { isOffDay } from "@/lib/dates";
+import { leaveOn } from "@/lib/leaves";
+import { MINUTES_PER_TASK } from "@/lib/agendaPlan";
 import { REPLY_NOTE_PREFIX, isFixedTime } from "@/lib/outcomes";
 import { treatHref } from "@/lib/treat";
 import { ENTRY_IN_PIPELINE } from "@/lib/companyFilters";
@@ -136,11 +138,11 @@ export async function buildNotifications(user: { uid: string; role?: string }, n
   }
 
   // Le rythme de la journée (jours ouvrés, pas pour un profil restreint).
-  if (!restricted && !isOffDay(now)) {
+  if (!restricted && !isOffDay(now) && !(await leaveOn(user.uid, now))) {
     const day = format(now, "yyyy-MM-dd");
     const [cap, plan, due, stats] = await Promise.all([getCapacity(user.uid), readDayPlan(user.uid, day), dueByChannel(user.uid, now), dayStats(user.uid, now)]);
     const remaining = due.CALL + due.EMAIL + due.LINKEDIN;
-    const minutes = due.CALL * 5 + due.EMAIL + due.LINKEDIN;
+    const minutes = due.CALL * MINUTES_PER_TASK.CALL + due.EMAIL * MINUTES_PER_TASK.EMAIL + due.LINKEDIN * MINUTES_PER_TASK.LINKEDIN;
     const hm = format(now, "HH:mm");
     const promised = out.filter((n) => n.kind === "soon" || n.kind === "missed").length;
     if (hm >= cap.dayStart && (plan || remaining > 0)) {
