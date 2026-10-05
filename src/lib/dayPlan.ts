@@ -2,6 +2,7 @@ import { addDays, endOfDay, format, startOfDay } from "date-fns";
 import { isOffDay } from "@/lib/dates";
 import { leaveOn, nextWorkingDay, unavailableSlots } from "@/lib/leaves";
 import { contactedChannels } from "@/lib/contactHistory";
+import { rollOverdueDaily } from "@/lib/rollover";
 import { priorityRank } from "@/lib/priority";
 import { companyRelevanceOrder } from "@/lib/labels";
 import type { Prisma } from "@/generated/prisma";
@@ -227,6 +228,8 @@ export async function balanceDay(userId: string, now = new Date(), capIn?: Capac
  * Rien le week-end, rien pour un profil restreint ; préparation automatique désactivée : le plafond s'applique quand même, sans nouveaux prospects.
  */
 export async function ensureDayPlan(user: { uid: string; role?: string } | null, now = new Date()): Promise<DayPlan | null> {
+  // Tâches en retard ramenées à aujourd'hui avant de calculer la journée (une fois par jour, pour tout le monde).
+  await rollOverdueDaily(now);
   if (!user || user.role === "RESTRICTED") return null;
   if (isOffDay(now) || (await leaveOn(user.uid, now))) return null;
   const day = format(now, "yyyy-MM-dd");

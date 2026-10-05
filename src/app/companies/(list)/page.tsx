@@ -6,6 +6,7 @@ import { btn, card, field, pageTitle, textarea, toolPageInner, toolPageOuter } f
 import { endOfDay, format, formatDistanceToNowStrict, startOfDay } from "date-fns";
 import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
+import { rollOverdueDaily } from "@/lib/rollover";
 import { currentUser } from "@/lib/currentUser";
 import { deleteView, importCompaniesCsv, quickAddFromLinkedin, restoreDeletedCompany, saveView, splitToContact } from "@/app/actions";
 import { CompaniesTable, type Column } from "@/components/CompaniesTable";
@@ -47,6 +48,8 @@ export default async function CompaniesPage({
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
   const sp = await searchParams;
+  // Tâches en retard ramenées à aujourd'hui (une fois par jour) : la prochaine action affiche la date du jour.
+  await rollOverdueDaily();
   const restricted = (await currentUser())?.role === "RESTRICTED";
   const trashed = sp.supprime && !restricted ? await prisma.deletedCompany.findUnique({ where: { id: sp.supprime }, select: { id: true, name: true } }) : null;
   const view: "liste" | "pipeline" = sp.view === "pipeline" ? "pipeline" : "liste";

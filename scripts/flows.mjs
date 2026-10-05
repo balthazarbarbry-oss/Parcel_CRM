@@ -989,6 +989,23 @@ async function main() {
     await prisma.user.delete({ where: { id: u.id } });
   }
 
+  console.log("Tâches en retard : reprogrammées à aujourd'hui (prochaine action, pipeline), pas les rendez-vous");
+  {
+    const c = await company("Retard");
+    const late = await task(c, "CALL", { date: new Date(day(-3, 14, 30).getTime() + 7) });
+    const lateMail = await task(c, "EMAIL", { date: day(-10) });
+    const pastDemo = await task(c, "DEMO", { date: day(-2, 10) });
+    await prisma.setting.deleteMany({ where: { key: "rollover:lastRun" } });
+    await fetch(`${BASE}/companies`, { headers: { cookie } }).then((r) => r.text());
+    const [l, m, d] = await Promise.all([late, lateMail, pastDemo].map((t) => prisma.calendarEntry.findUnique({ where: { id: t.id } })));
+    const target = workday(0);
+    check(sameDay(l.date, target) && l.date.getHours() === 14 && l.date.getMinutes() === 30 && l.date.getMilliseconds() === 7, "appel en retard : ramené à aujourd'hui, même heure (rappel à heure fixe conservé)", String(l.date));
+    check(sameDay(m.date, target), "mail en retard de 10 jours : ramené à aujourd'hui", String(m.date));
+    check(sameDay(d.date, day(-2)), "démo passée : pas déplacée (à noter à la main)", String(d.date));
+    const list = await fetch(`${BASE}/companies?q=${encodeURIComponent(`${PREFIX}Retard`)}`, { headers: { cookie } }).then((r) => r.text());
+    check(!/en retard/i.test(list.slice(list.indexOf(`${PREFIX}Retard`), list.indexOf(`${PREFIX}Retard`) + 3000)), "liste des entreprises : la prochaine action n'est plus « en retard »");
+  }
+
   if (typeof extraScenarios === "function") await extraScenarios();
 
   console.log("Week-end off : aucune tâche de prospection posée un samedi ou un dimanche");

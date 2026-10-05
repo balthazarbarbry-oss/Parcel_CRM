@@ -18,6 +18,7 @@ import {
 } from "date-fns";
 import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
+import { rollOverdueDaily } from "@/lib/rollover";
 import { disconnectGoogle, planWeek } from "@/app/actions";
 import { AddActionForm } from "@/components/AddActionForm";
 import { AgendaView, type AgendaBlock, type AgendaDay, type AgendaPerson } from "@/components/agenda/AgendaView";
@@ -48,6 +49,7 @@ export default async function CalendarPage({
   searchParams: Promise<{ week?: string; date?: string; view?: string; google?: string; purpose?: string; msg?: string; who?: string; focus?: string; we?: string }>;
 }) {
   const sp = await searchParams;
+  await rollOverdueDaily();
   const view = sp.view === "month" ? "month" : sp.view === "day" ? "day" : sp.view === "agenda" ? "agenda" : "week";
   // Week-ends off : masqués par défaut dans les vues Semaine et Mois, comme l'option « Afficher les week-ends » de Google Agenda.
   const showWeekends = sp.we === "1";

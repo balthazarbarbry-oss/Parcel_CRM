@@ -9,6 +9,7 @@ import { leaveOn, sweepLeaves } from "@/lib/leaves";
 import { isOffDay } from "@/lib/dates";
 import { isSmtpConfigured, sendMail } from "@/lib/mail";
 import { buildDailyDigest, dailyDigestEnabled } from "@/lib/reports";
+import { rollOverdue } from "@/lib/rollover";
 
 // Accessibles au harnais de test (/api/test/action) : aperçus des mails, enrichissement d'un lot.
 export { buildDailyDigest, buildWeeklyReport } from "@/lib/reports";
@@ -41,8 +42,9 @@ export async function syncAllMailboxes() {
   });
 }
 
-/** Chaque matin de semaine : la journée de prospection de chacun est prête avant son arrivée, et les doublons sûrs sont fusionnés. */
+/** Chaque matin de semaine : tâches en retard ramenées à aujourd'hui, journée de prospection de chacun prête avant son arrivée, doublons sûrs fusionnés. */
 export async function morningRoutine() {
+  const rolled = await rollOverdue();
   const leaves = await sweepLeaves();
   const users = await prisma.user.findMany({ where: { role: "ADMIN" }, select: { id: true, name: true, displayName: true, role: true } });
   const plans = await forEachUser(users, "Préparation de la journée", async (u) => {
@@ -66,7 +68,7 @@ export async function morningRoutine() {
       }
     }
   }
-  return { leaves, plans, merged: merged?.removed ?? 0, digests };
+  return { rolled, leaves, plans, merged: merged?.removed ?? 0, digests };
 }
 
 /** Chaque nuit (vercel.json). */

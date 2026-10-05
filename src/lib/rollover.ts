@@ -1,0 +1,36 @@
+import { format, startOfDay } from "date-fns";
+import { prisma } from "@/lib/prisma";
+import { workday } from "@/lib/dates";
+import { sweepLeaves } from "@/lib/leaves";
+
+/**
+ * Tâches en retard reprogrammées toutes seules au jour même (au premier jour ouvré le week-end), en gardant leur heure : la prochaine
+ * action de la fiche, la pipeline, « Aujourd'hui » et l'agenda montrent la date du jour au lieu d'une date passée. Ensuite le plafond
+ * de la journée (dayPlan.balanceDay) étale ce qui dépasse sur les jours suivants.
+ * Concerné : les tâches de prospection (appel, mail, relance, LinkedIn) et les tâches de Management. Pas les rendez-vous (démo, visite,
+ * autre événement) : une démo passée a eu lieu ou non, ça se note à la main ; la décaler ferait croire à un rendez-vous qui n'existe pas.
+ */
+export async function rollOverdue(now = new Date()): Promise<number> {
+  const target = startOfDay(workday(now));
+  const moved = await prisma.$executeRaw`
+    UPDATE "CalendarEntry"
+    SET "date" = ${target}::timestamp + ("date" - date_trunc('day', "date")), "updatedAt" = now()
+    WHERE "status" = 'PLANNED'
+      AND "date" < ${startOfDay(now)}::timestamp
+      AND ("type" IN ('CALL', 'EMAIL', 'FOLLOW_UP', 'LINKEDIN') OR ("type" = 'OTHER' AND "assignedTaskId" IS NOT NULL))`;
+  // Ce qui vient d'arriver aujourd'hui chez quelqu'un qui ne travaille pas ce jour-là passe à son retour.
+  if (moved) await sweepLeaves(now);
+  return moved;
+}
+
+/** Une fois par jour (premier passage, ou la tâche du matin) : sûr si deux pages le lancent en même temps. */
+export async function rollOverdueDaily(now = new Date()): Promise<number | null> {
+  const day = format(now, "yyyy-MM-dd");
+  const key = "rollover:lastRun";
+  const claimed = await prisma.setting.updateMany({ where: { key, value: { lt: day } }, data: { value: day } });
+  if (!claimed.count) {
+    const created = await prisma.setting.create({ data: { key, value: day } }).then(() => true).catch(() => false);
+    if (!created) return null;
+  }
+  return rollOverdue(now);
+}

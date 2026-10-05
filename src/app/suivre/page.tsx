@@ -1,5 +1,6 @@
 import { CockpitPage } from "@/components/CockpitPage";
 import { FollowOverview } from "@/components/FollowOverview";
+import { rollOverdueDaily } from "@/lib/rollover";
 
 export const dynamic = "force-dynamic";
 
@@ -9,6 +10,8 @@ export const dynamic = "force-dynamic";
  */
 export default async function SuivrePage({ searchParams }: { searchParams: Promise<{ canal?: string; who?: string; focus?: string; vue?: string }> }) {
   const sp = await searchParams;
+  // Pipeline : les tâches en retard sont ramenées à aujourd'hui (une fois par jour).
+  await rollOverdueDaily();
   if (sp.canal) return <CockpitPage mode="follow" searchParams={searchParams} />;
   return <FollowOverview />;
 }
