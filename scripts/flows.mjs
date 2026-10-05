@@ -1006,6 +1006,49 @@ async function main() {
     check(!/en retard/i.test(list.slice(list.indexOf(`${PREFIX}Retard`), list.indexOf(`${PREFIX}Retard`) + 3000)), "liste des entreprises : la prochaine action n'est plus « en retard »");
   }
 
+  console.log("Adresse invalide / LinkedIn introuvable : plus jamais proposés, sur aucune fiche");
+  {
+    await prisma.setting.deleteMany({ where: { key: { startsWith: "dead:EMAIL:jo.dead" } } });
+    await prisma.setting.deleteMany({ where: { key: "dead:LINKEDIN:jo-dead-test" } });
+    const mk = (name) =>
+      company(name, { status: "TO_CONTACT", contacts: [{ name: "Jo Dead", email: "Jo.Dead@deadmail.test", linkedin: "https://www.linkedin.com/in/jo-dead-test/", isPrimary: true, isDecisionMaker: true }] });
+    const a = await mk("Dead A");
+    const b = await mk("Dead B"); // doublon : même adresse, même profil
+    const ta = await task(a, "EMAIL");
+    const tb = await task(b, "EMAIL");
+    const lb = await task(b, "LINKEDIN");
+    const r = await act("recordProspectOutcome", ta.id, "BOUNCED", form());
+    const cb = await prisma.contact.findFirst({ where: { companyId: b.id } });
+    const tbAfter = await prisma.calendarEntry.findUnique({ where: { id: tb.id } });
+    check(r.ok && cb.stoppedChannels.includes("EMAIL") && tbAfter.status === "CANCELLED", "adresse invalide : arrêtée aussi sur le doublon, sa tâche mail annulée", JSON.stringify([r.result?.summary, cb.stoppedChannels, tbAfter.status]));
+    // Contact ajouté plus tard ailleurs avec la même adresse : arrêté d'office.
+    const c = await company("Dead C", { status: "TO_CONTACT", contacts: [] });
+    await act("createContact", c.id, form({ name: "Jo Dead", email: "jo.dead@deadmail.test", phone: "06 55 44 33 22" }));
+    const cc = await prisma.contact.findFirst({ where: { companyId: c.id } });
+    check(cc?.stoppedChannels.includes("EMAIL") && !cc.stoppedChannels.includes("CALL"), "nouveau contact avec une adresse déjà invalide : mails arrêtés d'office (appels toujours possibles)", JSON.stringify(cc?.stoppedChannels));
+    const queued = await act("fillProspectQueue", "EMAIL", 50);
+    const mailTasks = await prisma.calendarEntry.count({ where: { companyId: { in: [a.id, b.id, c.id] }, type: "EMAIL", status: "PLANNED" } });
+    check(queued.ok && mailTasks === 0, "file de mails : aucune des trois fiches n'est reproposée", String(mailTasks));
+    // Annulation : l'adresse redevient utilisable.
+    const u = await act("undoProspectAction", r.result.undo);
+    check(u.ok && !(await prisma.setting.findFirst({ where: { key: "dead:EMAIL:jo.dead@deadmail.test" } })), "annulation : l'adresse n'est plus marquée invalide");
+    await act("recordProspectOutcome", ta.id, "BOUNCED", form());
+
+    // LinkedIn introuvable : le même profil ailleurs n'est plus proposé.
+    const tlA = await task(a, "LINKEDIN");
+    const nf = await act("recordProspectOutcome", tlA.id, "NOT_FOUND", form());
+    const lbAfter = await prisma.calendarEntry.findUnique({ where: { id: lb.id } });
+    const cbAfter = await prisma.contact.findFirst({ where: { companyId: b.id } });
+    check(nf.ok && lbAfter.status === "CANCELLED" && cbAfter.stoppedChannels.includes("LINKEDIN"), "profil introuvable : arrêté aussi sur le doublon, sa tâche LinkedIn annulée", JSON.stringify([lbAfter.status, cbAfter.stoppedChannels]));
+
+    // « Reprendre » : décision explicite, l'interdiction est levée.
+    await act("resumeContact", cbAfter.id);
+    const resumed = await prisma.contact.findUnique({ where: { id: cbAfter.id } });
+    const still = await prisma.setting.count({ where: { key: { in: ["dead:EMAIL:jo.dead@deadmail.test", "dead:LINKEDIN:jo-dead-test"] } } });
+    check(resumed.stoppedChannels.length === 0 && still === 0, "« Reprendre » : l'adresse et le profil sont de nouveau utilisables", JSON.stringify([resumed.stoppedChannels, still]));
+    await prisma.setting.deleteMany({ where: { key: { in: ["dead:EMAIL:jo.dead@deadmail.test", "dead:LINKEDIN:jo-dead-test"] } } });
+  }
+
   if (typeof extraScenarios === "function") await extraScenarios();
 
   console.log("Week-end off : aucune tâche de prospection posée un samedi ou un dimanche");

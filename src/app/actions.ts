@@ -39,6 +39,7 @@ import { addWorkdays, workday, workdaysBetween } from "@/lib/dates";
 import { restoreFromTrash, trashCompanies } from "@/lib/trash";
 import { classifyReply, companyBrief, replyCategoryLabels } from "@/lib/aiAssist";
 import { NO_END, rescheduleForLeave } from "@/lib/leaves";
+import { forgetDead, markDead, sweepDead, unmarkDead } from "@/lib/deadContacts";
 import { setStatus } from "@/lib/status";
 import { RULE_STATUSES, RULE_TASKS, TRIGGER_OPTIONS, fireRules, isRuleAction, isTrigger, type RuleParams } from "@/lib/rules";
 import { dailyDigestKey } from "@/lib/reports";
@@ -150,6 +151,8 @@ function refreshAll() {
 
 /** Rafraîchit les pages après une action (le statut d'un prospect se calcule à l'affichage : rien à recalculer). */
 async function settle() {
+  // Contact ajouté ou corrigé avec une adresse invalide ou un LinkedIn introuvable déjà qualifiés : arrêté tout de suite.
+  await sweepDead({ since: new Date(Date.now() - 15 * 60_000) }).catch((e) => console.error("[dead]", (e as Error).message));
   refreshAll();
 }
 
@@ -990,6 +993,9 @@ export async function saveContactDetail(contactId: string, field: "phone" | "ema
 
 /** Remet un contact arrêté dans la séquence : ses canaux sont réactivés et le moteur peut le relancer. */
 export async function resumeContact(contactId: string) {
+  // Décision explicite : ses coordonnées ne sont plus considérées comme invalides ou introuvables.
+  const before = await prisma.contact.findUnique({ where: { id: contactId }, select: { email: true, email2: true, linkedin: true } });
+  if (before) await forgetDead(before);
   const contact = await prisma.contact.update({ where: { id: contactId }, data: { stoppedChannels: [] }, select: { companyId: true } });
   const company = await prisma.company.findUnique({ where: { id: contact.companyId }, select: { assignedToId: true } });
   await advanceSequence(contact.companyId, { ownerId: company?.assignedToId ?? (await currentUser())?.uid ?? null, volet: "SALES" });
@@ -2050,6 +2056,8 @@ async function processOutcome(
     case "WRONG_NUMBER":
     case "BOUNCED": {
       const field = def.key === "WRONG_NUMBER" ? "phone" : "email";
+      // Adresse invalide : plus jamais proposée, sur aucune fiche (doublons, contacts ajoutés plus tard).
+      const badEmail = def.key === "BOUNCED" ? ctx.contact?.email : null;
       if (await promoteSecondary(ctx, field)) {
         const created = await prisma.calendarEntry.create({ data: { ...ctx.base, type: entry.type, date: dayAt(1) } });
         ctx.undo.createdEntryIds.push(created.id);
@@ -2058,14 +2066,23 @@ async function processOutcome(
         await stopContactChannels(ctx, [channel]);
         summary.push(`${field === "phone" ? "appels" : "mails"} arrêtés pour ${ctx.contact?.name ?? "ce contact"}`);
       }
+      const deadKey = badEmail ? await markDead("EMAIL", badEmail, { by: ctx.me?.displayName, reason: "Adresse invalide" }) : null;
+      if (deadKey) {
+        (ctx.undo.deadKeys ??= []).push(deadKey);
+        summary.push(`${badEmail} ne sera plus jamais proposée`);
+      }
       await continueSequence(ctx, summary);
       break;
     }
-    case "NOT_FOUND":
+    case "NOT_FOUND": {
       await stopContactChannels(ctx, ["LINKEDIN"]);
       summary.push(`LinkedIn arrêté pour ${ctx.contact?.name ?? "ce contact"}`);
+      // Profil introuvable : plus jamais proposé, sur aucune fiche.
+      const deadKey = await markDead("LINKEDIN", ctx.contact?.linkedin, { by: ctx.me?.displayName, reason: "Profil introuvable" });
+      if (deadKey) (ctx.undo.deadKeys ??= []).push(deadKey);
       await continueSequence(ctx, summary);
       break;
+    }
     default:
       summary.push("noté sur la fiche");
       await continueSequence(ctx, summary);
@@ -2584,6 +2601,8 @@ async function applyMailEvent(ev: MailEvent, me: NonNullable<Awaited<ReturnType<
       await advanceSequence(company.id, { ownerId: company.assignedToId ?? me.uid, volet: "SALES", authorName: me.displayName, authorId: me.uid });
       result.details.push(`${company.name} : adresse de ${contactName} invalide, mails arrêtés pour ce contact`);
     }
+    // Adresse rejetée : plus jamais proposée, sur aucune fiche.
+    await markDead("EMAIL", ev.address, { by: me.displayName, reason: "Mail non remis" });
     return;
   }
 
@@ -2638,6 +2657,7 @@ export async function undoProspectAction(token: UndoToken) {
   await prisma.calendarEntry.deleteMany({ where: { id: { in: created.map((e) => e.id) } } });
   await prisma.interaction.deleteMany({ where: { id: { in: token.interactionIds }, companyId } });
   await prisma.statusChange.deleteMany({ where: { id: { in: token.statusChangeIds }, companyId } });
+  await unmarkDead(token.deadKeys);
   for (const r of token.contactRestores ?? []) {
     await prisma.contact.updateMany({
       where: { id: r.id, companyId },

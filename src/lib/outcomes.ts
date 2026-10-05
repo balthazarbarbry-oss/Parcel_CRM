@@ -213,6 +213,8 @@ export type UndoToken = {
     email2: string | null;
     stoppedChannels: string[];
   }[];
+  /** Coordonnées qualifiées mortes par cette action (adresse invalide, profil introuvable) : remises en service par l'annulation. */
+  deadKeys?: string[];
 };
 
 export type ActionResult = { summary: string; undo: UndoToken; meetLink?: string | null };

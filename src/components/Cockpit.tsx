@@ -888,8 +888,9 @@ export function Cockpit({
         {toast && (
           <div
             role="status"
-            className={`fixed bottom-6 left-1/2 -translate-x-1/2 z-50 w-max max-w-[min(92vw,760px)] shadow-lg rounded-lg border px-4 py-3 text-sm font-medium flex items-center gap-3 flex-wrap ${
-              toast.ok ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-red-200 bg-red-50 text-red-800"
+            // Confirmation discrète en haut à gauche, sous la barre du haut.
+            className={`fixed top-[calc(var(--header-h,4rem)+0.5rem)] left-4 z-50 w-max max-w-[min(88vw,440px)] shadow-sm rounded-md border px-3 py-1.5 text-xs flex items-center gap-2 flex-wrap opacity-95 ${
+              toast.ok ? "border-emerald-200 bg-white text-emerald-900" : "border-red-200 bg-red-50 text-red-800"
             }`}
           >
             <span>
@@ -902,7 +903,7 @@ export function Cockpit({
               </a>
             )}
             {toast.undo && lastAction && (
-              <button type="button" onClick={undoLast} className="rounded-md border border-emerald-300 bg-white px-2 py-0.5 font-semibold hover:bg-emerald-100">
+              <button type="button" onClick={undoLast} className="rounded border border-emerald-300 bg-white px-1.5 py-0 font-semibold hover:bg-emerald-50">
                 Annuler <Kbd>Z</Kbd>
               </button>
             )}

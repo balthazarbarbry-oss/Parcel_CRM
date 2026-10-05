@@ -902,9 +902,10 @@ export function AgendaView(p: Props) {
       {create && <QuickCreate key={`${create.dayKey}${create.time}${create.duration ?? ""}`} dayKey={create.dayKey} time={create.time} duration={create.duration} users={p.people} defaultOwnerId={p.defaultOwnerId} onClose={closeCreate} onCreated={(t) => toast(`✓ ${t}`)} />}
 
       {toasts.length > 0 && (
-        <div className="fixed bottom-4 left-1/2 z-[60] flex -translate-x-1/2 flex-col items-center gap-2" aria-live="polite">
+        // Confirmations discrètes en haut à gauche, sous la barre du haut.
+        <div className="fixed top-[calc(var(--header-h,4rem)+0.5rem)] left-4 z-[60] flex flex-col items-start gap-1.5" aria-live="polite">
           {toasts.map((t) => (
-            <div key={t.id} className="flex items-center gap-3 rounded-full bg-slate-900 px-4 py-2 text-sm text-white shadow-xl animate-[slideUp_.2s_ease-out]">
+            <div key={t.id} className="flex items-center gap-2 rounded-md bg-slate-800/90 px-3 py-1.5 text-xs text-white shadow-sm">
               <span>{t.text}</span>
               {t.undo && (
                 <button

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { HeaderHeight } from "@/components/HeaderHeight";
 import { cookies } from "next/headers";
 import { logout } from "@/app/auth-actions";
 import { SESSION_COOKIE, verifySessionToken } from "@/lib/session";
@@ -93,6 +94,7 @@ export async function NavBar() {
 
   return (
     <header className="sticky top-0 z-10 bg-[#0a1029] text-white shadow-sm">
+      <HeaderHeight />
       {/* Grand écran : la marque, les onglets des pages, puis les outils et les modes de travail à droite. Écran plus étroit : les onglets passent sur une seconde ligne. */}
       <div className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-x-4 gap-y-2 px-6 py-3 xl:flex-nowrap">
         <Link href="/" className="order-1 flex shrink-0 items-center gap-2.5" aria-label="Parcel CRM, tableau de bord">

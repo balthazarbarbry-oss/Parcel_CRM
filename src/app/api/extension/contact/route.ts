@@ -1,6 +1,7 @@
 import { revalidatePath } from "next/cache";
 import { fireRules } from "@/lib/rules";
 import { prisma } from "@/lib/prisma";
+import { sweepDead } from "@/lib/deadContacts";
 import { cleanEmail, cleanPhone } from "@/lib/contactInput";
 import { extJson, extOptions, normalizeLinkedinCompany, normalizeLinkedinProfile, userFromExtensionRequest } from "@/lib/extensionAuth";
 
@@ -98,6 +99,8 @@ export async function POST(request: Request) {
       authorName: user.displayName, authorId: user.id,
     },
   });
+  // Adresse invalide ou LinkedIn introuvable déjà qualifiés : le contact importé est arrêté tout de suite pour ce canal.
+  await sweepDead({ since: new Date(Date.now() - 5 * 60_000) }).catch(() => {});
   revalidatePath("/companies");
   revalidatePath(`/companies/${companyId}`);
   return extJson({ ok: true, created, companyId, contactId: contact.id, url: `${origin}/companies/${companyId}` });

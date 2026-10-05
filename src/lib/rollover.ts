@@ -2,6 +2,7 @@ import { format, startOfDay } from "date-fns";
 import { prisma } from "@/lib/prisma";
 import { workday } from "@/lib/dates";
 import { sweepLeaves } from "@/lib/leaves";
+import { sweepDead } from "@/lib/deadContacts";
 
 /**
  * Tâches en retard reprogrammées toutes seules au jour même (au premier jour ouvré le week-end), en gardant leur heure : la prochaine
@@ -32,5 +33,7 @@ export async function rollOverdueDaily(now = new Date()): Promise<number | null>
     const created = await prisma.setting.create({ data: { key, value: day } }).then(() => true).catch(() => false);
     if (!created) return null;
   }
+  // Même passage quotidien : adresses invalides et LinkedIn introuvables appliqués à tous les contacts (doublons, imports…).
+  await sweepDead().catch((e) => console.error("[dead]", (e as Error).message));
   return rollOverdue(now);
 }
