@@ -68,7 +68,8 @@ const ALIASES: Record<string, VarKey> = {
 };
 
 const LEGACY: Record<string, VarKey> = { "{{prenom}}": "prenom", "{{nom}}": "nom", "{{entreprise}}": "entreprise" };
-const TOKEN = /(\{\{(?:prenom|nom|entreprise)\}\}|\[[^[\]\n]{1,40}\])/g;
+// Un texte de lien « [texte](https://…) » n'est pas une variable.
+const TOKEN = /(\{\{(?:prenom|nom|entreprise)\}\}|\[[^[\]\n]{1,40}\](?!\(https?:))/g;
 
 const normalize = (s: string) =>
   s
@@ -95,21 +96,43 @@ export function fillTemplate(text: string, vars: TemplateVars) {
 }
 
 /** Comme fillTemplate, en mettant en valeur les données personnalisées et en signalant les marqueurs à compléter. */
-export function fillTemplateNodes(text: string, vars: TemplateVars): ReactNode[] {
+function tokenNodes(text: string, vars: TemplateVars, keyBase: string): ReactNode[] {
   return text.split(TOKEN).map((part, i) => {
     if (i % 2 === 0) return part;
     const { value, known } = resolve(part, vars);
-    if (value !== null) return createElement("span", { key: i, className: "text-blue-700 font-semibold" }, value);
+    if (value !== null) return createElement("span", { key: `${keyBase}${i}`, className: "text-blue-700 font-semibold" }, value);
     return createElement(
       "span",
       {
-        key: i,
+        key: `${keyBase}${i}`,
         className: "rounded bg-amber-100 px-1 text-amber-800 font-semibold",
         title: known ? "Information absente de la fiche client : à compléter" : "Marqueur non reconnu : à compléter à la main",
       },
       part
     );
   });
+}
+
+/** Lien sur un texte dans un modèle : [texte du lien](https://adresse). */
+const LINK = /\[((?:[^\[\]\n]|\[[^\[\]\n]{1,40}\]){1,300})\]\((https?:\/\/[^\s)]+)\)/g;
+
+/** Aperçu d'un modèle : variables remplies et mises en valeur, liens affichés comme dans le mail. */
+export function fillTemplateNodes(text: string, vars: TemplateVars): ReactNode[] {
+  const out: ReactNode[] = [];
+  let last = 0;
+  for (const m of text.matchAll(LINK)) {
+    out.push(...tokenNodes(text.slice(last, m.index), vars, `t${m.index}-`));
+    out.push(
+      createElement(
+        "a",
+        { key: `l${m.index}`, href: m[2], target: "_blank", rel: "noopener noreferrer", className: "text-blue-700 underline", title: m[2] },
+        ...tokenNodes(m[1], vars, `l${m.index}-`)
+      )
+    );
+    last = m.index! + m[0].length;
+  }
+  out.push(...tokenNodes(text.slice(last), vars, "e-"));
+  return out;
 }
 
 /** Construit les variables de modèle à partir des données de la fiche client. */
@@ -149,7 +172,7 @@ export function templateVarsFrom(input: {
 }
 
 /** Marqueurs [entre crochets] encore présents dans un texte (donc pas remplis). */
-export const unresolvedTokens = (text: string) => Array.from(new Set(text.match(/\[[^[\]\n]{1,40}\]/g) ?? []));
+export const unresolvedTokens = (text: string) => Array.from(new Set(text.match(/\[[^[\]\n]{1,40}\](?!\(https?:)/g) ?? []));
 
 /** Aide affichée à côté de l'éditeur de modèles. */
 export const TEMPLATE_HELP = [
@@ -164,6 +187,7 @@ export const TEMPLATE_HELP = [
   "[CMS]",
   "[Mon prénom]",
   "[Signature]",
+  "[texte du lien](https://…)",
 ];
 
 /** Exemple de fiche pour l'aperçu des modèles hors d'une fiche (Gestion) : tes propres variables et ton prénom sont ceux de ton compte. */

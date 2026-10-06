@@ -1,0 +1,224 @@
+"use client";
+
+import { useEffect, useRef, useState, useTransition } from "react";
+import { Send, X } from "lucide-react";
+import { sendMailFromCrm } from "@/app/actions";
+import type { MailPreview } from "@/lib/mailDraft";
+import type { ActionResult } from "@/lib/outcomes";
+
+type Drafted = { ok: boolean; url?: string; mode?: string; error?: string; missing?: string[]; threaded?: boolean; signature?: boolean; signatureNote?: string; warning?: string };
+export type MailRequest = { companyId: string; contactId?: string | null; templateId?: string | null; reply?: boolean; thread?: boolean };
+
+const LINK = /\[([^\]\n]{1,300})\]\((https?:\/\/[^\s)]+)\)/g;
+
+/** Aperçu du message : liens « [texte](adresse) » affichés comme dans le mail. */
+function Rendered({ text }: { text: string }) {
+  const parts: React.ReactNode[] = [];
+  let last = 0;
+  for (const m of text.matchAll(LINK)) {
+    parts.push(text.slice(last, m.index));
+    parts.push(
+      <a key={m.index} href={m[2]} target="_blank" rel="noopener noreferrer" className="text-blue-700 underline">
+        {m[1]}
+      </a>
+    );
+    last = m.index! + m[0].length;
+  }
+  parts.push(text.slice(last));
+  return <div className="whitespace-pre-wrap text-sm leading-relaxed text-slate-800">{parts}</div>;
+}
+
+/**
+ * Fenêtre d'envoi d'un mail : le modèle rempli (objet et message modifiables, liens cliquables), puis « Envoyer maintenant » depuis
+ * le CRM (Gmail de l'utilisateur, avec sa signature) ou « Brouillon Gmail » comme avant. ⌘/Ctrl + Entrée envoie.
+ * `onSent` : le mail est parti (le cockpit note alors le résultat) ; `notify` : petite confirmation affichée par la fenêtre elle-même.
+ */
+export function MailComposer({
+  request,
+  onClose,
+  onSent,
+  onDrafted,
+  record = true,
+  entryId,
+  notify = true,
+}: {
+  request: MailRequest;
+  onClose: () => void;
+  onSent?: (to: string, result: ActionResult | null) => void;
+  onDrafted?: (label: string, result: Drafted) => void;
+  record?: boolean;
+  entryId?: string | null;
+  notify?: boolean;
+}) {
+  const [preview, setPreview] = useState<Extract<MailPreview, { ok: true }> | null>(null);
+  const [subject, setSubject] = useState("");
+  const [body, setBody] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [pending, start] = useTransition();
+  const [toast, setToast] = useState<string | null>(null);
+  const [open, setOpen] = useState(true);
+  const loaded = useRef(false);
+
+  useEffect(() => {
+    if (loaded.current) return;
+    loaded.current = true;
+    fetch("/api/mail/preview", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(request) })
+      .then((r) => r.json() as Promise<MailPreview>)
+      .then((p) => {
+        if (!p.ok) return setError(p.error);
+        setPreview(p);
+        setSubject(p.subject);
+        setBody(p.body);
+      })
+      .catch(() => setError("Aperçu impossible pour le moment."));
+  }, [request]);
+
+  const missing = [...new Set(`${subject}\n${body}`.match(/\[[^[\]\n]{1,40}\](?!\(https?:)/g) ?? [])];
+
+  function close() {
+    setOpen(false);
+    if (!toast) onClose();
+  }
+
+  function send() {
+    if (!preview || pending) return;
+    setError(null);
+    start(async () => {
+      try {
+        const r = await sendMailFromCrm({ ...request, contactId: preview.contactId, subject, body, entryId, record });
+        if (!r.ok) return setError(r.error);
+        onSent?.(r.to, r.result);
+        if (notify) {
+          setToast(`✓ Mail envoyé à ${r.to}`);
+          setOpen(false);
+          setTimeout(() => {
+            setToast(null);
+            onClose();
+          }, 4000);
+        } else onClose();
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Envoi impossible");
+      }
+    });
+  }
+
+  function draft() {
+    if (pending) return;
+    const popup = window.open("about:blank", "_blank");
+    setError(null);
+    start(async () => {
+      try {
+        const res = await fetch("/api/mail/draft", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ ...request, contactId: preview?.contactId ?? request.contactId, custom: preview ? { subject, body } : null }),
+        });
+        const r = (await res.json()) as Drafted;
+        if (!r.ok || !r.url) throw new Error(r.error ?? "Brouillon impossible");
+        if (popup) popup.location.href = r.url;
+        else window.open(r.url, "_blank");
+        const label = [
+          r.mode === "draft" ? (r.threaded ? "Brouillon Gmail créé dans le fil du premier mail" : "Brouillon Gmail créé, tout est pré-rempli") : "Mail ouvert dans Gmail",
+          r.signature ? "signature Gmail ajoutée" : (r.signatureNote ?? null),
+        ]
+          .filter(Boolean)
+          .join(" — ");
+        onDrafted?.(label, r);
+        onClose();
+      } catch (e) {
+        popup?.close();
+        setError(e instanceof Error ? e.message : "Brouillon impossible");
+      }
+    });
+  }
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !pending) close();
+      if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+        e.preventDefault();
+        send();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  return (
+    <>
+      {toast && (
+        <div role="status" className="fixed left-4 top-[calc(var(--header-h,4rem)+0.5rem)] z-[70] rounded-md border border-emerald-200 bg-white px-3 py-1.5 text-xs text-emerald-900 shadow-sm">
+          {toast}
+        </div>
+      )}
+      {open && (
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4 sm:p-8" onMouseDown={(e) => e.target === e.currentTarget && !pending && close()}>
+          <div className="w-full max-w-2xl rounded-xl bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3">
+              <h2 className="font-semibold">
+                {request.reply ? "Répondre" : preview?.threaded ? "Relance (dans le fil du premier mail)" : "Nouveau mail"}
+                {preview && <span className="ml-2 text-sm font-normal text-slate-500">à {preview.contactName} ({preview.to})</span>}
+              </h2>
+              <button type="button" onClick={close} disabled={pending} aria-label="Fermer" className="rounded p-1 text-slate-400 hover:bg-slate-100">
+                <X aria-hidden className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="flex flex-col gap-3 p-5">
+              {error && <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+              {!preview && !error && <p className="py-6 text-sm text-slate-500">Préparation du mail…</p>}
+              {preview && (
+                <>
+                  <label className="flex flex-col gap-1 text-sm">
+                    <span className="text-xs font-semibold text-slate-500">Objet</span>
+                    <input value={subject} onChange={(e) => setSubject(e.target.value)} className="rounded-md border border-slate-300 px-3 py-2 text-sm" />
+                  </label>
+                  <div className="flex flex-col gap-1">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-slate-500">Message {preview.signature ? "(ta signature Gmail est ajoutée à la fin)" : ""}</span>
+                      <button type="button" onClick={() => setEditing((v) => !v)} className="text-xs font-semibold text-blue-800 hover:underline">
+                        {editing ? "Aperçu" : "Modifier le texte"}
+                      </button>
+                    </div>
+                    {editing ? (
+                      <>
+                        <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={14} className="rounded-md border border-slate-300 px-3 py-2 text-sm leading-relaxed" />
+                        <p className="text-xs text-slate-500">Lien sur un texte : [texte du lien](https://adresse)</p>
+                      </>
+                    ) : (
+                      <div className="max-h-[50vh] overflow-y-auto rounded-md border border-slate-200 bg-slate-50 px-4 py-3">
+                        <Rendered text={body} />
+                      </div>
+                    )}
+                  </div>
+                  {missing.length > 0 && (
+                    <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                      À compléter avant l&apos;envoi : {missing.join(", ")} (clique sur « Modifier le texte »).
+                    </p>
+                  )}
+                  {preview.sendBlocked && <p className="text-xs text-amber-800">{preview.sendBlocked}</p>}
+                </>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-5 py-3">
+              <button type="button" onClick={draft} disabled={pending || (!preview && !error)} className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium hover:bg-slate-50 disabled:opacity-50">
+                Brouillon Gmail
+              </button>
+              <button
+                type="button"
+                onClick={send}
+                disabled={!preview || !preview.canSend || pending || missing.length > 0 || !subject.trim() || !body.trim()}
+                className="inline-flex items-center gap-2 rounded-md bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+                title="Envoyer depuis le CRM (⌘/Ctrl + Entrée)"
+              >
+                <Send aria-hidden className="h-4 w-4" />
+                {pending ? "Envoi…" : "Envoyer maintenant"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

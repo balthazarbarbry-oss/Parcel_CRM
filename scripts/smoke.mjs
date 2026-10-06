@@ -286,6 +286,8 @@ async function main() {
   // Adresses de test qualifiées invalides lors d'un passage précédent : la liste noire est globale, on repart de zéro.
   await prisma.setting.deleteMany({ where: { key: { startsWith: "dead:EMAIL:" }, AND: { key: { endsWith: "@smokegmail.test" } } } });
   await prisma.interaction.deleteMany({ where: { externalId: { startsWith: "gmail:" } } });
+  // Le modèle « Premier contact (liens Calendly + Shopify) » (migration) est testé à part : les tests ci-dessous gardent le modèle du jeu de test par défaut.
+  await prisma.emailTemplate.updateMany({ where: { id: "tpl_premier_contact_liens" }, data: { createdAt: new Date("2000-01-01") } });
   const today9 = dayAt(0);
   const gco = await prisma.company.create({
     data: {
@@ -509,6 +511,48 @@ async function main() {
   const brief = await job("generateCompanyBrief", aiCo2.id);
   check(brief.ok && brief.result.includes("SmokeGmail IA"), "brief IA de la fiche", JSON.stringify(brief).slice(0, 200));
   check((await get(`/companies/${aiCo2.id}`, admin)).html.includes("Brief IA"), "fiche entreprise : bouton « Brief IA »");
+
+  // Envoi direct depuis le CRM : aperçu du modèle (liens Calendly et Shopify déjà dedans), envoi par Gmail, mail noté et relance planifiée.
+  console.log("Envoi direct depuis le CRM (modèle avec liens)");
+  await control("reset");
+  await prisma.interaction.deleteMany({ where: { externalId: { startsWith: "gmail:" } } });
+  const sendCo = await prisma.company.create({
+    data: { name: "SmokeGmail Envoi", status: "TO_CONTACT", assignedToId: owner0.id, contacts: { create: [{ name: "Inès Envoi", email: "ines@smokeenvoi.test", isPrimary: true, isDecisionMaker: true }] } },
+    include: { contacts: true },
+  });
+  const ines = sendCo.contacts[0];
+  const sendTask = await prisma.calendarEntry.create({ data: { companyId: sendCo.id, contactId: ines.id, ownerId: owner0.id, type: "EMAIL", date: today9 } });
+  const pv = await post("/api/mail/preview", { companyId: sendCo.id, contactId: ines.id, templateId: "tpl_premier_contact_liens" });
+  check(
+    pv.ok && pv.canSend && pv.subject === "SmokeGmail Envoi × Parcel" && pv.missing.length === 0 &&
+      pv.body.includes("[Un échange de 10 minutes pour voir si le produit s'adapterait à SmokeGmail Envoi](https://calendly.com/vianney-parcel-ia/30min?month=2026-10&date=2026-10-15)") &&
+      pv.body.includes("(https://apps.shopify.com/parcel?locale=fr)") && pv.body.startsWith("Bonjour Inès,"),
+    "aperçu : modèle rempli, liens Calendly et Shopify déjà dedans, rien à compléter",
+    JSON.stringify(pv).slice(0, 600)
+  );
+  const sent = await job("sendMailFromCrm", { companyId: sendCo.id, contactId: ines.id, templateId: "tpl_premier_contact_liens", subject: pv.subject, body: pv.body });
+  const outbox = await fetch(`${fakeUrl}/__control/sent`).then((r) => r.json());
+  const html = outbox[0]?.decoded.html ?? "";
+  const text = (outbox[0]?.decoded.body ?? "").replace(/\r\n/g, "\n");
+  check(sent.ok && sent.result?.ok && outbox.length === 1 && outbox[0].decoded.headers.to === "ines@smokeenvoi.test", "envoi direct : le mail part depuis le Gmail de l'utilisateur", JSON.stringify(sent).slice(0, 300));
+  check(
+    html.includes('<a href="https://calendly.com/vianney-parcel-ia/30min?month=2026-10&amp;date=2026-10-15">Un échange de 10 minutes pour voir si le produit s&#39;adapterait à SmokeGmail Envoi</a>') ||
+      html.includes('<a href="https://calendly.com/vianney-parcel-ia/30min?month=2026-10&amp;date=2026-10-15">Un échange de 10 minutes pour voir si le produit s\'adapterait à SmokeGmail Envoi</a>'),
+    "envoi direct : lien Calendly cliquable sur la phrase",
+    html.slice(0, 900)
+  );
+  check(html.includes('<a href="https://apps.shopify.com/parcel?locale=fr">tester rapidement et gratuitement l’application sur un thème de test, sans engagement</a>') && html.includes("gmail_signature"), "envoi direct : lien Shopify cliquable sur la phrase, signature Gmail ajoutée");
+  check(text.includes("sans engagement (https://apps.shopify.com/parcel?locale=fr)") && !text.includes("]("), "envoi direct : version texte lisible (« texte (adresse) »)", text.slice(0, 600));
+  const taskAfter = await prisma.calendarEntry.findUnique({ where: { id: sendTask.id } });
+  const relance = await prisma.calendarEntry.findFirst({ where: { companyId: sendCo.id, status: "PLANNED", type: { in: ["EMAIL", "FOLLOW_UP"] }, date: { gt: today9 } } });
+  const noted = await prisma.interaction.findFirst({ where: { companyId: sendCo.id, externalId: `gmail:${outbox[0]?.id}` } });
+  check(taskAfter.status === "DONE" && !!relance && !!noted, "envoi direct : tâche mail terminée, relance planifiée, mail noté dans l'historique", JSON.stringify([taskAfter.status, !!relance, !!noted]));
+  await prisma.googleAccount.update({ where: { id: account.id }, data: { mailSyncedAt: new Date(Date.now() - 10 * 60_000), mailSyncStartedAt: null } });
+  const again = await job("syncAllMailboxes");
+  check(again.ok && !(again.result?.[owner0.name]?.sent > 0), "envoi direct : la synchro Gmail ne le compte pas une seconde fois", JSON.stringify(again).slice(0, 300));
+  const blocked = await job("sendMailFromCrm", { companyId: sendCo.id, contactId: ines.id, subject: "Test", body: "Bonjour [Truc inconnu]," });
+  check(blocked.ok && blocked.result?.ok === false && /À compléter/.test(blocked.result.error) && (await fetch(`${fakeUrl}/__control/sent`).then((r) => r.json())).length === 1, "envoi refusé tant qu'un [marqueur] n'est pas rempli", JSON.stringify(blocked));
+  await prisma.emailTemplate.updateMany({ where: { id: "tpl_premier_contact_liens" }, data: { createdAt: new Date() } });
 
   await prisma.company.deleteMany({ where: { name: { startsWith: "SmokeGmail" } } });
   if (fakeServer) fakeServer.close();

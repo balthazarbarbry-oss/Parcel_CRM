@@ -13,10 +13,11 @@ export function createFakeGmail() {
     '<div dir="ltr"><table><tbody><tr><td><img src="https://ci3.googleusercontent.com/mail-sig/FAKE" width="120" alt="Parcel"></td>' +
     '<td style="border-left:1px solid #333;padding-left:12px"><b style="font-size:18px">Balthazar Barbry</b><br><b>Co-fondateur</b><br>3 rue Lulli, 75002 Paris<br>' +
     '<a href="https://www.linkedin.com/in/balthazar">LinkedIn</a><br><a href="https://parcel.com">Parcel.com</a></td></tr></tbody></table></div>';
-  const state = { messages: new Map(), drafts: new Map(), events: [], ai: [], account: "balthazar@example.test", signature: SIGNATURE };
+  const state = { messages: new Map(), drafts: new Map(), sent: [], events: [], ai: [], account: "balthazar@example.test", signature: SIGNATURE };
   const reset = () => {
     state.messages.clear();
     state.drafts.clear();
+    state.sent.length = 0;
     state.events.length = 0;
     state.ai.length = 0;
     state.signature = SIGNATURE;
@@ -157,6 +158,7 @@ export function createFakeGmail() {
       if (path === "/__control/ai") return json(state.ai);
       if (path === "/__control/calendar-events") return json(state.events);
       if (path === "/__control/drafts") return json([...state.drafts.values()]);
+      if (path === "/__control/sent") return json(state.sent);
       if (path === "/__control/state") return json({ messages: [...state.messages.values()], drafts: [...state.drafts.values()] });
       return json({ error: "inconnu" }, 404);
     }
@@ -194,6 +196,20 @@ export function createFakeGmail() {
       const draft = { id, message: { id: msg.id, threadId: msg.threadId }, decoded: { headers: { ...headers, subject: decodeWord(headers.subject) }, body, html } };
       state.drafts.set(id, draft);
       return json({ id, message: draft.message });
+    }
+
+    // Envoi direct depuis le CRM : le message part tout de suite (libellé « Envoyés »), contenu gardé pour les vérifications.
+    if (path === "/gmail/v1/users/me/messages/send" && req.method === "POST") {
+      const message = JSON.parse(raw);
+      const { headers, body, html } = parseRaw(decodeRaw(message.raw));
+      const msg = addMessage({
+        labelIds: ["SENT"],
+        threadId: message.threadId,
+        headers: { To: headers.to, Subject: decodeWord(headers.subject), ...(headers["in-reply-to"] ? { "In-Reply-To": headers["in-reply-to"], References: headers.references } : {}) },
+        snippet: body.slice(0, 100),
+      });
+      state.sent.push({ id: msg.id, threadId: msg.threadId, decoded: { headers: { ...headers, subject: decodeWord(headers.subject) }, body, html } });
+      return json({ id: msg.id, threadId: msg.threadId, labelIds: ["SENT"] });
     }
 
     if (path === "/gmail/v1/users/me/messages" && req.method === "GET") {

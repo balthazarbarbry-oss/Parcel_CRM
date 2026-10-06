@@ -83,6 +83,18 @@ export async function createDraft(
   return { draftId: res.id, messageId: res.message.id, threadId: res.message.threadId };
 }
 
+/** Envoie le mail tout de suite depuis le compte Gmail connecté (il apparaît dans « Envoyés », dans le fil pour une relance). */
+export async function sendMessage(
+  userId: string,
+  m: { to: string; subject: string; body: string; html?: string | null; threadId?: string | null; inReplyTo?: string | null; references?: string | null }
+) {
+  const res = await gmail<{ id: string; threadId: string }>(userId, "/users/me/messages/send", {
+    method: "POST",
+    body: JSON.stringify({ raw: buildRawMessage(m), ...(m.threadId ? { threadId: m.threadId } : {}) }),
+  });
+  return { messageId: res.id, threadId: res.threadId };
+}
+
 // ---------- Signature ----------
 
 const signatureCache = new Map<string, { at: number; html: string | null; error?: string; address?: string; aliases: number }>();

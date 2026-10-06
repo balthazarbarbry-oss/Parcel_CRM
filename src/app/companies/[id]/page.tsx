@@ -107,7 +107,8 @@ export default async function CompanyDetailPage({
         },
       },
     }),
-    prisma.emailTemplate.findMany({ where: { channel: "EMAIL" }, orderBy: { name: "asc" } }),
+    // Le plus récent d'abord (comme dans le cockpit) : un nouveau modèle de premier contact est proposé par défaut.
+    prisma.emailTemplate.findMany({ where: { channel: "EMAIL" }, orderBy: { createdAt: "desc" } }),
     prisma.emailTemplate.findMany({ where: { channel: "LINKEDIN" }, orderBy: { name: "asc" } }),
     prisma.emailTemplate.findMany({ where: { channel: "CALL" }, orderBy: { name: "asc" } }),
     prisma.user.findMany({ orderBy: { createdAt: "asc" } }),

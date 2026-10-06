@@ -85,7 +85,8 @@ export async function draftWithAi(input: { companyId: string; contactId?: string
     "Personnalise avec un détail concret et vrai tiré du site ou de la fiche (produits, catalogue, secteur, CMS). N'invente aucun fait, chiffre ou client.",
     "Termine par une seule question simple qui appelle une réponse (par exemple un créneau de 15 minutes).",
     "N'écris ni signature, ni formule de fin avec un nom : la signature est ajoutée ensuite.",
-    "N'utilise aucun marqueur entre crochets.",
+    "N'utilise aucun marqueur à compléter entre crochets.",
+    "Si les modèles de l'équipe contiennent des liens au format [texte du lien](https://…) (prise de rendez-vous, essai de l'application…), garde-les dans ton mail avec exactement ce format et la même adresse, sur une phrase naturelle.",
     'Réponds uniquement avec un objet JSON : {"subject": "...", "body": "..."} (body en texte brut, retours à la ligne avec \\n).',
   ].join("\n");
 

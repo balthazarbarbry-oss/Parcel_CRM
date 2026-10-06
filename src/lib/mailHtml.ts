@@ -2,11 +2,29 @@
 
 const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-/** Texte du message en HTML : retours à la ligne conservés, adresses web cliquables. */
+/**
+ * Lien sur un texte dans un modèle : [texte du lien](https://adresse). Le texte peut contenir des variables ([Entreprise]…),
+ * remplies avant la mise en forme.
+ */
+export const LINK_RE = /\[([^\]\n]{1,300})\]\((https?:\/\/[^\s)]+)\)/g;
+
+const autolink = (escaped: string) => escaped.replace(/(https?:\/\/[^\s<]*[^\s<.,;:!?)])/g, '<a href="$1">$1</a>');
+
+/** Texte du message en HTML : retours à la ligne conservés, liens sur texte ([texte](adresse)) et adresses web cliquables. */
 export function textToHtml(text: string): string {
-  const escaped = escapeHtml(text).replace(/(https?:\/\/[^\s<]*[^\s<.,;:!?)])/g, '<a href="$1">$1</a>');
-  return `<div dir="ltr">${escaped.replace(/\r?\n/g, "<br>")}</div>`;
+  let out = "";
+  let last = 0;
+  for (const m of text.matchAll(LINK_RE)) {
+    out += autolink(escapeHtml(text.slice(last, m.index)));
+    out += `<a href="${escapeHtml(m[2])}">${escapeHtml(m[1])}</a>`;
+    last = m.index! + m[0].length;
+  }
+  out += autolink(escapeHtml(text.slice(last)));
+  return `<div dir="ltr">${out.replace(/\r?\n/g, "<br>")}</div>`;
 }
+
+/** Version texte (partie « texte brut » du mail, fenêtre de rédaction Gmail) : « texte (adresse) ». */
+export const linksToText = (text: string) => text.replace(LINK_RE, "$1 ($2)");
 
 /** Signature en texte brut (pour la partie « texte » du mail, à côté de la partie HTML). */
 export function htmlToText(html: string): string {

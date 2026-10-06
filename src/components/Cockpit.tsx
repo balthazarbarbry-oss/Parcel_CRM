@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { MailComposer, type MailRequest } from "@/components/MailComposer";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { format } from "date-fns";
@@ -247,6 +248,7 @@ export function Cockpit({
   const [lastAction, setLastAction] = useState<LastAction | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const [expressPending, setExpressPending] = useState<{ kind: ExpressKind; label: string } | null>(null);
+  const [composer, setComposer] = useState<MailRequest | null>(null);
   const [editingContact, setEditingContact] = useState(false);
   const [addingContact, setAddingContact] = useState(false);
   const [fillCount, setFillCount] = useState(channel === "CALL" ? 15 : 20);
@@ -433,32 +435,9 @@ export function Cockpit({
         setExpressPending({ kind, label: "Mail ouvert dans Gmail" });
         return;
       }
-      // Fenêtre ouverte tout de suite (clic de l'utilisateur), pour ne pas être bloquée pendant la création du brouillon.
-      const popup = window.open("about:blank", "_blank");
+      // Fenêtre d'envoi : le mail rempli à relire, puis « Envoyer maintenant » depuis le CRM ou « Brouillon Gmail ».
       const { company, contact } = current;
-      startTransition(async () => {
-        try {
-          const res = await fetch("/api/mail/draft", {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({ companyId: company.id, contactId: contact?.id ?? null, templateId: channel === "EMAIL" ? template?.id : undefined, reply: replyTask }),
-          });
-          const r = (await res.json()) as { ok: boolean; error?: string; url?: string; mode?: string; missing?: string[]; threaded?: boolean; warning?: string; signature?: boolean; signatureNote?: string };
-          if (!r.ok || !r.url) throw new Error(r.error ?? "Brouillon impossible");
-          if (popup) popup.location.href = r.url;
-          else window.open(r.url, "_blank");
-          const notes = [
-            r.mode === "draft" ? (r.threaded ? "Brouillon Gmail créé dans le fil du premier mail" : "Brouillon Gmail créé, tout est pré-rempli") : "Mail ouvert dans Gmail",
-            r.signature ? "signature Gmail ajoutée" : (r.signatureNote ?? null),
-            r.missing?.length ? `à compléter : ${r.missing.join(", ")}` : null,
-          ].filter(Boolean);
-          setExpressPending({ kind, label: notes.join(" — ") });
-          if (r.warning) setToast({ ok: false, text: r.warning });
-        } catch (e) {
-          popup?.close();
-          setToast({ ok: false, text: e instanceof Error ? e.message : "Brouillon impossible" });
-        }
-      });
+      setComposer({ companyId: company.id, contactId: contact?.id ?? null, templateId: channel === "EMAIL" ? template?.id : undefined, reply: replyTask });
     } else if (kind === "LINKEDIN" && hrefs.linkedin) {
       if (linkedinBody) copyText(linkedinBody);
       window.open(hrefs.linkedin, "_blank", "noopener,noreferrer");
@@ -908,6 +887,24 @@ export function Cockpit({
               </button>
             )}
           </div>
+        )}
+
+        {composer && (
+          <MailComposer
+            request={composer}
+            notify={false}
+            record={false}
+            onClose={() => setComposer(null)}
+            onSent={(to) => {
+              // Le mail est parti : on note le résultat comme « Mail envoyé » (relances selon la cadence).
+              setToast({ ok: true, text: `Mail envoyé à ${to}` });
+              confirmExpress("EMAIL");
+            }}
+            onDrafted={(label, r) => {
+              setExpressPending({ kind: "EMAIL", label });
+              if (r.warning) setToast({ ok: false, text: r.warning });
+            }}
+          />
         )}
 
         {celebration && (
@@ -1393,6 +1390,10 @@ export function Cockpit({
                       contactId={current.contact?.id ?? null}
                       label="Rédiger ce mail avec l'IA (personnalisé d'après le site et l'historique)"
                       className="inline-flex items-center justify-center gap-2 rounded-xl border-2 border-violet-200 bg-violet-50 px-4 py-2.5 text-sm font-semibold text-violet-800 hover:bg-violet-100"
+                      onSent={(to) => {
+                        setToast({ ok: true, text: `Mail envoyé à ${to}` });
+                        confirmExpress("EMAIL");
+                      }}
                       onDrafted={(text, r) => {
                         setExpressPending({ kind: "EMAIL", label: text });
                         if (r.warning) setToast({ ok: false, text: r.warning });

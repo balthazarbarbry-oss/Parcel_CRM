@@ -1,10 +1,10 @@
 import { headers } from "next/headers";
 import { prisma } from "@/lib/prisma";
-import { createTracker, pixelHtml, trackingEnabled } from "@/lib/mailTracking";
+import { createTracker, markTrackerSent, pixelHtml, trackingEnabled } from "@/lib/mailTracking";
 import { currentUser } from "@/lib/currentUser";
 import { getGoogleAccount, hasGmailAccess } from "@/lib/google";
-import { GmailAuthError, createDraft, draftUrl, findLastSentTo, getSignature } from "@/lib/gmail";
-import { htmlToText, htmlWithSignature, stripTrailingSignature, textToHtml } from "@/lib/mailHtml";
+import { GmailAuthError, createDraft, draftUrl, findLastSentTo, getSignature, sendMessage } from "@/lib/gmail";
+import { htmlToText, htmlWithSignature, linksToText, stripTrailingSignature, textToHtml } from "@/lib/mailHtml";
 import { gmailComposeUrl } from "@/lib/gmailCompose";
 import { pickForChannel } from "@/lib/contactPlan";
 import { fillTemplate, templateVarsFrom, unresolvedTokens } from "@/lib/templateVars";
@@ -33,31 +33,32 @@ export type DraftResult =
     }
   | { ok: false; error: string };
 
-/**
- * Prépare un mail de prospection complet (destinataire, objet, message avec toutes les variables remplies, fil de discussion
- * pour une relance) et l'enregistre comme brouillon dans le Gmail de l'utilisateur. Rien n'est jamais envoyé : l'envoi reste manuel.
- * Sans Gmail connecté avec les droits nécessaires, renvoie la fenêtre de rédaction pré-remplie.
- */
-export async function createMailDraft(input: {
+type MailInput = {
   companyId: string;
   contactId?: string | null;
   templateId?: string | null;
-  /** Réponse à un mail du prospect : brouillon dans son fil de discussion, sans modèle de relance. */
+  /** Réponse à un mail du prospect : dans son fil de discussion, sans modèle de relance. */
   reply?: boolean;
-  /** Placer le brouillon dans le fil du mail précédent (par défaut : oui dès qu'un mail a déjà été envoyé à ce contact). */
+  /** Placer le mail dans le fil du mail précédent (par défaut : oui dès qu'un mail a déjà été envoyé à ce contact). */
   thread?: boolean;
-  /** Mail déjà rédigé (rédaction assistée, relue et validée) : utilisé à la place du modèle. */
+  /** Mail déjà rédigé (relu dans la fenêtre d'envoi, ou rédigé par l'IA) : utilisé à la place du modèle. */
   custom?: { subject: string; body: string } | null;
-}): Promise<DraftResult> {
+};
+
+/**
+ * Prépare un mail de prospection : destinataire, objet, message avec toutes les variables remplies (sans la formule de signature :
+ * la signature Gmail, ou à défaut le nom de l'expéditeur, est ajoutée à l'envoi), fil de discussion pour une relance.
+ */
+async function prepareMail(input: MailInput) {
   const user = await currentUser();
-  if (!user) return { ok: false, error: "Non connecté" };
+  if (!user) return { ok: false as const, error: "Non connecté" };
 
   const company = await prisma.company.findUnique({ where: { id: input.companyId }, include: { contacts: true } });
-  if (!company) return { ok: false, error: "Entreprise introuvable" };
+  if (!company) return { ok: false as const, error: "Entreprise introuvable" };
   const chosen = company.contacts.find((c) => c.id === input.contactId && (c.email || c.email2));
   const contact = chosen ?? pickForChannel(company.contacts, "EMAIL") ?? company.contacts.find((c) => c.email || c.email2) ?? null;
   const to = contact?.email ?? contact?.email2 ?? null;
-  if (!contact || !to) return { ok: false, error: "Aucun email connu pour cette entreprise : ajoute-le sur la fiche." };
+  if (!contact || !to) return { ok: false as const, error: "Aucun email connu pour cette entreprise : ajoute-le sur la fiche." };
 
   const contactedBefore =
     (await prisma.calendarEntry.count({
@@ -74,19 +75,17 @@ export async function createMailDraft(input: {
     templates.find((t) => pattern.test(t.name)) ??
     templates.find((t) => /premier|contact/i.test(t.name)) ??
     templates[0];
-  // Réponse à un prospect : simple formule d'appel et signature, à toi d'écrire le reste.
   const custom = input.custom && input.custom.subject.trim() && input.custom.body.trim()
-    ? { subject: input.custom.subject.trim().slice(0, 300), body: `${input.custom.body.trim().slice(0, 8000)}\n\n[Signature]` }
+    ? { subject: input.custom.subject.trim().slice(0, 300), body: input.custom.body.trim().slice(0, 8000) }
     : null;
-  const template = custom ?? (input.reply
-    ? { subject: found?.subject ?? `${company.name} × Parcel`, body: "Bonjour [Prénom],\n\n\n\n[Signature]" }
-    : found);
-  if (!template) return { ok: false, error: "Aucun modèle de mail : crée-en un dans Gestion." };
+  // Réponse à un prospect : simple formule d'appel, à toi d'écrire le reste.
+  const template = custom ?? (input.reply ? { subject: found?.subject ?? `${company.name} × Parcel`, body: "Bonjour [Prénom],\n\n" } : found);
+  if (!template) return { ok: false as const, error: "Aucun modèle de mail : crée-en un dans Gestion." };
 
   const account = await getGoogleAccount(user.uid, "MAIL");
-  // L'API Gmail n'ajoute pas la signature toute seule : on la récupère (Gmail › Paramètres) pour la mettre dans le brouillon, image et mise en forme comprises.
-  const sig: { html: string | null; error?: string; address?: string } = account && hasGmailAccess(account) ? await getSignature(user.uid, account.email) : { html: null };
-  const signatureHtml = sig.html;
+  const gmailOk = !!account && hasGmailAccess(account);
+  // L'API Gmail n'ajoute pas la signature toute seule : on la récupère (Gmail › Paramètres) pour la mettre dans le mail, image et mise en forme comprises.
+  const sig: { html: string | null; error?: string; address?: string } = gmailOk ? await getSignature(user.uid, account.email) : { html: null };
 
   const vars = templateVarsFrom({
     contactName: contact.name,
@@ -103,14 +102,128 @@ export async function createMailDraft(input: {
     custom: await getMyVars(user.uid),
   });
   let subject = fillTemplate(template.subject, vars);
-  // Avec la signature Gmail, la formule « [Signature] » de fin de modèle est retirée : la vraie signature la remplace.
-  const body = fillTemplate(signatureHtml ? stripTrailingSignature(template.body) : template.body, vars);
-  const missing = unresolvedTokens(`${subject}\n${body}`);
+  // La formule « [Signature] » de fin de modèle est retirée : la vraie signature est ajoutée à l'envoi.
+  const body = fillTemplate(stripTrailingSignature(template.body), vars).trimEnd();
+
+  let thread: Awaited<ReturnType<typeof findLastSentTo>> = null;
+  // Gmail refuse l'accès (droits retirés, jeton expiré) : on continue sans Gmail (fenêtre de rédaction), en disant pourquoi.
+  let authError: string | null = null;
+  if (gmailOk) {
+    try {
+      if (input.reply) thread = await findLastSentTo(user.uid, to, "INBOX").catch(() => null);
+      if (!thread && (input.thread ?? contactedBefore)) thread = await findLastSentTo(user.uid, to).catch((e) => (e instanceof GmailAuthError ? Promise.reject(e) : null));
+      if (thread) subject = `Re: ${(thread.subject || subject).replace(/^(re|réf?)\s*:\s*/i, "")}`;
+    } catch (e) {
+      authError = `Gmail : ${(e as Error).message}. Reconnecte ton compte (page Agenda).`;
+    }
+  }
+  return {
+    ok: true as const,
+    user,
+    company,
+    contact,
+    to,
+    subject,
+    body,
+    missing: unresolvedTokens(`${subject}\n${body}`),
+    account,
+    gmailOk: gmailOk && !authError,
+    authError,
+    sig,
+    thread,
+    reply: !!input.reply,
+  };
+}
+type Prepared = Extract<Awaited<ReturnType<typeof prepareMail>>, { ok: true }>;
+
+/** Message final : texte (liens « texte (adresse) ») et HTML (liens cliquables, signature Gmail, image de suivi). */
+async function finalMessage(p: Prepared) {
+  const signatureHtml = p.sig.html;
+  const body = signatureHtml ? p.body : `${p.body}\n\n${p.user.displayName}`;
+  // Suivi des ouvertures (désactivable dans Gestion) : image invisible propre à ce mail.
+  let pixel = "";
+  if (!p.reply && (await trackingEnabled(p.user.uid))) {
+    const base = await publicBaseUrl();
+    if (base) pixel = pixelHtml(base, await createTracker({ userId: p.user.uid, companyId: p.company.id, contactId: p.contact.id, to: p.to, subject: p.subject }));
+  }
+  return {
+    to: p.to,
+    subject: p.subject,
+    body: signatureHtml ? `${linksToText(body)}\n\n-- \n${htmlToText(signatureHtml)}` : linksToText(body),
+    // Toujours en HTML (même sans signature) : un brouillon en texte simple s'ouvre dans Gmail en « mode texte brut », où la signature
+    // qu'on insère ensuite perd son image, son gras et ses liens.
+    html: (signatureHtml ? htmlWithSignature(body, signatureHtml) : textToHtml(body)) + pixel,
+    threadId: p.thread?.threadId,
+    inReplyTo: p.thread?.messageId,
+    references: p.thread?.references,
+  };
+}
+
+export type MailPreview =
+  | { ok: true; to: string; contactName: string; contactId: string; subject: string; body: string; missing: string[]; threaded: boolean; canSend: boolean; signature: boolean; sendBlocked?: string }
+  | { ok: false; error: string };
+
+/** Mail tel qu'il partira (variables remplies), pour le relire et le corriger avant l'envoi ou le brouillon. */
+export async function previewMail(input: MailInput): Promise<MailPreview> {
+  try {
+    const p = await prepareMail(input);
+    if (!p.ok) return p;
+    return {
+      ok: true,
+      to: p.to,
+      contactName: p.contact.name,
+      contactId: p.contact.id,
+      subject: p.subject,
+      body: p.body,
+      missing: p.missing,
+      threaded: !!p.thread,
+      canSend: p.gmailOk,
+      signature: !!p.sig.html,
+      sendBlocked: p.gmailOk ? undefined : (p.authError ?? "Connecte Gmail (page Agenda) pour envoyer depuis le CRM."),
+    };
+  } catch (e) {
+    if (e instanceof GmailAuthError) return { ok: false, error: `Gmail : ${e.message}. Reconnecte ton compte (page Agenda).` };
+    throw e;
+  }
+}
+
+export type SendResult = { ok: true; to: string; subject: string; messageId: string; threaded: boolean; signature: boolean } | { ok: false; error: string };
+
+/**
+ * Envoie le mail tout de suite depuis le Gmail de l'utilisateur (il apparaît dans ses « Envoyés »). Refusé s'il reste un marqueur
+ * [à compléter] : jamais de « Bonjour [Prénom] » chez un prospect.
+ */
+export async function sendProspectMail(input: MailInput & { custom: { subject: string; body: string } }): Promise<SendResult> {
+  try {
+    const p = await prepareMail(input);
+    if (!p.ok) return p;
+    if (!p.gmailOk) return { ok: false, error: p.authError ?? "Connecte Gmail (page Agenda) pour envoyer depuis le CRM." };
+    if (p.missing.length) return { ok: false, error: `À compléter avant l'envoi : ${p.missing.join(", ")}` };
+    const sent = await sendMessage(p.user.uid, await finalMessage(p));
+    // Les ouvertures comptent dès maintenant (pas besoin d'attendre la synchro Gmail).
+    await markTrackerSent(p.user.uid, p.to, new Date()).catch(() => {});
+    return { ok: true, to: p.to, subject: p.subject, messageId: sent.messageId, threaded: !!p.thread, signature: !!p.sig.html };
+  } catch (e) {
+    if (e instanceof GmailAuthError) return { ok: false, error: `Gmail : ${e.message}. Reconnecte ton compte (page Agenda).` };
+    console.error("Envoi Gmail impossible", e);
+    return { ok: false, error: "Envoi impossible pour le moment : réessaie, ou crée un brouillon Gmail." };
+  }
+}
+
+/**
+ * Prépare un mail de prospection complet et l'enregistre comme brouillon dans le Gmail de l'utilisateur (rien n'est envoyé).
+ * Sans Gmail connecté avec les droits nécessaires, renvoie la fenêtre de rédaction pré-remplie.
+ */
+export async function createMailDraft(input: MailInput): Promise<DraftResult> {
+  const p = await prepareMail(input);
+  if (!p.ok) return p;
+  const { to, subject, missing, account } = p;
+  const plainBody = linksToText(p.sig.html ? p.body : `${p.body}\n\n${p.user.displayName}`);
 
   const compose = (warning?: string): DraftResult => ({
     ok: true,
     mode: "compose",
-    url: gmailComposeUrl({ to, subject, body, authuser: account?.email }),
+    url: gmailComposeUrl({ to, subject, body: plainBody, authuser: account?.email }),
     to,
     subject,
     missing,
@@ -118,48 +231,24 @@ export async function createMailDraft(input: {
     signature: false,
     warning,
   });
-  if (!account || !hasGmailAccess(account)) {
-    return compose(account ? "Reconnecte ton compte Gmail (page Agenda) pour créer de vrais brouillons." : undefined);
-  }
+  if (!p.gmailOk) return compose(p.authError ?? (account ? "Reconnecte ton compte Gmail (page Agenda) pour créer de vrais brouillons." : undefined));
 
   try {
-    let thread: Awaited<ReturnType<typeof findLastSentTo>> = null;
-    const orNull = (e: unknown) => (e instanceof GmailAuthError ? Promise.reject(e) : null);
-    if (input.reply) thread = await findLastSentTo(user.uid, to, "INBOX").catch(orNull);
-    const wantThread = input.thread ?? contactedBefore;
-    if (!thread && (wantThread || input.reply)) thread = await findLastSentTo(user.uid, to).catch(orNull);
-    if (thread) subject = `Re: ${(thread.subject || subject).replace(/^(re|réf?)\s*:\s*/i, "")}`;
-    // Suivi des ouvertures (désactivable dans Gestion) : image invisible propre à ce brouillon.
-    let pixel = "";
-    if (!input.reply && (await trackingEnabled(user.uid))) {
-      const base = await publicBaseUrl();
-      if (base) pixel = pixelHtml(base, await createTracker({ userId: user.uid, companyId: company.id, contactId: contact.id, to, subject }));
-    }
-    const draft = await createDraft(user.uid, {
-      to,
-      subject,
-      body: signatureHtml ? `${body}\n\n-- \n${htmlToText(signatureHtml)}` : body,
-      // Toujours en HTML (même sans signature) : un brouillon en texte simple s'ouvre dans Gmail en « mode texte brut », où la signature
-      // qu'on insère ensuite perd son image, son gras et ses liens.
-      html: (signatureHtml ? htmlWithSignature(body, signatureHtml) : textToHtml(body)) + pixel,
-      threadId: thread?.threadId,
-      inReplyTo: thread?.messageId,
-      references: thread?.references,
-    });
+    const draft = await createDraft(p.user.uid, await finalMessage(p));
     return {
       ok: true,
       mode: "draft",
-      url: draftUrl(account.email, draft.messageId),
+      url: draftUrl(account!.email, draft.messageId),
       to,
       subject,
       missing,
-      threaded: !!thread,
-      signature: !!signatureHtml,
-      signatureNote: !signatureHtml && !sig.error
-        ? `Aucune signature trouvée dans Gmail${sig.address ? ` pour ${sig.address}` : ""} (vérifie « Signature par défaut : pour les nouveaux e-mails » dans Gmail › Paramètres › Signature). Insère-la avec le stylo : le brouillon est en mise en forme, elle gardera son image et son style`
+      threaded: !!p.thread,
+      signature: !!p.sig.html,
+      signatureNote: !p.sig.html && !p.sig.error
+        ? `Aucune signature trouvée dans Gmail${p.sig.address ? ` pour ${p.sig.address}` : ""} (vérifie « Signature par défaut : pour les nouveaux e-mails » dans Gmail › Paramètres › Signature). Insère-la avec le stylo : le brouillon est en mise en forme, elle gardera son image et son style`
         : undefined,
       // La signature n'a pas pu être lue : le brouillon est créé sans elle, et on dit pourquoi (droits Gmail à renouveler, par exemple).
-      warning: sig.error ? `Signature Gmail non récupérée (${sig.error}) : le brouillon est sans signature. Reconnecte ton compte Gmail (page Agenda) si cela continue.` : undefined,
+      warning: p.sig.error ? `Signature Gmail non récupérée (${p.sig.error}) : le brouillon est sans signature. Reconnecte ton compte Gmail (page Agenda) si cela continue.` : undefined,
     };
   } catch (e) {
     if (e instanceof GmailAuthError) return compose(`Gmail : ${e.message}. Reconnecte ton compte (page Agenda).`);

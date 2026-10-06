@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { addDays, endOfDay, format } from "date-fns";
 import { fr } from "date-fns/locale";
 import { logActivity, prisma } from "@/lib/prisma";
+import { sendProspectMail } from "@/lib/mailDraft";
 import {
   CHANNEL_ENTRY_TYPES,
   DOCS_NOTE,
@@ -2641,6 +2642,60 @@ async function applyMailEvent(ev: MailEvent, me: NonNullable<Awaited<ReturnType<
     result.sent++;
     result.details.push(`${company.name} : mail envoyé à ${contactName} noté sur la fiche`);
   }
+}
+
+/**
+ * Envoie un mail de prospection depuis le CRM (Gmail de l'utilisateur), après relecture dans la fenêtre d'envoi. Le mail est noté
+ * tout de suite : la tâche mail du jour (celle du cockpit, sinon celle prévue pour ce contact) est terminée avec les relances selon
+ * la cadence, sinon une entrée « Mail envoyé » est ajoutée à l'historique. La synchro Gmail ne le compte pas une seconde fois.
+ */
+export async function sendMailFromCrm(input: {
+  companyId: string;
+  contactId?: string | null;
+  templateId?: string | null;
+  reply?: boolean;
+  thread?: boolean;
+  subject: string;
+  body: string;
+  /** Tâche à terminer avec ce mail. */
+  entryId?: string | null;
+  /** false : le cockpit note lui-même le résultat (« Mail envoyé » de l'étape en cours) ; rien d'autre n'est enregistré ici. */
+  record?: boolean;
+}): Promise<{ ok: true; to: string; summary: string; result: ActionResult | null } | { ok: false; error: string }> {
+  const me = await currentUser();
+  if (!me) return { ok: false, error: "Non connecté" };
+  const sent = await sendProspectMail({ ...input, custom: { subject: input.subject, body: input.body } });
+  if (!sent.ok) return sent;
+  if (input.record === false) return { ok: true, to: sent.to, summary: "", result: null };
+  const externalId = `gmail:${sent.messageId}`;
+  const due = await prisma.calendarEntry.findMany({
+    where: { companyId: input.companyId, status: "PLANNED", type: { in: [...CHANNEL_ENTRY_TYPES.EMAIL] }, date: { lte: endOfDay(new Date()) } },
+    orderBy: { date: "asc" },
+  });
+  const entry = due.find((e) => e.id === input.entryId) ?? due.find((e) => isReplyTask(e.notes)) ?? due.find((e) => e.contactId === input.contactId) ?? due[0];
+  const status = (await prisma.company.findUnique({ where: { id: input.companyId }, select: { status: true } }))?.status;
+  // Comme la synchro Gmail : la tâche est terminée par ce mail pour une réponse ou pendant la prospection (après, l'étape a ses propres résultats).
+  if (entry && (entry.id === input.entryId || isReplyTask(entry.notes) || (status && SEQUENCE_STATUSES.includes(status)))) {
+    const form = new FormData();
+    form.set("note", `Envoyé depuis le CRM : « ${sent.subject} »`);
+    const result = await processOutcome(entry.id, isReplyTask(entry.notes) ? "REPLIED" : "SENT", form, { externalId });
+    return { ok: true, to: sent.to, summary: result.summary, result };
+  }
+  const contact = input.contactId ? await prisma.contact.findUnique({ where: { id: input.contactId }, select: { name: true } }) : null;
+  await prisma.interaction.create({
+    data: {
+      companyId: input.companyId,
+      contactId: input.contactId ?? null,
+      type: "EMAIL",
+      subject: sent.subject,
+      content: `Mail envoyé depuis le CRM à ${contact?.name ?? sent.to} (${sent.to}) — « ${sent.subject} »`,
+      authorId: me.uid,
+      authorName: me.displayName,
+      externalId,
+    },
+  });
+  await settle();
+  return { ok: true, to: sent.to, summary: "noté dans l'historique", result: null };
 }
 
 /** Annule la dernière action du cockpit (dans les 30 minutes) : supprime ce qui a été créé et restaure l'état précédent. */

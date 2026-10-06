@@ -11,6 +11,7 @@ import { CompanyFacts, ContactCard, OtherContacts, type CompanyFactsData, type P
 import { OutcomePicker } from "@/components/OutcomePicker";
 import { FAMILY_PATTERN, STAGE_GOALS, isStageStatus, playFor } from "@/lib/stagePlaybook";
 import { TemplateEditDialog } from "@/components/TemplateEditDialog";
+import { MailComposer, type MailRequest } from "@/components/MailComposer";
 import type { PipelineStatus } from "@/generated/prisma";
 
 type TemplateData = { id: string; name: string; subject: string; body: string };
@@ -89,31 +90,11 @@ export function QuickLaunch({
     LINKEDIN: playFor(status, "LINKEDIN", contacted.LINKEDIN),
   };
 
-  // Fenêtre ouverte tout de suite (clic de l'utilisateur) pour ne pas être bloquée pendant la création du brouillon.
-  async function createDraft(contactId: string | null | undefined, templateId: string | undefined, thread: boolean) {
-    const popup = window.open("about:blank", "_blank");
-    setDraftState({ pending: true, text: null, ok: true });
-    try {
-      const res = await fetch("/api/mail/draft", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ companyId, contactId: contactId ?? null, templateId, thread }),
-      });
-      const r = (await res.json()) as { ok: boolean; error?: string; url?: string; mode?: string; missing?: string[]; threaded?: boolean; warning?: string; signature?: boolean; signatureNote?: string };
-      if (!r.ok || !r.url) throw new Error(r.error ?? "Brouillon impossible");
-      if (popup) popup.location.href = r.url;
-      else window.open(r.url, "_blank");
-      const parts = [
-        r.mode === "draft" ? (r.threaded ? "Brouillon créé dans le fil du mail précédent" : "Brouillon Gmail créé, tout est pré-rempli") : "Mail ouvert dans Gmail",
-        r.signature ? "signature Gmail ajoutée" : (r.signatureNote ?? null),
-        r.missing?.length ? `à compléter : ${r.missing.join(", ")}` : null,
-        r.warning ?? null,
-      ].filter(Boolean);
-      setDraftState({ pending: false, text: `${parts.join(" — ")}. Envoie-le depuis Gmail : le CRM le détecte tout seul.`, ok: !r.warning });
-    } catch (e) {
-      popup?.close();
-      setDraftState({ pending: false, text: e instanceof Error ? e.message : "Brouillon impossible", ok: false });
-    }
+  // Fenêtre d'envoi : le mail rempli à relire, puis « Envoyer maintenant » depuis le CRM ou « Brouillon Gmail ».
+  const [composer, setComposer] = useState<MailRequest | null>(null);
+  function createDraft(contactId: string | null | undefined, templateId: string | undefined, thread: boolean) {
+    setDraftState({ pending: false, text: null, ok: true });
+    setComposer({ companyId, contactId: contactId ?? null, templateId, thread });
   }
 
   const buttons: { key: Channel; className: string; icon: React.ReactNode }[] = [
@@ -197,6 +178,16 @@ export function QuickLaunch({
 
   return (
     <div className="flex flex-col gap-3">
+      {composer && (
+        <MailComposer
+          request={composer}
+          onClose={() => setComposer(null)}
+          onSent={(to, r) => setDraftState({ pending: false, text: `✓ Mail envoyé à ${to} depuis le CRM — ${r?.summary ?? "noté dans l'historique"}.`, ok: true })}
+          onDrafted={(label, r) =>
+            setDraftState({ pending: false, text: `${label}${r.missing?.length ? ` — à compléter : ${r.missing.join(", ")}` : ""}${r.warning ? ` — ${r.warning}` : ""}. Envoie-le depuis Gmail : le CRM le détecte tout seul.`, ok: !r.warning })
+          }
+        />
+      )}
       <div ref={mainBar} id="quick-actions" className="flex flex-wrap items-center gap-2 scroll-mt-28">
         {buttons.map((b) => (
           <button

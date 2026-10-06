@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Sparkles, X } from "lucide-react";
+import { Send, Sparkles, X } from "lucide-react";
+import { sendMailFromCrm } from "@/app/actions";
 
 type AiMail = { subject: string; body: string; kind: "first" | "relance"; to: string; contactName: string; contactId: string; site: boolean };
 type Drafted = { ok: boolean; url?: string; mode?: string; error?: string; missing?: string[]; threaded?: boolean; signature?: boolean; signatureNote?: string; warning?: string };
@@ -18,6 +19,7 @@ export function AiMailButton({
   className,
   label = "Rédiger avec l'IA",
   onDrafted,
+  onSent,
 }: {
   companyId: string;
   contactId?: string | null;
@@ -25,6 +27,8 @@ export function AiMailButton({
   label?: string;
   /** Brouillon créé : texte à afficher (le cockpit propose ensuite « Mail envoyé ? »). */
   onDrafted?: (label: string, result: Drafted) => void;
+  /** Mail envoyé depuis le CRM : avec ce rappel, c'est l'appelant (le cockpit) qui note le résultat ; sans, le mail est noté ici. */
+  onSent?: (to: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -35,6 +39,7 @@ export function AiMailButton({
   const [error, setError] = useState<{ text: string; setup?: boolean } | null>(null);
   const [creating, setCreating] = useState(false);
   const [done, setDone] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
   const req = useRef(0);
 
   async function generate(extra?: string) {
@@ -71,6 +76,25 @@ export function AiMailButton({
     return () => window.removeEventListener("keydown", onKey);
   }, [open, creating]);
 
+  async function sendNow() {
+    if (!mail) return;
+    setCreating(true);
+    setError(null);
+    try {
+      const r = await sendMailFromCrm({ companyId, contactId: mail.contactId, subject, body, record: !onSent });
+      if (!r.ok) throw new Error(r.error);
+      setDone(`Mail envoyé à ${r.to}`);
+      onSent?.(r.to);
+      setOpen(false);
+      setToast(`✓ Mail envoyé à ${r.to}`);
+      setTimeout(() => setToast(null), 4000);
+    } catch (e) {
+      setError({ text: e instanceof Error ? e.message : "Envoi impossible" });
+    } finally {
+      setCreating(false);
+    }
+  }
+
   async function createDraft() {
     if (!mail) return;
     const popup = window.open("about:blank", "_blank");
@@ -105,6 +129,11 @@ export function AiMailButton({
 
   return (
     <>
+      {toast && (
+        <div role="status" className="fixed left-4 top-[calc(var(--header-h,4rem)+0.5rem)] z-[70] rounded-md border border-emerald-200 bg-white px-3 py-1.5 text-xs text-emerald-900 shadow-sm">
+          {toast}
+        </div>
+      )}
       <button
         type="button"
         onClick={() => {
@@ -181,7 +210,7 @@ export function AiMailButton({
             </div>
 
             <div className="flex items-center justify-between gap-2 border-t border-slate-200 px-5 py-3">
-              <p className="text-xs text-slate-500">Rien n&apos;est envoyé : le brouillon s&apos;ouvre dans Gmail.</p>
+              <p className="text-xs text-slate-500">Envoi depuis ton Gmail, ou brouillon à relire dans Gmail.</p>
               <div className="flex gap-2">
                 <button type="button" onClick={() => setOpen(false)} disabled={creating} className="rounded-md px-3 py-2 text-sm text-slate-600 hover:bg-slate-100">
                   Fermer
@@ -190,9 +219,19 @@ export function AiMailButton({
                   type="button"
                   onClick={createDraft}
                   disabled={!mail || loading || creating || !subject.trim() || !body.trim()}
-                  className="rounded-md bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+                  className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium hover:bg-slate-50 disabled:opacity-50"
                 >
-                  {creating ? "Création…" : "Créer le brouillon Gmail"}
+                  Brouillon Gmail
+                </button>
+                <button
+                  type="button"
+                  onClick={sendNow}
+                  disabled={!mail || loading || creating || !subject.trim() || !body.trim()}
+                  className="inline-flex items-center gap-2 rounded-md bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+                  title="Envoyer depuis le CRM, avec ta signature Gmail"
+                >
+                  <Send aria-hidden className="h-4 w-4" />
+                  {creating ? "Envoi…" : "Envoyer maintenant"}
                 </button>
               </div>
             </div>
