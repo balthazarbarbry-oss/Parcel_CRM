@@ -12,6 +12,7 @@ import { deleteView, importCompaniesCsv, quickAddFromLinkedin, restoreDeletedCom
 import { CompaniesTable, type Column } from "@/components/CompaniesTable";
 import { phonesOf } from "@/lib/contactPlan";
 import { ConfirmButton } from "@/components/ConfirmButton";
+import { ImportCompaniesForm } from "@/components/ImportCompaniesForm";
 import { KanbanBoard } from "@/components/KanbanBoard";
 import { CompanyFilterPanel } from "@/components/CompanyFilterPanel";
 import { CompanySearchBar } from "@/components/CompanySearchBar";
@@ -304,7 +305,7 @@ export default async function CompaniesPage({
   const activeFilters = FILTER_KEYS.filter((k) => filters[k]).map((k) => ({ key: k, label: (filterLabels[k] ?? ((v: string) => `${k} : ${v}`))(filters[k]!) }));
 
   const currentQuery = new URLSearchParams(
-    Object.entries(sp).filter((e): e is [string, string] => typeof e[1] === "string" && e[1] !== "" && !["imported", "skipped", "linkedinAdded", "supprime"].includes(e[0]))
+    Object.entries(sp).filter((e): e is [string, string] => typeof e[1] === "string" && e[1] !== "" && !["imported", "skipped", "importError", "linkedinAdded", "supprime"].includes(e[0]))
   ).toString();
 
   return (
@@ -383,6 +384,9 @@ export default async function CompaniesPage({
         <p className="text-sm text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-4 py-2">
           {sp.imported} entreprise(s) importée(s){Number(sp.skipped) > 0 ? `, ${sp.skipped} doublon(s) ignoré(s) (SIREN, site web ou nom déjà présents)` : ""}.
         </p>
+      )}
+      {sp.importError && (
+        <p className="text-sm text-red-800 bg-red-50 border border-red-200 rounded-lg px-4 py-2">Import impossible : {sp.importError}</p>
       )}
       {sp.linkedinAdded !== undefined && (
         <p className="text-sm text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-4 py-2">
@@ -552,18 +556,9 @@ export default async function CompaniesPage({
             (« Entreprise » ou « Nom »). Les autres colonnes reconnues : raison sociale, secteur, site web, effectif, ville, score, SIREN, NAF,
             CA, année CA, adresse, code postal, LinkedIn, Instagram, Facebook, statut, notes, et pour le contact : contact, email, téléphone,
             fonction. Les noms en anglais (<code>name</code>, <code>website</code>…) marchent aussi, de même qu&apos;un fichier exporté du CRM.
-            Les entreprises déjà présentes (même SIREN, site web ou nom) sont ignorées.
+            Les entreprises déjà présentes (même SIREN, site web ou nom) sont ignorées. 4 Mo maximum par fichier.
           </p>
-          <form action={importCompaniesCsv} className="flex gap-2 mt-3 items-center">
-            <input
-              type="file"
-              name="file"
-              accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-              required
-              className="text-sm"
-            />
-            <button className={btn("primary")}>Importer</button>
-          </form>
+          <ImportCompaniesForm action={importCompaniesCsv} buttonClass={btn("primary")} />
         </details>
       )}
 

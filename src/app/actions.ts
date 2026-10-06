@@ -2911,14 +2911,25 @@ export async function disconnectGoogle(purpose: "CALENDAR" | "MAIL") {
 
 // ---------- Import Excel / CSV ----------
 
+const IMPORT_BATCH = 500;
+
+/**
+ * Import d'entreprises depuis un fichier Excel ou CSV. Écrit par lots (un gros fichier tient dans le temps d'exécution) et renvoie
+ * toute erreur dans l'adresse de la page : en production, le message d'une erreur levée n'arriverait pas jusqu'à l'écran.
+ */
 export async function importCompaniesCsv(formData: FormData) {
   const me = await requireAdmin();
+  const fail = (message: string) => redirect(`/companies?importError=${encodeURIComponent(message)}`);
   const file = formData.get("file");
-  if (!(file instanceof File) || file.size === 0) {
-    throw new Error("Choisis un fichier Excel ou CSV");
-  }
+  if (!(file instanceof File) || file.size === 0) fail("Choisis un fichier Excel ou CSV.");
 
-  const { rows } = await readCompanyFile(file);
+  let rows: Record<string, string>[] = [];
+  try {
+    ({ rows } = await readCompanyFile(file as File));
+  } catch (e) {
+    console.error("[import]", e);
+    fail(e instanceof Error && !/^[A-Z_]+$/.test(e.message) ? e.message : "Fichier illisible : vérifie qu'il s'agit bien d'un fichier Excel (.xlsx) ou CSV.");
+  }
   const validStatuses = new Set<string>(STATUSES);
 
   const existing = await prisma.company.findMany({ select: { siren: true, website: true, name: true } });
@@ -2926,8 +2937,9 @@ export async function importCompaniesCsv(formData: FormData) {
   const domainSet = new Set(existing.map((c) => domainOf(c.website)).filter(Boolean));
   const nameSet = new Set(existing.map((c) => normalizeName(c.name)).filter((n) => n.length >= 3));
 
-  let imported = 0;
   let skipped = 0;
+  const companies: (Prisma.CompanyCreateManyInput & { id: string; status: PipelineStatus })[] = [];
+  const contacts: Prisma.ContactCreateManyInput[] = [];
 
   const sectorExtras = await getSectorExtras();
   for (const row of rows) {
@@ -2948,56 +2960,65 @@ export async function importCompaniesCsv(formData: FormData) {
       continue;
     }
 
-    const company = await prisma.company.create({
-      data: {
-        name,
-        sector: standardizeSector(row.sector, sectorExtras),
-        website: row.website?.trim() || null,
-        size: row.size?.trim() || null,
-        city: row.city?.trim() || null,
-        legalName: row.legal_name?.trim() || null,
-        siren: row.siren?.trim() || null,
-        naf: row.naf?.trim() || null,
-        revenue: toNumber(row.revenue),
-        revenueYear: row.revenue_year?.trim() || null,
-        address: row.address?.trim() || null,
-        postalCode: row.postal_code?.trim() || null,
-        department: row.postal_code?.trim() ? (/^9[78]/.test(row.postal_code.trim()) ? row.postal_code.trim().slice(0, 3) : row.postal_code.trim().slice(0, 2)) : null,
-        linkedin: row.linkedin?.trim() || null,
-        instagram: row.instagram?.trim() || null,
-        facebook: row.facebook?.trim() || null,
-        score: toNumber(row.score),
-        notes: row.notes?.trim() || null,
-        status: validStatuses.has(row.status) ? (row.status as PipelineStatus) : "TO_CONTACT",
-        source: leadSourceOrder.includes(row.source?.trim().toUpperCase() as LeadSource) ? (row.source.trim().toUpperCase() as LeadSource) : "IMPORT",
-      },
+    const id = crypto.randomUUID();
+    const postalCode = row.postal_code?.trim() || null;
+    companies.push({
+      id,
+      name,
+      sector: standardizeSector(row.sector, sectorExtras),
+      website,
+      size: row.size?.trim() || null,
+      city: row.city?.trim() || null,
+      legalName: row.legal_name?.trim() || null,
+      siren: row.siren?.trim() || null,
+      naf: row.naf?.trim() || null,
+      revenue: toNumber(row.revenue),
+      revenueYear: row.revenue_year?.trim() || null,
+      address: row.address?.trim() || null,
+      postalCode,
+      department: postalCode ? (/^9[78]/.test(postalCode) ? postalCode.slice(0, 3) : postalCode.slice(0, 2)) : null,
+      linkedin: row.linkedin?.trim() || null,
+      instagram: row.instagram?.trim() || null,
+      facebook: row.facebook?.trim() || null,
+      score: toNumber(row.score),
+      notes: row.notes?.trim() || null,
+      status: validStatuses.has(row.status) ? (row.status as PipelineStatus) : "TO_CONTACT",
+      source: leadSourceOrder.includes(row.source?.trim().toUpperCase() as LeadSource) ? (row.source.trim().toUpperCase() as LeadSource) : "IMPORT",
     });
-
-    await prisma.statusChange.create({ data: { companyId: company.id, status: company.status, userId: me.uid } });
-    fireRules({ trigger: "COMPANY_CREATED", companyId: company.id, actorId: me.uid });
 
     // Un email ou un téléphone sans nom donne un contact « Contact », comme ailleurs dans le CRM.
     if (row.contact_name?.trim() || row.contact_email?.trim() || row.contact_phone?.trim()) {
-      await prisma.contact.create({
-        data: {
-          companyId: company.id,
-          name: row.contact_name?.trim() || "Contact",
-          email: row.contact_email?.trim() || null,
-          phone: row.contact_phone?.trim() || null,
-          role: row.contact_role?.trim() || null,
-          isPrimary: true,
-        },
+      contacts.push({
+        companyId: id,
+        name: row.contact_name?.trim() || "Contact",
+        email: row.contact_email?.trim() || null,
+        phone: row.contact_phone?.trim() || null,
+        role: row.contact_role?.trim() || null,
+        isPrimary: true,
       });
     }
 
-    imported++;
     if (siren) sirenSet.add(siren);
     if (domain) domainSet.add(domain);
     if (normName.length >= 3) nameSet.add(normName);
   }
 
+  for (let i = 0; i < companies.length; i += IMPORT_BATCH) {
+    const part = companies.slice(i, i + IMPORT_BATCH);
+    await prisma.company.createMany({ data: part });
+    await prisma.statusChange.createMany({ data: part.map((c) => ({ companyId: c.id, status: c.status, userId: me.uid })) });
+    // Les créations en lot ne passent pas par le journal automatique : une ligne par fiche.
+    await logActivity(part.map((c) => ({ kind: "company" as const, action: "create" as const, companyId: c.id, summary: "Fiche créée (import de fichier)" })));
+  }
+  for (let i = 0; i < contacts.length; i += IMPORT_BATCH) {
+    await prisma.contact.createMany({ data: contacts.slice(i, i + IMPORT_BATCH) });
+  }
+  if (companies.length && (await prisma.rule.count({ where: { enabled: true, trigger: "COMPANY_CREATED" } }))) {
+    for (const c of companies) fireRules({ trigger: "COMPANY_CREATED", companyId: c.id, actorId: me.uid });
+  }
+
   await settle();
-  redirect(`/companies?imported=${imported}&skipped=${skipped}`);
+  redirect(`/companies?imported=${companies.length}&skipped=${skipped}`);
 }
 
 // ---------- Objectifs ----------
