@@ -1089,6 +1089,28 @@ async function main() {
     cookie = saved;
   }
 
+  console.log("Import d'une liste de sites e-commerce : fiches créées, SIREN retrouvé (mentions légales, annuaire, Pappers), fiches complétées");
+  {
+    const sites = ["http://localhost:54331", "http://localhost:54332", "http://localhost:54333"];
+    await prisma.company.deleteMany({ where: { OR: sites.map((w) => ({ website: { startsWith: w } })) } });
+    // Simple liste de sites, sans en-tête, comme un export d'outil de veille.
+    const imp = await act("importCompaniesCsv", form({ file: { __file: { name: "sites.csv", content: `${sites.join("\n")}\n` } } }));
+    const created = await prisma.company.findMany({ where: { website: { in: sites } }, orderBy: { website: "asc" } });
+    check(imp.ok && /imported=3/.test(imp.redirect ?? "") && created.length === 3 && created.every((c) => c.enrichedAt === null), "liste de sites sans en-tête : 3 fiches créées (nom provisoire tiré du site)", JSON.stringify([imp, created.map((c) => c.name)]));
+    const page = await fetch(`${BASE}/companies`, { headers: { cookie } }).then((r) => r.text());
+    check(page.includes("Recherche des infos des fiches importées"), "liste des entreprises : bandeau de progression de l'enrichissement");
+    let left = 1;
+    for (let i = 0; i < 6 && left > 0; i++) {
+      await fetch(`${BASE}/api/enrich`, { method: "POST", headers: { cookie } });
+      left = await prisma.company.count({ where: { website: { in: sites }, enrichedAt: null } });
+    }
+    const [shop, woo, presta] = await Promise.all(sites.map((w) => prisma.company.findFirst({ where: { website: w }, include: { contacts: true } })));
+    check(woo.siren === "900315151" && woo.legalName === "Casambu" && woo.contacts.some((c) => c.isDecisionMaker) && woo.cms === "WOOCOMMERCE" && !/localhost/i.test(woo.name), "SIREN trouvé dans les mentions légales du site, fiche complétée (annuaire, dirigeant, CMS, vrai nom)", JSON.stringify(woo));
+    check(shop.siren === "900315151" && shop.name === "Casambu" && shop.city === "Paris", "SIREN retrouvé par le nom affiché du site (annuaire, nom identique)", JSON.stringify([shop.name, shop.siren, shop.city]));
+    check(presta.siren === "732829320" && presta.name === "Ma Boutique", "SIREN retrouvé par Pappers (nom identique seulement, l'homonyme est écarté)", JSON.stringify([presta.name, presta.siren]));
+    await prisma.company.deleteMany({ where: { id: { in: [shop.id, woo.id, presta.id] } } });
+  }
+
   if (typeof extraScenarios === "function") await extraScenarios();
 
   console.log("Week-end off : aucune tâche de prospection posée un samedi ou un dimanche");

@@ -75,5 +75,6 @@ export async function morningRoutine() {
 
 /** Chaque nuit (vercel.json). */
 export async function frequentJobs() {
-  return { mail: await syncAllMailboxes(), enriched: await enrichPending() };
+  // Fiches importées pas encore complétées : la nuit, jusqu'à ~3 minutes, 12 à la fois.
+  return { mail: await syncAllMailboxes(), enriched: await enrichPending({ batch: 12, untilMs: Date.now() + 180_000 }) };
 }

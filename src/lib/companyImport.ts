@@ -1,6 +1,7 @@
 import ExcelJS from "exceljs";
 import { parseCsv } from "@/lib/csv";
 import { pipelineStatusLabels } from "@/lib/labels";
+import { nameFromDomain } from "@/lib/dedupe";
 
 /**
  * Lecture d'un fichier d'entreprises à importer (Excel .xlsx ou CSV) : les en-têtes usuels, en français comme en anglais
@@ -91,13 +92,22 @@ async function readXlsx(file: File) {
   return body.map((line) => Object.fromEntries(header.map((h, i) => [h, line[i] ?? ""])));
 }
 
+const looksLikeSite = (v: string) => /^(https?:\/\/)?(www\.)?([a-z0-9-]+(\.[a-z0-9-]+)+|localhost)(:\d+)?(\/\S*)?$/i.test(v.trim());
+
 export async function readCompanyFile(file: File) {
   const name = file.name.toLowerCase();
   if (name.endsWith(".xls")) throw new Error("Ancien format Excel (.xls) non pris en charge : enregistre le fichier en .xlsx ou en CSV.");
-  const raw = name.endsWith(".xlsx") ? await readXlsx(file) : parseCsv(await file.text());
-  const mapped = mapCompanyRows(raw);
-  if (!mapped.recognized.includes("name")) {
-    throw new Error("Colonne du nom de l'entreprise introuvable : la première ligne doit contenir un en-tête comme « Entreprise » ou « Nom ».");
+  let raw = name.endsWith(".xlsx") ? await readXlsx(file) : parseCsv(await file.text());
+  // Simple liste de sites sans en-tête : la première ligne est déjà un site.
+  const firstHeader = Object.keys(raw[0] ?? {})[0] ?? "";
+  if (raw.length && Object.keys(raw[0]).length === 1 && looksLikeSite(firstHeader)) {
+    raw = [{ site: firstHeader }, ...raw.map((r) => ({ site: Object.values(r)[0] ?? "" }))];
   }
+  const mapped = mapCompanyRows(raw);
+  if (!mapped.recognized.includes("name") && !mapped.recognized.includes("website")) {
+    throw new Error("Colonne du nom de l'entreprise ou du site introuvable : la première ligne doit contenir un en-tête comme « Entreprise », « Nom » ou « Site ».");
+  }
+  // Ligne avec un site mais sans nom (liste de sites e-commerce) : nom tiré du domaine en attendant le vrai (mentions légales, annuaire).
+  for (const r of mapped.rows) if (r.website && !r.name) r.name = nameFromDomain(r.website);
   return mapped;
 }

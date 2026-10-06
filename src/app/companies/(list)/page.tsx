@@ -7,6 +7,8 @@ import { endOfDay, format, formatDistanceToNowStrict, startOfDay } from "date-fn
 import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
 import { rollOverdueDaily } from "@/lib/rollover";
+import { pendingCount } from "@/lib/enrich";
+import { EnrichProgress } from "@/components/EnrichProgress";
 import { currentUser } from "@/lib/currentUser";
 import { deleteView, importCompaniesCsv, quickAddFromLinkedin, restoreDeletedCompany, saveView, splitToContact } from "@/app/actions";
 import { CompaniesTable, type Column } from "@/components/CompaniesTable";
@@ -52,6 +54,8 @@ export default async function CompaniesPage({
   // Tâches en retard ramenées à aujourd'hui (une fois par jour) : la prochaine action affiche la date du jour.
   await rollOverdueDaily();
   const restricted = (await currentUser())?.role === "RESTRICTED";
+  // Fiches importées pas encore complétées (SIREN, annuaire, site) : le bandeau les traite tant que la page est ouverte.
+  const pendingEnrich = restricted ? 0 : await pendingCount();
   const trashed = sp.supprime && !restricted ? await prisma.deletedCompany.findUnique({ where: { id: sp.supprime }, select: { id: true, name: true } }) : null;
   const view: "liste" | "pipeline" = sp.view === "pipeline" ? "pipeline" : "liste";
   const filters = pickFilters(sp);
@@ -380,6 +384,7 @@ export default async function CompaniesPage({
         </div>
       </div>
 
+      {pendingEnrich > 0 && !restricted && <EnrichProgress initialRemaining={pendingEnrich} />}
       {sp.imported !== undefined && (
         <p className="text-sm text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-4 py-2">
           {sp.imported} entreprise(s) importée(s){Number(sp.skipped) > 0 ? `, ${sp.skipped} doublon(s) ignoré(s) (SIREN, site web ou nom déjà présents)` : ""}.
@@ -552,8 +557,10 @@ export default async function CompaniesPage({
         <details className={`${card} p-5`}>
           <summary className="cursor-pointer font-semibold text-slate-900">Importer un fichier Excel ou CSV</summary>
           <p className="text-sm text-slate-500 mt-3">
-            Fichier Excel (.xlsx) ou CSV, la première ligne contenant les en-têtes. Seule la colonne du nom de l&apos;entreprise est obligatoire
-            (« Entreprise » ou « Nom »). Les autres colonnes reconnues : raison sociale, secteur, site web, effectif, ville, score, SIREN, NAF,
+            Fichier Excel (.xlsx) ou CSV, la première ligne contenant les en-têtes. Il faut le nom de l&apos;entreprise (« Entreprise » ou « Nom ») ou
+            son site (« Site », « URL ») : une simple liste de sites, même sans en-tête, suffit. Chaque fiche est ensuite complétée toute seule :
+            SIREN retrouvé (mentions légales du site, Pappers ou annuaire officiel), raison sociale, adresse, CA, effectif, dirigeant, CMS et
+            catalogue. Les autres colonnes reconnues : raison sociale, secteur, site web, effectif, ville, score, SIREN, NAF,
             CA, année CA, adresse, code postal, LinkedIn, Instagram, Facebook, statut, notes, et pour le contact : contact, email, téléphone,
             fonction. Les noms en anglais (<code>name</code>, <code>website</code>…) marchent aussi, de même qu&apos;un fichier exporté du CRM.
             Les entreprises déjà présentes (même SIREN, site web ou nom) sont ignorées. 4 Mo maximum par fichier.

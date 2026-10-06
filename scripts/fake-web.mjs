@@ -38,7 +38,14 @@ function shopify(req, res) {
   if (url.pathname === "/search") {
     const q = url.searchParams.get("q");
     res.writeHead(200, { "content-type": "application/json" });
-    return res.end(JSON.stringify(q === "900315151" ? registry : { results: [] }));
+    // Recherche par SIREN, ou par nom exact (retrouver le SIREN d'une boutique connue par son seul site).
+    return res.end(JSON.stringify(q === "900315151" || q?.toLowerCase() === "casambu" ? registry : { results: [] }));
+  }
+  // Faux Pappers (recherche par nom) : « Ma Boutique » → un SIREN valide.
+  if (url.pathname === "/v2/recherche") {
+    res.writeHead(url.searchParams.get("api_token") === "fake-pappers" ? 200 : 401, { "content-type": "application/json" });
+    const q = (url.searchParams.get("q") ?? "").toLowerCase();
+    return res.end(JSON.stringify(q === "ma boutique" ? { resultats: [{ siren: "732829320", nom_entreprise: "MA BOUTIQUE" }, { siren: "123456789", nom_entreprise: "MA BOUTIQUE DE LYON" }] } : { resultats: [] }));
   }
   if (url.pathname === "/products.json") {
     const page = Number(url.searchParams.get("page") ?? 1);
@@ -52,12 +59,16 @@ function shopify(req, res) {
 
 function woo(req, res) {
   const url = new URL(req.url, "http://x");
+  if (url.pathname === "/mentions-legales") {
+    res.writeHead(200, { "content-type": "text/html" });
+    return res.end(`<html><body><h1>Mentions légales</h1><p>Société au capital de 1 000 €, RCS Paris 900 315 151. Tél : 01 23 45 67 89.</p></body></html>`);
+  }
   if (url.pathname === "/wp-json/wc/store/v1/products") {
     res.writeHead(200, { "content-type": "application/json", "x-wp-total": "57" });
     return res.end(JSON.stringify(Array.from({ length: 57 }, (_, i) => ({ id: i, prices: { price: "2500", currency_minor_unit: 2 } }))));
   }
   res.writeHead(200, { "content-type": "text/html" });
-  res.end(`<html><head><title>Boutique Woo | Ma Marque Woo</title><link rel="stylesheet" href="/wp-content/plugins/woocommerce/assets/css/x.css"></head><body>${social}</body></html>`);
+  res.end(`<html><head><title>Boutique Woo | Ma Marque Woo</title><link rel="stylesheet" href="/wp-content/plugins/woocommerce/assets/css/x.css"></head><body>${social}<footer><a href="/mentions-legales">Mentions légales</a></footer></body></html>`);
 }
 
 function presta(port) {
