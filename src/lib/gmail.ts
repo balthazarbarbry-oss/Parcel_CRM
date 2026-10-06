@@ -7,7 +7,10 @@ export class GmailAuthError extends Error {}
 
 const TRANSIENT_REASONS = ["rateLimitExceeded", "userRateLimitExceeded", "quotaExceeded", "backendError"];
 
-async function gmail<T>(userId: string, path: string, init: RequestInit = {}): Promise<T> {
+// Gros messages (pièces jointes lourdes) : adresse d'envoi « upload » de Gmail, jusqu'à 35 Mo.
+const GMAIL_UPLOAD = process.env.GMAIL_UPLOAD_BASE || GMAIL_API.replace(/\/gmail\/v1$/, "/upload/gmail/v1");
+
+async function gmail<T>(userId: string, path: string, init: RequestInit = {}, opts: { base?: string; timeoutMs?: number } = {}): Promise<T> {
   let token: string | null;
   try {
     token = await accessTokenFor(userId, "MAIL");
@@ -16,10 +19,10 @@ async function gmail<T>(userId: string, path: string, init: RequestInit = {}): P
   }
   if (!token) throw new GmailAuthError("Compte Gmail non connecté");
 
-  const res = await fetch(`${GMAIL_API}${path}`, {
+  const res = await fetch(`${opts.base ?? GMAIL_API}${path}`, {
     ...init,
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json", ...(init.headers ?? {}) },
-    signal: AbortSignal.timeout(15000),
+    signal: AbortSignal.timeout(opts.timeoutMs ?? 15000),
   });
   if (res.ok) return (await res.json()) as T;
 
@@ -70,7 +73,10 @@ export type MailParts = {
  * Avec `html` (message + signature), le mail a deux versions (texte et HTML) ; les images de signature sont intégrées (multipart/related)
  * et les pièces jointes ajoutées autour (multipart/mixed).
  */
-export function buildRawMessage(m: MailParts) {
+export const buildRawMessage = (m: MailParts) => b64url(buildMime(m));
+
+/** Message MIME complet (octets), avant l'encodage demandé par l'API Gmail. */
+export function buildMime(m: MailParts): Buffer {
   const headers = [`To: ${m.to.replace(/[\r\n]+/g, " ")}`, `Subject: ${encodeHeader(m.subject)}`, "MIME-Version: 1.0"];
   if (m.inReplyTo) headers.push(`In-Reply-To: ${m.inReplyTo}`);
   if (m.references || m.inReplyTo) headers.push(`References: ${[m.references, m.inReplyTo].filter(Boolean).join(" ")}`);
@@ -81,7 +87,7 @@ export function buildRawMessage(m: MailParts) {
 
   if (!m.html && !m.attachments?.length) {
     headers.push('Content-Type: text/plain; charset="UTF-8"', "Content-Transfer-Encoding: base64");
-    return b64url(Buffer.from(`${headers.join("\r\n")}\r\n\r\n${encode(m.body)}`, "utf8"));
+    return Buffer.from(`${headers.join("\r\n")}\r\n\r\n${encode(m.body)}`, "utf8");
   }
   // Chaque partie : [en-têtes de la partie, contenu].
   type Part = [string, string];
@@ -104,24 +110,48 @@ export function buildRawMessage(m: MailParts) {
   if (m.html && m.inline?.length) body = multipart("multipart/related", [body, ...m.inline.map((f) => filePart(f, "inline", f.cid))]);
   if (m.attachments?.length) body = multipart("multipart/mixed", [body, ...m.attachments.map((f) => filePart(f, "attachment"))]);
   headers.push(body[0]);
-  return b64url(Buffer.from(`${headers.join("\r\n")}\r\n\r\n${body[1]}\r\n`, "utf8"));
+  return Buffer.from(`${headers.join("\r\n")}\r\n\r\n${body[1]}\r\n`, "utf8");
+}
+
+/** Au-delà de cette taille, le message passe par l'adresse « upload » de Gmail (envoi en plusieurs parties). */
+const BIG_MESSAGE = 3_500_000;
+
+/** Envoi « upload » de Gmail : les métadonnées (fil de discussion) en JSON, puis le message brut. */
+function uploadBody(meta: unknown, mime: Buffer) {
+  const boundary = `crm-up-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  const body = Buffer.concat([
+    Buffer.from(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${boundary}\r\nContent-Type: message/rfc822\r\n\r\n`, "utf8"),
+    mime,
+    Buffer.from(`\r\n--${boundary}--`, "utf8"),
+  ]);
+  return { body: new Uint8Array(body), headers: { "content-type": `multipart/related; boundary=${boundary}` } };
 }
 
 /** Crée un brouillon dans le compte Gmail connecté (rien n'est envoyé). */
 export async function createDraft(userId: string, m: MailParts & { threadId?: string | null }) {
-  const res = await gmail<{ id: string; message: { id: string; threadId: string } }>(userId, "/users/me/drafts", {
-    method: "POST",
-    body: JSON.stringify({ message: { raw: buildRawMessage(m), ...(m.threadId ? { threadId: m.threadId } : {}) } }),
-  });
+  const mime = buildMime(m);
+  const thread = m.threadId ? { threadId: m.threadId } : {};
+  const res =
+    mime.length > BIG_MESSAGE
+      ? await gmail<{ id: string; message: { id: string; threadId: string } }>(userId, "/users/me/drafts?uploadType=multipart", { method: "POST", ...uploadBody({ message: thread }, mime) }, { base: GMAIL_UPLOAD, timeoutMs: 60_000 })
+      : await gmail<{ id: string; message: { id: string; threadId: string } }>(userId, "/users/me/drafts", {
+          method: "POST",
+          body: JSON.stringify({ message: { raw: b64url(mime), ...thread } }),
+        });
   return { draftId: res.id, messageId: res.message.id, threadId: res.message.threadId };
 }
 
 /** Envoie le mail tout de suite depuis le compte Gmail connecté (il apparaît dans « Envoyés », dans le fil pour une relance). */
 export async function sendMessage(userId: string, m: MailParts & { threadId?: string | null }) {
-  const res = await gmail<{ id: string; threadId: string }>(userId, "/users/me/messages/send", {
-    method: "POST",
-    body: JSON.stringify({ raw: buildRawMessage(m), ...(m.threadId ? { threadId: m.threadId } : {}) }),
-  });
+  const mime = buildMime(m);
+  const thread = m.threadId ? { threadId: m.threadId } : {};
+  const res =
+    mime.length > BIG_MESSAGE
+      ? await gmail<{ id: string; threadId: string }>(userId, "/users/me/messages/send?uploadType=multipart", { method: "POST", ...uploadBody(thread, mime) }, { base: GMAIL_UPLOAD, timeoutMs: 60_000 })
+      : await gmail<{ id: string; threadId: string }>(userId, "/users/me/messages/send", {
+          method: "POST",
+          body: JSON.stringify({ raw: b64url(mime), ...thread }),
+        });
   return { messageId: res.id, threadId: res.threadId };
 }
 

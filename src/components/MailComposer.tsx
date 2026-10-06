@@ -38,8 +38,8 @@ export function MailComposer({
   const [error, setError] = useState<string | null>(null);
   // Relance : dans le fil du premier mail (objet « Re: … ») ou nouveau mail avec l'objet du modèle.
   const [inThread, setInThread] = useState(true);
-  // Document PDF de Gestion › Signature & PJ : coché d'office si « joindre automatiquement ».
-  const [attach, setAttach] = useState(false);
+  // Documents de Gestion › Signature & PJ : cochés d'office si « joindre automatiquement ».
+  const [attach, setAttach] = useState<string[]>([]);
   const [pending, start] = useTransition();
   const [toast, setToast] = useState<string | null>(null);
   const [open, setOpen] = useState(true);
@@ -55,7 +55,7 @@ export function MailComposer({
         setPreview(p);
         setSubject(p.subject);
         setBody(p.body);
-        setAttach(!!p.attachment?.auto);
+        setAttach(p.attachments.filter((a) => a.auto).map((a) => a.id));
       })
       .catch(() => setError("Aperçu impossible pour le moment."));
   }, [request]);
@@ -72,7 +72,7 @@ export function MailComposer({
     setError(null);
     start(async () => {
       try {
-        const r = await sendMailFromCrm({ ...request, thread: preview.threaded ? inThread : request.thread, contactId: preview.contactId, subject, body, entryId, record, attachPdf: attach });
+        const r = await sendMailFromCrm({ ...request, thread: preview.threaded ? inThread : request.thread, contactId: preview.contactId, subject, body, entryId, record, attachIds: attach });
         if (!r.ok) return setError(r.error);
         onSent?.(r.to, r.result);
         if (notify) {
@@ -98,7 +98,7 @@ export function MailComposer({
         const res = await fetch("/api/mail/draft", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ ...request, thread: preview?.threaded ? inThread : request.thread, contactId: preview?.contactId ?? request.contactId, custom: preview ? { subject, body } : null, attachPdf: attach }),
+          body: JSON.stringify({ ...request, thread: preview?.threaded ? inThread : request.thread, contactId: preview?.contactId ?? request.contactId, custom: preview ? { subject, body } : null, attachIds: preview ? attach : undefined }),
         });
         const r = (await res.json()) as Drafted;
         if (!r.ok || !r.url) throw new Error(r.error ?? "Brouillon impossible");
@@ -185,12 +185,17 @@ export function MailComposer({
                   ) : (
                     <p className="text-xs text-slate-500">{preview.signature ? "Ta signature Gmail est ajoutée à la fin." : "Ton nom est ajouté à la fin (aucune signature : crée-la dans Gestion › Signature & PJ)."}</p>
                   )}
-                  {preview.attachment && (
-                    <label className="flex items-center gap-2 text-sm">
-                      <input type="checkbox" checked={attach} onChange={(e) => setAttach(e.target.checked)} />
-                      📎 Joindre <span className="font-medium">{preview.attachment.filename}</span>
-                      <span className="text-xs text-slate-500">({Math.max(1, Math.round(preview.attachment.size / 1000))} Ko)</span>
-                    </label>
+                  {preview.attachments.length > 0 && (
+                    <div className="flex flex-col gap-1">
+                      <span className="text-xs font-semibold text-slate-500">Pièces jointes</span>
+                      {preview.attachments.map((a) => (
+                        <label key={a.id} className="flex items-center gap-2 text-sm">
+                          <input type="checkbox" checked={attach.includes(a.id)} onChange={(e) => setAttach(e.target.checked ? [...attach, a.id] : attach.filter((x) => x !== a.id))} />
+                          📎 <span className="font-medium">{a.filename}</span>
+                          <span className="text-xs text-slate-500">({a.size >= 1_000_000 ? `${(a.size / 1_000_000).toFixed(1).replace(".", ",")} Mo` : `${Math.max(1, Math.round(a.size / 1000))} Ko`})</span>
+                        </label>
+                      ))}
+                    </div>
                   )}
                   {missing.length > 0 && (
                     <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">

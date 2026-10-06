@@ -9,6 +9,8 @@ export GOOGLE_MAIL_CLIENT_ID="" GOOGLE_MAIL_CLIENT_SECRET=""
 # Google Agenda fictif (node scripts/fake-gmail.mjs) : événements, Meet et invitations sans jamais toucher un vrai agenda.
 export GOOGLE_CLIENT_ID="fake-client" GOOGLE_CLIENT_SECRET="fake-secret" GOOGLE_API_BASE="http://localhost:54330/calendar/events"
 export SUPABASE_URL="" SUPABASE_SERVICE_ROLE_KEY=""
+# Faux stockage des documents de mail (node scripts/fake-gmail.mjs) : dépôt direct depuis le navigateur, comme Supabase Storage.
+export MAIL_STORAGE_URL="http://localhost:54330" MAIL_STORAGE_KEY="fake-storage-key"
 # IA : toujours la fausse API Claude (scripts/fake-gmail.mjs), même si le terminal a ses propres variables Anthropic.
 unset ANTHROPIC_API_KEY ANTHROPIC_BASE_URL
 # Gmail fictif (node scripts/fake-gmail.mjs) : brouillons et lecture de boîte sans jamais toucher un vrai compte.

@@ -70,6 +70,9 @@ import {
   reachOf,
 } from "@/lib/labels";
 
+// Envoi de mails depuis cette page (pièces jointes lourdes comprises) : jusqu'à 60 secondes.
+export const maxDuration = 60;
+
 export const dynamic = "force-dynamic";
 
 /** Bandeau « Prochaine action » : la teinte claire du type de tâche (comme les pastilles), pas un aplat vif. */

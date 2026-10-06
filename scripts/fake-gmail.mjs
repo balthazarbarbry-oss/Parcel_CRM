@@ -13,7 +13,7 @@ export function createFakeGmail() {
     '<div dir="ltr"><table><tbody><tr><td><img src="https://ci3.googleusercontent.com/mail-sig/FAKE" width="120" alt="Parcel"></td>' +
     '<td style="border-left:1px solid #333;padding-left:12px"><b style="font-size:18px">Balthazar Barbry</b><br><b>Co-fondateur</b><br>3 rue Lulli, 75002 Paris<br>' +
     '<a href="https://www.linkedin.com/in/balthazar">LinkedIn</a><br><a href="https://parcel.com">Parcel.com</a></td></tr></tbody></table></div>';
-  const state = { messages: new Map(), drafts: new Map(), sent: [], events: [], ai: [], account: "balthazar@example.test", signature: SIGNATURE };
+  const state = { messages: new Map(), drafts: new Map(), sent: [], storage: new Map(), storageTokens: new Map(), uploads: 0, events: [], ai: [], account: "balthazar@example.test", signature: SIGNATURE };
   const reset = () => {
     state.messages.clear();
     state.drafts.clear();
@@ -93,12 +93,84 @@ export function createFakeGmail() {
     const url = new URL(req.url, "http://localhost");
     const chunks = [];
     for await (const c of req) chunks.push(c);
-    const raw = Buffer.concat(chunks).toString("utf8");
+    const rawBuf = Buffer.concat(chunks);
+    const raw = rawBuf.toString("utf8");
     const json = (obj, status = 200) => {
       res.writeHead(status, { "content-type": "application/json" });
       res.end(JSON.stringify(obj));
     };
     const path = url.pathname;
+
+    // Faux stockage de fichiers (API Supabase Storage) : dépôt par adresse signée depuis le navigateur, lecture, suppression.
+    if (path.startsWith("/storage/v1/")) {
+      const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "GET,POST,PUT,DELETE,OPTIONS" };
+      const send = (status, obj, headers = {}) => {
+        res.writeHead(status, { "content-type": "application/json", ...cors, ...headers });
+        res.end(typeof obj === "string" || Buffer.isBuffer(obj) ? obj : JSON.stringify(obj));
+      };
+      if (req.method === "OPTIONS") return send(204, "");
+      const authed = (req.headers.authorization ?? "") === "Bearer fake-storage-key";
+      if (path === "/storage/v1/bucket" && req.method === "POST") return authed ? send(200, { name: "mail-files" }) : send(401, { error: "auth" });
+      const sign = path.match(/^\/storage\/v1\/object\/upload\/sign\/([^/]+)\/(.+)$/);
+      if (sign && req.method === "POST") {
+        if (!authed) return send(401, { error: "auth" });
+        const token = `tok${seq++}`;
+        state.storageTokens.set(token, `${sign[1]}/${decodeURIComponent(sign[2])}`);
+        return send(200, { url: `/object/upload/sign/${sign[1]}/${sign[2]}?token=${token}` });
+      }
+      if (sign && req.method === "PUT") {
+        const key = state.storageTokens.get(url.searchParams.get("token"));
+        if (!key) return send(400, { error: "token" });
+        state.storageTokens.delete(url.searchParams.get("token"));
+        state.storage.set(key, { bytes: rawBuf, type: req.headers["content-type"] });
+        return send(200, { Key: key });
+      }
+      const dl = path.match(/^\/storage\/v1\/object\/sign\/([^/]+)\/(.+)$/);
+      if (dl && req.method === "POST") return authed ? send(200, { signedURL: `/object/sign/${dl[1]}/${dl[2]}?token=dl` }) : send(401, { error: "auth" });
+      if (dl && req.method === "GET") {
+        const f = state.storage.get(`${dl[1]}/${decodeURIComponent(dl[2])}`);
+        return f ? send(200, f.bytes, { "content-type": f.type ?? "application/octet-stream" }) : send(404, { error: "not found" });
+      }
+      const obj = path.match(/^\/storage\/v1\/object\/([^/]+)\/(.+)$/);
+      if (obj && req.method === "GET") {
+        if (!authed) return send(401, { error: "auth" });
+        const f = state.storage.get(`${obj[1]}/${decodeURIComponent(obj[2])}`);
+        if (!f) return send(404, { error: "not found" });
+        const range = req.headers.range?.match(/bytes=(\d+)-(\d+)/);
+        if (range) {
+          const [a, b] = [Number(range[1]), Math.min(Number(range[2]), f.bytes.length - 1)];
+          return send(206, f.bytes.subarray(a, b + 1), { "content-type": f.type, "content-range": `bytes ${a}-${b}/${f.bytes.length}` });
+        }
+        return send(200, f.bytes, { "content-type": f.type });
+      }
+      const del = path.match(/^\/storage\/v1\/object\/([^/]+)$/);
+      if (del && req.method === "DELETE") {
+        for (const prefix of JSON.parse(raw || "{}").prefixes ?? []) state.storage.delete(`${del[1]}/${prefix}`);
+        return send(200, []);
+      }
+      return send(404, { error: "route" });
+    }
+
+    // Faux Gmail, envoi des gros messages (« upload » en plusieurs parties : métadonnées JSON puis message brut).
+    if (path.startsWith("/upload/gmail/v1/users/me/") && req.method === "POST") {
+      const boundary = req.headers["content-type"]?.match(/boundary=([^;]+)/)?.[1];
+      const parts = raw.split(`--${boundary}`).filter((x) => x.trim() && x.trim() !== "--");
+      const meta = JSON.parse(parts[0].split("\r\n\r\n").slice(1).join("\r\n\r\n").trim() || "{}");
+      const message = parts[1].split("\r\n\r\n").slice(1).join("\r\n\r\n").replace(/\r\n$/, "");
+      const { headers, body, html, files } = parseRaw(message);
+      state.uploads += 1;
+      const threadId = meta.threadId ?? meta.message?.threadId;
+      const isDraft = path.endsWith("/drafts");
+      const msg = addMessage({ labelIds: [isDraft ? "DRAFT" : "SENT"], threadId, headers: { To: headers.to, Subject: decodeWord(headers.subject) }, snippet: body.slice(0, 100) });
+      const decoded = { headers: { ...headers, subject: decodeWord(headers.subject) }, body, html, files, size: Buffer.byteLength(message) };
+      if (isDraft) {
+        const id = `d${run}${String(seq++).padStart(4, "0")}`;
+        state.drafts.set(id, { id, message: { id: msg.id, threadId: msg.threadId }, decoded });
+        return json({ id, message: { id: msg.id, threadId: msg.threadId } });
+      }
+      state.sent.push({ id: msg.id, threadId: msg.threadId, decoded, upload: true });
+      return json({ id: msg.id, threadId: msg.threadId, labelIds: ["SENT"] });
+    }
 
     // Faux Google Agenda (GOOGLE_API_BASE) : crée / modifie / supprime des événements et garde ce qui a été demandé (invités, envoi des invitations).
     if (path.startsWith("/calendar/events")) {
@@ -180,6 +252,7 @@ export function createFakeGmail() {
       if (path === "/__control/calendar-events") return json(state.events);
       if (path === "/__control/drafts") return json([...state.drafts.values()]);
       if (path === "/__control/sent") return json(state.sent);
+      if (path === "/__control/storage") return json({ files: [...state.storage].map(([k, f]) => ({ key: k, size: f.bytes.length })), uploads: state.uploads });
       if (path === "/__control/state") return json({ messages: [...state.messages.values()], drafts: [...state.drafts.values()] });
       return json({ error: "inconnu" }, 404);
     }

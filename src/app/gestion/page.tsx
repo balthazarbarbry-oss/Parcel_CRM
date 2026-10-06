@@ -48,7 +48,7 @@ import { headers } from "next/headers";
 import { getMyVars } from "@/lib/myVars";
 import { currentUser } from "@/lib/currentUser";
 import { TEMPLATE_HELP, sampleTemplateVars } from "@/lib/templateVars";
-import { assetInfo, getAttachment, getFavoriteTemplate, getSignature } from "@/lib/mailAssets";
+import { assetInfo, getFavoriteTemplate, getSignature, listDocuments } from "@/lib/mailAssets";
 import { SignatureSettings } from "@/components/SignatureSettings";
 import { TemplateEditButton } from "@/components/TemplateEditButton";
 import { DateField, TimeInput } from "@/components/DateFields";
@@ -153,9 +153,9 @@ export default async function GestionPage({
     dailyDigestEnabled(me.uid),
     prisma.rule.findMany({ orderBy: { createdAt: "asc" } }),
   ]);
-  // Signature du CRM, PDF à joindre et modèle favori (propres à chacun).
-  const [mySignature, myAttachment, favoriteTemplate] = await Promise.all([getSignature(me.uid), getAttachment(me.uid), getFavoriteTemplate(me.uid)]);
-  const [sigImage, myPdf] = await Promise.all([assetInfo(mySignature.imageId), assetInfo(myAttachment.assetId)]);
+  // Signature du CRM, documents à joindre et modèle favori (propres à chacun).
+  const [mySignature, myDocuments, favoriteTemplate] = await Promise.all([getSignature(me.uid), listDocuments(me.uid), getFavoriteTemplate(me.uid)]);
+  const sigImage = await assetInfo(mySignature.imageId);
   const reqHeaders = await headers();
   const host = reqHeaders.get("x-forwarded-host") ?? reqHeaders.get("host") ?? "localhost:3000";
   const proto = reqHeaders.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
@@ -707,10 +707,9 @@ export default async function GestionPage({
           ),
           signature: (
             <SignatureSettings
-              signature={{ enabled: mySignature.enabled, text: mySignature.text, imageWidth: mySignature.imageWidth }}
+              signature={{ enabled: mySignature.enabled, text: mySignature.text, imageWidth: mySignature.imageWidth, layout: mySignature.layout, bigName: mySignature.bigName }}
               image={sigImage ? { id: sigImage.id, filename: sigImage.filename, size: sigImage.size } : null}
-              pdf={myPdf ? { id: myPdf.id, filename: myPdf.filename, size: myPdf.size } : null}
-              pdfAuto={myAttachment.auto}
+              documents={myDocuments.map((d) => ({ id: d.id, filename: d.filename, size: d.size, autoAttach: d.autoAttach }))}
             />
           ),
           variables: (

@@ -583,30 +583,57 @@ async function main() {
     return fetch(`${BASE}/api/mail/assets`, { method: "POST", headers: { cookie: admin }, body: fd }).then((r) => r.json());
   };
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
-  const pdfBytes = Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n");
+  const pdfBytes = (size) => Buffer.concat([Buffer.from("%PDF-1.4\n"), Buffer.alloc(Math.max(0, size - 9), 0x41)]);
+  // Document lourd : dépôt direct dans le stockage (adresse signée), puis vérification par le CRM.
+  const bigUpload = async (name, bytes) => {
+    const start = await post("/api/mail/assets/upload", { step: "start", filename: name, size: bytes.length });
+    if (!start.ok) return start;
+    const put = await fetch(start.uploadUrl, { method: "PUT", headers: { "content-type": start.contentType }, body: bytes });
+    if (!put.ok) return { ok: false, error: `PUT ${put.status}` };
+    return post("/api/mail/assets/upload", { step: "done", path: start.path, filename: name });
+  };
+  for (const d of await prisma.mailAsset.findMany({ where: { userId: owner0.id } })) await job("removeMyMailFile", d.id);
   const upImg = await upload("SIGNATURE_IMAGE", "logo.png", "image/png", png);
-  const upPdf = await upload("PDF", "Plaquette Parcel.pdf", "application/pdf", pdfBytes);
-  const upBad = await upload("PDF", "faux.pdf", "application/pdf", Buffer.from("pas un pdf"));
-  check(upImg.ok && upPdf.ok && !upBad.ok, "fichiers : image et PDF enregistrés, faux PDF refusé", JSON.stringify([upImg, upPdf, upBad]));
-  await job("saveMySignature", { text: "**Balthazar Barbry**\nCo-fondateur · [Parcel](https://parcel.com)", imageWidth: 120, enabled: true });
-  await job("setMyPdfAuto", true);
+  const small = await upload("PDF", "Plaquette Parcel.pdf", "application/pdf", pdfBytes(2000));
+  const big = await bigUpload("Présentation complète.pdf", pdfBytes(6_000_000));
+  const tooBig = await post("/api/mail/assets/upload", { step: "start", filename: "Enorme.pdf", size: 25_000_000 });
+  const fakePdf = await bigUpload("faux.pdf", Buffer.from("pas un pdf du tout"));
+  check(upImg.ok && small.ok && big.ok && big.size === 6_000_000, "documents : petit PDF et PDF de 6 Mo (déposé directement dans le stockage) enregistrés", JSON.stringify([upImg, small, big]).slice(0, 300));
+  check(!tooBig.ok && /20 Mo/.test(tooBig.error) && !fakePdf.ok, "documents : plus de 20 Mo refusé, faux PDF refusé et retiré du stockage", JSON.stringify([tooBig, fakePdf]));
+  // Signature comme celle de Gmail : logo à gauche, trait, texte à droite, nom en grand.
+  await job("saveMySignature", { text: "Balthazar Barbry\n**Co-fondateur**\n3 rue Lulli, 75002 Paris\n[LinkedIn](https://www.linkedin.com/in/balthazar)\n[Parcel.com](https://parcel.com)", imageWidth: 110, enabled: true, layout: "side", bigName: true });
+  await job("setMyDocumentAuto", small.id, true);
   await control("reset");
+  // Le faux Gmail repart de ses premiers numéros de message après une remise à zéro : on oublie les mails déjà notés.
+  await prisma.interaction.deleteMany({ where: { externalId: { startsWith: "gmail:" } } });
   const pv3 = await post("/api/mail/preview", { companyId: sendCo.id, contactId: ines.id, thread: false });
-  check(pv3.ok && pv3.signatureSource === "crm" && pv3.signaturePreview?.includes(`/api/mail/assets/${upImg.id}`) && pv3.attachment?.filename === "Plaquette Parcel.pdf" && pv3.attachment.auto, "fenêtre d'envoi : signature du CRM (avec image) et PDF coché d'office", JSON.stringify(pv3).slice(0, 400));
+  const autoIds = pv3.attachments?.filter((a) => a.auto).map((a) => a.id) ?? [];
+  check(pv3.ok && pv3.signatureSource === "crm" && pv3.signaturePreview?.includes(`/api/mail/assets/${upImg.id}`) && pv3.attachments?.length === 2 && autoIds.length === 1 && autoIds[0] === small.id, "fenêtre d'envoi : signature du CRM, deux documents, le petit coché d'office", JSON.stringify(pv3).slice(0, 500));
   await job("sendMailFromCrm", { companyId: sendCo.id, contactId: ines.id, thread: false, subject: "Avec signature", body: "Bonjour Inès,\n\nVoici notre plaquette." });
   const out4 = (await fetch(`${fakeUrl}/__control/sent`).then((r) => r.json())).at(-1);
   const files4 = out4?.decoded.files ?? [];
+  const h4 = out4?.decoded.html ?? "";
   check(
-    out4?.decoded.html.includes('src="cid:parcel-signature-logo"') && out4.decoded.html.includes("<b>Balthazar Barbry</b>") && out4.decoded.html.includes('<a href="https://parcel.com">Parcel</a>') &&
-      files4.some((f) => f.disposition === "inline" && f.cid === "parcel-signature-logo" && f.type === "image/png" && f.size === png.length),
-    "signature du CRM : texte mis en forme et image intégrée au mail",
-    JSON.stringify(out4?.decoded).slice(0, 700)
+    h4.includes('src="cid:parcel-signature-logo"') && h4.includes("border-left:1px solid #333") && /font-size:18px;font-weight:bold[^>]*>Balthazar Barbry/.test(h4) &&
+      h4.includes("<b>Co-fondateur</b>") && h4.includes('<a href="https://parcel.com">Parcel.com</a>') &&
+      files4.some((f) => f.disposition === "inline" && f.cid === "parcel-signature-logo" && f.type === "image/png"),
+    "signature : logo intégré à gauche, trait, nom en grand, texte et liens à droite",
+    h4.slice(-900)
   );
-  check(files4.some((f) => f.disposition === "attachment" && f.type === "application/pdf" && f.filename === "Plaquette Parcel.pdf" && f.head.startsWith("%PDF")), "PDF joint au mail", JSON.stringify(files4));
-  check(out4?.decoded.body.replace(/\r\n/g, "\n").includes("-- \nBalthazar Barbry\nCo-fondateur · Parcel : https://parcel.com"), "version texte : signature du CRM lisible", JSON.stringify(out4?.decoded.body.slice(-200)));
-  await job("sendMailFromCrm", { companyId: sendCo.id, contactId: ines.id, thread: false, subject: "Sans PJ", body: "Bonjour Inès,\n\nSans pièce jointe.", attachPdf: false });
+  check(files4.filter((f) => f.disposition === "attachment").length === 1 && files4.some((f) => f.filename === "Plaquette Parcel.pdf"), "document coché d'office joint (et seulement lui)", JSON.stringify(files4));
+  check(out4?.decoded.body.replace(/\r\n/g, "\n").includes("-- \nBalthazar Barbry\nCo-fondateur\n3 rue Lulli, 75002 Paris"), "version texte : signature lisible", JSON.stringify(out4?.decoded.body.slice(-220)));
+  const bigSend = await job("sendMailFromCrm", { companyId: sendCo.id, contactId: ines.id, thread: false, subject: "Gros document", body: "Bonjour Inès,\n\nLa présentation complète.", attachIds: [big.id] });
   const out5 = (await fetch(`${fakeUrl}/__control/sent`).then((r) => r.json())).at(-1);
-  check(!(out5?.decoded.files ?? []).some((f) => f.disposition === "attachment"), "case « Joindre » décochée : pas de PDF");
+  const bigFile = (out5?.decoded.files ?? []).find((f) => f.disposition === "attachment");
+  check(bigSend.ok && bigSend.result?.ok && out5?.upload === true && bigFile?.filename === "Présentation complète.pdf" && bigFile.size === 6_000_000, "document de 6 Mo joint (envoi Gmail des gros messages)", JSON.stringify([bigSend, bigFile]).slice(0, 400));
+  const big2 = await bigUpload("Deuxième gros.pdf", pdfBytes(15_000_000));
+  const tooMuch = await job("sendMailFromCrm", { companyId: sendCo.id, contactId: ines.id, thread: false, subject: "Trop", body: "Bonjour Inès,\n\nTrop lourd.", attachIds: [big.id, big2.id] });
+  check(big2.ok && tooMuch.ok && tooMuch.result?.ok === false && /trop lourdes/.test(tooMuch.result.error), "plus de 20 Mo de pièces jointes dans un mail : refusé avec l'explication", JSON.stringify(tooMuch.result));
+  await job("sendMailFromCrm", { companyId: sendCo.id, contactId: ines.id, thread: false, subject: "Sans PJ", body: "Bonjour Inès,\n\nSans pièce jointe.", attachIds: [] });
+  const out6 = (await fetch(`${fakeUrl}/__control/sent`).then((r) => r.json())).at(-1);
+  check(!(out6?.decoded.files ?? []).some((f) => f.disposition === "attachment"), "cases « Joindre » décochées : aucun document");
+  const opened = await fetch(`${BASE}/api/mail/assets/${big.id}`, { headers: { cookie: admin }, redirect: "manual" });
+  check(opened.status === 302 && (opened.headers.get("location") ?? "").includes("/storage/v1/object/sign/"), "document lourd : ouvert depuis le stockage (lien signé), pas via le serveur");
   // Modèle favori : proposé par défaut pour un nouveau mail.
   const favCo = await prisma.company.create({ data: { name: "SmokeGmail Favori", status: "TO_CONTACT", assignedToId: owner0.id, contacts: { create: [{ name: "Hugo Favori", email: "hugo@smokefav.test", isPrimary: true }] } }, include: { contacts: true } });
   const fav = await prisma.emailTemplate.create({ data: { name: "Mon favori", channel: "EMAIL", subject: "Favori pour [Entreprise]", body: "Bonjour [Prénom],\n\nTest du favori." } });
@@ -616,9 +643,10 @@ async function main() {
   const unstar = await job("toggleFavoriteTemplate", fav.id);
   check(unstar.ok && unstar.result.favorite === null, "modèle favori : re-cliquer le retire");
   await prisma.emailTemplate.delete({ where: { id: fav.id } });
-  await job("removeMyMailFile", "SIGNATURE_IMAGE");
-  await job("removeMyMailFile", "PDF");
-  await job("saveMySignature", { text: "", imageWidth: 140, enabled: false });
+  for (const d of await prisma.mailAsset.findMany({ where: { userId: owner0.id } })) await job("removeMyMailFile", d.id);
+  const left = await fetch(`${fakeUrl}/__control/storage`).then((r) => r.json());
+  check(!left.files.some((f) => f.key.includes(owner0.id)), "documents retirés : supprimés aussi du stockage", JSON.stringify(left.files));
+  await job("saveMySignature", { text: "", imageWidth: 110, enabled: false });
   await prisma.emailTemplate.updateMany({ where: { id: "tpl_premier_contact_liens" }, data: { createdAt: new Date() } });
 
   await prisma.company.deleteMany({ where: { name: { startsWith: "SmokeGmail" } } });

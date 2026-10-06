@@ -592,17 +592,22 @@ model Activity {
   @@index([userId, at])
 }
 
-/// Fichiers des mails d'une personne : image de sa signature (intégrée au mail) et document PDF à joindre.
+/// Fichiers des mails d'une personne : image de sa signature (intégrée au mail) et documents à joindre (PDF, Word, PowerPoint, Excel).
 model MailAsset {
-  id        String   @id @default(cuid())
-  userId    String
-  /// SIGNATURE_IMAGE ou PDF.
-  kind      String
-  filename  String
-  mime      String
-  size      Int
-  data      Bytes
-  createdAt DateTime @default(now())
+  id          String   @id @default(cuid())
+  userId      String
+  /// SIGNATURE_IMAGE, ou PDF pour un document à joindre (quel que soit son format).
+  kind        String
+  filename    String
+  mime        String
+  size        Int
+  /// Contenu gardé en base (image de signature, petits fichiers sans stockage configuré)…
+  data        Bytes?
+  /// … ou chemin du fichier dans le stockage privé (documents lourds, envoyés directement par le navigateur).
+  storagePath String?
+  /// Coché d'office dans la fenêtre d'envoi.
+  autoAttach  Boolean  @default(false)
+  createdAt   DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 

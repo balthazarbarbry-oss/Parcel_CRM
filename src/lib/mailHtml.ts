@@ -76,3 +76,33 @@ export const stripTrailingSignature = (body: string) => body.replace(/\s*\n\s*\[
 /** Message complet en HTML : texte, puis la signature dans le bloc que Gmail utilise pour les siennes. */
 export const htmlWithSignature = (body: string, signatureHtml: string) =>
   `${textToHtml(body)}<div><br></div><div class="gmail_signature" data-smartmail="gmail_signature">${signatureHtml}</div>`;
+
+/** Mise en page de la signature : logo à gauche avec un trait et le texte à droite, ou logo sous le texte. */
+export type SignatureLayout = "side" | "below";
+
+/**
+ * Signature en HTML pour un mail (tableau : seule mise en page fiable dans Gmail, Outlook et Apple Mail). `imageSrc` : « cid:… » dans le
+ * mail, adresse de l'image pour un aperçu dans le CRM. `bigName` : la première ligne (le nom) en grand et en gras.
+ */
+export function signatureHtml(s: { text: string; layout: SignatureLayout; bigName: boolean; imageSrc: string | null; imageWidth: number }): string {
+  const lines = s.text.trim().split(/\r?\n/);
+  const [first, ...rest] = lines;
+  const textHtml = s.text.trim()
+    ? (s.bigName && first.trim()
+        ? `<span style="font-size:18px;font-weight:bold;color:#111">${richToHtml(first.replace(/^\*\*(.*)\*\*$/, "$1"))}</span>${rest.length ? `<br>${richToHtml(rest.join("\n"))}` : ""}`
+        : richToHtml(s.text.trim()))
+    : "";
+  const font = "font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:1.45;color:#222";
+  const img = s.imageSrc
+    ? `<img src="${escapeHtml(s.imageSrc)}" width="${s.imageWidth}" alt="" style="display:block;width:${s.imageWidth}px;max-width:100%;height:auto;border:0">`
+    : "";
+  if (s.layout === "side" && img && textHtml) {
+    return (
+      `<table cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse"><tr>` +
+      `<td style="padding:0 14px 0 0;vertical-align:middle">${img}</td>` +
+      `<td style="border-left:1px solid #333;padding:2px 0 2px 14px;vertical-align:middle;${font}">${textHtml}</td>` +
+      `</tr></table>`
+    );
+  }
+  return [textHtml ? `<div style="${font}">${textHtml}</div>` : "", img ? `<div style="margin-top:6px">${img}</div>` : ""].join("");
+}

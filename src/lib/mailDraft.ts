@@ -11,7 +11,7 @@ import { fillTemplate, templateVarsFrom, unresolvedTokens } from "@/lib/template
 import { getMyVars } from "@/lib/myVars";
 import { companyCmsLabels } from "@/lib/labels";
 import { DOCS_TEMPLATE_ID, builtinTemplate } from "@/lib/stageTemplates";
-import { crmSignature, getFavoriteTemplate, mailPdf } from "@/lib/mailAssets";
+import { AttachmentError, attachmentsFor, crmSignature, getFavoriteTemplate, listDocuments } from "@/lib/mailAssets";
 
 export type DraftResult =
   | {
@@ -44,8 +44,8 @@ type MailInput = {
   thread?: boolean;
   /** Mail déjà rédigé (relu dans la fenêtre d'envoi, ou rédigé par l'IA) : utilisé à la place du modèle. */
   custom?: { subject: string; body: string } | null;
-  /** Joindre le PDF de Gestion › Signature & PJ (par défaut : selon le réglage « joindre automatiquement »). */
-  attachPdf?: boolean;
+  /** Documents de Gestion › Signature & PJ à joindre (par défaut : ceux cochés « joindre automatiquement »). */
+  attachIds?: string[] | null;
 };
 
 /**
@@ -98,7 +98,7 @@ async function prepareMail(input: MailInput) {
     : gmailOk
       ? { ...(await getSignature(user.uid, account.email)), source: "gmail" }
       : { html: null, source: null };
-  const pdf = await mailPdf(user.uid);
+  const docs = await listDocuments(user.uid);
 
   const vars = templateVarsFrom({
     contactName: contact.name,
@@ -147,8 +147,8 @@ async function prepareMail(input: MailInput) {
     authError,
     sig,
     inline: crmSig?.inline ?? [],
-    pdf,
-    attachPdf: !!pdf && (input.attachPdf ?? pdf.auto),
+    docs,
+    attachIds: input.attachIds ?? null,
     thread,
     reply: !!input.reply,
   };
@@ -173,7 +173,7 @@ async function finalMessage(p: Prepared) {
     // qu'on insère ensuite perd son image, son gras et ses liens.
     html: (signatureHtml ? htmlWithSignature(body, signatureHtml) : textToHtml(body)) + pixel,
     inline: p.inline,
-    attachments: p.attachPdf && p.pdf ? [{ filename: p.pdf.filename, mime: p.pdf.mime, data: p.pdf.data }] : [],
+    attachments: p.docs.length ? await attachmentsFor(p.user.uid, p.attachIds) : [],
     threadId: p.thread?.threadId,
     inReplyTo: p.thread?.messageId,
     references: p.thread?.references,
@@ -199,8 +199,8 @@ export type MailPreview =
       signatureSource: "crm" | "gmail" | null;
       /** Aperçu de la signature du CRM (image comprise). */
       signaturePreview: string | null;
-      /** PDF à joindre (case cochée par défaut si « joindre automatiquement »). */
-      attachment: { filename: string; size: number; auto: boolean } | null;
+      /** Documents disponibles (cochés d'office si « joindre automatiquement »). */
+      attachments: { id: string; filename: string; size: number; auto: boolean }[];
       sendBlocked?: string;
     }
   | { ok: false; error: string };
@@ -224,7 +224,7 @@ export async function previewMail(input: MailInput): Promise<MailPreview> {
       signature: !!p.sig.html,
       signatureSource: p.sig.html ? p.sig.source : null,
       signaturePreview: p.sig.source === "crm" ? ((await crmSignature(p.user.uid, { imageSrc: (id) => `/api/mail/assets/${id}` }))?.html ?? null) : null,
-      attachment: p.pdf ? { filename: p.pdf.filename, size: p.pdf.size, auto: p.pdf.auto } : null,
+      attachments: p.docs.map((d) => ({ id: d.id, filename: d.filename, size: d.size, auto: d.autoAttach })),
       sendBlocked: p.gmailOk ? undefined : (p.authError ?? "Connecte Gmail (page Agenda) pour envoyer depuis le CRM."),
     };
   } catch (e) {
@@ -251,6 +251,7 @@ export async function sendProspectMail(input: MailInput & { custom: { subject: s
     return { ok: true, to: p.to, subject: p.subject, messageId: sent.messageId, threaded: !!p.thread, signature: !!p.sig.html };
   } catch (e) {
     if (e instanceof GmailAuthError) return { ok: false, error: `Gmail : ${e.message}. Reconnecte ton compte (page Agenda).` };
+    if (e instanceof AttachmentError) return { ok: false, error: e.message };
     console.error("Envoi Gmail impossible", e);
     return { ok: false, error: "Envoi impossible pour le moment : réessaie, ou crée un brouillon Gmail." };
   }
@@ -298,6 +299,7 @@ export async function createMailDraft(input: MailInput): Promise<DraftResult> {
     };
   } catch (e) {
     if (e instanceof GmailAuthError) return compose(`Gmail : ${e.message}. Reconnecte ton compte (page Agenda).`);
+    if (e instanceof AttachmentError) return { ok: false, error: e.message };
     console.error("Création du brouillon Gmail impossible", e);
     return compose("Brouillon Gmail indisponible pour le moment : fenêtre de rédaction ouverte à la place.");
   }
