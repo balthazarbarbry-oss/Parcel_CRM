@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Send, Sparkles, X } from "lucide-react";
 import { sendMailFromCrm } from "@/app/actions";
+import { RichEditor } from "@/components/RichEditor";
 
 type AiMail = { subject: string; body: string; kind: "first" | "relance"; to: string; contactName: string; contactId: string; site: boolean };
 type Drafted = { ok: boolean; url?: string; mode?: string; error?: string; missing?: string[]; threaded?: boolean; signature?: boolean; signatureNote?: string; warning?: string };
@@ -40,6 +41,7 @@ export function AiMailButton({
   const [creating, setCreating] = useState(false);
   const [done, setDone] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [generation, setGeneration] = useState(0);
   const req = useRef(0);
 
   async function generate(extra?: string) {
@@ -62,6 +64,7 @@ export function AiMailButton({
       setMail(r);
       setSubject(r.subject);
       setBody(r.body);
+      setGeneration((g) => g + 1);
     } catch {
       if (id === req.current) setError({ text: "Rédaction impossible pour le moment : réessaie." });
     } finally {
@@ -178,10 +181,11 @@ export function AiMailButton({
                     <span className="text-xs font-semibold text-slate-500">Objet</span>
                     <input value={subject} onChange={(e) => setSubject(e.target.value)} className="rounded-md border border-slate-300 px-3 py-2 text-sm" />
                   </label>
-                  <label className="flex flex-col gap-1 text-sm">
-                    <span className="text-xs font-semibold text-slate-500">Message (la signature Gmail est ajoutée au brouillon)</span>
-                    <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={12} className={`rounded-md border border-slate-300 px-3 py-2 text-sm leading-relaxed ${loading ? "opacity-50" : ""}`} />
-                  </label>
+                  <div className={`flex flex-col gap-1 text-sm ${loading ? "opacity-50" : ""}`}>
+                    <span className="text-xs font-semibold text-slate-500">Message — écris directement dedans (ta signature Gmail est ajoutée à la fin)</span>
+                    {/* Nouvel éditeur à chaque rédaction de l'IA (le texte précédent est remplacé). */}
+                    <RichEditor key={generation} value={body} onChange={setBody} ariaLabel="Message rédigé par l'IA" />
+                  </div>
                   {!mail.site && <p className="text-xs text-slate-500">Site de l&apos;entreprise non lu (absent ou injoignable) : mail rédigé d&apos;après la fiche seulement.</p>}
                   <div className="flex flex-col gap-2 rounded-lg bg-slate-50 p-3">
                     <div className="flex flex-wrap gap-1.5">

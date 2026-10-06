@@ -10,24 +10,39 @@ export const LINK_RE = /\[([^\]\n]{1,300})\]\((https?:\/\/[^\s)]+)\)/g;
 
 const autolink = (escaped: string) => escaped.replace(/(https?:\/\/[^\s<]*[^\s<.,;:!?)])/g, '<a href="$1">$1</a>');
 
-/** Texte du message en HTML : retours à la ligne conservés, liens sur texte ([texte](adresse)) et adresses web cliquables. */
-export function textToHtml(text: string): string {
+/** Mise en forme dans un modèle ou un mail : **gras** et *italique* (sur une même ligne). */
+const BOLD = /\*\*([^*\n]+?)\*\*/g;
+const ITALIC = /(^|[^*\w])\*([^*\n]+?)\*(?!\*)/g;
+export const formatInline = (escaped: string) => escaped.replace(BOLD, "<b>$1</b>").replace(ITALIC, "$1<i>$2</i>");
+/** Retire les marques de mise en forme (version texte du mail). */
+export const stripFormatting = (text: string) => text.replace(BOLD, "$1").replace(ITALIC, "$1$2");
+
+/**
+ * Texte (format des modèles : liens [texte](adresse), **gras**, *italique*) en HTML. `autolinks` : les adresses web écrites telles
+ * quelles deviennent cliquables (dans le mail ; pas dans l'éditeur, où elles restent du texte).
+ */
+export function richToHtml(text: string, autolinks = true): string {
+  const plain = (t: string) => formatInline(autolinks ? autolink(escapeHtml(t)) : escapeHtml(t));
   let out = "";
   let last = 0;
   for (const m of text.matchAll(LINK_RE)) {
-    out += autolink(escapeHtml(text.slice(last, m.index)));
-    out += `<a href="${escapeHtml(m[2])}">${escapeHtml(m[1])}</a>`;
+    out += plain(text.slice(last, m.index));
+    out += `<a href="${escapeHtml(m[2])}">${formatInline(escapeHtml(m[1]))}</a>`;
     last = m.index! + m[0].length;
   }
-  out += autolink(escapeHtml(text.slice(last)));
-  return `<div dir="ltr">${out.replace(/\r?\n/g, "<br>")}</div>`;
+  out += plain(text.slice(last));
+  return out.replace(/\r?\n/g, "<br>");
 }
+
+/** Texte du message en HTML : retours à la ligne conservés, liens sur texte, gras, italique et adresses web cliquables. */
+export const textToHtml = (text: string): string => `<div dir="ltr">${richToHtml(text)}</div>`;
 
 /**
  * Version texte (partie « texte brut » du mail, fenêtre de rédaction Gmail) : « texte : adresse ». L'adresse est entourée d'espaces :
  * collée à une parenthèse, Gmail l'incluait dans le lien (« …locale=fr) ») et la page ne s'ouvrait pas.
  */
-export const linksToText = (text: string) => text.replace(LINK_RE, (_m, label: string, url: string) => `${label} : ${url} `).replace(/ +([.,;!?])/g, " $1");
+export const linksToText = (text: string) =>
+  stripFormatting(text.replace(LINK_RE, (_m, label: string, url: string) => `${label} : ${url} `).replace(/ +([.,;!?])/g, " $1"));
 
 /** Signature en texte brut (pour la partie « texte » du mail, à côté de la partie HTML). */
 export function htmlToText(html: string): string {

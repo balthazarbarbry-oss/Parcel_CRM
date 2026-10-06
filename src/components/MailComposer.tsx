@@ -3,30 +3,12 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import { Send, X } from "lucide-react";
 import { sendMailFromCrm } from "@/app/actions";
+import { RichEditor } from "@/components/RichEditor";
 import type { MailPreview } from "@/lib/mailDraft";
 import type { ActionResult } from "@/lib/outcomes";
 
 type Drafted = { ok: boolean; url?: string; mode?: string; error?: string; missing?: string[]; threaded?: boolean; signature?: boolean; signatureNote?: string; warning?: string };
 export type MailRequest = { companyId: string; contactId?: string | null; templateId?: string | null; reply?: boolean; thread?: boolean };
-
-const LINK = /\[([^\]\n]{1,300})\]\((https?:\/\/[^\s)]+)\)/g;
-
-/** Aperçu du message : liens « [texte](adresse) » affichés comme dans le mail. */
-function Rendered({ text }: { text: string }) {
-  const parts: React.ReactNode[] = [];
-  let last = 0;
-  for (const m of text.matchAll(LINK)) {
-    parts.push(text.slice(last, m.index));
-    parts.push(
-      <a key={m.index} href={m[2]} target="_blank" rel="noopener noreferrer" className="text-blue-700 underline">
-        {m[1]}
-      </a>
-    );
-    last = m.index! + m[0].length;
-  }
-  parts.push(text.slice(last));
-  return <div className="whitespace-pre-wrap text-sm leading-relaxed text-slate-800">{parts}</div>;
-}
 
 /**
  * Fenêtre d'envoi d'un mail : le modèle rempli (objet et message modifiables, liens cliquables), puis « Envoyer maintenant » depuis
@@ -54,7 +36,8 @@ export function MailComposer({
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [editing, setEditing] = useState(false);
+  // Relance : dans le fil du premier mail (objet « Re: … ») ou nouveau mail avec l'objet du modèle.
+  const [inThread, setInThread] = useState(true);
   const [pending, start] = useTransition();
   const [toast, setToast] = useState<string | null>(null);
   const [open, setOpen] = useState(true);
@@ -86,7 +69,7 @@ export function MailComposer({
     setError(null);
     start(async () => {
       try {
-        const r = await sendMailFromCrm({ ...request, contactId: preview.contactId, subject, body, entryId, record });
+        const r = await sendMailFromCrm({ ...request, thread: preview.threaded ? inThread : request.thread, contactId: preview.contactId, subject, body, entryId, record });
         if (!r.ok) return setError(r.error);
         onSent?.(r.to, r.result);
         if (notify) {
@@ -112,7 +95,7 @@ export function MailComposer({
         const res = await fetch("/api/mail/draft", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ ...request, contactId: preview?.contactId ?? request.contactId, custom: preview ? { subject, body } : null }),
+          body: JSON.stringify({ ...request, thread: preview?.threaded ? inThread : request.thread, contactId: preview?.contactId ?? request.contactId, custom: preview ? { subject, body } : null }),
         });
         const r = (await res.json()) as Drafted;
         if (!r.ok || !r.url) throw new Error(r.error ?? "Brouillon impossible");
@@ -174,27 +157,28 @@ export function MailComposer({
                     <span className="text-xs font-semibold text-slate-500">Objet</span>
                     <input value={subject} onChange={(e) => setSubject(e.target.value)} className="rounded-md border border-slate-300 px-3 py-2 text-sm" />
                   </label>
+                  {preview.threaded && (
+                    <label className="-mt-1 flex items-center gap-2 text-xs text-slate-600">
+                      <input
+                        type="checkbox"
+                        checked={inThread}
+                        onChange={(e) => {
+                          setInThread(e.target.checked);
+                          setSubject(e.target.checked ? preview.subject : preview.templateSubject);
+                        }}
+                      />
+                      Dans le fil du mail précédent (objet « Re: … ») — décoche pour un nouveau mail avec l&apos;objet du modèle
+                    </label>
+                  )}
                   <div className="flex flex-col gap-1">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-slate-500">Message {preview.signature ? "(ta signature Gmail est ajoutée à la fin)" : ""}</span>
-                      <button type="button" onClick={() => setEditing((v) => !v)} className="text-xs font-semibold text-blue-800 hover:underline">
-                        {editing ? "Aperçu" : "Modifier le texte"}
-                      </button>
-                    </div>
-                    {editing ? (
-                      <>
-                        <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={14} className="rounded-md border border-slate-300 px-3 py-2 text-sm leading-relaxed" />
-                        <p className="text-xs text-slate-500">Lien sur un texte : [texte du lien](https://adresse)</p>
-                      </>
-                    ) : (
-                      <div className="max-h-[50vh] overflow-y-auto rounded-md border border-slate-200 bg-slate-50 px-4 py-3">
-                        <Rendered text={body} />
-                      </div>
-                    )}
+                    <span className="text-xs font-semibold text-slate-500">
+                      Message — écris directement dedans {preview.signature ? "(ta signature Gmail est ajoutée à la fin)" : ""}
+                    </span>
+                    <RichEditor value={body} onChange={setBody} ariaLabel="Message du mail" />
                   </div>
                   {missing.length > 0 && (
                     <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-                      À compléter avant l&apos;envoi : {missing.join(", ")} (clique sur « Modifier le texte »).
+                      À compléter avant l&apos;envoi : {missing.join(", ")}.
                     </p>
                   )}
                   {preview.sendBlocked && <p className="text-xs text-amber-800">{preview.sendBlocked}</p>}

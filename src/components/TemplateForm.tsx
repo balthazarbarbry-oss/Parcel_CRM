@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { fillTemplateNodes, type TemplateVars } from "@/lib/templateVars";
+import { RichEditor } from "@/components/RichEditor";
 
 const input = "border border-black/15 rounded-md px-3 py-2 text-sm";
 
@@ -30,7 +31,14 @@ export function TemplateForm({
       <input type="hidden" name="volet" value={volet} />
       <input name="name" required placeholder="Nom du modèle (ex : Premier contact)" className={input} />
       {channel === "EMAIL" && <input name="subject" required value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Objet" className={input} />}
-      <textarea name="body" required rows={6} value={body} onChange={(e) => setBody(e.target.value)} placeholder={placeholder} className={input} />
+      {channel === "EMAIL" ? (
+        <>
+          <input type="hidden" name="body" value={body} />
+          <RichEditor value={body} onChange={setBody} placeholder={placeholder} minHeight="9rem" ariaLabel="Message du modèle" />
+        </>
+      ) : (
+        <textarea name="body" required rows={6} value={body} onChange={(e) => setBody(e.target.value)} placeholder={placeholder} className={input} />
+      )}
       {help}
       {(body.trim() || subject.trim()) && (
         <div className="rounded-lg border border-black/10 bg-slate-50 p-3 text-sm" aria-live="polite">
@@ -39,7 +47,7 @@ export function TemplateForm({
           <p className="whitespace-pre-wrap leading-relaxed text-slate-800">{fillTemplateNodes(body, sample)}</p>
         </div>
       )}
-      <button className="self-start rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900">Enregistrer le modèle</button>
+      <button disabled={!body.trim()} className="self-start rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900 disabled:opacity-50">Enregistrer le modèle</button>
     </form>
   );
 }

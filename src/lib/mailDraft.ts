@@ -101,7 +101,8 @@ async function prepareMail(input: MailInput) {
     meName: user.displayName,
     custom: await getMyVars(user.uid),
   });
-  let subject = fillTemplate(template.subject, vars);
+  const templateSubject = fillTemplate(template.subject, vars);
+  let subject = templateSubject;
   // La formule « [Signature] » de fin de modèle est retirée : la vraie signature est ajoutée à l'envoi.
   const body = fillTemplate(stripTrailingSignature(template.body), vars).trimEnd();
 
@@ -112,7 +113,8 @@ async function prepareMail(input: MailInput) {
     try {
       if (input.reply) thread = await findLastSentTo(user.uid, to, "INBOX").catch(() => null);
       if (!thread && (input.thread ?? contactedBefore)) thread = await findLastSentTo(user.uid, to).catch((e) => (e instanceof GmailAuthError ? Promise.reject(e) : null));
-      if (thread) subject = `Re: ${(thread.subject || subject).replace(/^(re|réf?)\s*:\s*/i, "")}`;
+      // Dans le fil : « Re: » + l'objet du premier mail. Un objet relu et choisi dans la fenêtre d'envoi (custom) n'est jamais remplacé.
+      if (thread && !custom) subject = `Re: ${(thread.subject || subject).replace(/^(re|réf?)\s*:\s*/i, "")}`;
     } catch (e) {
       authError = `Gmail : ${(e as Error).message}. Reconnecte ton compte (page Agenda).`;
     }
@@ -124,6 +126,7 @@ async function prepareMail(input: MailInput) {
     contact,
     to,
     subject,
+    templateSubject,
     body,
     missing: unresolvedTokens(`${subject}\n${body}`),
     account,
@@ -160,7 +163,22 @@ async function finalMessage(p: Prepared) {
 }
 
 export type MailPreview =
-  | { ok: true; to: string; contactName: string; contactId: string; subject: string; body: string; missing: string[]; threaded: boolean; canSend: boolean; signature: boolean; sendBlocked?: string }
+  | {
+      ok: true;
+      to: string;
+      contactName: string;
+      contactId: string;
+      /** Objet proposé : « Re: … » du premier mail si le mail part dans son fil, sinon celui du modèle. */
+      subject: string;
+      /** Objet du modèle, rempli (pour un nouveau fil). */
+      templateSubject: string;
+      body: string;
+      missing: string[];
+      threaded: boolean;
+      canSend: boolean;
+      signature: boolean;
+      sendBlocked?: string;
+    }
   | { ok: false; error: string };
 
 /** Mail tel qu'il partira (variables remplies), pour le relire et le corriger avant l'envoi ou le brouillon. */
@@ -174,6 +192,7 @@ export async function previewMail(input: MailInput): Promise<MailPreview> {
       contactName: p.contact.name,
       contactId: p.contact.id,
       subject: p.subject,
+      templateSubject: p.templateSubject,
       body: p.body,
       missing: p.missing,
       threaded: !!p.thread,

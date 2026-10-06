@@ -116,22 +116,38 @@ function tokenNodes(text: string, vars: TemplateVars, keyBase: string): ReactNod
 /** Lien sur un texte dans un modèle : [texte du lien](https://adresse). */
 const LINK = /\[((?:[^\[\]\n]|\[[^\[\]\n]{1,40}\]){1,300})\]\((https?:\/\/[^\s)]+)\)/g;
 
-/** Aperçu d'un modèle : variables remplies et mises en valeur, liens affichés comme dans le mail. */
+/** **gras** et *italique* (même syntaxe que lib/mailHtml), variables comprises. */
+const FORMAT = /\*\*([^*\n]+?)\*\*|(^|[^*\w])\*([^*\n]+?)\*(?!\*)/g;
+function formattedNodes(text: string, vars: TemplateVars, keyBase: string): ReactNode[] {
+  const out: ReactNode[] = [];
+  let last = 0;
+  for (const m of text.matchAll(FORMAT)) {
+    const lead = m[2] ?? "";
+    out.push(...tokenNodes(text.slice(last, m.index) + lead, vars, `${keyBase}p${m.index}-`));
+    const inner = m[1] ?? m[3];
+    out.push(createElement(m[1] !== undefined ? "strong" : "em", { key: `${keyBase}f${m.index}` }, ...tokenNodes(inner, vars, `${keyBase}f${m.index}-`)));
+    last = m.index! + m[0].length;
+  }
+  out.push(...tokenNodes(text.slice(last), vars, `${keyBase}e-`));
+  return out;
+}
+
+/** Aperçu d'un modèle : variables remplies et mises en valeur, liens, gras et italique affichés comme dans le mail. */
 export function fillTemplateNodes(text: string, vars: TemplateVars): ReactNode[] {
   const out: ReactNode[] = [];
   let last = 0;
   for (const m of text.matchAll(LINK)) {
-    out.push(...tokenNodes(text.slice(last, m.index), vars, `t${m.index}-`));
+    out.push(...formattedNodes(text.slice(last, m.index), vars, `t${m.index}-`));
     out.push(
       createElement(
         "a",
         { key: `l${m.index}`, href: m[2], target: "_blank", rel: "noopener noreferrer", className: "text-blue-700 underline", title: m[2] },
-        ...tokenNodes(m[1], vars, `l${m.index}-`)
+        ...formattedNodes(m[1], vars, `l${m.index}-`)
       )
     );
     last = m.index! + m[0].length;
   }
-  out.push(...tokenNodes(text.slice(last), vars, "e-"));
+  out.push(...formattedNodes(text.slice(last), vars, "e-"));
   return out;
 }
 
@@ -188,6 +204,8 @@ export const TEMPLATE_HELP = [
   "[Mon prénom]",
   "[Signature]",
   "[texte du lien](https://…)",
+  "**gras**",
+  "*italique*",
 ];
 
 /** Exemple de fiche pour l'aperçu des modèles hors d'une fiche (Gestion) : tes propres variables et ton prénom sont ceux de ton compte. */

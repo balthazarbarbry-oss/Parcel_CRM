@@ -563,6 +563,17 @@ async function main() {
   check(again.ok && !(again.result?.[owner0.name]?.sent > 0), "envoi direct : la synchro Gmail ne le compte pas une seconde fois", JSON.stringify(again).slice(0, 300));
   const blocked = await job("sendMailFromCrm", { companyId: sendCo.id, contactId: ines.id, subject: "Test", body: "Bonjour [Truc inconnu]," });
   check(blocked.ok && blocked.result?.ok === false && /À compléter/.test(blocked.result.error) && (await fetch(`${fakeUrl}/__control/sent`).then((r) => r.json())).length === 1, "envoi refusé tant qu'un [marqueur] n'est pas rempli", JSON.stringify(blocked));
+  // Gras et italique écrits dans la fenêtre d'envoi : mis en forme dans le mail, retirés de la version texte.
+  // Relance (un mail déjà envoyé) : l'objet choisi dans la fenêtre est celui qui part, dans le fil ou en nouveau mail.
+  const pv2 = await post("/api/mail/preview", { companyId: sendCo.id, contactId: ines.id, templateId: "tpl_premier_contact_liens" });
+  check(pv2.ok && pv2.threaded && pv2.subject === "Re: SmokeGmail Envoi × Parcel" && pv2.templateSubject === "SmokeGmail Envoi × Parcel", "relance : objet « Re: … » proposé dans le fil, objet du modèle disponible pour un nouveau mail", JSON.stringify(pv2).slice(0, 300));
+  const fmt = await job("sendMailFromCrm", { companyId: sendCo.id, contactId: ines.id, thread: false, subject: pv2.templateSubject, body: "Bonjour Inès,\n\nUn **essai gratuit** et *sans engagement* : [le lien](https://apps.shopify.com/parcel?locale=fr)." });
+  const out2 = (await fetch(`${fakeUrl}/__control/sent`).then((r) => r.json())).at(-1);
+  check(fmt.ok && fmt.result?.ok && out2.decoded.html.includes("<b>essai gratuit</b>") && out2.decoded.html.includes("<i>sans engagement</i>") && !out2.decoded.body.includes("**") && out2.decoded.body.includes("Un essai gratuit et sans engagement"), "gras et italique : mis en forme dans le mail, version texte propre", JSON.stringify(out2?.decoded).slice(0, 500));
+  check(out2.decoded.headers.subject === "SmokeGmail Envoi × Parcel" && !out2.decoded.headers["in-reply-to"], "nouveau mail (hors du fil) : l'objet du modèle part tel quel", JSON.stringify(out2.decoded.headers));
+  await job("sendMailFromCrm", { companyId: sendCo.id, contactId: ines.id, thread: true, subject: "Mon objet à moi", body: "Bonjour Inès,\n\nPetite relance." });
+  const out3 = (await fetch(`${fakeUrl}/__control/sent`).then((r) => r.json())).at(-1);
+  check(out3.decoded.headers.subject === "Mon objet à moi", "objet modifié dans la fenêtre d'envoi : jamais remplacé, même dans le fil", JSON.stringify(out3.decoded.headers));
   await prisma.emailTemplate.updateMany({ where: { id: "tpl_premier_contact_liens" }, data: { createdAt: new Date() } });
 
   await prisma.company.deleteMany({ where: { name: { startsWith: "SmokeGmail" } } });

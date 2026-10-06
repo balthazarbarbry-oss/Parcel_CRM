@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { saveTemplate } from "@/app/actions";
 import { TEMPLATE_HELP, fillTemplateNodes, type TemplateVars } from "@/lib/templateVars";
+import { RichEditor, type RichEditorHandle } from "@/components/RichEditor";
 
 type Channel = "CALL" | "EMAIL" | "LINKEDIN";
 
@@ -36,6 +37,7 @@ export function TemplateEditDialog({
   const [pending, startTransition] = useTransition();
   const subjectRef = useRef<HTMLInputElement>(null);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
+  const richRef = useRef<RichEditorHandle>(null);
   const lastField = useRef<"subject" | "body">("body");
 
   useEffect(() => {
@@ -47,6 +49,7 @@ export function TemplateEditDialog({
   /** Insère une variable à l'endroit du curseur, dans le champ où l'on écrivait en dernier. */
   function insert(token: string) {
     const isSubject = lastField.current === "subject" && channel === "EMAIL";
+    if (!isSubject && channel === "EMAIL") return richRef.current?.insertText(token);
     const el = isSubject ? subjectRef.current : bodyRef.current;
     const value = isSubject ? subject : body;
     const set = isSubject ? setSubject : setBody;
@@ -98,15 +101,19 @@ export function TemplateEditDialog({
               <input ref={subjectRef} value={subject} onChange={(e) => setSubject(e.target.value)} onFocus={() => (lastField.current = "subject")} required className={field} />
             </label>
           )}
-          <label className="flex flex-col gap-1 text-sm">
+          <div className="flex flex-col gap-1 text-sm">
             <span className="text-xs font-bold uppercase tracking-wide text-slate-500">{channel === "CALL" ? "Script" : "Message"}</span>
-            <textarea ref={bodyRef} value={body} onChange={(e) => setBody(e.target.value)} onFocus={() => (lastField.current = "body")} required rows={10} className={`${field} leading-relaxed`} />
-          </label>
+            {channel === "EMAIL" ? (
+              <RichEditor ref={richRef} value={body} onChange={setBody} onFocus={() => (lastField.current = "body")} minHeight="12rem" ariaLabel="Message du modèle" />
+            ) : (
+              <textarea ref={bodyRef} value={body} onChange={(e) => setBody(e.target.value)} onFocus={() => (lastField.current = "body")} required rows={10} className={`${field} leading-relaxed`} />
+            )}
+          </div>
           <div className="flex flex-col gap-1.5">
             <span className="text-xs text-slate-500">Clique sur une variable pour l&apos;insérer : elle est remplacée par les infos de la fiche.</span>
             <div className="flex flex-wrap gap-1.5">
               {TEMPLATE_HELP.map((v) => (
-                <button key={v} type="button" onClick={() => insert(v)} className="rounded-lg border border-slate-200 bg-slate-100 px-2 py-0.5 font-mono text-xs text-slate-700 hover:bg-slate-200">
+                <button key={v} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => insert(v)} className="rounded-lg border border-slate-200 bg-slate-100 px-2 py-0.5 font-mono text-xs text-slate-700 hover:bg-slate-200">
                   {v}
                 </button>
               ))}
