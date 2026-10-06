@@ -27,7 +27,7 @@ import {
   type ExpressKind,
   type UndoToken,
 } from "@/lib/outcomes";
-import { parseCsv } from "@/lib/csv";
+import { readCompanyFile, toNumber } from "@/lib/companyImport";
 import { ARCHIVED, calendarEntryTypeLabels, hasTime, isFilterStatus, isProspectStatus, leadSourceOrder, statusName } from "@/lib/labels";
 import { TEAM, deleteMessage, dmConv, markRead, sendMessage, type MessageRef } from "@/lib/messages";
 import { createMeetEvent, createMeetInvite, disconnectGoogleAccount, getGoogleAccount, hasGmailAccess, isGoogleConfigured, pushEntry, removeEvent } from "@/lib/google";
@@ -2909,16 +2909,16 @@ export async function disconnectGoogle(purpose: "CALENDAR" | "MAIL") {
   refreshAll();
 }
 
-// ---------- Import CSV ----------
+// ---------- Import Excel / CSV ----------
 
 export async function importCompaniesCsv(formData: FormData) {
   const me = await requireAdmin();
   const file = formData.get("file");
   if (!(file instanceof File) || file.size === 0) {
-    throw new Error("Choisis un fichier CSV");
+    throw new Error("Choisis un fichier Excel ou CSV");
   }
 
-  const rows = parseCsv(await file.text());
+  const { rows } = await readCompanyFile(file);
   const validStatuses = new Set<string>(STATUSES);
 
   const existing = await prisma.company.findMany({ select: { siren: true, website: true, name: true } });
@@ -2958,7 +2958,7 @@ export async function importCompaniesCsv(formData: FormData) {
         legalName: row.legal_name?.trim() || null,
         siren: row.siren?.trim() || null,
         naf: row.naf?.trim() || null,
-        revenue: row.revenue?.trim() && Number.isFinite(Number(row.revenue)) ? Number(row.revenue) : null,
+        revenue: toNumber(row.revenue),
         revenueYear: row.revenue_year?.trim() || null,
         address: row.address?.trim() || null,
         postalCode: row.postal_code?.trim() || null,
@@ -2966,7 +2966,7 @@ export async function importCompaniesCsv(formData: FormData) {
         linkedin: row.linkedin?.trim() || null,
         instagram: row.instagram?.trim() || null,
         facebook: row.facebook?.trim() || null,
-        score: Number.isFinite(Number(row.score)) && row.score?.trim() ? Number(row.score) : null,
+        score: toNumber(row.score),
         notes: row.notes?.trim() || null,
         status: validStatuses.has(row.status) ? (row.status as PipelineStatus) : "TO_CONTACT",
         source: leadSourceOrder.includes(row.source?.trim().toUpperCase() as LeadSource) ? (row.source.trim().toUpperCase() as LeadSource) : "IMPORT",
@@ -2976,11 +2976,12 @@ export async function importCompaniesCsv(formData: FormData) {
     await prisma.statusChange.create({ data: { companyId: company.id, status: company.status, userId: me.uid } });
     fireRules({ trigger: "COMPANY_CREATED", companyId: company.id, actorId: me.uid });
 
-    if (row.contact_name?.trim()) {
+    // Un email ou un téléphone sans nom donne un contact « Contact », comme ailleurs dans le CRM.
+    if (row.contact_name?.trim() || row.contact_email?.trim() || row.contact_phone?.trim()) {
       await prisma.contact.create({
         data: {
           companyId: company.id,
-          name: row.contact_name.trim(),
+          name: row.contact_name?.trim() || "Contact",
           email: row.contact_email?.trim() || null,
           phone: row.contact_phone?.trim() || null,
           role: row.contact_role?.trim() || null,

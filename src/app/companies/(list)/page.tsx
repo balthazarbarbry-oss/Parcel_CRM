@@ -546,17 +546,22 @@ export default async function CompaniesPage({
 
       {view === "liste" && (
         <details className={`${card} p-5`}>
-          <summary className="cursor-pointer font-semibold text-slate-900">Importer un fichier CSV</summary>
+          <summary className="cursor-pointer font-semibold text-slate-900">Importer un fichier Excel ou CSV</summary>
           <p className="text-sm text-slate-500 mt-3">
-            Colonnes reconnues (première ligne = en-têtes) : <code>name</code> (obligatoire), <code>legal_name</code>,{" "}
-            <code>sector</code>, <code>website</code>, <code>size</code>, <code>city</code>, <code>score</code>,{" "}
-            <code>siren</code>, <code>naf</code>, <code>revenue</code>, <code>revenue_year</code>, <code>address</code>,{" "}
-            <code>postal_code</code>, <code>linkedin</code>, <code>instagram</code>, <code>facebook</code>, <code>status</code>,{" "}
-            <code>notes</code>, <code>contact_name</code>, <code>contact_email</code>, <code>contact_phone</code>,{" "}
-            <code>contact_role</code>. Le plus simple : exporte d&apos;abord un CSV pour obtenir le modèle.
+            Fichier Excel (.xlsx) ou CSV, la première ligne contenant les en-têtes. Seule la colonne du nom de l&apos;entreprise est obligatoire
+            (« Entreprise » ou « Nom »). Les autres colonnes reconnues : raison sociale, secteur, site web, effectif, ville, score, SIREN, NAF,
+            CA, année CA, adresse, code postal, LinkedIn, Instagram, Facebook, statut, notes, et pour le contact : contact, email, téléphone,
+            fonction. Les noms en anglais (<code>name</code>, <code>website</code>…) marchent aussi, de même qu&apos;un fichier exporté du CRM.
+            Les entreprises déjà présentes (même SIREN, site web ou nom) sont ignorées.
           </p>
           <form action={importCompaniesCsv} className="flex gap-2 mt-3 items-center">
-            <input type="file" name="file" accept=".csv,text/csv" required className="text-sm" />
+            <input
+              type="file"
+              name="file"
+              accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+              required
+              className="text-sm"
+            />
             <button className={btn("primary")}>Importer</button>
           </form>
         </details>
