@@ -542,7 +542,18 @@ async function main() {
     html.slice(0, 900)
   );
   check(html.includes('<a href="https://apps.shopify.com/parcel?locale=fr">tester rapidement et gratuitement l’application sur un thème de test, sans engagement</a>') && html.includes("gmail_signature"), "envoi direct : lien Shopify cliquable sur la phrase, signature Gmail ajoutée");
-  check(text.includes("sans engagement (https://apps.shopify.com/parcel?locale=fr)") && !text.includes("]("), "envoi direct : version texte lisible (« texte (adresse) »)", text.slice(0, 600));
+  check(text.includes("sans engagement : https://apps.shopify.com/parcel?locale=fr ") && !text.includes("]("), "envoi direct : version texte lisible (« texte : adresse », adresse détachée)", text.slice(0, 600));
+  // Sans Gmail (droits de brouillon absents) : la fenêtre de rédaction pré-remplie reçoit des liens utilisables, jamais « [texte](adresse) ».
+  const scopeBefore = (await prisma.googleAccount.findUnique({ where: { id: account.id } })).scope;
+  await prisma.googleAccount.update({ where: { id: account.id }, data: { scope: "https://www.googleapis.com/auth/userinfo.email" } });
+  const composeOnly = await post("/api/mail/draft", { companyId: sendCo.id, contactId: ines.id, templateId: "tpl_premier_contact_liens" });
+  await prisma.googleAccount.update({ where: { id: account.id }, data: { scope: scopeBefore } });
+  const composeBody = composeOnly.url ? new URL(composeOnly.url).searchParams.get("body") ?? "" : "";
+  check(
+    composeOnly.mode === "compose" && composeBody.includes("sans engagement : https://apps.shopify.com/parcel?locale=fr ") && composeBody.includes("SmokeGmail Envoi : https://calendly.com/vianney-parcel-ia/30min?month=2026-10&date=2026-10-15 ") && !composeBody.includes("]("),
+    "fenêtre de rédaction Gmail (sans brouillon) : liens détachés et cliquables, pas de « [texte](adresse) »",
+    composeBody.slice(0, 700)
+  );
   const taskAfter = await prisma.calendarEntry.findUnique({ where: { id: sendTask.id } });
   const relance = await prisma.calendarEntry.findFirst({ where: { companyId: sendCo.id, status: "PLANNED", type: { in: ["EMAIL", "FOLLOW_UP"] }, date: { gt: today9 } } });
   const noted = await prisma.interaction.findFirst({ where: { companyId: sendCo.id, externalId: `gmail:${outbox[0]?.id}` } });

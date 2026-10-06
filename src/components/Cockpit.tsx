@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { linksToText, textToHtml } from "@/lib/mailHtml";
 import { MailComposer, type MailRequest } from "@/components/MailComposer";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
@@ -145,6 +146,16 @@ function isTyping(el: EventTarget | null) {
 }
 
 function copyText(text: string) {
+  // Message avec des liens de modèle « [texte](https://…) » : copié aussi en mise en forme, pour qu'une fois collé dans Gmail la phrase reste
+  // cliquable (et « texte : adresse » là où seul le texte est accepté).
+  if (/\]\(https?:\/\//.test(text) && typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
+    const item = new ClipboardItem({
+      "text/html": new Blob([textToHtml(text)], { type: "text/html" }),
+      "text/plain": new Blob([linksToText(text)], { type: "text/plain" }),
+    });
+    navigator.clipboard.write([item]).catch(() => navigator.clipboard?.writeText(linksToText(text)).catch(() => {}));
+    return;
+  }
   navigator.clipboard?.writeText(text).catch(() => {});
 }
 

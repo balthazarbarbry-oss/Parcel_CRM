@@ -23,8 +23,11 @@ export function textToHtml(text: string): string {
   return `<div dir="ltr">${out.replace(/\r?\n/g, "<br>")}</div>`;
 }
 
-/** Version texte (partie « texte brut » du mail, fenêtre de rédaction Gmail) : « texte (adresse) ». */
-export const linksToText = (text: string) => text.replace(LINK_RE, "$1 ($2)");
+/**
+ * Version texte (partie « texte brut » du mail, fenêtre de rédaction Gmail) : « texte : adresse ». L'adresse est entourée d'espaces :
+ * collée à une parenthèse, Gmail l'incluait dans le lien (« …locale=fr) ») et la page ne s'ouvrait pas.
+ */
+export const linksToText = (text: string) => text.replace(LINK_RE, (_m, label: string, url: string) => `${label} : ${url} `).replace(/ +([.,;!?])/g, " $1");
 
 /** Signature en texte brut (pour la partie « texte » du mail, à côté de la partie HTML). */
 export function htmlToText(html: string): string {
