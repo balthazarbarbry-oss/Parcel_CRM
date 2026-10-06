@@ -15,7 +15,8 @@ export async function POST(request: Request) {
     reply?: boolean;
     thread?: boolean;
     custom?: { subject?: unknown; body?: unknown } | null;
+    attachPdf?: boolean;
   } | null;
   if (!body?.companyId) return Response.json({ ok: false, error: "Entreprise manquante" }, { status: 400 });
-  return Response.json(await createMailDraft({ companyId: body.companyId, contactId: body.contactId, templateId: body.templateId, reply: body.reply === true, thread: typeof body.thread === "boolean" ? body.thread : undefined, custom: body.custom && typeof body.custom.subject === "string" && typeof body.custom.body === "string" ? { subject: body.custom.subject, body: body.custom.body } : null }));
+  return Response.json(await createMailDraft({ companyId: body.companyId, contactId: body.contactId, templateId: body.templateId, reply: body.reply === true, thread: typeof body.thread === "boolean" ? body.thread : undefined, custom: body.custom && typeof body.custom.subject === "string" && typeof body.custom.body === "string" ? { subject: body.custom.subject, body: body.custom.body } : null, attachPdf: typeof body.attachPdf === "boolean" ? body.attachPdf : undefined }));
 }

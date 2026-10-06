@@ -6,6 +6,7 @@ import { addDays, endOfDay, format } from "date-fns";
 import { fr } from "date-fns/locale";
 import { logActivity, prisma } from "@/lib/prisma";
 import { sendProspectMail } from "@/lib/mailDraft";
+import { getFavoriteTemplate, removeAsset, saveAttachment, saveSignature, setFavoriteTemplate } from "@/lib/mailAssets";
 import {
   CHANNEL_ENTRY_TYPES,
   DOCS_NOTE,
@@ -2661,6 +2662,8 @@ export async function sendMailFromCrm(input: {
   entryId?: string | null;
   /** false : le cockpit note lui-même le résultat (« Mail envoyé » de l'étape en cours) ; rien d'autre n'est enregistré ici. */
   record?: boolean;
+  /** Joindre le PDF de Gestion › Signature & PJ. */
+  attachPdf?: boolean;
 }): Promise<{ ok: true; to: string; summary: string; result: ActionResult | null } | { ok: false; error: string }> {
   const me = await currentUser();
   if (!me) return { ok: false, error: "Non connecté" };
@@ -2759,6 +2762,49 @@ export async function revokeMyExtensionToken() {
   if (!user) throw new Error("Connecte-toi");
   await revokeExtensionToken(user.uid);
   revalidatePath("/gestion");
+}
+
+// ---------- Signature, pièce jointe et modèle favori (Gestion › Signature & PJ, Modèles) ----------
+
+/** Signature du CRM : texte mis en forme, taille de l'image, activée ou non (à la place de celle de Gmail). */
+export async function saveMySignature(input: { text: string; imageWidth: number; enabled: boolean }) {
+  const me = await currentUser();
+  if (!me) throw new Error("Connecte-toi");
+  await saveSignature(me.uid, { text: String(input.text ?? ""), imageWidth: Number(input.imageWidth), enabled: input.enabled === true });
+  revalidatePath("/gestion");
+}
+
+export async function removeMyMailFile(kind: "SIGNATURE_IMAGE" | "PDF") {
+  const me = await currentUser();
+  if (!me) throw new Error("Connecte-toi");
+  if (kind !== "SIGNATURE_IMAGE" && kind !== "PDF") throw new Error("Fichier invalide");
+  await removeAsset(me.uid, kind);
+  revalidatePath("/gestion");
+}
+
+/** Joindre le PDF automatiquement à chaque nouveau mail (la case reste décochable dans la fenêtre d'envoi). */
+export async function setMyPdfAuto(auto: boolean) {
+  const me = await currentUser();
+  if (!me) throw new Error("Connecte-toi");
+  await saveAttachment(me.uid, { auto: auto === true });
+  revalidatePath("/gestion");
+}
+
+/** ★ Modèle de mail favori (propre à chacun) : proposé par défaut pour les nouveaux mails. Re-cliquer le retire. */
+export async function toggleFavoriteTemplate(templateId: string) {
+  const me = await currentUser();
+  if (!me) throw new Error("Connecte-toi");
+  const current = await getFavoriteTemplate(me.uid);
+  if (current === templateId) {
+    await setFavoriteTemplate(me.uid, null);
+    refreshAll();
+    return { favorite: null };
+  }
+  const t = await prisma.emailTemplate.findUnique({ where: { id: templateId }, select: { id: true, channel: true } });
+  if (!t || t.channel !== "EMAIL") throw new Error("Seul un modèle de mail peut être favori");
+  await setFavoriteTemplate(me.uid, t.id);
+  refreshAll();
+  return { favorite: t.id };
 }
 
 /**

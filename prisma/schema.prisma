@@ -487,6 +487,7 @@ model User {
   leaves               Leave[]
   sharedEntries        CalendarEntry[] @relation("EntryParticipants")
   activities           Activity[]
+  mailAssets           MailAsset[]
 }
 
 /// Congés et indisponibilités d'une personne (dates incluses, AAAA-MM-JJ).
@@ -589,4 +590,21 @@ model Activity {
   @@index([at])
   @@index([companyId, at])
   @@index([userId, at])
+}
+
+/// Fichiers des mails d'une personne : image de sa signature (intégrée au mail) et document PDF à joindre.
+model MailAsset {
+  id        String   @id @default(cuid())
+  userId    String
+  /// SIGNATURE_IMAGE ou PDF.
+  kind      String
+  filename  String
+  mime      String
+  size      Int
+  data      Bytes
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, kind])
 }

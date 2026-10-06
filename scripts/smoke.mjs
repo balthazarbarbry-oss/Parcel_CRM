@@ -574,6 +574,51 @@ async function main() {
   await job("sendMailFromCrm", { companyId: sendCo.id, contactId: ines.id, thread: true, subject: "Mon objet à moi", body: "Bonjour Inès,\n\nPetite relance." });
   const out3 = (await fetch(`${fakeUrl}/__control/sent`).then((r) => r.json())).at(-1);
   check(out3.decoded.headers.subject === "Mon objet à moi", "objet modifié dans la fenêtre d'envoi : jamais remplacé, même dans le fil", JSON.stringify(out3.decoded.headers));
+  // Signature du CRM avec image (intégrée au mail) et PDF joint ; modèle favori proposé par défaut.
+  console.log("Signature avec image, PDF joint, modèle favori");
+  const upload = async (kind, name, type, bytes) => {
+    const fd = new FormData();
+    fd.set("kind", kind);
+    fd.set("file", new Blob([bytes], { type }), name);
+    return fetch(`${BASE}/api/mail/assets`, { method: "POST", headers: { cookie: admin }, body: fd }).then((r) => r.json());
+  };
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  const pdfBytes = Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n");
+  const upImg = await upload("SIGNATURE_IMAGE", "logo.png", "image/png", png);
+  const upPdf = await upload("PDF", "Plaquette Parcel.pdf", "application/pdf", pdfBytes);
+  const upBad = await upload("PDF", "faux.pdf", "application/pdf", Buffer.from("pas un pdf"));
+  check(upImg.ok && upPdf.ok && !upBad.ok, "fichiers : image et PDF enregistrés, faux PDF refusé", JSON.stringify([upImg, upPdf, upBad]));
+  await job("saveMySignature", { text: "**Balthazar Barbry**\nCo-fondateur · [Parcel](https://parcel.com)", imageWidth: 120, enabled: true });
+  await job("setMyPdfAuto", true);
+  await control("reset");
+  const pv3 = await post("/api/mail/preview", { companyId: sendCo.id, contactId: ines.id, thread: false });
+  check(pv3.ok && pv3.signatureSource === "crm" && pv3.signaturePreview?.includes(`/api/mail/assets/${upImg.id}`) && pv3.attachment?.filename === "Plaquette Parcel.pdf" && pv3.attachment.auto, "fenêtre d'envoi : signature du CRM (avec image) et PDF coché d'office", JSON.stringify(pv3).slice(0, 400));
+  await job("sendMailFromCrm", { companyId: sendCo.id, contactId: ines.id, thread: false, subject: "Avec signature", body: "Bonjour Inès,\n\nVoici notre plaquette." });
+  const out4 = (await fetch(`${fakeUrl}/__control/sent`).then((r) => r.json())).at(-1);
+  const files4 = out4?.decoded.files ?? [];
+  check(
+    out4?.decoded.html.includes('src="cid:parcel-signature-logo"') && out4.decoded.html.includes("<b>Balthazar Barbry</b>") && out4.decoded.html.includes('<a href="https://parcel.com">Parcel</a>') &&
+      files4.some((f) => f.disposition === "inline" && f.cid === "parcel-signature-logo" && f.type === "image/png" && f.size === png.length),
+    "signature du CRM : texte mis en forme et image intégrée au mail",
+    JSON.stringify(out4?.decoded).slice(0, 700)
+  );
+  check(files4.some((f) => f.disposition === "attachment" && f.type === "application/pdf" && f.filename === "Plaquette Parcel.pdf" && f.head.startsWith("%PDF")), "PDF joint au mail", JSON.stringify(files4));
+  check(out4?.decoded.body.replace(/\r\n/g, "\n").includes("-- \nBalthazar Barbry\nCo-fondateur · Parcel : https://parcel.com"), "version texte : signature du CRM lisible", JSON.stringify(out4?.decoded.body.slice(-200)));
+  await job("sendMailFromCrm", { companyId: sendCo.id, contactId: ines.id, thread: false, subject: "Sans PJ", body: "Bonjour Inès,\n\nSans pièce jointe.", attachPdf: false });
+  const out5 = (await fetch(`${fakeUrl}/__control/sent`).then((r) => r.json())).at(-1);
+  check(!(out5?.decoded.files ?? []).some((f) => f.disposition === "attachment"), "case « Joindre » décochée : pas de PDF");
+  // Modèle favori : proposé par défaut pour un nouveau mail.
+  const favCo = await prisma.company.create({ data: { name: "SmokeGmail Favori", status: "TO_CONTACT", assignedToId: owner0.id, contacts: { create: [{ name: "Hugo Favori", email: "hugo@smokefav.test", isPrimary: true }] } }, include: { contacts: true } });
+  const fav = await prisma.emailTemplate.create({ data: { name: "Mon favori", channel: "EMAIL", subject: "Favori pour [Entreprise]", body: "Bonjour [Prénom],\n\nTest du favori." } });
+  const star = await job("toggleFavoriteTemplate", fav.id);
+  const pvFav = await post("/api/mail/preview", { companyId: favCo.id, contactId: favCo.contacts[0].id });
+  check(star.ok && star.result.favorite === fav.id && pvFav.subject === "Favori pour SmokeGmail Favori", "modèle favori : proposé par défaut pour un nouveau mail", JSON.stringify([star, pvFav.subject]));
+  const unstar = await job("toggleFavoriteTemplate", fav.id);
+  check(unstar.ok && unstar.result.favorite === null, "modèle favori : re-cliquer le retire");
+  await prisma.emailTemplate.delete({ where: { id: fav.id } });
+  await job("removeMyMailFile", "SIGNATURE_IMAGE");
+  await job("removeMyMailFile", "PDF");
+  await job("saveMySignature", { text: "", imageWidth: 140, enabled: false });
   await prisma.emailTemplate.updateMany({ where: { id: "tpl_premier_contact_liens" }, data: { createdAt: new Date() } });
 
   await prisma.company.deleteMany({ where: { name: { startsWith: "SmokeGmail" } } });

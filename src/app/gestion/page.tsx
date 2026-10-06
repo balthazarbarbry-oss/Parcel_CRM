@@ -28,6 +28,7 @@ import {
   deleteCrmSuggestion,
   saveMyVar,
   deleteMyVar,
+  toggleFavoriteTemplate,
 } from "@/app/actions";
 import { getCapacity, LATEST_END, LUNCH, MAX_PROSPECT_HOURS, readDayPlan } from "@/lib/dayPlan";
 import { DayCapacityForm } from "@/components/DayCapacityForm";
@@ -47,6 +48,8 @@ import { headers } from "next/headers";
 import { getMyVars } from "@/lib/myVars";
 import { currentUser } from "@/lib/currentUser";
 import { TEMPLATE_HELP, sampleTemplateVars } from "@/lib/templateVars";
+import { assetInfo, getAttachment, getFavoriteTemplate, getSignature } from "@/lib/mailAssets";
+import { SignatureSettings } from "@/components/SignatureSettings";
 import { TemplateEditButton } from "@/components/TemplateEditButton";
 import { DateField, TimeInput } from "@/components/DateFields";
 import { goalsWithProgress, metricOptions } from "@/lib/goals";
@@ -150,6 +153,9 @@ export default async function GestionPage({
     dailyDigestEnabled(me.uid),
     prisma.rule.findMany({ orderBy: { createdAt: "asc" } }),
   ]);
+  // Signature du CRM, PDF à joindre et modèle favori (propres à chacun).
+  const [mySignature, myAttachment, favoriteTemplate] = await Promise.all([getSignature(me.uid), getAttachment(me.uid), getFavoriteTemplate(me.uid)]);
+  const [sigImage, myPdf] = await Promise.all([assetInfo(mySignature.imageId), assetInfo(myAttachment.assetId)]);
   const reqHeaders = await headers();
   const host = reqHeaders.get("x-forwarded-host") ?? reqHeaders.get("host") ?? "localhost:3000";
   const proto = reqHeaders.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
@@ -176,6 +182,7 @@ export default async function GestionPage({
     { id: "automatisations", label: "Automatisations", count: rules.length },
     { id: "modeles", label: "Modèles", count: templateCounts.reduce((n, t) => n + t._count, 0) },
     { id: "variables", label: "Mes variables" },
+    { id: "signature", label: "Signature & PJ" },
     { id: "extension", label: "Extension LinkedIn" },
     { id: "admin", label: "Admin & Compta" },
     { id: "repartition", label: "Répartition" },
@@ -667,8 +674,21 @@ export default async function GestionPage({
                       {templates.map((t) => (
                         <li key={t.id} className="rounded-lg border border-black/10 p-4 text-sm">
                           <div className="flex items-center justify-between">
-                            <span className="font-medium">{t.name}</span>
+                            <span className="font-medium">
+                              {t.name}
+                              {favoriteTemplate === t.id && <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">★ Favori</span>}
+                            </span>
                             <div className="flex items-center gap-4">
+                              {activeChannel.key === "EMAIL" && (
+                                <form action={async () => { "use server"; await toggleFavoriteTemplate(t.id); }}>
+                                  <button
+                                    className={`text-xs hover:underline ${favoriteTemplate === t.id ? "text-amber-700" : "text-slate-500"}`}
+                                    title={favoriteTemplate === t.id ? "Retirer des favoris" : "Proposer ce modèle par défaut pour mes nouveaux mails"}
+                                  >
+                                    {favoriteTemplate === t.id ? "★ Retirer le favori" : "☆ Mettre en favori"}
+                                  </button>
+                                </form>
+                              )}
                               <TemplateEditButton template={{ id: t.id, name: t.name, subject: t.subject, body: t.body }} channel={activeChannel.key} previewVars={sampleVars} />
                               <form action={deleteEmailTemplate.bind(null, t.id)}>
                                 <button className="text-red-600 text-xs hover:underline">Supprimer</button>
@@ -684,6 +704,14 @@ export default async function GestionPage({
                       )}
                     </ul>
                   </section>
+          ),
+          signature: (
+            <SignatureSettings
+              signature={{ enabled: mySignature.enabled, text: mySignature.text, imageWidth: mySignature.imageWidth }}
+              image={sigImage ? { id: sigImage.id, filename: sigImage.filename, size: sigImage.size } : null}
+              pdf={myPdf ? { id: myPdf.id, filename: myPdf.filename, size: myPdf.size } : null}
+              pdfAuto={myAttachment.auto}
+            />
           ),
           variables: (
                   <section className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-4">

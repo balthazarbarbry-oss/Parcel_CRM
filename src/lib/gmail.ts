@@ -51,31 +51,64 @@ export function encodeHeader(value: string): string {
   return words.map((w) => `=?UTF-8?B?${Buffer.from(w, "utf8").toString("base64")}?=`).join("\r\n ");
 }
 
+export type MailFile = { filename: string; mime: string; data: Buffer };
+export type MailParts = {
+  to: string;
+  subject: string;
+  body: string;
+  html?: string | null;
+  inReplyTo?: string | null;
+  references?: string | null;
+  /** Images intégrées au HTML (référencées par « cid:… » : image de la signature). */
+  inline?: (MailFile & { cid: string })[];
+  /** Pièces jointes (document PDF). */
+  attachments?: MailFile[];
+};
+
 /**
- * Message complet (RFC 822) prêt à être enregistré comme brouillon : destinataire, objet, corps, et fil de discussion pour une relance.
- * Avec `html` (message + signature Gmail), le mail a deux versions (texte et HTML) : l'HTML garde la mise en forme et l'image de la signature.
+ * Message complet (RFC 822) prêt à être enregistré comme brouillon ou envoyé : destinataire, objet, corps, fil de discussion pour une relance.
+ * Avec `html` (message + signature), le mail a deux versions (texte et HTML) ; les images de signature sont intégrées (multipart/related)
+ * et les pièces jointes ajoutées autour (multipart/mixed).
  */
-export function buildRawMessage(m: { to: string; subject: string; body: string; html?: string | null; inReplyTo?: string | null; references?: string | null }) {
+export function buildRawMessage(m: MailParts) {
   const headers = [`To: ${m.to.replace(/[\r\n]+/g, " ")}`, `Subject: ${encodeHeader(m.subject)}`, "MIME-Version: 1.0"];
   if (m.inReplyTo) headers.push(`In-Reply-To: ${m.inReplyTo}`);
   if (m.references || m.inReplyTo) headers.push(`References: ${[m.references, m.inReplyTo].filter(Boolean).join(" ")}`);
-  const encode = (text: string) => Buffer.from(text.replace(/\r?\n/g, "\r\n"), "utf8").toString("base64").replace(/(.{76})/g, "$1\r\n");
+  const wrap = (b64: string) => b64.replace(/(.{76})/g, "$1\r\n");
+  const encode = (text: string) => wrap(Buffer.from(text.replace(/\r?\n/g, "\r\n"), "utf8").toString("base64"));
+  const boundary = (tag: string) => `crm-${tag}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  const safeName = (n: string) => encodeHeader(n.replace(/"/g, "'"));
 
-  if (!m.html) {
+  if (!m.html && !m.attachments?.length) {
     headers.push('Content-Type: text/plain; charset="UTF-8"', "Content-Transfer-Encoding: base64");
     return b64url(Buffer.from(`${headers.join("\r\n")}\r\n\r\n${encode(m.body)}`, "utf8"));
   }
-  const boundary = `crm-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-  headers.push(`Content-Type: multipart/alternative; boundary="${boundary}"`);
-  const part = (type: string, content: string) => `--${boundary}\r\nContent-Type: ${type}; charset="UTF-8"\r\nContent-Transfer-Encoding: base64\r\n\r\n${encode(content)}\r\n`;
-  return b64url(Buffer.from(`${headers.join("\r\n")}\r\n\r\n${part("text/plain", m.body)}${part("text/html", m.html)}--${boundary}--\r\n`, "utf8"));
+  // Chaque partie : [en-têtes de la partie, contenu].
+  type Part = [string, string];
+  const multipart = (type: string, parts: Part[]): Part => {
+    const b = boundary(type.split("/")[1]);
+    return [`Content-Type: ${type}; boundary="${b}"`, `${parts.map(([h, c]) => `--${b}\r\n${h}\r\n\r\n${c}\r\n`).join("")}--${b}--`];
+  };
+  const textPart = (type: string, content: string): Part => [`Content-Type: ${type}; charset="UTF-8"\r\nContent-Transfer-Encoding: base64`, encode(content)];
+  const filePart = (f: MailFile, disposition: "inline" | "attachment", cid?: string): Part => [
+    [
+      `Content-Type: ${f.mime}; name="${safeName(f.filename)}"`,
+      "Content-Transfer-Encoding: base64",
+      `Content-Disposition: ${disposition}; filename="${safeName(f.filename)}"`,
+      ...(cid ? [`Content-ID: <${cid}>`, `X-Attachment-Id: ${cid}`] : []),
+    ].join("\r\n"),
+    wrap(f.data.toString("base64")),
+  ];
+
+  let body: Part = m.html ? multipart("multipart/alternative", [textPart("text/plain", m.body), textPart("text/html", m.html)]) : textPart("text/plain", m.body);
+  if (m.html && m.inline?.length) body = multipart("multipart/related", [body, ...m.inline.map((f) => filePart(f, "inline", f.cid))]);
+  if (m.attachments?.length) body = multipart("multipart/mixed", [body, ...m.attachments.map((f) => filePart(f, "attachment"))]);
+  headers.push(body[0]);
+  return b64url(Buffer.from(`${headers.join("\r\n")}\r\n\r\n${body[1]}\r\n`, "utf8"));
 }
 
 /** Crée un brouillon dans le compte Gmail connecté (rien n'est envoyé). */
-export async function createDraft(
-  userId: string,
-  m: { to: string; subject: string; body: string; html?: string | null; threadId?: string | null; inReplyTo?: string | null; references?: string | null }
-) {
+export async function createDraft(userId: string, m: MailParts & { threadId?: string | null }) {
   const res = await gmail<{ id: string; message: { id: string; threadId: string } }>(userId, "/users/me/drafts", {
     method: "POST",
     body: JSON.stringify({ message: { raw: buildRawMessage(m), ...(m.threadId ? { threadId: m.threadId } : {}) } }),
@@ -84,10 +117,7 @@ export async function createDraft(
 }
 
 /** Envoie le mail tout de suite depuis le compte Gmail connecté (il apparaît dans « Envoyés », dans le fil pour une relance). */
-export async function sendMessage(
-  userId: string,
-  m: { to: string; subject: string; body: string; html?: string | null; threadId?: string | null; inReplyTo?: string | null; references?: string | null }
-) {
+export async function sendMessage(userId: string, m: MailParts & { threadId?: string | null }) {
   const res = await gmail<{ id: string; threadId: string }>(userId, "/users/me/messages/send", {
     method: "POST",
     body: JSON.stringify({ raw: buildRawMessage(m), ...(m.threadId ? { threadId: m.threadId } : {}) }),

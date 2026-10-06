@@ -1,5 +1,6 @@
 import { endOfDay, format, startOfDay } from "date-fns";
 import { prisma } from "@/lib/prisma";
+import { getFavoriteTemplate } from "@/lib/mailAssets";
 import { currentUser } from "@/lib/currentUser";
 import { getGoogleAccount, hasGmailAccess, isGoogleConfigured } from "@/lib/google";
 import { getMyVars } from "@/lib/myVars";
@@ -258,6 +259,7 @@ export async function CockpitPage({
       gmailAccountEmail={mailAccount?.email ?? null}
       mailDrafts={hasGmailAccess(mailAccount)}
       myVars={await getMyVars(user?.uid)}
+      favoriteTemplateId={user ? await getFavoriteTemplate(user.uid) : null}
       session={session ? { id: sp.session!, total: session.companyIds.length, skipped: session.skipped } : null}
     />
   );

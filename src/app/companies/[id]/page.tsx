@@ -6,6 +6,7 @@ import { format, formatDistanceToNowStrict } from "date-fns";
 import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
 import { activityFeed } from "@/lib/activityFeed";
+import { getFavoriteTemplate } from "@/lib/mailAssets";
 import { CompanyHistory } from "@/components/CompanyHistory";
 import {
   createCalendarEntry,
@@ -345,6 +346,7 @@ export default async function CompanyDetailPage({
             }}
             status={company.status}
             canEditTemplates={user?.role !== "RESTRICTED"}
+            favoriteTemplateId={user ? await getFavoriteTemplate(user.uid) : null}
             contacted={{ CALL: contactedOn("CALL"), EMAIL: contactedOn("EMAIL"), LINKEDIN: contactedOn("LINKEDIN") }}
             gmailAccountEmail={mailAccount?.email ?? null}
             googleReady={Boolean(calendarAccount)}

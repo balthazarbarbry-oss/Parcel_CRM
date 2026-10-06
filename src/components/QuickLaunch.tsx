@@ -12,13 +12,16 @@ import { OutcomePicker } from "@/components/OutcomePicker";
 import { FAMILY_PATTERN, STAGE_GOALS, isStageStatus, playFor } from "@/lib/stagePlaybook";
 import { TemplateEditDialog } from "@/components/TemplateEditDialog";
 import { MailComposer, type MailRequest } from "@/components/MailComposer";
+import { FavoriteStar } from "@/components/FavoriteStar";
 import type { PipelineStatus } from "@/generated/prisma";
 
 type TemplateData = { id: string; name: string; subject: string; body: string };
 type Channel = "CALL" | "EMAIL" | "LINKEDIN";
 
 /** Modèle proposé par défaut : celui de la famille de l'action (relance, confirmation de démo…), sinon le premier contact. */
-function pickDefault(templates: TemplateData[], family: keyof typeof FAMILY_PATTERN) {
+function pickDefault(templates: TemplateData[], family: keyof typeof FAMILY_PATTERN, favorite: string | null = null) {
+  // ★ Modèle favori : par défaut pour un nouveau mail (les autres actions gardent le modèle de leur famille).
+  if (family === "FIRST" && favorite && templates.some((t) => t.id === favorite)) return favorite;
   const own = templates.find((t) => FAMILY_PATTERN[family].test(t.name));
   if (own) return own.id;
   if (family === "FIRST") return templates[0]?.id ?? "";
@@ -52,6 +55,7 @@ export function QuickLaunch({
   status,
   contacted = { CALL: false, EMAIL: false, LINKEDIN: false },
   canEditTemplates = false,
+  favoriteTemplateId = null,
 }: {
   companyId: string;
   company: CompanyFactsData & { name: string };
@@ -74,6 +78,8 @@ export function QuickLaunch({
   contacted?: Record<Channel, boolean>;
   /** Peut modifier les modèles (pas les profils restreints). */
   canEditTemplates?: boolean;
+  /** ★ Modèle de mail favori de l'utilisateur. */
+  favoriteTemplateId?: string | null;
 }) {
   const [editingTemplate, setEditingTemplate] = useState(false);
   // Contact ciblé par canal (message ou invitation LinkedIn, appel, mail) : par défaut le meilleur contact du canal, sinon celui qu'on choisit.
@@ -134,7 +140,7 @@ export function QuickLaunch({
   // Ses modèles, plus les modèles par défaut de l'action en cours (jamais ceux des autres étapes).
   const list = open && play ? templates[open].filter((t) => !t.id.startsWith("builtin:") || t.id.startsWith(`builtin:${play.family}:`)) : [];
   const pickKey = open && play ? `${open}:${play.family}` : "";
-  const templateId = open && play ? (picked[pickKey] && list.some((t) => t.id === picked[pickKey]) ? picked[pickKey] : pickDefault(list, play.family)) : "";
+  const templateId = open && play ? (picked[pickKey] && list.some((t) => t.id === picked[pickKey]) ? picked[pickKey] : pickDefault(list, play.family, open === "EMAIL" ? favoriteTemplateId : null)) : "";
   const template = list.find((t) => t.id === templateId);
   const vars = templateVarsFrom({
     contactName: contact?.name,
@@ -169,10 +175,11 @@ export function QuickLaunch({
         className="max-w-[12rem] rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs"
       >
         {list.map((t) => (
-          <option key={t.id} value={t.id}>{t.name}</option>
+          <option key={t.id} value={t.id}>{t.id === favoriteTemplateId ? `★ ${t.name}` : t.name}</option>
         ))}
       </select>
     </label>
+    {open === "EMAIL" && template && <FavoriteStar key={`${template.id}:${favoriteTemplateId}`} templateId={template.id} favorite={template.id === favoriteTemplateId} />}
     </span>
   );
 

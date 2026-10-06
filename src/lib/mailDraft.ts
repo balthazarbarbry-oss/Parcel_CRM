@@ -11,6 +11,7 @@ import { fillTemplate, templateVarsFrom, unresolvedTokens } from "@/lib/template
 import { getMyVars } from "@/lib/myVars";
 import { companyCmsLabels } from "@/lib/labels";
 import { DOCS_TEMPLATE_ID, builtinTemplate } from "@/lib/stageTemplates";
+import { crmSignature, getFavoriteTemplate, mailPdf } from "@/lib/mailAssets";
 
 export type DraftResult =
   | {
@@ -43,6 +44,8 @@ type MailInput = {
   thread?: boolean;
   /** Mail déjà rédigé (relu dans la fenêtre d'envoi, ou rédigé par l'IA) : utilisé à la place du modèle. */
   custom?: { subject: string; body: string } | null;
+  /** Joindre le PDF de Gestion › Signature & PJ (par défaut : selon le réglage « joindre automatiquement »). */
+  attachPdf?: boolean;
 };
 
 /**
@@ -67,11 +70,14 @@ async function prepareMail(input: MailInput) {
 
   const templates = await prisma.emailTemplate.findMany({ where: { channel: "EMAIL" }, orderBy: { createdAt: "desc" } });
   const pattern = contactedBefore ? /relance/i : /premier|contact/i;
+  const favorite = !contactedBefore && !input.reply ? await getFavoriteTemplate(user.uid) : null;
   const found =
     // Mail d'envoi de documentation : ton propre modèle « Documentation… » s'il existe, sinon celui par défaut du CRM.
     (input.templateId === DOCS_TEMPLATE_ID ? templates.find((t) => /documentation|plaquette/i.test(t.name)) : undefined) ??
     templates.find((t) => t.id === input.templateId) ??
     builtinTemplate(input.templateId) ??
+    // Modèle favori (★) : proposé par défaut pour un nouveau mail ; une relance garde le modèle de relance.
+    (favorite ? templates.find((t) => t.id === favorite) : undefined) ??
     templates.find((t) => pattern.test(t.name)) ??
     templates.find((t) => /premier|contact/i.test(t.name)) ??
     templates[0];
@@ -85,7 +91,14 @@ async function prepareMail(input: MailInput) {
   const account = await getGoogleAccount(user.uid, "MAIL");
   const gmailOk = !!account && hasGmailAccess(account);
   // L'API Gmail n'ajoute pas la signature toute seule : on la récupère (Gmail › Paramètres) pour la mettre dans le mail, image et mise en forme comprises.
-  const sig: { html: string | null; error?: string; address?: string } = gmailOk ? await getSignature(user.uid, account.email) : { html: null };
+  // Signature du CRM (Gestion › Signature & PJ) si elle est activée, sinon celle de Gmail.
+  const crmSig = await crmSignature(user.uid);
+  const sig: { html: string | null; text?: string; error?: string; address?: string; source: "crm" | "gmail" | null } = crmSig
+    ? { html: crmSig.html, text: crmSig.text, source: "crm" }
+    : gmailOk
+      ? { ...(await getSignature(user.uid, account.email)), source: "gmail" }
+      : { html: null, source: null };
+  const pdf = await mailPdf(user.uid);
 
   const vars = templateVarsFrom({
     contactName: contact.name,
@@ -133,6 +146,9 @@ async function prepareMail(input: MailInput) {
     gmailOk: gmailOk && !authError,
     authError,
     sig,
+    inline: crmSig?.inline ?? [],
+    pdf,
+    attachPdf: !!pdf && (input.attachPdf ?? pdf.auto),
     thread,
     reply: !!input.reply,
   };
@@ -152,10 +168,12 @@ async function finalMessage(p: Prepared) {
   return {
     to: p.to,
     subject: p.subject,
-    body: signatureHtml ? `${linksToText(body)}\n\n-- \n${htmlToText(signatureHtml)}` : linksToText(body),
+    body: signatureHtml ? `${linksToText(body)}\n\n-- \n${p.sig.text ?? htmlToText(signatureHtml)}` : linksToText(body),
     // Toujours en HTML (même sans signature) : un brouillon en texte simple s'ouvre dans Gmail en « mode texte brut », où la signature
     // qu'on insère ensuite perd son image, son gras et ses liens.
     html: (signatureHtml ? htmlWithSignature(body, signatureHtml) : textToHtml(body)) + pixel,
+    inline: p.inline,
+    attachments: p.attachPdf && p.pdf ? [{ filename: p.pdf.filename, mime: p.pdf.mime, data: p.pdf.data }] : [],
     threadId: p.thread?.threadId,
     inReplyTo: p.thread?.messageId,
     references: p.thread?.references,
@@ -177,6 +195,12 @@ export type MailPreview =
       threaded: boolean;
       canSend: boolean;
       signature: boolean;
+      /** D'où vient la signature : CRM (Gestion › Signature & PJ) ou Gmail. */
+      signatureSource: "crm" | "gmail" | null;
+      /** Aperçu de la signature du CRM (image comprise). */
+      signaturePreview: string | null;
+      /** PDF à joindre (case cochée par défaut si « joindre automatiquement »). */
+      attachment: { filename: string; size: number; auto: boolean } | null;
       sendBlocked?: string;
     }
   | { ok: false; error: string };
@@ -198,6 +222,9 @@ export async function previewMail(input: MailInput): Promise<MailPreview> {
       threaded: !!p.thread,
       canSend: p.gmailOk,
       signature: !!p.sig.html,
+      signatureSource: p.sig.html ? p.sig.source : null,
+      signaturePreview: p.sig.source === "crm" ? ((await crmSignature(p.user.uid, { imageSrc: (id) => `/api/mail/assets/${id}` }))?.html ?? null) : null,
+      attachment: p.pdf ? { filename: p.pdf.filename, size: p.pdf.size, auto: p.pdf.auto } : null,
       sendBlocked: p.gmailOk ? undefined : (p.authError ?? "Connecte Gmail (page Agenda) pour envoyer depuis le CRM."),
     };
   } catch (e) {
@@ -263,7 +290,7 @@ export async function createMailDraft(input: MailInput): Promise<DraftResult> {
       missing,
       threaded: !!p.thread,
       signature: !!p.sig.html,
-      signatureNote: !p.sig.html && !p.sig.error
+      signatureNote: !p.sig.html && !p.sig.error && p.sig.source !== "crm"
         ? `Aucune signature trouvée dans Gmail${p.sig.address ? ` pour ${p.sig.address}` : ""} (vérifie « Signature par défaut : pour les nouveaux e-mails » dans Gmail › Paramètres › Signature). Insère-la avec le stylo : le brouillon est en mise en forme, elle gardera son image et son style`
         : undefined,
       // La signature n'a pas pu être lue : le brouillon est créé sans elle, et on dit pourquoi (droits Gmail à renouveler, par exemple).

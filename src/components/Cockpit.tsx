@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { FavoriteStar } from "@/components/FavoriteStar";
 import { linksToText, textToHtml } from "@/lib/mailHtml";
 import { MailComposer, type MailRequest } from "@/components/MailComposer";
 import { useRouter } from "next/navigation";
@@ -135,7 +136,9 @@ const euros = (n: number) => `${Math.round(n).toLocaleString("fr-FR")} €`;
 const shortRevenue = (n: number) =>
   n >= 1e6 ? `${(n / 1e6).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} M€` : n >= 1e3 ? `${Math.round(n / 1e3)} k€` : euros(n);
 
-function defaultTemplateId(templates: Template[], followUp: number, linkedinRequest = false) {
+function defaultTemplateId(templates: Template[], followUp: number, linkedinRequest = false, favorite: string | null = null) {
+  // ★ Modèle favori : par défaut pour un nouveau mail (une relance garde le modèle de relance).
+  if (favorite && followUp === 0 && !linkedinRequest && templates.some((t) => t.id === favorite)) return favorite;
   const pattern = linkedinRequest ? /demande|connexion|invitation/i : followUp > 0 ? /relance/i : /premier|contact/i;
   return templates.find((t) => pattern.test(t.name))?.id ?? templates.find((t) => /premier|contact/i.test(t.name))?.id ?? templates[0]?.id ?? "";
 }
@@ -200,6 +203,7 @@ export function Cockpit({
   gmailAccountEmail,
   mailDrafts,
   myVars,
+  favoriteTemplateId = null,
   session,
   dayPoints = null,
   streak = 0,
@@ -234,6 +238,8 @@ export function Cockpit({
   mailDrafts: boolean;
   /** Variables personnelles de l'utilisateur pour les modèles (Gestion › Mes variables). */
   myVars: Record<string, string>;
+  /** ★ Modèle de mail favori de l'utilisateur. */
+  favoriteTemplateId?: string | null;
   /** Session lancée depuis la liste des entreprises : seules ces entreprises sont dans la file. */
   session: { id: string; total: number; skipped: { name: string; reason: string }[] } | null;
 }) {
@@ -308,7 +314,7 @@ export function Cockpit({
     (current
       ? (docsTask && (channelTemplates.find((t) => !t.id.startsWith("builtin:") && /documentation|plaquette/i.test(t.name))?.id ?? DOCS_TEMPLATE_ID)) ||
         ((stageFamily && channelTemplates.find((t) => FAMILY_PATTERN[stageFamily].test(t.name))?.id) ||
-          defaultTemplateId(channelTemplates, current.followUpNumber, current.notes === LINKEDIN_REQUEST_NOTE))
+          defaultTemplateId(channelTemplates, current.followUpNumber, current.notes === LINKEDIN_REQUEST_NOTE, channel === "EMAIL" ? favoriteTemplateId : null))
       : "");
   const template = channelTemplates.find((t) => t.id === templateId);
 
@@ -1349,10 +1355,11 @@ export function Cockpit({
                             aria-label="Modèle"
                           >
                             {channelTemplates.map((t) => (
-                              <option key={t.id} value={t.id}>{t.name}</option>
+                              <option key={t.id} value={t.id}>{t.id === favoriteTemplateId ? `★ ${t.name}` : t.name}</option>
                             ))}
                           </select>
                         )}
+                        {channel === "EMAIL" && template && <FavoriteStar key={`${template.id}:${favoriteTemplateId}`} templateId={template.id} favorite={template.id === favoriteTemplateId} />}
                       </div>
                       <p className="text-sm">
                         <span className="text-slate-500">Objet : </span>
@@ -1438,7 +1445,7 @@ export function Cockpit({
                       aria-label="Modèle"
                     >
                       {channelTemplates.map((t) => (
-                        <option key={t.id} value={t.id}>{t.name}</option>
+                        <option key={t.id} value={t.id}>{t.id === favoriteTemplateId ? `★ ${t.name}` : t.name}</option>
                       ))}
                     </select>
                   )}

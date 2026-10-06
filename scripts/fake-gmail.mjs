@@ -36,20 +36,41 @@ export function createFakeGmail() {
     }
     const content = rest.join("\r\n\r\n");
     const b64 = (v) => Buffer.from(v.replace(/\r\n/g, ""), "base64").toString("utf8");
-    // Brouillon en deux versions (texte + HTML) : la partie texte reste « body », la partie HTML est gardée à part.
-    const boundary = headers["content-type"]?.match(/boundary="?([^";]+)"?/)?.[1];
-    if (boundary) {
-      const out = { headers, body: "", html: "" };
-      for (const part of content.split(`--${boundary}`)) {
-        const [pHead, ...pRest] = part.replace(/^\r\n/, "").split("\r\n\r\n");
-        if (!pRest.length) continue;
-        const kind = pHead.match(/Content-Type:\s*([^;\r\n]+)/i)?.[1]?.trim();
-        if (kind === "text/plain") out.body = b64(pRest.join("\r\n\r\n"));
-        if (kind === "text/html") out.html = b64(pRest.join("\r\n\r\n"));
+    // Brouillon en plusieurs parties (texte + HTML, image de signature intégrée, pièces jointes) : lues à tous les niveaux.
+    const out = { headers, body: "", html: "", files: [] };
+    const walk = (partHeaders, partContent) => {
+      const type = (partHeaders["content-type"] ?? "text/plain").split(";")[0].trim().toLowerCase();
+      const boundary = partHeaders["content-type"]?.match(/boundary="?([^";]+)"?/)?.[1];
+      if (type.startsWith("multipart/") && boundary) {
+        for (const part of partContent.split(`--${boundary}`)) {
+          const [pHead, ...pRest] = part.replace(/^\r\n/, "").split("\r\n\r\n");
+          if (!pRest.length) continue;
+          const h = {};
+          for (const line of pHead.replace(/\r\n[ \t]+/g, " ").split("\r\n")) {
+            const i = line.indexOf(":");
+            if (i > 0) h[line.slice(0, i).trim().toLowerCase()] = line.slice(i + 1).trim();
+          }
+          walk(h, pRest.join("\r\n\r\n").replace(/\r\n$/, ""));
+        }
+        return;
       }
-      return out;
-    }
-    return { headers, body: b64(content), html: "" };
+      const disposition = partHeaders["content-disposition"] ?? "";
+      if (type === "text/plain" && !/attachment/i.test(disposition)) out.body = b64(partContent);
+      else if (type === "text/html" && !/attachment/i.test(disposition)) out.html = b64(partContent);
+      else {
+        const raw = Buffer.from(partContent.replace(/\r\n/g, ""), "base64");
+        out.files.push({
+          type,
+          filename: decodeWord(disposition.match(/filename="([^"]+)"/)?.[1] ?? ""),
+          disposition: disposition.split(";")[0].trim(),
+          cid: partHeaders["content-id"]?.replace(/[<>]/g, "") ?? null,
+          size: raw.length,
+          head: raw.subarray(0, 8).toString("latin1"),
+        });
+      }
+    };
+    walk(headers, content);
+    return out;
   };
   const decodeWord = (v) =>
     (v ?? "").replace(/=\?UTF-8\?B\?([^?]+)\?=(\s*)/gi, (_m, b) => Buffer.from(b, "base64").toString("utf8"));
@@ -185,7 +206,7 @@ export function createFakeGmail() {
 
     if (path === "/gmail/v1/users/me/drafts" && req.method === "POST") {
       const { message } = JSON.parse(raw);
-      const { headers, body, html } = parseRaw(decodeRaw(message.raw));
+      const { headers, body, html, files } = parseRaw(decodeRaw(message.raw));
       const id = `d${run}${String(seq++).padStart(4, "0")}`;
       const msg = addMessage({
         labelIds: ["DRAFT"],
@@ -193,7 +214,7 @@ export function createFakeGmail() {
         headers: { To: headers.to, Subject: decodeWord(headers.subject), ...(headers["in-reply-to"] ? { "In-Reply-To": headers["in-reply-to"], References: headers.references } : {}) },
         snippet: body.slice(0, 100),
       });
-      const draft = { id, message: { id: msg.id, threadId: msg.threadId }, decoded: { headers: { ...headers, subject: decodeWord(headers.subject) }, body, html } };
+      const draft = { id, message: { id: msg.id, threadId: msg.threadId }, decoded: { headers: { ...headers, subject: decodeWord(headers.subject) }, body, html, files } };
       state.drafts.set(id, draft);
       return json({ id, message: draft.message });
     }
@@ -201,14 +222,14 @@ export function createFakeGmail() {
     // Envoi direct depuis le CRM : le message part tout de suite (libellé « Envoyés »), contenu gardé pour les vérifications.
     if (path === "/gmail/v1/users/me/messages/send" && req.method === "POST") {
       const message = JSON.parse(raw);
-      const { headers, body, html } = parseRaw(decodeRaw(message.raw));
+      const { headers, body, html, files } = parseRaw(decodeRaw(message.raw));
       const msg = addMessage({
         labelIds: ["SENT"],
         threadId: message.threadId,
         headers: { To: headers.to, Subject: decodeWord(headers.subject), ...(headers["in-reply-to"] ? { "In-Reply-To": headers["in-reply-to"], References: headers.references } : {}) },
         snippet: body.slice(0, 100),
       });
-      state.sent.push({ id: msg.id, threadId: msg.threadId, decoded: { headers: { ...headers, subject: decodeWord(headers.subject) }, body, html } });
+      state.sent.push({ id: msg.id, threadId: msg.threadId, decoded: { headers: { ...headers, subject: decodeWord(headers.subject) }, body, html, files } });
       return json({ id: msg.id, threadId: msg.threadId, labelIds: ["SENT"] });
     }
 
