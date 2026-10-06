@@ -6,6 +6,7 @@ import { calendarEntryTypeLabels, statusName, voletLabels, voletOrder } from "@/
 import { dueByChannel } from "@/lib/dayPlan";
 import { staleDeals, STALE_DAYS } from "@/lib/staleDeals";
 import { REPLY_NOTE_PREFIX } from "@/lib/outcomes";
+import { MIN_SENT_TO_DECIDE, bestIndex, getSubjectTest, pct, subjectTestStats, type SubjectStat } from "@/lib/subjectTest";
 
 const APP_URL = process.env.APP_URL || "https://crm.parcel-ia.com";
 type Report = { subject: string; text: string; html: string };
@@ -32,6 +33,29 @@ const layout = (title: string, body: string) =>
 
 // ---------- Rapport de la semaine (toute l'équipe, le vendredi) ----------
 
+/** Résultat du test d'objets pour le rapport : gagnant gardé cette semaine, ou test en cours. */
+async function subjectTestReport(weekStart: Date) {
+  const { running, last } = await getSubjectTest();
+  if (last && new Date(last.endedAt) >= weekStart) {
+    const best = last.stats.find((s) => s.subject === last.winner);
+    return {
+      headline: `Objet gagnant : « ${last.winner} »${best ? ` (${pct(best.rate)} de réponses sur ${best.sent} envois)` : ""}. C'est désormais l'objet du modèle « ${last.templateName} ».`,
+      stats: last.stats,
+    };
+  }
+  if (!running) return null;
+  const stats = await subjectTestStats(running);
+  const total = stats.reduce((n, s) => n + s.sent, 0);
+  return { headline: `Modèle « ${running.templateName} » : ${total}/${MIN_SENT_TO_DECIDE} envois, pas encore assez pour conclure. Le test continue.`, stats };
+}
+
+const subjectTable = (stats: SubjectStat[]) => {
+  const best = bestIndex(stats);
+  return `<table style="width:100%;border-collapse:collapse;font-size:13px"><tr style="color:#64748b;text-align:left"><th style="padding:4px">Objet</th><th>Envois</th><th>Réponses</th><th>Taux</th></tr>${stats
+    .map((s, i) => `<tr style="border-top:1px solid #e2e8f0${i === best && s.sent ? ";font-weight:600" : ""}"><td style="padding:4px">${esc(s.subject)}</td><td>${s.sent}</td><td>${s.replies}</td><td>${pct(s.rate)}</td></tr>`)
+    .join("")}</table>`;
+};
+
 export async function buildWeeklyReport(now = new Date()): Promise<Report> {
   const { start, end } = periodRange("WEEK", now);
   const prev = periodRange("WEEK", subWeeks(now, 1));
@@ -56,6 +80,7 @@ export async function buildWeeklyReport(now = new Date()): Promise<Report> {
   });
   const stale = (await Promise.all(users.map(async (u) => (await staleDeals(u.id)).map((d) => ({ ...d, owner: u.displayName }))))).flat();
   const range = `du ${format(start, "d MMM", { locale: fr })} au ${format(end, "d MMM yyyy", { locale: fr })}`;
+  const subjects = await subjectTestReport(start);
 
   const html = layout(`Récap de la semaine ${range}`, [
     tiles(KPIS.map(([, label], i) => ({ label, value: values[i], before: before[i] }))),
@@ -71,6 +96,7 @@ export async function buildWeeklyReport(now = new Date()): Promise<Report> {
     }),
     h2(`Deals qui stagnent (rien depuis ${STALE_DAYS} jours ouvrés)`),
     stale.length ? stale.map((d) => p(`${link(`/companies/${d.id}`, d.name)} · ${esc(statusName(d.status))} · ${esc(d.owner)}`)).join("") : p("Aucun, bravo."),
+    ...(subjects ? [h2("Test d’objets de mail"), p(esc(subjects.headline)), subjectTable(subjects.stats)] : []),
   ].join(""));
 
   const text = [
@@ -86,6 +112,9 @@ export async function buildWeeklyReport(now = new Date()): Promise<Report> {
     "",
     `Deals qui stagnent : ${stale.length ? stale.map((d) => `${d.name} (${d.owner})`).join(", ") : "aucun"}`,
     "",
+    ...(subjects
+      ? ["Test d'objets de mail", subjects.headline, ...subjects.stats.map((s) => `- « ${s.subject} » : ${s.replies}/${s.sent} réponse(s), ${pct(s.rate)}`), ""]
+      : []),
     APP_URL,
   ].join("\n");
   return { subject: `Récap de la semaine — ${range}`, text, html };

@@ -53,6 +53,7 @@ import { hashPassword } from "@/lib/auth";
 import { domainOf, normalizeName } from "@/lib/dedupe";
 import { SEQUENCE_CHANNELS, eligibleFor, hasRealName, maxActiveContacts, pickForChannel, sortContacts } from "@/lib/contactPlan";
 import { getMyVars, setMyVars } from "@/lib/myVars";
+import { startSubjectTest, stopSubjectTest } from "@/lib/subjectTest";
 import { saveProspectSession } from "@/lib/prospectSession";
 import { enqueueCandidates } from "@/lib/queue";
 import { ensureDayPlan, LATEST_END, MAX_PROSPECT_HOURS, readDayPlan, saveCapacity } from "@/lib/dayPlan";
@@ -2794,6 +2795,21 @@ export async function setMyDocumentAuto(assetId: string, auto: boolean) {
   if (!me) throw new Error("Connecte-toi");
   await setAutoAttach(me.uid, String(assetId), auto === true);
   revalidatePath("/gestion");
+}
+
+/** Test d'objets : lance un test (2 ou 3 objets tirés au hasard) sur un modèle de mail. */
+export async function startSubjectTestAction(formData: FormData) {
+  await blockIfRestricted();
+  const variants = [1, 2, 3].map((n) => String(formData.get(`subject${n}`) ?? ""));
+  await startSubjectTest(String(formData.get("templateId") ?? ""), variants);
+  revalidatePath("/gestion");
+}
+
+/** Test d'objets : arrête le test, en gardant éventuellement un objet gagnant comme objet du modèle. */
+export async function stopSubjectTestAction(winnerIndex: number | null) {
+  await blockIfRestricted();
+  await stopSubjectTest(winnerIndex);
+  refreshAll();
 }
 
 /** ★ Modèle de mail favori (propre à chacun) : proposé par défaut pour les nouveaux mails. Re-cliquer le retire. */

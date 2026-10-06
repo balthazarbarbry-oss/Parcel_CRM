@@ -2,6 +2,7 @@ import { headers } from "next/headers";
 import { prisma } from "@/lib/prisma";
 import { createTracker, markTrackerSent, pixelHtml, trackingEnabled } from "@/lib/mailTracking";
 import { currentUser } from "@/lib/currentUser";
+import { pickTestSubject } from "@/lib/subjectTest";
 import { getGoogleAccount, hasGmailAccess } from "@/lib/google";
 import { GmailAuthError, createDraft, draftUrl, findLastSentTo, getSignature, sendMessage } from "@/lib/gmail";
 import { htmlToText, htmlWithSignature, linksToText, stripTrailingSignature, textToHtml } from "@/lib/mailHtml";
@@ -85,7 +86,11 @@ async function prepareMail(input: MailInput) {
     ? { subject: input.custom.subject.trim().slice(0, 300), body: input.custom.body.trim().slice(0, 8000) }
     : null;
   // Réponse à un prospect : simple formule d'appel, à toi d'écrire le reste.
-  const template = custom ?? (input.reply ? { subject: found?.subject ?? `${company.name} × Parcel`, body: "Bonjour [Prénom],\n\n" } : found);
+  // Test d'objets en cours sur ce modèle : un des objets testés, tiré au hasard.
+  const testSubject = !custom && !input.reply && found ? await pickTestSubject(found.id) : null;
+  const template =
+    custom ??
+    (input.reply ? { subject: found?.subject ?? `${company.name} × Parcel`, body: "Bonjour [Prénom],\n\n" } : found && testSubject ? { ...found, subject: testSubject } : found);
   if (!template) return { ok: false as const, error: "Aucun modèle de mail : crée-en un dans Gestion." };
 
   const account = await getGoogleAccount(user.uid, "MAIL");

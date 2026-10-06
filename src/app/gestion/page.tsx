@@ -29,6 +29,8 @@ import {
   saveMyVar,
   deleteMyVar,
   toggleFavoriteTemplate,
+  startSubjectTestAction,
+  stopSubjectTestAction,
 } from "@/app/actions";
 import { getCapacity, LATEST_END, LUNCH, MAX_PROSPECT_HOURS, readDayPlan } from "@/lib/dayPlan";
 import { DayCapacityForm } from "@/components/DayCapacityForm";
@@ -49,6 +51,7 @@ import { getMyVars } from "@/lib/myVars";
 import { currentUser } from "@/lib/currentUser";
 import { TEMPLATE_HELP, sampleTemplateVars } from "@/lib/templateVars";
 import { assetInfo, getFavoriteTemplate, getSignature, listDocuments } from "@/lib/mailAssets";
+import { MIN_SENT_TO_DECIDE, bestIndex, getSubjectTest, pct, subjectTestStats } from "@/lib/subjectTest";
 import { SignatureSettings } from "@/components/SignatureSettings";
 import { TemplateEditButton } from "@/components/TemplateEditButton";
 import { DateField, TimeInput } from "@/components/DateFields";
@@ -156,6 +159,8 @@ export default async function GestionPage({
   // Signature du CRM, documents à joindre et modèle favori (propres à chacun).
   const [mySignature, myDocuments, favoriteTemplate] = await Promise.all([getSignature(me.uid), listDocuments(me.uid), getFavoriteTemplate(me.uid)]);
   const sigImage = await assetInfo(mySignature.imageId);
+  const subjectTest = await getSubjectTest();
+  const subjectStats = subjectTest.running ? await subjectTestStats(subjectTest.running) : null;
   const reqHeaders = await headers();
   const host = reqHeaders.get("x-forwarded-host") ?? reqHeaders.get("host") ?? "localhost:3000";
   const proto = reqHeaders.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
@@ -648,6 +653,76 @@ export default async function GestionPage({
                     </div>
 
                     <p className="text-sm text-slate-500">{activeChannel.hint}</p>
+
+                    {activeChannel.key === "EMAIL" && (
+                      <div className="rounded-lg border border-blue-200 bg-blue-50/50 p-4 flex flex-col gap-3">
+                        <div>
+                          <h3 className="font-medium">Test d’objets</h3>
+                          <p className="text-xs text-slate-500">
+                            Jusqu’à 3 objets, tirés au hasard à chaque mail préparé avec le modèle choisi. Le vendredi, le rapport de la semaine compare les taux de
+                            réponse ; dès {MIN_SENT_TO_DECIDE} envois, l’objet gagnant devient l’objet du modèle (sinon le test continue une semaine de plus).
+                          </p>
+                        </div>
+                        {subjectTest.running && subjectStats ? (
+                          <>
+                            <p className="text-sm text-slate-700">
+                              Modèle « {subjectTest.running.templateName} » · depuis le {format(new Date(subjectTest.running.startedAt), "d MMMM", { locale: fr })} ·{" "}
+                              {subjectStats.reduce((n, s) => n + s.sent, 0)}/{MIN_SENT_TO_DECIDE} envois
+                            </p>
+                            <table className="w-full text-sm">
+                              <thead>
+                                <tr className="text-left text-xs text-slate-500">
+                                  <th className="py-1 font-medium">Objet</th>
+                                  <th className="font-medium">Envois</th>
+                                  <th className="font-medium">Réponses</th>
+                                  <th className="font-medium">Taux</th>
+                                  <th />
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {subjectStats.map((s, i) => (
+                                  <tr key={i} className={`border-t border-black/5 ${i === bestIndex(subjectStats) && s.sent ? "font-semibold" : ""}`}>
+                                    <td className="py-1.5 pr-3">{s.subject}</td>
+                                    <td>{s.sent}</td>
+                                    <td>{s.replies}</td>
+                                    <td>{pct(s.rate)}</td>
+                                    <td className="text-right">
+                                      <form action={stopSubjectTestAction.bind(null, i)}>
+                                        <button className="text-xs text-blue-900 hover:underline" title="Arrêter le test et garder cet objet pour le modèle">Garder celui-ci</button>
+                                      </form>
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                            <form action={stopSubjectTestAction.bind(null, null)}>
+                              <button className="text-xs text-slate-500 hover:underline">Arrêter le test sans changer l’objet du modèle</button>
+                            </form>
+                          </>
+                        ) : templates.length ? (
+                          <form action={startSubjectTestAction} className="flex flex-col gap-2">
+                            <select name="templateId" required defaultValue={favoriteTemplate && templates.some((t) => t.id === favoriteTemplate) ? favoriteTemplate : templates[0].id} className="rounded-md bg-white text-slate-900 placeholder:text-slate-400 border border-black/10 px-3 py-2 text-sm">
+                              {templates.map((t) => (
+                                <option key={t.id} value={t.id}>
+                                  {t.name}
+                                </option>
+                              ))}
+                            </select>
+                            <input name="subject1" required placeholder="Objet A — ex. [Entreprise] × Parcel" className="rounded-md bg-white text-slate-900 placeholder:text-slate-400 border border-black/10 px-3 py-2 text-sm" />
+                            <input name="subject2" required placeholder="Objet B" className="rounded-md bg-white text-slate-900 placeholder:text-slate-400 border border-black/10 px-3 py-2 text-sm" />
+                            <input name="subject3" placeholder="Objet C (facultatif)" className="rounded-md bg-white text-slate-900 placeholder:text-slate-400 border border-black/10 px-3 py-2 text-sm" />
+                            <button className="self-start rounded-md bg-blue-950 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-900">Lancer le test</button>
+                          </form>
+                        ) : (
+                          <p className="text-sm text-slate-500">Crée d’abord un modèle de mail.</p>
+                        )}
+                        {subjectTest.last && (
+                          <p className="text-xs text-slate-500">
+                            Dernier test ({format(new Date(subjectTest.last.endedAt), "d MMMM", { locale: fr })}{subjectTest.last.auto ? ", décidé automatiquement" : ""}) : « {subjectTest.last.winner} » gardé pour « {subjectTest.last.templateName} ».
+                          </p>
+                        )}
+                      </div>
+                    )}
 
                     <TemplateForm
                       action={createEmailTemplate}
