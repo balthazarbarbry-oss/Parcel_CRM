@@ -160,6 +160,7 @@ model Company {
   interactions    Interaction[]
   calendarEntries CalendarEntry[]
   statusChanges   StatusChange[]
+  activities      Activity[]
 
   @@index([status, score])
   @@index([score])
@@ -221,6 +222,7 @@ model Interaction {
   @@index([companyId])
   @@index([authorId])
   @@index([calendarEntryId])
+  @@index([date])
 }
 
 model CalendarEntry {
@@ -262,6 +264,7 @@ model CalendarEntry {
   @@index([ownerId])
   @@index([parentId])
   @@index([assignedTaskId])
+  @@index([completedAt])
 }
 
 enum TemplateChannel {
@@ -294,6 +297,7 @@ model StatusChange {
   @@index([companyId])
   @@index([userId])
   @@index([status, createdAt])
+  @@index([createdAt])
 }
 
 model Goal {
@@ -482,6 +486,7 @@ model User {
   dayPlans             DayPlan[]
   leaves               Leave[]
   sharedEntries        CalendarEntry[] @relation("EntryParticipants")
+  activities           Activity[]
 }
 
 /// Congés et indisponibilités d'une personne (dates incluses, AAAA-MM-JJ).
@@ -556,4 +561,32 @@ model AssignedTask {
   calendarEntries CalendarEntry[]
 
   @@index([ownerId, done])
+}
+
+/// Journal de tout ce qui change dans le CRM et qui n'est pas déjà un échange de l'historique : fiche créée, modifiée (avant → après),
+/// supprimée ; contact ajouté, modifié, supprimé ; tâche créée, déplacée, réassignée, annulée, supprimée ; entrée d'historique supprimée…
+/// Rempli tout seul à chaque écriture en base (lib/activity), quel que soit l'écran, l'extension ou la tâche automatique à l'origine.
+model Activity {
+  id          String   @id @default(cuid())
+  at          DateTime @default(now())
+  /// Qui (vide : le CRM tout seul : préparation des journées, reports, synchro Gmail sans session…).
+  userId      String?
+  companyId   String?
+  /// Nom de l'entreprise au moment des faits (reste lisible si la fiche est supprimée).
+  companyName String?
+  entryId     String?
+  /// Catégorie : company, contact, task, history.
+  kind        String
+  /// Action : create, update, delete.
+  action      String
+  summary     String
+  /// Détail des champs modifiés : [{ field, before, after }].
+  changes     Json?
+
+  user    User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  company Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
+
+  @@index([at])
+  @@index([companyId, at])
+  @@index([userId, at])
 }

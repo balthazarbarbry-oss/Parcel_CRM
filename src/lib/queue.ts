@@ -1,5 +1,7 @@
 import type { CalendarEntryType } from "@/generated/prisma";
-import { prisma } from "@/lib/prisma";
+import { format } from "date-fns";
+import { logActivity, prisma } from "@/lib/prisma";
+import { calendarEntryTypeLabels } from "@/lib/labels";
 import { queueWhere } from "@/lib/companyFilters";
 import { mailRank } from "@/lib/mailKind";
 import { pickForChannel, sortContacts } from "@/lib/contactPlan";
@@ -28,6 +30,15 @@ export async function enqueueCandidates(channel: Channel, userId: string, count:
   };
   const candidates = channel === "EMAIL" ? [...found].sort((a, b) => mailScore(b) - mailScore(a)).slice(0, count) : found;
   if (candidates.length) {
+    const owner = await prisma.user.findUnique({ where: { id: userId }, select: { displayName: true } });
+    await logActivity(
+      candidates.map((c) => ({
+        kind: "task" as const,
+        action: "create" as const,
+        companyId: c.id,
+        summary: `Nouveau prospect mis dans la file ${calendarEntryTypeLabels[type]} de ${owner?.displayName ?? "quelqu'un"} pour le ${format(date, "dd/MM")}`,
+      }))
+    );
     const notes = type === "LINKEDIN" ? LINKEDIN_REQUEST_NOTE : null;
     await prisma.calendarEntry.createMany({
       data: candidates.map((c) => ({

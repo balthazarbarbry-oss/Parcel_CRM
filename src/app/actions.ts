@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { addDays, endOfDay, format } from "date-fns";
 import { fr } from "date-fns/locale";
-import { prisma } from "@/lib/prisma";
+import { logActivity, prisma } from "@/lib/prisma";
 import {
   CHANNEL_ENTRY_TYPES,
   DOCS_NOTE,
@@ -2658,6 +2658,7 @@ export async function undoProspectAction(token: UndoToken) {
   await prisma.interaction.deleteMany({ where: { id: { in: token.interactionIds }, companyId } });
   await prisma.statusChange.deleteMany({ where: { id: { in: token.statusChangeIds }, companyId } });
   await unmarkDead(token.deadKeys);
+  await logActivity({ kind: "history", action: "delete", companyId, summary: "Dernière action annulée (bouton « Annuler ») : tout est revenu comme avant" });
   for (const r of token.contactRestores ?? []) {
     await prisma.contact.updateMany({
       where: { id: r.id, companyId },

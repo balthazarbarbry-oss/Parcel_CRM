@@ -174,6 +174,8 @@ export function CommandPalette({ isAdmin }: { isAdmin: boolean }) {
       { title: "Agenda", keywords: "calendrier démos", href: "/calendar" },
       { title: "Agenda — ma journée heure par heure", keywords: "calendrier jour planning créneaux", href: "/calendar?view=day&who=me" },
       { title: "Messages", keywords: "messagerie discuter équipe collègue chat", href: "/messages" },
+      { title: "Historique de toute l'équipe", keywords: "historique activité journal qui a fait quoi modifications suppressions", href: "/historique" },
+      { title: "Historique — aujourd'hui", keywords: "historique activité du jour équipe", href: "/historique?period=today" },
       { title: "Tech", keywords: "tâches produit tech", href: "/produits" },
       { title: "Admin & Compta", keywords: "admin compta finance p&l documents", href: isAdmin ? "/gestion#admin" : "/admin" },
       ...(isAdmin ? [{ title: "Gestion", keywords: "objectifs modèles variables utilisateurs", href: "/gestion" }] : []),

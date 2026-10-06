@@ -5,13 +5,14 @@ import type { CalendarEntryType } from "@/generated/prisma";
 import { format, formatDistanceToNowStrict } from "date-fns";
 import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
+import { activityFeed } from "@/lib/activityFeed";
+import { CompanyHistory } from "@/components/CompanyHistory";
 import {
   createCalendarEntry,
   createContact,
   createNote,
   deleteCompany,
   deleteContact,
-  deleteInteraction,
   setPrimaryContact,
   updateCalendarEntryStatus,
   updateCompany,
@@ -119,6 +120,8 @@ export default async function CompanyDetailPage({
   // Passerelles vers le reste du CRM : mêmes contacts ailleurs, clients du même secteur, messages de l'équipe sur la fiche.
   const emails = company.contacts.flatMap((c) => [c.email, c.email2]).filter((m): m is string => !!m?.trim());
   const linkedins = company.contacts.map((c) => c.linkedin).filter((l): l is string => !!l?.trim());
+  // Historique complet de la fiche : échanges, notes, statuts, tâches et modifications, toute l'équipe confondue.
+  const history = await activityFeed({ companyId: company.id, limit: 150 });
   const [mailAccount, calendarAccount, elsewhere, sectorClients, discussions] = await Promise.all([
     user ? getGoogleAccount(user.uid, "MAIL") : null,
     user && isGoogleConfigured() ? getGoogleAccount(user.uid, "CALENDAR") : null,
@@ -409,7 +412,7 @@ export default async function CompanyDetailPage({
           { id: "apercu", label: "Aperçu" },
           { id: "contacts", label: "Contacts", count: company.contacts.length },
           { id: "taches", label: "Tâches", count: planned.length },
-          { id: "historique", label: "Historique", count: company.interactions.length },
+          { id: "historique", label: "Historique", count: history.items.length },
         ]}
         panels={{
           apercu: (
@@ -741,7 +744,7 @@ export default async function CompanyDetailPage({
           historique: (
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
               <div className="lg:col-span-2 flex flex-col gap-6">
-                <Section title="Notes & historique">
+                <Section title="Historique complet">
                   <form action={createNote.bind(null, company.id)} className="flex flex-col gap-2">
                     <textarea name="content" required rows={2} placeholder="Ajouter une note…" className={textarea} />
                     <div className="flex items-center gap-2">
@@ -757,38 +760,9 @@ export default async function CompanyDetailPage({
                     </div>
                   </form>
 
-                  <ul className="flex flex-col gap-3 mt-4">
-                    {company.interactions.map((interaction) => (
-                      <li key={interaction.id} className="border-l-2 border-blue-200 pl-3">
-                        <div className="flex items-center gap-2 text-xs text-slate-500">
-                          <span className="font-medium text-slate-700">{interactionTypeLabels[interaction.type]}</span>
-                          <span>{format(interaction.date, "dd/MM/yyyy HH:mm")}</span>
-                          {interaction.contact && (
-                            <a href="#contacts" className="hover:text-slate-900 hover:underline">
-                              · {interaction.contact.name}
-                            </a>
-                          )}
-                          {interaction.authorName && <span>· par {interaction.authorName}</span>}
-                          {interaction.calendarEntry && (
-                            <Link href={agendaHref(interaction.calendarEntry)} className="hover:text-slate-900 hover:underline" title="Tâche dont cette entrée est le résultat">
-                              · tâche {calendarEntryTypeLabels[interaction.calendarEntry.type]} du {format(interaction.calendarEntry.date, "dd/MM")}
-                            </Link>
-                          )}
-                          <ConfirmButton
-                            action={deleteInteraction.bind(null, interaction.id)}
-                            message="Supprimer cette entrée de l'historique ?"
-                            className="inline-flex items-center gap-1 text-red-600 hover:underline"
-                          >
-                            <Trash2 aria-hidden className="h-3.5 w-3.5" />
-                            Supprimer
-                          </ConfirmButton>
-                        </div>
-                        {interaction.subject && <p className="text-sm font-medium mt-0.5">{interaction.subject}</p>}
-                        <p className="text-sm text-slate-700 whitespace-pre-wrap">{interaction.content}</p>
-                      </li>
-                    ))}
-                    {company.interactions.length === 0 && <p className="text-sm text-slate-500">Aucune interaction pour le moment.</p>}
-                  </ul>
+                  <div className="mt-4">
+                    <CompanyHistory items={history.items} companyId={company.id} more={!!history.next} />
+                  </div>
                 </Section>
               </div>
               <div className="flex flex-col gap-6">

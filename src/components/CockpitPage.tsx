@@ -110,7 +110,8 @@ export async function CockpitPage({
         contact: true,
         company: {
           include: {
-            interactions: { orderBy: { date: "desc" }, take: 4 },
+            // Tout l'historique récent de la fiche, toute l'équipe confondue (le reste : lien vers la fiche).
+            interactions: { orderBy: { date: "desc" }, take: 30 },
             contacts: true,
           },
         },

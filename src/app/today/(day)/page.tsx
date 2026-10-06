@@ -394,7 +394,12 @@ export default async function TodayPage({
       )}
 
       <details className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-        <summary className="cursor-pointer px-5 py-3 font-medium">Terminé récemment{restricted ? "" : " (toute l'équipe)"}</summary>
+        <summary className="cursor-pointer px-5 py-3 font-medium">
+          Terminé récemment{restricted ? "" : " (toute l'équipe)"}
+          <Link href="/historique?period=today" className="ml-3 text-xs font-semibold text-blue-800 hover:underline">
+            Tout l&apos;historique →
+          </Link>
+        </summary>
         {recentDone.length === 0 ? (
           <p className="px-5 py-4 text-sm text-slate-500">Aucune tâche marquée « Fait » pour le moment.</p>
         ) : (

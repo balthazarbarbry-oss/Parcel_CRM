@@ -3,7 +3,7 @@ import { HeaderHeight } from "@/components/HeaderHeight";
 import { cookies } from "next/headers";
 import { logout } from "@/app/auth-actions";
 import { SESSION_COOKIE, verifySessionToken } from "@/lib/session";
-import { CalendarDays, LogOut, Settings } from "lucide-react";
+import { CalendarDays, History, LogOut, Settings } from "lucide-react";
 import { NavModes, NavTabs } from "@/components/NavLinks";
 import { MailboxSyncer } from "@/components/MailboxSyncer";
 import { NotificationCenter } from "@/components/NotificationCenter";
@@ -110,6 +110,9 @@ export async function NavBar() {
             <MessagesLink className={iconLink} />
             <Link href="/calendar" title="Agenda" aria-label="Agenda" className={iconLink}>
               <CalendarDays aria-hidden className="h-5 w-5" />
+            </Link>
+            <Link href="/historique" title="Historique de toute l'équipe" aria-label="Historique" className={iconLink}>
+              <History aria-hidden className="h-5 w-5" />
             </Link>
             {isAdmin && (
               <Link href="/gestion" title="Gestion" aria-label="Gestion" className={iconLink}>

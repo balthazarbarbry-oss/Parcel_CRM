@@ -1049,6 +1049,46 @@ async function main() {
     await prisma.setting.deleteMany({ where: { key: { in: ["dead:EMAIL:jo.dead@deadmail.test", "dead:LINKEDIN:jo-dead-test"] } } });
   }
 
+  console.log("Historique : tout est tracé (qui, quoi, avant → après) et visible par toute l'équipe");
+  {
+    const saved = cookie;
+    const vianney = await prisma.user.findUniqueOrThrow({ where: { name: "vianney" } });
+    cookie = await sessionCookie("vianney");
+    const c = await company("Histo", { city: "Lyon", contacts: [{ name: "Léa Histo", email: "lea@histo.test", phone: "06 12 12 12 12", isPrimary: true }] });
+    // Vianney modifie la fiche, le contact, déplace une tâche, écrit puis supprime une note.
+    const edit = await act("updateCompany", c.id, form({ name: `${PREFIX}Histo`, city: "Paris", website: "histo.test" }));
+    const contact = c.contacts[0];
+    await act("updateContact", contact.id, form({ name: "Léa Histo", email: "lea.histo@histo.test", phone: "06 12 12 12 12" }));
+    const t = await task(c, "CALL", { date: workday(1) });
+    await act("scheduleEntry", t.id, ymd(workday(2)));
+    await act("createNote", c.id, form({ content: "Note qui sera supprimée" }));
+    const note = await prisma.interaction.findFirst({ where: { companyId: c.id, content: "Note qui sera supprimée" } });
+    await act("deleteInteraction", note.id);
+    const acts = await prisma.activity.findMany({ where: { companyId: c.id }, orderBy: { at: "asc" } });
+    const byVianney = acts.filter((a) => a.userId === vianney.id);
+    const city = acts.find((a) => a.kind === "company" && a.action === "update");
+    check(edit.ok && city && JSON.stringify(city.changes).includes("Lyon") && JSON.stringify(city.changes).includes("Paris") && city.userId === vianney.id, "fiche modifiée : tracée avec l'auteur et l'avant → après (Lyon → Paris)", JSON.stringify(city));
+    check(acts.some((a) => a.kind === "contact" && a.summary.includes("Léa Histo") && JSON.stringify(a.changes).includes("lea.histo@histo.test")), "contact modifié : nouvel email tracé");
+    check(acts.some((a) => a.kind === "task" && a.summary.includes("déplacé")), "tâche déplacée : tracée", JSON.stringify(acts.map((a) => a.summary)));
+    check(acts.some((a) => a.kind === "history" && a.action === "delete" && JSON.stringify(a.changes).includes("Note qui sera supprimée")), "entrée d'historique supprimée : tracée avec son contenu");
+    check(byVianney.length >= 4, "toutes ces actions sont attribuées à Vianney", String(byVianney.length));
+
+    // Balthazar voit tout ce qu'a fait Vianney, sur la page Historique et sur la fiche.
+    cookie = saved;
+    const page = await fetch(`${BASE}/historique?period=today&who=${vianney.id}`, { headers: { cookie } }).then((r) => r.text());
+    const flat = page.replace(/<!-- -->/g, "");
+    check(flat.includes("Fiche modifiée") && flat.includes("Vianney") && flat.includes(`${PREFIX}Histo`), "page Historique : les actions d'un autre utilisateur sont visibles, filtrées par personne");
+    const onlyNotes = await fetch(`${BASE}/historique?period=today&cat=note&q=${encodeURIComponent(`${PREFIX}Histo`)}`, { headers: { cookie } }).then((r) => r.text());
+    check(!onlyNotes.includes("Fiche modifiée"), "page Historique : filtre par type");
+    const fiche = (await fetch(`${BASE}/companies/${c.id}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    check(fiche.includes("Fiche modifiée") && fiche.includes("Entrée d&#x27;historique supprimée") || fiche.includes("Entrée d'historique supprimée"), "fiche : historique complet (modifications et suppressions comprises)");
+    // Profil restreint : seulement ce qu'il a fait lui-même.
+    cookie = await sessionCookie("alexis");
+    const restricted = await fetch(`${BASE}/historique?period=today`, { headers: { cookie } }).then((r) => r.text());
+    check(!restricted.includes(`${PREFIX}Histo`), "profil restreint : ne voit pas les actions des autres");
+    cookie = saved;
+  }
+
   if (typeof extraScenarios === "function") await extraScenarios();
 
   console.log("Week-end off : aucune tâche de prospection posée un samedi ou un dimanche");

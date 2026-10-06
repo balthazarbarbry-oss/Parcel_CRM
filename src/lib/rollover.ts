@@ -1,5 +1,5 @@
 import { format, startOfDay } from "date-fns";
-import { prisma } from "@/lib/prisma";
+import { logActivity, prisma } from "@/lib/prisma";
 import { workday } from "@/lib/dates";
 import { sweepLeaves } from "@/lib/leaves";
 import { sweepDead } from "@/lib/deadContacts";
@@ -19,6 +19,7 @@ export async function rollOverdue(now = new Date()): Promise<number> {
     WHERE "status" = 'PLANNED'
       AND "date" < ${startOfDay(now)}::timestamp
       AND ("type" IN ('CALL', 'EMAIL', 'FOLLOW_UP', 'LINKEDIN') OR ("type" = 'OTHER' AND "assignedTaskId" IS NOT NULL))`;
+  if (moved) await logActivity({ kind: "task", action: "update", companyId: null, summary: `${moved} tâche(s) en retard ramenée(s) au ${format(target, "dd/MM")} (reprogrammation automatique)` });
   // Ce qui vient d'arriver aujourd'hui chez quelqu'un qui ne travaille pas ce jour-là passe à son retour.
   if (moved) await sweepLeaves(now);
   return moved;

@@ -283,6 +283,8 @@ async function main() {
     return post("/api/mail/sync", { force: true });
   };
   await prisma.company.deleteMany({ where: { name: { startsWith: "SmokeGmail" } } });
+  // Adresses de test qualifiées invalides lors d'un passage précédent : la liste noire est globale, on repart de zéro.
+  await prisma.setting.deleteMany({ where: { key: { startsWith: "dead:EMAIL:" }, AND: { key: { endsWith: "@smokegmail.test" } } } });
   await prisma.interaction.deleteMany({ where: { externalId: { startsWith: "gmail:" } } });
   const today9 = dayAt(0);
   const gco = await prisma.company.create({

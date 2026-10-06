@@ -1496,12 +1496,17 @@ export function Cockpit({
               </section>
 
               <section className="rounded-2xl border border-black/10 bg-white p-5 flex flex-col gap-3">
-                <h3 className="font-semibold">Historique</h3>
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-semibold">Historique</h3>
+                  <a href={`/companies/${current.company.id}#historique`} target="_blank" rel="noopener noreferrer" className="text-xs font-semibold text-blue-800 hover:underline">
+                    Tout l&apos;historique (statuts, tâches, modifications) ↗
+                  </a>
+                </div>
                 {current.company.notes && <p className="text-sm text-slate-600 italic">{current.company.notes}</p>}
                 {current.history.length === 0 ? (
                   <p className="text-sm text-slate-500">Premier contact avec cette entreprise.</p>
                 ) : (
-                  <ol className="flex flex-col gap-2.5">
+                  <ol className="flex max-h-[28rem] flex-col gap-2.5 overflow-y-auto pr-1">
                     {current.history.map((h) => (
                       <li key={h.id} className="text-sm border-l-2 border-slate-200 pl-3">
                         <p className="text-xs text-slate-500">
