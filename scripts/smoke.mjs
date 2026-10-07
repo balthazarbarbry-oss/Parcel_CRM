@@ -416,6 +416,14 @@ async function main() {
   const s7 = await syncNow();
   check(s7.auto === 1 && s7.replies === 0 && (await prisma.calendarEntry.count({ where: { companyId: gco.id } })) === before, "réponse automatique : notée sans arrêter la séquence", `auto : ${JSON.stringify(s7)}`);
 
+  // 7b. Mail rejeté archivé (hors boîte de réception) : la synchro ne le voit pas, la recherche des adresses invalides le trouve
+  await control("messages", { labelIds: ["CATEGORY_UPDATES"], snippet: "Your message to lea@smokegmail.test couldn't be delivered.", headers: { From: "Microsoft Outlook <postmaster@outlook.com>", To: "balthazar@example.test", Subject: "Undeliverable: Parcel" } });
+  const s7b = await syncNow();
+  const scan = (await post("/api/test/action", { action: "scanBounces" })).result;
+  const scan2 = (await post("/api/test/action", { action: "scanBounces" })).result;
+  const leaAfter = await prisma.contact.findUniqueOrThrow({ where: { id: lea.id } });
+  check(s7b.bounces === 0 && scan?.ok && scan.found === 1 && leaAfter.stoppedChannels.includes("EMAIL") && scan2?.found === 0, "boîte relue : mail rejeté archivé détecté une seule fois, adresse invalide", `scan : ${JSON.stringify([s7b.bounces, scan, scan2?.found, leaAfter.stoppedChannels])}`);
+
   // 8. Ancienne connexion (sans droits Gmail) : invitation à reconnecter, aucun plantage
   await prisma.googleAccount.update({ where: { id: account.id }, data: { scope: "https://www.googleapis.com/auth/userinfo.email" } });
   const s8 = await post("/api/mail/sync", { force: true });

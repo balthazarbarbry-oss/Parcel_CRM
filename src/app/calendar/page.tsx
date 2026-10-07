@@ -1,3 +1,4 @@
+import { BounceScan } from "@/components/BounceScan";
 import Link from "next/link";
 import { headers } from "next/headers";
 import {
@@ -454,7 +455,10 @@ export default async function CalendarPage({
                   <li>Le CRM lit ta boîte (lecture seule) : quand tu envoies le brouillon, la tâche est terminée et la relance planifiée toute seule.</li>
                   <li>
                     Quand un prospect répond, sa séquence de relances s&apos;arrête et une tâche « Répondre » passe en tête de ta file. Un mail
-                    rejeté fait passer à la 2e adresse ou au contact suivant.
+                    rejeté fait passer à la 2e adresse ou au contact suivant, et l&apos;adresse n&apos;est plus jamais proposée.
+                  </li>
+                  <li className="list-none -ml-5 mt-2">
+                    <BounceScan className={primaryBtn} />
                   </li>
                 </ul>
               ) : (

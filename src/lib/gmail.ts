@@ -224,12 +224,13 @@ export async function getMessage(userId: string, id: string): Promise<GmailMessa
 }
 
 /** Identifiants des messages d'un libellé (INBOX, SENT…) reçus après une date, du plus récent au plus ancien. */
-export async function listMessageIds(userId: string, o: { labelId: string; afterMs?: number; query?: string; max: number }) {
+export async function listMessageIds(userId: string, o: { labelId?: string; afterMs?: number; query?: string; max: number }) {
   const ids: string[] = [];
   let pageToken: string | undefined;
   do {
     const q = [o.afterMs ? `after:${Math.floor(o.afterMs / 1000)}` : "", o.query ?? ""].filter(Boolean).join(" ");
-    const params = new URLSearchParams({ labelIds: o.labelId, maxResults: String(Math.min(100, o.max - ids.length)) });
+    const params = new URLSearchParams({ maxResults: String(Math.min(100, o.max - ids.length)) });
+    if (o.labelId) params.set("labelIds", o.labelId);
     if (q) params.set("q", q);
     if (pageToken) params.set("pageToken", pageToken);
     const page = await gmail<{ messages?: { id: string }[]; nextPageToken?: string }>(userId, `/users/me/messages?${params.toString()}`);

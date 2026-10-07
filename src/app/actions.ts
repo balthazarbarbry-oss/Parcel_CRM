@@ -2441,6 +2441,52 @@ export async function syncMailbox(opts: { force?: boolean } = {}): Promise<MailS
   }
 }
 
+/**
+ * Adresses invalides retrouvées dans toute la boîte Gmail (12 derniers mois, archivés compris) : chaque mail rejeté (Mailer-Daemon,
+ * Postmaster) d'un contact du CRM est traité comme à la synchro : 2e adresse ou contact suivant, adresse mise sur la liste noire.
+ * Un message déjà traité ne compte pas deux fois.
+ */
+export async function scanBounces(): Promise<{ ok: boolean; message: string; found: number; details: string[] }> {
+  const me = await currentUser();
+  if (!me) return { ok: false, message: "Non connecté", found: 0, details: [] };
+  const account = await getGoogleAccount(me.uid, "MAIL");
+  if (!account || !hasGmailAccess(account)) return { ok: false, message: "Connecte ton compte Gmail (page Agenda) pour lire ta boîte.", found: 0, details: [] };
+  try {
+    const lists = await Promise.all(
+      // Gmail, Outlook (« Undeliverable »), serveurs français (« non remis »).
+      ["from:mailer-daemon", "from:postmaster", 'subject:(undeliverable OR "non remis" OR "delivery status notification")'].map((q) =>
+        listMessageIds(me.uid, { query: `${q} newer_than:365d`, max: 500 })
+      )
+    );
+    const ids = Array.from(new Set(lists.flat()));
+    const known = new Set(
+      (await prisma.interaction.findMany({ where: { externalId: { in: ids.map((id) => `gmail:${id}`) } }, select: { externalId: true } })).map((i) => i.externalId)
+    );
+    // Les rejets archivés ou rangés hors de la boîte de réception comptent aussi.
+    const messages = (await getMessages(me.uid, ids.filter((id) => !known.has(`gmail:${id}`)))).map((m) => ({ ...m, labelIds: [...m.labelIds.filter((l) => l !== "SENT"), "INBOX"] }));
+    const directory = buildDirectory(
+      await prisma.contact.findMany({ select: { id: true, companyId: true, email: true, email2: true, isDecisionMaker: true, isPrimary: true, createdAt: true } }),
+      await prisma.company.findMany({ select: { id: true, website: true } })
+    );
+    const result = emptySync("ok");
+    for (const ev of classifyMessages(messages, directory, account.email)) {
+      if (ev.kind !== "bounce") continue;
+      await applyMailEvent(ev, me, result).catch((e) => console.error("Rejet Gmail non traité", e));
+    }
+    if (result.bounces) await settle();
+    return {
+      ok: true,
+      found: result.bounces,
+      details: result.details,
+      message: `${ids.length} mail(s) rejeté(s) lu(s) dans ta boîte, ${result.bounces} nouvelle(s) adresse(s) invalide(s) de contacts du CRM.`,
+    };
+  } catch (e) {
+    if (e instanceof GmailAuthError) return { ok: false, message: `Gmail : ${e.message}. Reconnecte ton compte (page Agenda).`, found: 0, details: [] };
+    console.error("Recherche des mails rejetés impossible", e);
+    return { ok: false, message: "Lecture de la boîte impossible, réessaie dans un instant.", found: 0, details: [] };
+  }
+}
+
 /** Note l'événement dans l'historique en le rattachant au message Gmail ; renvoie null si ce message a déjà été traité. */
 async function claimMail(
   ev: MailEvent,
