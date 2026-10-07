@@ -13,14 +13,13 @@ export function EnrichProgress({ initialRemaining }: { initialRemaining: number 
   const [remaining, setRemaining] = useState(initialRemaining);
   const [done, setDone] = useState(0);
   const [error, setError] = useState(false);
-  const running = useRef(false);
+  // Nombre de départ figé : le rafraîchissement de la page (nouveau nombre) ne doit pas relancer ni arrêter la boucle.
+  const start = useRef(initialRemaining);
 
   useEffect(() => {
-    if (running.current) return;
-    running.current = true;
     let alive = true;
     (async () => {
-      let left = initialRemaining;
+      let left = start.current;
       while (alive && left > 0) {
         const r = (await fetch("/api/enrich", { method: "POST" }).then((x) => x.json()).catch(() => null)) as { ok: boolean; done: number; remaining: number } | null;
         if (!r?.ok) {
@@ -38,7 +37,7 @@ export function EnrichProgress({ initialRemaining }: { initialRemaining: number 
     return () => {
       alive = false;
     };
-  }, [initialRemaining, router]);
+  }, [router]);
 
   if (remaining === 0)
     return done > 0 ? (

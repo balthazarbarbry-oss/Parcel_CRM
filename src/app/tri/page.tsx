@@ -5,6 +5,8 @@ import { currentUser } from "@/lib/currentUser";
 import { triCandidates, triTotals } from "@/lib/triQueue";
 import { type TriGap, type TriView } from "@/lib/triQueueShared";
 import { TriSession, type TriItem } from "@/components/TriSession";
+import { EnrichProgress } from "@/components/EnrichProgress";
+import { pendingCount } from "@/lib/enrich";
 import { competitorsOf } from "@/lib/competitors";
 import { getCompetitorOptions } from "@/lib/competitorSettings";
 import { ARCHIVED, FILTER_ACTIVE, FILTER_STATUS_ORDER, companyCmsLabels, filterStatusChip, filterStatusLabel, isFilterStatus } from "@/lib/labels";
@@ -26,6 +28,8 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
   const status = isFilterStatus(sp.status) && sp.status !== ARCHIVED ? sp.status : undefined;
   const cms = sp.cms === "none" || (sp.cms && Object.hasOwn(companyCmsLabels, sp.cms)) ? sp.cms : undefined;
 
+  // Fiches importées pas encore complétées (site analysé, CMS détecté) : complétées pendant qu'on trie, bandeau au-dessus de la carte.
+  const pendingEnrich = await pendingCount();
   const [{ ids, total, sectors, statuses, all, platforms }, totals, competitorOptions, user] = await Promise.all([triCandidates({ mode, sector, status, cms, gap }), triTotals(), getCompetitorOptions(), currentUser()]);
   const rows = ids.length
     ? await prisma.company.findMany({ where: { id: { in: ids } }, include: { contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }] } } })
@@ -185,6 +189,7 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
       </aside>
 
       <main className="min-w-0 flex-1 pb-10">
+        {pendingEnrich > 0 && user?.role !== "RESTRICTED" && <EnrichProgress initialRemaining={pendingEnrich} />}
         <TriSession key={`${mode}|${gap}|${sector ?? ""}|${status ?? ""}|${cms ?? ""}`} mode={mode === "contacts" ? "contacts" : "relevance"} items={items} total={total} competitorOptions={competitorOptions} canDelete={!!user && user.role !== "RESTRICTED"} />
       </main>
     </div>

@@ -1,7 +1,7 @@
 import ExcelJS from "exceljs";
 import { parseCsv } from "@/lib/csv";
 import { pipelineStatusLabels } from "@/lib/labels";
-import { nameFromDomain } from "@/lib/dedupe";
+import { looksLikeUrl, nameFromDomain } from "@/lib/dedupe";
 
 /**
  * Lecture d'un fichier d'entreprises à importer (Excel .xlsx ou CSV) : les en-têtes usuels, en français comme en anglais
@@ -108,6 +108,10 @@ export async function readCompanyFile(file: File) {
     throw new Error("Colonne du nom de l'entreprise ou du site introuvable : la première ligne doit contenir un en-tête comme « Entreprise », « Nom » ou « Site ».");
   }
   // Ligne avec un site mais sans nom (liste de sites e-commerce) : nom tiré du domaine en attendant le vrai (mentions légales, annuaire).
-  for (const r of mapped.rows) if (r.website && !r.name) r.name = nameFromDomain(r.website);
+  for (const r of mapped.rows) {
+    // Adresse du site rangée dans la colonne du nom (en-tête « Nom », « Boutique »…) : c'est le site.
+    if (!r.website && r.name && looksLikeUrl(r.name)) [r.website, r.name] = [r.name.trim(), ""];
+    if (r.website && !r.name) r.name = nameFromDomain(r.website);
+  }
   return mapped;
 }

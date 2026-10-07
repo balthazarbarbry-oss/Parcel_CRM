@@ -1153,6 +1153,23 @@ async function main() {
     await prisma.company.deleteMany({ where: { id: { in: ids } } });
   }
 
+  console.log("Sites rangés dans la colonne du nom : la fiche reçoit son site, puis son CMS et son vrai nom");
+  {
+    const sites = ["http://localhost:54331", "http://localhost:54333"];
+    await prisma.company.deleteMany({ where: { OR: sites.flatMap((w) => [{ website: { startsWith: w } }, { name: { startsWith: w } }]) } });
+    const imp = await act("importCompaniesCsv", form({ file: { __file: { name: "noms.csv", content: `Nom\n${sites[0]}/\n` } } }));
+    const fresh = await prisma.company.findFirst({ where: { website: { startsWith: sites[0] } } });
+    check(imp.ok && fresh && !/localhost/.test(fresh.name), "import : l'adresse en colonne « Nom » devient le site de la fiche", JSON.stringify(fresh && [fresh.name, fresh.website]));
+    // Fiche déjà créée par l'ancien import : nom = adresse, pas de site, déjà marquée comme traitée.
+    const old = await prisma.company.create({ data: { name: `${sites[1]}/`, enrichedAt: new Date(), source: "IMPORT" } });
+    const tri = await fetch(`${BASE}/tri`, { headers: { cookie } }).then((r) => r.text());
+    for (let i = 0; i < 4 && (await prisma.company.count({ where: { id: old.id, enrichedAt: null } })); i++) await fetch(`${BASE}/api/enrich`, { method: "POST", headers: { cookie } });
+    const fixed = await prisma.company.findUnique({ where: { id: old.id } });
+    check(tri.includes("Recherche des infos des fiches importées"), "Tri : bandeau de progression quand des fiches attendent leurs infos");
+    check(fixed.website === `${sites[1]}/` && fixed.cms === "PRESTASHOP" && !/localhost/.test(fixed.name), "fiche existante réparée : site rempli, PrestaShop détecté, vrai nom", JSON.stringify([fixed.name, fixed.website, fixed.cms]));
+    await prisma.company.deleteMany({ where: { id: { in: [fresh?.id, old.id].filter(Boolean) } } });
+  }
+
   if (typeof extraScenarios === "function") await extraScenarios();
 
   console.log("Week-end off : aucune tâche de prospection posée un samedi ou un dimanche");

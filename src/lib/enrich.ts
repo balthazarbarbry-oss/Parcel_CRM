@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { lookupSiren } from "@/lib/entreprisesApi";
 import { findSiren } from "@/lib/sirenFinder";
-import { nameFromDomain } from "@/lib/dedupe";
+import { looksLikeUrl, nameFromDomain } from "@/lib/dedupe";
 import { analyzeSite } from "@/lib/siteAnalysis";
 import { standardizeSector } from "@/lib/sectors";
 import { getSectorExtras } from "@/lib/sectorSettings";
@@ -43,7 +43,8 @@ export async function enrichCompany(id: string) {
       fill("avgPrice", site.catalogue?.avgPrice ?? undefined);
     }
   }
-  const provisionalName = !!c.website && c.name === nameFromDomain(c.website);
+  // Nom provisoire : tiré du domaine, ou l'adresse du site elle-même (fichier où les sites étaient dans la colonne du nom).
+  const provisionalName = !!c.website && (c.name === nameFromDomain(c.website) || looksLikeUrl(c.name));
   // Pas de SIREN : mentions légales du site, puis recherche par nom (Pappers si la clé est configurée, sinon l'annuaire officiel).
   let siren = c.siren?.replace(/\s/g, "") || null;
   if (!siren && c.website) {
@@ -78,18 +79,32 @@ export async function enrichCompany(id: string) {
     }
   }
   // Nom provisoire (domaine) remplacé par le nom affiché sur le site, sinon celui de l'annuaire.
-  if (provisionalName && (siteName || officialName)) {
-    data.name = (siteName || officialName)!.slice(0, 120);
+  if (provisionalName && (siteName || officialName || looksLikeUrl(c.name))) {
+    data.name = (siteName || officialName || nameFromDomain(c.website))!.slice(0, 120);
     filled.push("name");
   }
   await prisma.company.update({ where: { id }, data });
   return filled;
 }
 
+/**
+ * Fiches dont le nom est l'adresse d'un site et qui n'ont pas de site (import où les sites étaient dans la colonne du nom) :
+ * l'adresse devient leur site et elles repartent dans la file d'enrichissement (CMS, SIREN, vrai nom). Une seule requête, sans effet ensuite.
+ */
+async function repairUrlNames() {
+  await prisma.$executeRawUnsafe(
+    // Même motif que looksLikeUrl (dedupe.ts).
+    `UPDATE "Company" SET "website" = BTRIM("name"), "enrichedAt" = NULL WHERE "website" IS NULL AND BTRIM("name") ~* '^(https?://)?(www[.])?(([a-z0-9-]+[.])+[a-z]{2,}|localhost)(:[0-9]+)?(/[^[:space:]]*)?$'`
+  );
+}
+
 const pendingWhere: Prisma.CompanyWhereInput = { enrichedAt: null, OR: [{ siren: { not: null } }, { website: { not: null } }] };
 
 /** Fiches qui attendent d'être complétées. */
-export const pendingCount = () => prisma.company.count({ where: pendingWhere });
+export const pendingCount = async () => {
+  await repairUrlNames();
+  return prisma.company.count({ where: pendingWhere });
+};
 
 /**
  * Les nouvelles fiches pas encore enrichies (avec un SIREN ou un site), par lots traités en parallèle : à chaque synchro Gmail d'un onglet
@@ -98,6 +113,7 @@ export const pendingCount = () => prisma.company.count({ where: pendingWhere });
 export async function enrichPending(opts: { batch?: number; untilMs?: number } = {}) {
   const batch = opts.batch ?? BATCH;
   const out: Record<string, string[] | null> = {};
+  await repairUrlNames();
   do {
     const todo = await prisma.company.findMany({ where: pendingWhere, orderBy: { createdAt: "asc" }, take: batch, select: { id: true, name: true } });
     if (!todo.length) break;
