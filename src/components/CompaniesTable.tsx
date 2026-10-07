@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
-import { bulkAssignOwner, bulkDelete, bulkPlanTasks, bulkUpdateStatus, companyLinks, startProspectSession } from "@/app/actions";
+import { bulkAssignOwner, bulkDelete, bulkSetCms, bulkPlanTasks, bulkUpdateStatus, companyLinks, startProspectSession } from "@/app/actions";
 import { RelevanceSelect } from "@/components/RelevanceSelect";
 import { DateField } from "@/components/DateFields";
 import { StatusSelect } from "@/components/StatusSelect";
@@ -183,6 +183,7 @@ export function CompaniesTable({
   const [status, setStatus] = useState<PipelineStatus>("TO_CONTACT");
   const [assignee, setAssignee] = useState<string>(users[0]?.id ?? "");
   const [taskType, setTaskType] = useState<CalendarEntryType>("CALL");
+  const [cms, setCms] = useState<CompanyCms | "">("PRESTASHOP");
   const planRef = useRef<HTMLDivElement>(null);
   const [perDay, setPerDay] = useState(25);
   const [skipWeekends, setSkipWeekends] = useState(true);
@@ -493,6 +494,27 @@ export function CompaniesTable({
                 </button>
               </div>
             )}
+
+            <div className="flex items-center gap-2">
+              <select className={input} value={cms} onChange={(e) => setCms(e.target.value as CompanyCms | "")}>
+                {Object.entries(companyCmsLabels).map(([v, l]) => (
+                  <option key={v} value={v}>{l}</option>
+                ))}
+                <option value="">Aucune plateforme</option>
+              </select>
+              <button
+                className={btn}
+                disabled={pending}
+                onClick={() =>
+                  run("changement de plateforme", async () => {
+                    const r = await bulkSetCms(target(), cms || null);
+                    return `${r.changed} fiche(s) en « ${cms ? companyCmsLabels[cms] : "aucune plateforme"} ».`;
+                  })
+                }
+              >
+                Changer la plateforme
+              </button>
+            </div>
 
             <div ref={planRef} className="flex items-start gap-2 flex-wrap">
               <select className={input} value={taskType} onChange={(e) => setTaskType(e.target.value as CalendarEntryType)}>

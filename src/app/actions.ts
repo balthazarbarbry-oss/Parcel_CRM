@@ -28,7 +28,7 @@ import {
   type UndoToken,
 } from "@/lib/outcomes";
 import { readCompanyFile, toNumber } from "@/lib/companyImport";
-import { ARCHIVED, calendarEntryTypeLabels, hasTime, isFilterStatus, isProspectStatus, leadSourceOrder, statusName } from "@/lib/labels";
+import { ARCHIVED, calendarEntryTypeLabels, companyCmsLabels, hasTime, isFilterStatus, isProspectStatus, leadSourceOrder, statusName } from "@/lib/labels";
 import { TEAM, deleteMessage, dmConv, markRead, sendMessage, type MessageRef } from "@/lib/messages";
 import { createMeetEvent, createMeetInvite, disconnectGoogleAccount, getGoogleAccount, hasGmailAccess, isGoogleConfigured, pushEntry, removeEvent } from "@/lib/google";
 import { GmailAuthError, getMessages, listMessageIds } from "@/lib/gmail";
@@ -2931,6 +2931,9 @@ export async function importCompaniesCsv(formData: FormData) {
     fail(e instanceof Error && !/^[A-Z_]+$/.test(e.message) ? e.message : "Fichier illisible : vérifie qu'il s'agit bien d'un fichier Excel (.xlsx) ou CSV.");
   }
   const validStatuses = new Set<string>(STATUSES);
+  // Plateforme choisie à l'import (ex. une liste de boutiques PrestaShop) : appliquée à toutes les fiches du fichier.
+  const pickedCms = String(formData.get("cms") ?? "");
+  const cms = Object.hasOwn(companyCmsLabels, pickedCms) ? (pickedCms as CompanyCms) : null;
 
   const existing = await prisma.company.findMany({ select: { siren: true, website: true, name: true } });
   const sirenSet = new Set(existing.map((c) => c.siren?.replace(/\s/g, "")).filter((s): s is string => Boolean(s)));
@@ -2967,6 +2970,7 @@ export async function importCompaniesCsv(formData: FormData) {
       name,
       sector: standardizeSector(row.sector, sectorExtras),
       website,
+      cms,
       size: row.size?.trim() || null,
       city: row.city?.trim() || null,
       legalName: row.legal_name?.trim() || null,
@@ -3584,6 +3588,16 @@ export async function bulkAssignOwner(target: BulkTarget, userId: string | null)
   for (const part of chunk(ids)) {
     await prisma.company.updateMany({ where: { id: { in: part } }, data: { assignedToId: userId } });
   }
+  refreshAll();
+  return { changed: ids.length };
+}
+
+/** Plateforme e-commerce (CMS) de toutes les fiches choisies ; null l'efface. */
+export async function bulkSetCms(target: BulkTarget, cms: CompanyCms | null) {
+  await requireAdmin();
+  if (cms && !Object.hasOwn(companyCmsLabels, cms)) throw new Error("Plateforme invalide");
+  const ids = await resolveTarget(target);
+  for (const part of chunk(ids)) await prisma.company.updateMany({ where: { id: { in: part } }, data: { cms } });
   refreshAll();
   return { changed: ids.length };
 }

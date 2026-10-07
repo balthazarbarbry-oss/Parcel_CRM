@@ -16,7 +16,7 @@ const sectionTitle = "text-[11px] font-bold uppercase tracking-wider text-slate-
 
 /**
  * « Tri » : parcourir les fiches une par une, au geste, pour renseigner la pertinence ou compléter les contacts.
- * Ouvert à tous les profils ; les filtres (secteur, statut) sont à gauche.
+ * Ouvert à tous les profils ; les filtres (statut, plateforme, secteur) sont à gauche.
  */
 export default async function TriPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
@@ -24,8 +24,9 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
   const gap: TriGap = sp.gap === "phone" || sp.gap === "email" ? sp.gap : "any";
   const sector = sp.sector?.trim() || undefined;
   const status = isFilterStatus(sp.status) && sp.status !== ARCHIVED ? sp.status : undefined;
+  const cms = sp.cms === "none" || (sp.cms && Object.hasOwn(companyCmsLabels, sp.cms)) ? sp.cms : undefined;
 
-  const [{ ids, total, sectors, statuses, all }, totals, competitorOptions, user] = await Promise.all([triCandidates({ mode, sector, status, gap }), triTotals(), getCompetitorOptions(), currentUser()]);
+  const [{ ids, total, sectors, statuses, all, platforms }, totals, competitorOptions, user] = await Promise.all([triCandidates({ mode, sector, status, cms, gap }), triTotals(), getCompetitorOptions(), currentUser()]);
   const rows = ids.length
     ? await prisma.company.findMany({ where: { id: { in: ids } }, include: { contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }] } } })
     : [];
@@ -65,7 +66,7 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
     }));
 
   const href = (patch: Record<string, string | undefined>) => {
-    const next: Record<string, string | undefined> = { mode: mode === "contacts" ? "contacts" : undefined, gap: gap !== "any" ? gap : undefined, sector, status, ...patch };
+    const next: Record<string, string | undefined> = { mode: mode === "contacts" ? "contacts" : undefined, gap: gap !== "any" ? gap : undefined, sector, status, cms, ...patch };
     const params = new URLSearchParams();
     for (const [k, v] of Object.entries(next)) if (v) params.set(k, v);
     return `/tri${params.toString() ? `?${params.toString()}` : ""}`;
@@ -141,6 +142,21 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
         </div>
 
         <div className="flex flex-col gap-2.5">
+          <span className={sectionTitle}>Plateforme</span>
+          <div className="flex flex-wrap gap-1.5">
+            <Link href={href({ cms: undefined })} className={`${chipBase} ${!cms ? "border-slate-800 bg-slate-800 text-white" : "border-black/10 bg-slate-50 text-slate-600 hover:bg-slate-100"}`}>
+              Toutes
+            </Link>
+            {platforms.map((p) => (
+              <Link key={p.cms} href={href({ cms: cms === p.cms ? undefined : p.cms })} className={`${chipBase} ${active(cms === p.cms, "border-black/10 bg-slate-50 text-slate-700 hover:bg-slate-100")}`}>
+                {p.cms === "none" ? "Non renseignée" : companyCmsLabels[p.cms as keyof typeof companyCmsLabels]}{" "}
+                <span className="font-medium tabular-nums opacity-60">{p.n.toLocaleString("fr-FR")}</span>
+              </Link>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-2.5">
           <span className={sectionTitle}>Secteur</span>
           <div className="flex max-h-72 flex-col gap-1 overflow-y-auto pr-1">
             <Link href={href({ sector: undefined })} className={`flex items-center justify-between rounded-lg px-3 py-1.5 text-sm ${!sector ? "bg-slate-800 font-semibold text-white" : "text-slate-600 hover:bg-slate-100"}`}>
@@ -164,7 +180,7 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
       </aside>
 
       <main className="min-w-0 flex-1 pb-10">
-        <TriSession key={`${mode}|${gap}|${sector ?? ""}|${status ?? ""}`} mode={mode} items={items} total={total} competitorOptions={competitorOptions} canDelete={!!user && user.role !== "RESTRICTED"} />
+        <TriSession key={`${mode}|${gap}|${sector ?? ""}|${status ?? ""}|${cms ?? ""}`} mode={mode} items={items} total={total} competitorOptions={competitorOptions} canDelete={!!user && user.role !== "RESTRICTED"} />
       </main>
     </div>
   );

@@ -1111,13 +1111,34 @@ async function main() {
     await prisma.company.deleteMany({ where: { id: { in: [shop.id, woo.id, presta.id] } } });
   }
 
+  console.log("Plateforme PrestaShop : choisie à l'import, changée en masse, filtre « Plateforme » du Tri");
+  {
+    const sites = ["http://localhost:54331", "http://localhost:54332"];
+    await prisma.company.deleteMany({ where: { OR: sites.map((w) => ({ website: { startsWith: w } })) } });
+    const imp = await act("importCompaniesCsv", form({ cms: "PRESTASHOP", file: { __file: { name: "presta.csv", content: `${sites.join("\n")}\n` } } }));
+    await fetch(`${BASE}/api/enrich`, { method: "POST", headers: { cookie } });
+    const rows = await prisma.company.findMany({ where: { website: { in: sites } } });
+    check(imp.ok && rows.length === 2 && rows.every((c) => c.cms === "PRESTASHOP"), "import « Toutes en PrestaShop » : plateforme gardée même après l'analyse du site", JSON.stringify(rows.map((c) => [c.website, c.cms])));
+    const bulk = await act("bulkSetCms", { ids: [rows[0].id] }, "SHOPIFY");
+    const after = await prisma.company.findUnique({ where: { id: rows[0].id } });
+    check(bulk.ok && bulk.result.changed === 1 && after.cms === "SHOPIFY", "action groupée : plateforme changée", JSON.stringify([bulk, after.cms]));
+    const bad = await act("bulkSetCms", { ids: [rows[0].id] }, "toString");
+    check(!bad.ok, "plateforme inconnue refusée");
+    await prisma.company.updateMany({ where: { id: { in: rows.map((c) => c.id) } }, data: { cms: "PRESTASHOP", relevance: null } });
+    const presta = await fetch(`${BASE}/tri?cms=PRESTASHOP`, { headers: { cookie } }).then((r) => r.text());
+    const shopify = await fetch(`${BASE}/tri?cms=SHOPIFY&status=TO_CALL`, { headers: { cookie } }).then((r) => r.text());
+    check(presta.includes("Plateforme") && presta.includes("PrestaShop") && rows.some((c) => presta.includes(c.name)), "Tri filtré sur PrestaShop : les fiches importées apparaissent");
+    check(!rows.some((c) => shopify.includes(`>${c.name}<`)), "Tri filtré sur Shopify : elles n'apparaissent pas");
+    await prisma.company.deleteMany({ where: { id: { in: rows.map((c) => c.id) } } });
+  }
+
   if (typeof extraScenarios === "function") await extraScenarios();
 
   console.log("Week-end off : aucune tâche de prospection posée un samedi ou un dimanche");
   {
     // Toutes les tâches que les scénarios ci-dessus ont fait créer au serveur (le test lui-même ne pose ses tâches de départ qu'à J0).
     // Une date choisie à la main (rappel demandé pour un jour précis, tâche glissée dans l'agenda) est respectée : hors de cette règle.
-    const handPicked = ["CallbackFixed", "Agenda Glisser", "FocusLater"].map((n) => `${PREFIX}${n}`);
+    const handPicked = ["Callback", "CallbackFixed", "Agenda Glisser", "FocusLater"].map((n) => `${PREFIX}${n}`);
     const planned = await prisma.calendarEntry.findMany({
       where: {
         status: "PLANNED",
