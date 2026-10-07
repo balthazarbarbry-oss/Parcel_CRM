@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { phonesOf, sortContacts } from "@/lib/contactPlan";
 import { currentUser } from "@/lib/currentUser";
 import { triCandidates, triTotals } from "@/lib/triQueue";
-import { type TriGap, type TriMode } from "@/lib/triQueueShared";
+import { type TriGap, type TriView } from "@/lib/triQueueShared";
 import { TriSession, type TriItem } from "@/components/TriSession";
 import { competitorsOf } from "@/lib/competitors";
 import { getCompetitorOptions } from "@/lib/competitorSettings";
@@ -20,7 +20,7 @@ const sectionTitle = "text-[11px] font-bold uppercase tracking-wider text-slate-
  */
 export default async function TriPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
-  const mode: TriMode = sp.mode === "contacts" ? "contacts" : "relevance";
+  const mode: TriView = sp.mode === "contacts" || sp.mode === "presta" ? sp.mode : "relevance";
   const gap: TriGap = sp.gap === "phone" || sp.gap === "email" ? sp.gap : "any";
   const sector = sp.sector?.trim() || undefined;
   const status = isFilterStatus(sp.status) && sp.status !== ARCHIVED ? sp.status : undefined;
@@ -66,7 +66,7 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
     }));
 
   const href = (patch: Record<string, string | undefined>) => {
-    const next: Record<string, string | undefined> = { mode: mode === "contacts" ? "contacts" : undefined, gap: gap !== "any" ? gap : undefined, sector, status, cms, ...patch };
+    const next: Record<string, string | undefined> = { mode: mode === "relevance" ? undefined : mode, gap: gap !== "any" ? gap : undefined, sector, status, cms, ...patch };
     const params = new URLSearchParams();
     for (const [k, v] of Object.entries(next)) if (v) params.set(k, v);
     return `/tri${params.toString() ? `?${params.toString()}` : ""}`;
@@ -83,27 +83,30 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
           <p className="text-sm text-slate-500">Remplis les fiches une par une, en quelques gestes.</p>
         </div>
 
-        <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1">
+        <div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1">
           {(
             [
               ["relevance", "Pertinence", totals.relevance],
               ["contacts", "Contacts", totals.contacts],
+              ["presta", "PrestaShop", totals.presta],
             ] as const
           ).map(([m, text, n]) => (
             <Link
               key={m}
-              href={href({ mode: m === "contacts" ? "contacts" : undefined, sector: undefined, status: undefined, gap: undefined })}
-              className={`rounded-lg px-2 py-2 text-center text-sm font-semibold transition-all ${mode === m ? "bg-amber-800 text-white shadow-sm" : "text-slate-600 hover:text-slate-900"}`}
+              href={href({ mode: m === "relevance" ? undefined : m, sector: undefined, status: undefined, gap: undefined, cms: undefined })}
+              className={`flex flex-col items-center rounded-lg px-1 py-1.5 text-center text-[13px] font-semibold transition-all ${mode === m ? "bg-amber-800 text-white shadow-sm" : "text-slate-600 hover:text-slate-900"}`}
             >
               {text}
-              <span className="ml-1.5 text-xs font-medium tabular-nums opacity-70">{n.toLocaleString("fr-FR")}</span>
+              <span className="text-xs font-medium tabular-nums opacity-70">{n.toLocaleString("fr-FR")}</span>
             </Link>
           ))}
         </div>
         <p className="-mt-3 text-xs text-slate-500">
           {mode === "relevance"
             ? "Les entreprises qui n'ont pas encore de critère de pertinence."
-            : "Les entreprises (hors « Peu ») qui ont moins de 3 numéros et/ou moins de 3 emails."}
+            : mode === "presta"
+              ? "Les boutiques PrestaShop sans critère de pertinence, les dernières ajoutées d'abord."
+              : "Les entreprises (hors « Peu ») qui ont moins de 3 numéros et/ou moins de 3 emails."}
         </p>
 
         {mode === "contacts" && (
@@ -141,6 +144,7 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
           </div>
         </div>
 
+        {mode !== "presta" && (
         <div className="flex flex-col gap-2.5">
           <span className={sectionTitle}>Plateforme</span>
           <div className="flex flex-wrap gap-1.5">
@@ -155,6 +159,7 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
             ))}
           </div>
         </div>
+        )}
 
         <div className="flex flex-col gap-2.5">
           <span className={sectionTitle}>Secteur</span>
@@ -180,7 +185,7 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
       </aside>
 
       <main className="min-w-0 flex-1 pb-10">
-        <TriSession key={`${mode}|${gap}|${sector ?? ""}|${status ?? ""}|${cms ?? ""}`} mode={mode} items={items} total={total} competitorOptions={competitorOptions} canDelete={!!user && user.role !== "RESTRICTED"} />
+        <TriSession key={`${mode}|${gap}|${sector ?? ""}|${status ?? ""}|${cms ?? ""}`} mode={mode === "contacts" ? "contacts" : "relevance"} items={items} total={total} competitorOptions={competitorOptions} canDelete={!!user && user.role !== "RESTRICTED"} />
       </main>
     </div>
   );

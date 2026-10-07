@@ -212,9 +212,10 @@ export function TriSession({ mode, items, total, competitorOptions, canDelete = 
 
   // Les raccourcis clavier voient toujours l'état courant sans se réinscrire à chaque geste.
   const blocked = showCompetitors || noteOpen;
-  const latest = useRef({ decide, markSeen, pass, undo, mode, blocked });
+  const site = current?.facts.companyWebsite ? cleanHref(current.facts.companyWebsite) : null;
+  const latest = useRef({ decide, markSeen, pass, undo, mode, blocked, site });
   useEffect(() => {
-    latest.current = { decide, markSeen, pass, undo, mode, blocked };
+    latest.current = { decide, markSeen, pass, undo, mode, blocked, site };
   });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -224,6 +225,7 @@ export function TriSession({ mode, items, total, competitorOptions, canDelete = 
       const k = e.key;
       if (k === "z" || k === "Z" || k === "Backspace") return void (e.preventDefault(), h.undo());
       if (k === "s" || k === "S" || k === " ") return void (e.preventDefault(), h.pass());
+      if ((k === "o" || k === "O") && h.site) return void (e.preventDefault(), window.open(h.site, "_blank", "noopener"));
       if (h.mode === "relevance") {
         const byKey = RELEVANCE_ACTIONS.find((a) => a.key === k);
         const byArrow = k.startsWith("Arrow") ? DIR_RELEVANCE[k.slice(5).toLowerCase() as Dir] : undefined;
@@ -390,8 +392,14 @@ export function TriSession({ mode, items, total, competitorOptions, canDelete = 
                 </Link>
               </h2>
               {current.facts.companyWebsite && (
-                <a href={cleanHref(current.facts.companyWebsite)} target="_blank" rel="noopener noreferrer" className="w-fit text-sm font-semibold text-blue-800 hover:underline">
-                  {shortUrl(current.facts.companyWebsite)} ↗
+                <a
+                  href={cleanHref(current.facts.companyWebsite)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="Ouvrir le site (touche O)"
+                  className="inline-flex w-fit items-center gap-2 rounded-lg bg-blue-800 px-3.5 py-2 text-sm font-bold text-white shadow-sm hover:bg-blue-900"
+                >
+                  🌐 {shortUrl(current.facts.companyWebsite)} ↗<span className="text-xs font-medium opacity-70">O</span>
                 </a>
               )}
               <div className="mt-1 flex flex-wrap items-center gap-2">
@@ -628,7 +636,7 @@ export function TriSession({ mode, items, total, competitorOptions, canDelete = 
           </button>
         )}
         <span className="hidden text-xs sm:inline">
-          {mode === "relevance" ? "Glisse la carte (souris ou doigt) ou utilise les flèches et les touches 1 à 4" : "Glisse la carte vers la droite quand c'est bon, vers la gauche pour passer"}
+          {mode === "relevance" ? "Glisse la carte (souris ou doigt) ou utilise les flèches et les touches 1 à 4 · O ouvre le site" : "Glisse la carte vers la droite quand c'est bon, vers la gauche pour passer"}
         </span>
       </div>
     </div>

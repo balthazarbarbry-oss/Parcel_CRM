@@ -1129,6 +1129,10 @@ async function main() {
     const shopify = await fetch(`${BASE}/tri?cms=SHOPIFY&status=TO_CALL`, { headers: { cookie } }).then((r) => r.text());
     check(presta.includes("Plateforme") && presta.includes("PrestaShop") && rows.some((c) => presta.includes(c.name)), "Tri filtré sur PrestaShop : les fiches importées apparaissent");
     check(!rows.some((c) => shopify.includes(`>${c.name}<`)), "Tri filtré sur Shopify : elles n'apparaissent pas");
+    const newest = await prisma.company.update({ where: { id: rows[1].id }, data: { createdAt: new Date(Date.now() + 60_000) } });
+    const view = await fetch(`${BASE}/tri?mode=presta`, { headers: { cookie } }).then((r) => r.text());
+    // Seule la carte affichée (la première) porte le lien de son site.
+    check(view.includes("Les boutiques PrestaShop sans critère de pertinence") && view.includes(`href="${newest.website}/"`), "onglet PrestaShop du Tri : la plus récente en premier, avec le lien de son site", newest.name);
     await prisma.company.deleteMany({ where: { id: { in: rows.map((c) => c.id) } } });
   }
 
