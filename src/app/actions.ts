@@ -35,6 +35,7 @@ import { GmailAuthError, getMessages, listMessageIds } from "@/lib/gmail";
 import { buildDirectory, classifyMessages, type MailEvent } from "@/lib/mailEvents";
 import { deleteProductTaskFile, isStorageConfigured, uploadProductTaskFile } from "@/lib/supabaseStorage";
 import { RATED, buildWhere, pickFilters, statusWhere, type BulkTarget } from "@/lib/companyFilters";
+import { FOLLOW_STATUSES } from "@/lib/followUp";
 import { cleanEmail, cleanPhone, parseEmail, parsePhone } from "@/lib/contactInput";
 import { currentUser } from "@/lib/currentUser";
 import { addWorkdays, workday, workdaysBetween } from "@/lib/dates";
@@ -3547,7 +3548,18 @@ export async function bulkPlanTasks(
   options: { type: CalendarEntryType; date: string; perDay: number; skipWeekends: boolean }
 ) {
   await blockIfRestricted();
-  const ids = await resolveTarget(target);
+  let ids = await resolveTarget(target);
+  // Tâches de prospection : jamais pour une entreprise « non classifiée » (elle n'apparaîtrait pas dans Prospecter ; à classer d'abord dans Tri).
+  let skipped = 0;
+  if (["CALL", "EMAIL", "LINKEDIN", "FOLLOW_UP"].includes(options.type)) {
+    const unrated = new Set<string>();
+    for (const part of chunk(ids)) {
+      const rows = await prisma.company.findMany({ where: { id: { in: part }, relevance: null, status: { notIn: FOLLOW_STATUSES } }, select: { id: true } });
+      for (const r of rows) unrated.add(r.id);
+    }
+    skipped = unrated.size;
+    if (skipped) ids = ids.filter((id) => !unrated.has(id));
+  }
   const perDay = Math.max(1, Math.floor(options.perDay) || 25);
   const timed = hasTime(options.type);
   const days: Date[] = [];
@@ -3571,7 +3583,7 @@ export async function bulkPlanTasks(
   });
   for (const part of chunk(data)) await prisma.calendarEntry.createMany({ data: part });
   await settle();
-  return { created: data.length, days: days.length };
+  return { created: data.length, days: days.length, skipped };
 }
 
 export async function bulkDelete(target: BulkTarget) {

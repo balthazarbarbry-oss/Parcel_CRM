@@ -539,7 +539,7 @@ export function CompaniesTable({
                   if (!taskDate) return setError("Choisis la date de départ de la planification.");
                   run("planification", async () => {
                     const r = await bulkPlanTasks(target(), { type: taskType, date: taskDate, perDay, skipWeekends });
-                    return `${r.created} tâche(s) planifiée(s) sur ${r.days} jour(s).`;
+                    return `${r.created} tâche(s) planifiée(s) sur ${r.days} jour(s).${r.skipped ? ` ${r.skipped} entreprise(s) sans pertinence écartée(s) : à classer d'abord dans Tri.` : ""}`;
                   });
                 }}
               >

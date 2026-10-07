@@ -1132,6 +1132,23 @@ async function main() {
     await prisma.company.deleteMany({ where: { id: { in: rows.map((c) => c.id) } } });
   }
 
+  console.log("Planification en masse : jamais d'entreprise « non classifiée » pour une tâche de prospection");
+  {
+    const rated = await company("BulkRated", { relevance: "VERY" });
+    const unrated = await company("BulkUnrated", { relevance: null });
+    const follow = await company("BulkFollowUnrated", { relevance: null, status: "DEMO_SCHEDULED" });
+    const ids = [rated.id, unrated.id, follow.id];
+    const opts = (type) => ({ type, date: ymd(day(1)), perDay: 25, skipWeekends: true });
+    const call = await act("bulkPlanTasks", { ids }, opts("CALL"));
+    const callIds = (await prisma.calendarEntry.findMany({ where: { companyId: { in: ids }, type: "CALL", status: "PLANNED" } })).map((e) => e.companyId).sort();
+    check(call.ok && call.result.created === 2 && call.result.skipped === 1, "tâche d'appel : l'entreprise non classifiée est écartée et comptée", JSON.stringify(call));
+    check(callIds.join() === [rated.id, follow.id].sort().join(), "tâches posées : l'entreprise classée et le client en suivi (qui n'est plus un prospect)");
+    const demo = await act("bulkPlanTasks", { ids: [unrated.id] }, opts("DEMO"));
+    check(demo.ok && demo.result.created === 1 && demo.result.skipped === 0, "rendez-vous de démo : pas concerné par la règle", JSON.stringify(demo));
+    await prisma.calendarEntry.deleteMany({ where: { companyId: { in: ids } } });
+    await prisma.company.deleteMany({ where: { id: { in: ids } } });
+  }
+
   if (typeof extraScenarios === "function") await extraScenarios();
 
   console.log("Week-end off : aucune tâche de prospection posée un samedi ou un dimanche");
