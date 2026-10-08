@@ -15,6 +15,7 @@ import {
   filterStatusChip,
   filterStatusLabel,
   type FilterStatus,
+  companyCmsLabels,
   leadSourceLabels,
   leadSourceOrder,
 } from "@/lib/labels";
@@ -96,6 +97,7 @@ export function CompanyFilterPanel({
   activeCount,
   statusCounts,
   relevanceCounts,
+  cmsCounts,
   total,
   sectors,
   tags,
@@ -107,6 +109,7 @@ export function CompanyFilterPanel({
   activeCount: number;
   statusCounts: Record<string, number>;
   relevanceCounts: Record<string, number>;
+  cmsCounts: Record<string, number>;
   total: number;
   sectors: { sector: string | null; _count: number }[];
   tags: string[];
@@ -146,6 +149,21 @@ export function CompanyFilterPanel({
               title={STATUS_HINTS[s]}
             >
               {filterStatusLabel(s)} <Count n={statusCounts[s] ?? 0} />
+            </Chip>
+          ))}
+        </div>
+      </FilterSection>
+
+      <FilterSection id="cms" title="Plateforme (CMS)" forceOpen={!!filters.cms}>
+        <div className="flex flex-wrap gap-1.5">
+          {([...(Object.keys(companyCmsLabels) as (keyof typeof companyCmsLabels)[]), "none"] as const).map((c) => (
+            <Chip
+              key={c}
+              href={filters.cms === c ? hrefFor({ cms: undefined }) : hrefFor({ cms: c })}
+              active={filters.cms === c}
+              className="border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+            >
+              {c === "none" ? "Non renseignée" : companyCmsLabels[c]} <Count n={cmsCounts[c] ?? 0} />
             </Chip>
           ))}
         </div>

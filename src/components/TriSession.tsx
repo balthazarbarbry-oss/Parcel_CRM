@@ -5,7 +5,8 @@ import Link from "next/link";
 import { triAddContact, triAddNote, triDeleteCompany, triRestoreCompany, triSaveContactDetail, triSetRelevance, type TriContact } from "@/app/actions";
 import { CompetitorDialog } from "@/components/CompetitorDialog";
 import { CompanyFacts, type CompanyFactsData } from "@/components/ProspectInfo";
-import { TRI_TARGET, type TriMode } from "@/lib/triQueueShared";
+import { TRI_EMAILS, TRI_MOBILES, type TriMode } from "@/lib/triQueueShared";
+import { isMobileNumber } from "@/lib/contactPlan";
 import { cleanHref, formatPhone, shortUrl } from "@/lib/format";
 import { MailIcon, PhoneIcon } from "@/components/ChannelIcons";
 import { StatusPill } from "@/components/StatusPill";
@@ -48,11 +49,11 @@ const isTyping = (el: EventTarget | null) => {
   return !!t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
 };
 
-function Counter({ label, n }: { label: string; n: number }) {
-  const ok = n >= TRI_TARGET;
+function Counter({ label, n, target }: { label: string; n: number; target: number }) {
+  const ok = n >= target;
   return (
     <span className={`rounded-full px-3 py-1 text-xs font-bold tabular-nums ${ok ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-900"}`}>
-      {label} {Math.min(n, 99)}/{TRI_TARGET}
+      {label} {Math.min(n, 99)}/{target}
       {ok && " ✓"}
     </span>
   );
@@ -290,7 +291,7 @@ export function TriSession({ mode, items, total, competitorOptions, canDelete = 
           {initial === 0
             ? mode === "relevance"
               ? "Toutes les fiches de cette sélection ont déjà un critère de pertinence."
-              : "Toutes les fiches de cette sélection ont déjà au moins 3 numéros et 3 emails."
+              : `Toutes les fiches de cette sélection ont déjà au moins ${TRI_EMAILS} emails et ${TRI_MOBILES} mobile 06/07.`
             : total > initial
               ? `${done} fiche(s) traitée(s). Il en reste ${total - initial} dans cette sélection : recharge pour charger la suite.`
               : `${done} fiche(s) traitée(s).`}
@@ -302,7 +303,7 @@ export function TriSession({ mode, items, total, competitorOptions, canDelete = 
             </button>
           )}
           <Link href={mode === "relevance" ? "/tri?mode=contacts" : "/tri"} className="rounded-md bg-amber-800 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-700">
-            {mode === "relevance" ? "Passer aux contacts" : "Passer à la pertinence"}
+            {mode === "relevance" ? "Passer à « À contacter »" : "Passer au tri de pertinence"}
           </Link>
           {total > initial && (
             <button type="button" onClick={() => window.location.reload()} className="rounded-md bg-blue-950 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-900">
@@ -314,8 +315,8 @@ export function TriSession({ mode, items, total, competitorOptions, canDelete = 
     );
   }
 
-  const phones = current.contacts.reduce((n, c) => n + c.phones.length, 0);
-  const emails = current.contacts.reduce((n, c) => n + c.emails.length, 0);
+  const mobiles = current.contacts.reduce((n, c) => n + c.phones.filter(isMobileNumber).length, 0);
+  const emails = new Set(current.contacts.flatMap((c) => c.emails.map((m) => m.trim().toLowerCase()))).size;
   // Statut affiché : calculé d'après les coordonnées (il change dès qu'on ajoute un email ou un numéro).
   const statusOf = statusKey(
     { status: current.status, relevance: current.relevance },
@@ -479,8 +480,8 @@ export function TriSession({ mode, items, total, competitorOptions, canDelete = 
           {mode === "contacts" && (
             <div className="flex flex-col gap-4 border-t border-black/5 p-6">
               <div className="flex flex-wrap items-center gap-2">
-                <Counter label="Numéros" n={phones} />
-                <Counter label="Emails" n={emails} />
+                <Counter label="Mobiles 06/07" n={mobiles} target={TRI_MOBILES} />
+                <Counter label="Emails" n={emails} target={TRI_EMAILS} />
               </div>
 
               {current.contacts.length > 0 ? (

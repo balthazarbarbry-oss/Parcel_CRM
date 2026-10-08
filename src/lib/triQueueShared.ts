@@ -1,8 +1,15 @@
 /** Constantes de la page « Tri » partagées entre le serveur et l'écran. */
+/** Ce que l'écran demande pour chaque fiche : une pertinence (onglets de plateforme) ou des contacts (onglet « À contacter »). */
 export type TriMode = "relevance" | "contacts";
-/** Vue « Nouvelles PrestaShop » : le tri de pertinence, limité aux boutiques PrestaShop, les plus récemment ajoutées d'abord. */
-export type TriView = TriMode | "presta";
+/**
+ * Les onglets : « shopify » et « presta » = fiches sans pertinence de cette plateforme ; « autres » = fiches sans pertinence d'une autre plateforme ou sans plateforme
+ * (affiché seulement s'il y en a) ; « contacts » = fiches déjà classées auxquelles il manque des contacts (« À contacter »).
+ */
+export type TriView = "shopify" | "presta" | "autres" | "contacts";
+export const TRI_VIEWS: TriView[] = ["shopify", "presta", "autres", "contacts"];
+export const isTriView = (v: unknown): v is TriView => TRI_VIEWS.includes(v as TriView);
 export type TriGap = "any" | "phone" | "email";
 
-/** Nombre de numéros et d'emails à atteindre pour qu'une fiche soit considérée comme complète. */
-export const TRI_TARGET = 3;
+/** Pour sortir de « À contacter » : au moins 2 adresses email et 1 mobile (06 ou 07). */
+export const TRI_EMAILS = 2;
+export const TRI_MOBILES = 1;

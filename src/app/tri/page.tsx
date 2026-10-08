@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { phonesOf, sortContacts } from "@/lib/contactPlan";
 import { currentUser } from "@/lib/currentUser";
 import { triCandidates, triTotals } from "@/lib/triQueue";
-import { type TriGap, type TriView } from "@/lib/triQueueShared";
+import { TRI_EMAILS, TRI_MOBILES, TRI_VIEWS, isTriView, type TriGap, type TriView } from "@/lib/triQueueShared";
 import { TriSession, type TriItem } from "@/components/TriSession";
 import { EnrichProgress } from "@/components/EnrichProgress";
 import { pendingCount } from "@/lib/enrich";
@@ -17,20 +17,23 @@ const chipBase = "inline-flex items-center gap-1.5 rounded-full border px-3 py-1
 const sectionTitle = "text-[11px] font-bold uppercase tracking-wider text-slate-400";
 
 /**
- * « Tri » : parcourir les fiches une par une, au geste, pour renseigner la pertinence ou compléter les contacts.
+ * « Tri » : parcourir les fiches une par une, au geste, pour renseigner la pertinence (onglets Shopify, PrestaShop, Autres) ou compléter les contacts (onglet À contacter).
  * Ouvert à tous les profils ; les filtres (statut, plateforme, secteur) sont à gauche.
  */
 export default async function TriPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
-  const mode: TriView = sp.mode === "contacts" || sp.mode === "presta" ? sp.mode : "relevance";
   const gap: TriGap = sp.gap === "phone" || sp.gap === "email" ? sp.gap : "any";
   const sector = sp.sector?.trim() || undefined;
   const status = isFilterStatus(sp.status) && sp.status !== ARCHIVED ? sp.status : undefined;
-  const cms = sp.cms === "none" || (sp.cms && Object.hasOwn(companyCmsLabels, sp.cms)) ? sp.cms : undefined;
 
   // Fiches importées pas encore complétées (site analysé, CMS détecté) : complétées pendant qu'on trie, bandeau au-dessus de la carte.
-  const pendingEnrich = await pendingCount();
-  const [{ ids, total, sectors, statuses, all, platforms }, totals, competitorOptions, user] = await Promise.all([triCandidates({ mode, sector, status, cms, gap }), triTotals(), getCompetitorOptions(), currentUser()]);
+  const [pendingEnrich, totals] = await Promise.all([pendingCount(), triTotals()]);
+  // Sans onglet choisi (ou ancien lien), on ouvre le premier onglet qui a des fiches.
+  const mode: TriView = isTriView(sp.mode) ? sp.mode : (TRI_VIEWS.find((m) => totals[m] > 0) ?? "shopify");
+  // La plateforme est fixée par les onglets Shopify et PrestaShop : le filtre ne sert que pour « Autres » et « À contacter ».
+  const cmsFilterable = mode === "autres" || mode === "contacts";
+  const cms = cmsFilterable && (sp.cms === "none" || (sp.cms && Object.hasOwn(companyCmsLabels, sp.cms))) ? sp.cms : undefined;
+  const [{ ids, total, sectors, statuses, all, platforms }, competitorOptions, user] = await Promise.all([triCandidates({ mode, sector, status, cms, gap }), getCompetitorOptions(), currentUser()]);
   const rows = ids.length
     ? await prisma.company.findMany({ where: { id: { in: ids } }, include: { contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }] } } })
     : [];
@@ -70,7 +73,7 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
     }));
 
   const href = (patch: Record<string, string | undefined>) => {
-    const next: Record<string, string | undefined> = { mode: mode === "relevance" ? undefined : mode, gap: gap !== "any" ? gap : undefined, sector, status, cms, ...patch };
+    const next: Record<string, string | undefined> = { mode, gap: gap !== "any" ? gap : undefined, sector, status, cms, ...patch };
     const params = new URLSearchParams();
     for (const [k, v] of Object.entries(next)) if (v) params.set(k, v);
     return `/tri${params.toString() ? `?${params.toString()}` : ""}`;
@@ -87,30 +90,34 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
           <p className="text-sm text-slate-500">Remplis les fiches une par une, en quelques gestes.</p>
         </div>
 
-        <div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1">
+        <div className={`grid gap-1 rounded-xl bg-slate-100 p-1 ${totals.autres > 0 || mode === "autres" ? "grid-cols-2" : "grid-cols-3"}`}>
           {(
             [
-              ["relevance", "Pertinence", totals.relevance],
-              ["contacts", "Contacts", totals.contacts],
-              ["presta", "PrestaShop", totals.presta],
+              ["shopify", "Shopify"],
+              ["presta", "PrestaShop"],
+              // Fiches sans pertinence d'une autre plateforme (ou sans plateforme) : l'onglet n'apparaît que s'il y en a, pour qu'aucune fiche ne reste sans onglet.
+              ...(totals.autres > 0 || mode === "autres" ? ([["autres", "Autres"]] as const) : []),
+              ["contacts", "À contacter"],
             ] as const
-          ).map(([m, text, n]) => (
+          ).map(([m, text]) => (
             <Link
               key={m}
-              href={href({ mode: m === "relevance" ? undefined : m, sector: undefined, status: undefined, gap: undefined, cms: undefined })}
-              className={`flex flex-col items-center rounded-lg px-1 py-1.5 text-center text-[13px] font-semibold transition-all ${mode === m ? "bg-amber-800 text-white shadow-sm" : "text-slate-600 hover:text-slate-900"}`}
+              href={href({ mode: m, sector: undefined, status: undefined, gap: undefined, cms: undefined })}
+              className={`flex min-w-0 flex-col items-center whitespace-nowrap rounded-lg px-1 py-1.5 text-center text-xs font-semibold transition-all ${mode === m ? "bg-amber-800 text-white shadow-sm" : "text-slate-600 hover:text-slate-900"}`}
             >
               {text}
-              <span className="text-xs font-medium tabular-nums opacity-70">{n.toLocaleString("fr-FR")}</span>
+              <span className="text-xs font-medium tabular-nums opacity-70">{totals[m].toLocaleString("fr-FR")}</span>
             </Link>
           ))}
         </div>
         <p className="-mt-3 text-xs text-slate-500">
-          {mode === "relevance"
-            ? "Les entreprises qui n'ont pas encore de critère de pertinence."
+          {mode === "shopify"
+            ? "Les boutiques Shopify sans critère de pertinence."
             : mode === "presta"
               ? "Les boutiques PrestaShop sans critère de pertinence, les dernières ajoutées d'abord."
-              : "Les entreprises (hors « Peu ») qui ont moins de 3 numéros et/ou moins de 3 emails."}
+              : mode === "autres"
+                ? "Les entreprises sans critère de pertinence dont la plateforme n'est ni Shopify ni PrestaShop (ou inconnue)."
+                : `Toutes les entreprises déjà classées en pertinence (hors « Peu », quelle que soit la plateforme) à qui il manque des contacts : il faut au moins ${TRI_EMAILS} emails et ${TRI_MOBILES} mobile 06/07 pour sortir de cette liste.`}
         </p>
 
         {mode === "contacts" && (
@@ -119,8 +126,8 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
             <div className="flex flex-wrap gap-1.5">
               {(
                 [
-                  ["any", "Numéros ou emails"],
-                  ["phone", "Numéros"],
+                  ["any", "Emails ou mobile"],
+                  ["phone", "Mobile 06/07"],
                   ["email", "Emails"],
                 ] as const
               ).map(([g, text]) => (
@@ -148,7 +155,7 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
           </div>
         </div>
 
-        {mode !== "presta" && (
+        {cmsFilterable && (
         <div className="flex flex-col gap-2.5">
           <span className={sectionTitle}>Plateforme</span>
           <div className="flex flex-wrap gap-1.5">

@@ -1,5 +1,5 @@
-import type { Prisma, CompanyRelevance, LeadSource } from "@/generated/prisma";
-import { ARCHIVED, PRE_DEMO_STATUSES, isFilterStatus, companyRelevanceOrder, leadSourceOrder, type FilterStatus } from "@/lib/labels";
+import type { Prisma, CompanyCms, CompanyRelevance, LeadSource } from "@/generated/prisma";
+import { ARCHIVED, PRE_DEMO_STATUSES, companyCmsLabels, isFilterStatus, companyRelevanceOrder, leadSourceOrder, type FilterStatus } from "@/lib/labels";
 import { REPLY_NOTE_PREFIX } from "@/lib/outcomes";
 
 export const FILTER_KEYS = [
@@ -20,6 +20,7 @@ export const FILTER_KEYS = [
   "relevance",
   "pipeline",
   "source",
+  "cms",
 ] as const;
 
 export type FilterKey = (typeof FILTER_KEYS)[number];
@@ -216,6 +217,8 @@ export function buildWhere(f: Filters): Prisma.CompanyWhereInput {
     and.push({ relevance: f.relevance as CompanyRelevance });
   }
   if (f.pipeline === "1") and.push(IN_PIPELINE);
+  if (f.cms === "none") and.push({ cms: null });
+  else if (f.cms && Object.hasOwn(companyCmsLabels, f.cms)) and.push({ cms: f.cms as CompanyCms });
   if (f.source === "none") and.push({ source: null });
   else if (f.source && leadSourceOrder.includes(f.source as LeadSource)) and.push({ source: f.source as LeadSource });
 

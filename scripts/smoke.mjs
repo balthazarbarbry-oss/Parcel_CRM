@@ -961,7 +961,7 @@ async function main() {
   const kanbanPool = flatHtml((await get("/companies?view=pipeline&q=SmokePool", admin)).html);
   const gAnchors = kanbanPool.split(`href="/companies/${rowG.co.id}"`).length - 1;
   check(gAnchors >= 2 && kanbanPool.includes(">Sans statut<") && kanbanPool.includes("hors pipeline"), "pipeline : une entreprise à contacter et à appeler figure dans les deux colonnes, colonnes « Sans statut » et « Archivée »", `pipeline : G dans ${gAnchors} colonne(s)`);
-  const triNone = flatHtml((await get("/tri?status=NONE", admin)).html);
+  const triNone = flatHtml((await get("/tri?mode=autres&status=NONE", admin)).html);
   check(triNone.includes("SmokePool F") && !triNone.includes("SmokePool A ") && triNone.includes("Sans statut"), "Tri : filtre « Sans statut » (les entreprises sans email ni numéro)", "Tri : filtre « Sans statut » incorrect");
   await prisma.company.update({ where: { id: rowE.co.id }, data: { relevance: "MEDIUM" } });
   const poolRestored = await poolCounts();
@@ -1002,10 +1002,22 @@ async function main() {
   const nav = flatHtml((await get("/", admin)).html);
   const triLink = nav.match(/<a[^>]*href="\/tri"[^>]*>(?:<svg[\s\S]*?<\/svg>)?Tri</)?.[0] ?? "";
   check(triLink.includes("bg-amber-800"), "barre du haut : bouton marron « Tri » à gauche de Prospecter", "barre du haut : bouton « Tri » absent");
-  const triCount = Number(flatHtml((await get("/tri", admin)).html).match(/Pertinence<span[^>]*>([\d\s  ]+)</)?.[1]?.replace(/[\s  ]/g, ""));
-  check(triCount === unrated, `Tri : ${unrated} fiche(s) sans critère de pertinence à trier`, `Tri : compteur ${triCount} au lieu de ${unrated}`);
-  await page("/tri?mode=contacts&gap=phone", admin, ["Ce qui manque", "Numéros"]);
-  await page("/tri", restricted, ["Tri", "Pertinence", "Contacts"]);
+  // Onglets Shopify / PrestaShop / Autres (affiché s'il y en a) : leurs chiffres se recoupent avec le nombre de fiches sans pertinence.
+  const triTabs = flatHtml((await get("/tri", admin)).html);
+  const tabN = (label) => Number(triTabs.match(new RegExp(`${label}<span[^>]*>([\\d\\s\u202f\u00a0]+)<`))?.[1]?.replace(/[\s\u202f\u00a0]/g, "") ?? 0);
+  const triCount = tabN("Shopify") + tabN("PrestaShop") + tabN("Autres");
+  check(triCount === unrated, `Tri : Shopify + PrestaShop + Autres = ${unrated} fiche(s) sans critère de pertinence`, `Tri : onglets ${triCount} au lieu de ${unrated}`);
+  // Entreprises : filtre par plateforme (CMS), combinable avec les autres filtres, avec ses effectifs dans le panneau.
+  const cmsPanel = flatHtml((await get("/companies", admin)).html);
+  check(cmsPanel.includes("Plateforme (CMS)") && cmsPanel.includes("Shopify") && cmsPanel.includes("PrestaShop") && cmsPanel.includes("Non renseignée"), "Entreprises : section « Plateforme (CMS) » dans le panneau de filtres", "Entreprises : section « Plateforme (CMS) » absente");
+  for (const [param, where] of [["SHOPIFY", { cms: "SHOPIFY" }], ["PRESTASHOP", { cms: "PRESTASHOP" }], ["none", { cms: null }], ["SHOPIFY&relevance=none", { cms: "SHOPIFY", relevance: null }]]) {
+    const expected = await prisma.company.count({ where });
+    const got = resultCount((await get(`/companies?cms=${param}`, admin)).html);
+    check(got === expected, `Entreprises : filtre plateforme ${param} = ${expected} résultat(s)`, `Entreprises : filtre plateforme ${param} : ${got} au lieu de ${expected}`);
+  }
+  await page("/companies?cms=SHOPIFY", admin, ["Plateforme : Shopify"]);
+  await page("/tri?mode=contacts&gap=phone", admin, ["Ce qui manque", "Mobile 06/07"]);
+  await page("/tri", restricted, ["Tri", "Shopify", "PrestaShop", "À contacter"]);
   const triAdmin = flatHtml((await get("/tri", admin)).html);
   const triRestricted = flatHtml((await get("/tri", restricted)).html);
   check(triAdmin.includes("Supprimer (site inexistant)") && !triRestricted.includes("Supprimer (site inexistant)"), "Tri : bouton rouge « Supprimer (site inexistant) » (supprime la fiche) pour les profils complets, absent pour Alexis", "Tri : bouton « Site inexistant » incorrect");

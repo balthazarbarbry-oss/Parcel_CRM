@@ -208,7 +208,7 @@ async function main() {
   {
     const c = await company("Talked");
     const t = await task(c, "CALL");
-    const oldRelance = await task(c, "EMAIL", { date: day(2) });
+    const oldRelance = await task(c, "EMAIL", { date: workday(2) });
     const cbDay = ymd(day(3));
     const then = JSON.stringify([{ kind: "CALL", date: cbDay, time: "15:30", note: "Rappeler après son comité" }, { kind: "EMAIL" }]);
     const r = await act("recordProspectOutcome", t.id, "TALKED", form({ note: "Il hésite, veut en parler à son associé", then }));
@@ -1125,15 +1125,84 @@ async function main() {
     const bad = await act("bulkSetCms", { ids: [rows[0].id] }, "toString");
     check(!bad.ok, "plateforme inconnue refusée");
     await prisma.company.updateMany({ where: { id: { in: rows.map((c) => c.id) } }, data: { cms: "PRESTASHOP", relevance: null } });
-    const presta = await fetch(`${BASE}/tri?cms=PRESTASHOP`, { headers: { cookie } }).then((r) => r.text());
-    const shopify = await fetch(`${BASE}/tri?cms=SHOPIFY&status=TO_CALL`, { headers: { cookie } }).then((r) => r.text());
-    check(presta.includes("Plateforme") && presta.includes("PrestaShop") && rows.some((c) => presta.includes(c.name)), "Tri filtré sur PrestaShop : les fiches importées apparaissent");
-    check(!rows.some((c) => shopify.includes(`>${c.name}<`)), "Tri filtré sur Shopify : elles n'apparaissent pas");
+    const presta = await fetch(`${BASE}/tri?mode=presta`, { headers: { cookie } }).then((r) => r.text());
+    const shopify = await fetch(`${BASE}/tri?mode=shopify`, { headers: { cookie } }).then((r) => r.text());
+    check(presta.includes("PrestaShop") && rows.some((c) => presta.includes(c.name)), "onglet PrestaShop du Tri : les fiches importées apparaissent");
+    check(!rows.some((c) => shopify.includes(`>${c.name}<`)), "onglet Shopify du Tri : elles n'apparaissent pas");
     const newest = await prisma.company.update({ where: { id: rows[1].id }, data: { createdAt: new Date(Date.now() + 60_000) } });
     const view = await fetch(`${BASE}/tri?mode=presta`, { headers: { cookie } }).then((r) => r.text());
     // Seule la carte affichée (la première) porte le lien de son site.
     check(view.includes("Les boutiques PrestaShop sans critère de pertinence") && view.includes(`href="${newest.website}/"`), "onglet PrestaShop du Tri : la plus récente en premier, avec le lien de son site", newest.name);
     await prisma.company.deleteMany({ where: { id: { in: rows.map((c) => c.id) } } });
+  }
+
+  console.log("Tri : onglets Shopify / PrestaShop / À contacter, règles (2 emails + 1 mobile 06/07) et chiffres cohérents");
+  {
+    const mail = (n) => `${n}@tri.test`;
+    const mk = (name, relevance, cms, contacts) => company(name, { relevance, cms, status: "TO_CONTACT", contacts });
+    const fx = {
+      shopify: await mk("TriShopifyNew", null, "SHOPIFY", []),
+      presta: await mk("TriPrestaNew", null, "PRESTASHOP", []),
+      woo: await mk("TriWooNew", null, "WOOCOMMERCE", []),
+      noCms: await mk("TriNoCmsNew", null, null, []),
+      complete: await mk("TriComplete", "VERY", "SHOPIFY", [{ name: "A", email: mail("a1"), email2: mail("a2"), phone: "06 12 34 56 78", isPrimary: true }]),
+      intl: await mk("TriIntlMobile", "VERY", "PRESTASHOP", [{ name: "B", email: mail("b1"), email2: mail("b2"), phone: "+33 7 12 34 56 78", isPrimary: true }]),
+      twoContacts: await mk("TriTwoContacts", "MEDIUM", "SHOPIFY", [{ name: "C", email: mail("c1"), phone: "01 23 45 67 89", isPrimary: true }, { name: "D", email: mail("c2"), phone2: "07 98 76 54 32" }]),
+      landline: await mk("TriLandlineOnly", "VERY", "SHOPIFY", [{ name: "E", email: mail("e1"), email2: mail("e2"), phone: "01 23 45 67 89", isPrimary: true }]),
+      oneEmail: await mk("TriOneEmail", "EXTREMELY", "PRESTASHOP", [{ name: "F", email: mail("f1"), phone: "06 11 22 33 44", isPrimary: true }]),
+      sameEmail: await mk("TriSameEmail", "MEDIUM", null, [{ name: "G", email: mail("g1"), isPrimary: true, phone: "06 55 44 33 22" }, { name: "H", email: mail("g1").toUpperCase() }]),
+      nothing: await mk("TriNothing", "MEDIUM", "WOOCOMMERCE", []),
+      low: await mk("TriLowArchived", "LOW", "SHOPIFY", []),
+    };
+    const get = (url) => fetch(`${BASE}${url}`, { headers: { cookie } }).then((r) => r.text());
+    const num = (v) => Number(String(v ?? "").replace(/[\s\u202f\u00a0]/g, ""));
+    const tab = (html, label) => { const m = html.match(new RegExp(`${label}<span[^>]*>([\\d\\s\u202f\u00a0]+)<`)); return m ? num(m[1]) : null; };
+    const tous = (html) => num((html.match(/Tous <span[^>]*>([\d\s\u202f\u00a0]+)</) ?? [])[1]);
+    // Les fiches de la file sont dans le code de la page (noms uniques) : on cherche le nom.
+    const inList = (html, f) => html.includes(f.name);
+
+    // Onglets de plateforme : seulement les fiches sans pertinence de la plateforme
+    const shopifyHtml = await get("/tri?mode=shopify");
+    const prestaHtml = await get("/tri?mode=presta");
+    const autresHtml = await get("/tri?mode=autres");
+    check(inList(shopifyHtml, fx.shopify) && !inList(shopifyHtml, fx.presta) && !inList(shopifyHtml, fx.woo) && !inList(shopifyHtml, fx.complete), "onglet Shopify : les fiches Shopify sans pertinence seulement");
+    check(inList(prestaHtml, fx.presta) && !inList(prestaHtml, fx.shopify) && !inList(prestaHtml, fx.woo), "onglet PrestaShop : les fiches PrestaShop sans pertinence seulement");
+    check(inList(autresHtml, fx.woo) && inList(autresHtml, fx.noCms) && !inList(autresHtml, fx.shopify) && !inList(autresHtml, fx.presta), "onglet Autres (autre plateforme ou inconnue) : aucune fiche sans pertinence n'est sans onglet");
+    check(!inList(shopifyHtml, fx.low) && !inList(shopifyHtml, fx.twoContacts), "fiches déjà classées : plus dans les onglets de plateforme");
+
+    // À contacter : toutes plateformes, déjà classées (hors « Peu »), moins de 2 emails ou pas de mobile
+    const contactsHtml = await get("/tri?mode=contacts");
+    const want = { oneEmail: true, landline: true, twoContacts: false, complete: false, intl: false, sameEmail: true, nothing: true, low: false };
+    for (const [k, expected] of Object.entries(want)) check(inList(contactsHtml, fx[k]) === expected, `À contacter : ${fx[k].name} ${expected ? "est dans la liste" : "n'est pas dans la liste"}`);
+    check(["oneEmail", "landline", "nothing"].every((k) => inList(contactsHtml, fx[k])) && !inList(contactsHtml, fx.shopify) && !inList(contactsHtml, fx.presta), "À contacter : Shopify, PrestaShop ou autres, mais jamais une fiche sans pertinence");
+    const gapPhone = await get("/tri?mode=contacts&gap=phone");
+    const gapEmail = await get("/tri?mode=contacts&gap=email");
+    check(inList(gapPhone, fx.landline) && !inList(gapPhone, fx.oneEmail) && inList(gapEmail, fx.oneEmail) && !inList(gapEmail, fx.landline), "À contacter : « Mobile 06/07 » = sans mobile, « Emails » = moins de 2 emails");
+
+    // Chiffres : pastilles = vérité en base = « Tous » de chaque onglet ; la somme des trois onglets de plateforme = les fiches sans pertinence
+    const isMobile = (p) => !!p && /^(\+33|0033|33|0)[67]\d{7,}/.test(p.replace(/[^\d+]/g, ""));
+    const rated = await prisma.company.findMany({ where: { AND: [{ relevance: { not: null } }, { relevance: { not: "LOW" } }] }, include: { contacts: true } });
+    const missing = rated.filter((c) => {
+      const emails = new Set(c.contacts.flatMap((k) => [k.email, k.email2]).filter((m) => m?.trim()).map((m) => m.trim().toLowerCase()));
+      const mobiles = c.contacts.flatMap((k) => [k.phone, k.phone2]).filter(isMobile).length;
+      return emails.size < 2 || mobiles < 1;
+    }).length;
+    const [nShop, nPresta, nAutres, nUnrated] = await Promise.all([
+      prisma.company.count({ where: { relevance: null, cms: "SHOPIFY" } }),
+      prisma.company.count({ where: { relevance: null, cms: "PRESTASHOP" } }),
+      prisma.company.count({ where: { relevance: null, OR: [{ cms: null }, { cms: { notIn: ["SHOPIFY", "PRESTASHOP"] } }] } }),
+      prisma.company.count({ where: { relevance: null } }),
+    ]);
+    check(tab(shopifyHtml, "Shopify") === nShop && tab(shopifyHtml, "PrestaShop") === nPresta && tab(shopifyHtml, "Autres") === nAutres && tab(shopifyHtml, "À contacter") === missing, "pastilles des onglets = nombre de fiches en base", JSON.stringify([tab(shopifyHtml, "Shopify"), nShop, tab(shopifyHtml, "PrestaShop"), nPresta, tab(shopifyHtml, "Autres"), nAutres, tab(shopifyHtml, "À contacter"), missing]));
+    check(nShop + nPresta + nAutres === nUnrated, "Shopify + PrestaShop + Autres = toutes les fiches sans pertinence", JSON.stringify([nShop, nPresta, nAutres, nUnrated]));
+    check(tous(shopifyHtml) === nShop && tous(prestaHtml) === nPresta && tous(autresHtml) === nAutres && tous(contactsHtml) === missing, "« Tous » de chaque onglet = sa pastille", JSON.stringify([tous(shopifyHtml), tous(prestaHtml), tous(autresHtml), tous(contactsHtml)]));
+    const sector = await prisma.company.update({ where: { id: fx.oneEmail.id }, data: { sector: "TriSecteur" } });
+    const filtered = await get(`/tri?mode=contacts&sector=${sector.sector}`);
+    check(tous(filtered) === 1 && tab(filtered, "À contacter") === missing, "filtre secteur : « Tous » suit le filtre, la pastille de l'onglet reste le total de l'onglet", JSON.stringify([tous(filtered), tab(filtered, "À contacter"), missing]));
+    // Ancien lien ou onglet absent : on ouvre le premier onglet qui a des fiches
+    const legacy = await get("/tri?mode=relevance");
+    check(legacy.includes("Shopify") && legacy.includes("À contacter"), "ancien lien « mode=relevance » : la page s'ouvre sur un onglet valide");
+    await prisma.company.deleteMany({ where: { id: { in: Object.values(fx).map((c) => c.id) } } });
   }
 
   console.log("Planification en masse : jamais d'entreprise « non classifiée » pour une tâche de prospection");

@@ -1,26 +1,27 @@
 import { prisma } from "@/lib/prisma";
 import { companyCmsLabels } from "@/lib/labels";
-import { TRI_TARGET, type TriGap, type TriView } from "@/lib/triQueueShared";
+import { TRI_EMAILS, TRI_MOBILES, type TriGap, type TriView } from "@/lib/triQueueShared";
 
 /**
- * Page « Tri » : les fiches à compléter, une par une.
- * - « relevance » : les entreprises sans critère de pertinence ;
- * - « contacts » : les entreprises (dans la pipeline) qui ont moins de 3 numéros de téléphone et/ou moins de 3 adresses email.
+ * Page « Tri » : les fiches à compléter, une par une, en trois onglets dont les chiffres se recoupent.
+ * - « shopify » / « presta » : les entreprises sans critère de pertinence de cette plateforme (« autres » : les autres plateformes ou plateforme inconnue) ;
+ * - « contacts » (À contacter) : toutes les entreprises déjà classées (hors « Peu »), quelle que soit la plateforme, qui n'ont pas encore 2 emails et 1 mobile 06/07.
  * Ordre : les plus pertinentes d'abord, puis celles qui ont le moins de contacts (les plus pertinentes sans contact en tête), puis le score.
- * Requêtes SQL fixes et paramétrées (le nombre de numéros / emails se compte en base, jamais en chargeant toutes les fiches).
+ * Requêtes SQL fixes et paramétrées (le nombre d'emails / de mobiles se compte en base, jamais en chargeant toutes les fiches).
  */
 export type TriFilters = { mode: TriView; sector?: string; status?: string; cms?: string; gap: TriGap };
 
-const count = (a: string, b: string) =>
-  `(SELECT COALESCE(SUM((CASE WHEN COALESCE(BTRIM(k."${a}"), '') <> '' THEN 1 ELSE 0 END) + (CASE WHEN COALESCE(BTRIM(k."${b}"), '') <> '' THEN 1 ELSE 0 END)), 0) FROM "Contact" k WHERE k."companyId" = c."id")`;
-const PHONES = count("phone", "phone2");
-const EMAILS = count("email", "email2");
+// Adresses email distinctes de la fiche (un même email sur deux contacts ne compte qu'une fois).
+const EMAILS = `(SELECT COUNT(DISTINCT LOWER(BTRIM(v.e))) FROM "Contact" k, LATERAL (VALUES (k."email"), (k."email2")) v(e) WHERE k."companyId" = c."id" AND COALESCE(BTRIM(v.e), '') <> '')`;
+// Mobiles 06/07 : même règle que isMobileNumber (contactPlan.ts) — chiffres seuls, préfixe 0, 33, +33 ou 0033, puis 6 ou 7 et au moins 7 chiffres.
+const MOBILES = `(SELECT COUNT(*) FROM "Contact" k, LATERAL (VALUES (k."phone"), (k."phone2")) v(p) WHERE k."companyId" = c."id" AND regexp_replace(COALESCE(v.p, ''), '[^0-9+]', '', 'g') ~ '^(\\+33|0033|33|0)[67][0-9]{7,}')`;
 
 function base(mode: TriView, gap: TriGap) {
-  if (mode === "relevance") return `c."relevance" IS NULL`;
+  if (mode === "shopify") return `c."relevance" IS NULL AND c."cms" = 'SHOPIFY'`;
   if (mode === "presta") return `c."relevance" IS NULL AND c."cms" = 'PRESTASHOP'`;
-  const missing = gap === "phone" ? `${PHONES} < ${TRI_TARGET}` : gap === "email" ? `${EMAILS} < ${TRI_TARGET}` : `(${PHONES} < ${TRI_TARGET} OR ${EMAILS} < ${TRI_TARGET})`;
-  return `(c."relevance" IS NULL OR c."relevance" <> 'LOW') AND ${missing}`;
+  if (mode === "autres") return `c."relevance" IS NULL AND (c."cms" IS NULL OR c."cms" NOT IN ('SHOPIFY', 'PRESTASHOP'))`;
+  const missing = gap === "phone" ? `${MOBILES} < ${TRI_MOBILES}` : gap === "email" ? `${EMAILS} < ${TRI_EMAILS}` : `(${MOBILES} < ${TRI_MOBILES} OR ${EMAILS} < ${TRI_EMAILS})`;
+  return `c."relevance" IS NOT NULL AND c."relevance" <> 'LOW' AND ${missing}`;
 }
 
 const bySector = (n: number) => `AND ($${n}::text IS NULL OR LOWER(c."sector") = LOWER($${n}))`;
@@ -82,9 +83,9 @@ export async function triCandidates(f: TriFilters, limit = 200) {
   return { ids: rows.map((r) => r.id), total: rows[0]?.total ?? 0, sectors, statuses, all: all[0]?.n ?? 0, platforms };
 }
 
-/** Nombre de fiches à trier dans chaque mode (pastilles de l'écran). */
+/** Nombre de fiches de chaque onglet, sans aucun filtre (pastilles des onglets) : c'est aussi le « Tous » de la liste quand aucun filtre n'est choisi. */
 export async function triTotals() {
   const n = (mode: TriView) => prisma.$queryRawUnsafe<{ n: number }[]>(`SELECT COUNT(*)::int AS n FROM "Company" c WHERE ${base(mode, "any")}`).then((r) => r[0]?.n ?? 0);
-  const [relevance, contacts, presta] = await Promise.all([n("relevance"), n("contacts"), n("presta")]);
-  return { relevance, contacts, presta };
+  const [shopify, presta, autres, contacts] = await Promise.all([n("shopify"), n("presta"), n("autres"), n("contacts")]);
+  return { shopify, presta, autres, contacts };
 }
