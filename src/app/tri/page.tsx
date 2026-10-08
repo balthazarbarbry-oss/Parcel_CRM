@@ -117,7 +117,7 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
               ? "Les boutiques PrestaShop sans critère de pertinence, les dernières ajoutées d'abord."
               : mode === "autres"
                 ? "Les entreprises sans critère de pertinence dont la plateforme n'est ni Shopify ni PrestaShop (ou inconnue)."
-                : `Toutes les entreprises déjà classées en pertinence (hors « Peu », quelle que soit la plateforme) à qui il manque des contacts : il faut au moins ${TRI_EMAILS} emails et ${TRI_MOBILES} mobile 06/07 pour sortir de cette liste.`}
+                : `Les entreprises déjà classées en pertinence (hors « Peu », quelle que soit la plateforme), pas encore prospectées, à qui il manque des contacts : il faut au moins ${TRI_EMAILS} emails et ${TRI_MOBILES} mobile 06/07 pour sortir de cette liste.`}
         </p>
 
         {mode === "contacts" && (

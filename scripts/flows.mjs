@@ -1139,7 +1139,7 @@ async function main() {
   console.log("Tri : onglets Shopify / PrestaShop / À contacter, règles (2 emails + 1 mobile 06/07) et chiffres cohérents");
   {
     const mail = (n) => `${n}@tri.test`;
-    const mk = (name, relevance, cms, contacts) => company(name, { relevance, cms, status: "TO_CONTACT", contacts });
+    const mk = (name, relevance, cms, contacts, extra = {}) => company(name, { relevance, cms, status: "TO_CONTACT", contacts, ...extra });
     const fx = {
       shopify: await mk("TriShopifyNew", null, "SHOPIFY", []),
       presta: await mk("TriPrestaNew", null, "PRESTASHOP", []),
@@ -1153,7 +1153,15 @@ async function main() {
       sameEmail: await mk("TriSameEmail", "MEDIUM", null, [{ name: "G", email: mail("g1"), isPrimary: true, phone: "06 55 44 33 22" }, { name: "H", email: mail("g1").toUpperCase() }]),
       nothing: await mk("TriNothing", "MEDIUM", "WOOCOMMERCE", []),
       low: await mk("TriLowArchived", "LOW", "SHOPIFY", []),
+      // Déjà prospectées ou plus des prospects : jamais dans « À contacter » même sans contact.
+      lost: await mk("TriLostCompany", "VERY", "SHOPIFY", [], { status: "LOST" }),
+      following: await mk("TriFollowing", "VERY", "SHOPIFY", [], { status: "DEMO_SCHEDULED" }),
+      mailed: await mk("TriAlreadyMailed", "VERY", "SHOPIFY", []),
+      planned: await mk("TriTaskPlanned", "VERY", "PRESTASHOP", []),
+      onHold: await mk("TriOnHold", "VERY", "SHOPIFY", [], { status: "ON_HOLD" }),
     };
+    await task(fx.mailed, "EMAIL", { status: "DONE", date: day(-2), completedAt: day(-2) });
+    await task(fx.planned, "CALL", { date: day(5) });
     const get = (url) => fetch(`${BASE}${url}`, { headers: { cookie } }).then((r) => r.text());
     const num = (v) => Number(String(v ?? "").replace(/[\s\u202f\u00a0]/g, ""));
     const tab = (html, label) => { const m = html.match(new RegExp(`${label}<span[^>]*>([\\d\\s\u202f\u00a0]+)<`)); return m ? num(m[1]) : null; };
@@ -1172,7 +1180,7 @@ async function main() {
 
     // À contacter : toutes plateformes, déjà classées (hors « Peu »), moins de 2 emails ou pas de mobile
     const contactsHtml = await get("/tri?mode=contacts");
-    const want = { oneEmail: true, landline: true, twoContacts: false, complete: false, intl: false, sameEmail: true, nothing: true, low: false };
+    const want = { oneEmail: true, landline: true, twoContacts: false, complete: false, intl: false, sameEmail: true, nothing: true, low: false, lost: false, following: false, mailed: false, planned: false, onHold: false };
     for (const [k, expected] of Object.entries(want)) check(inList(contactsHtml, fx[k]) === expected, `À contacter : ${fx[k].name} ${expected ? "est dans la liste" : "n'est pas dans la liste"}`);
     check(["oneEmail", "landline", "nothing"].every((k) => inList(contactsHtml, fx[k])) && !inList(contactsHtml, fx.shopify) && !inList(contactsHtml, fx.presta), "À contacter : Shopify, PrestaShop ou autres, mais jamais une fiche sans pertinence");
     const gapPhone = await get("/tri?mode=contacts&gap=phone");
@@ -1181,7 +1189,19 @@ async function main() {
 
     // Chiffres : pastilles = vérité en base = « Tous » de chaque onglet ; la somme des trois onglets de plateforme = les fiches sans pertinence
     const isMobile = (p) => !!p && /^(\+33|0033|33|0)[67]\d{7,}/.test(p.replace(/[^\d+]/g, ""));
-    const rated = await prisma.company.findMany({ where: { AND: [{ relevance: { not: null } }, { relevance: { not: "LOW" } }] }, include: { contacts: true } });
+    // Classées (hors « Peu »), jamais contactées (mêmes règles que NEVER_CONTACTED : statut À contacter / À appeler, aucune tâche de prospection prévue ou faite, aucun échange noté).
+    const rated = await prisma.company.findMany({
+      where: {
+        AND: [
+          { relevance: { not: null } },
+          { relevance: { not: "LOW" } },
+          { status: { in: ["TO_CONTACT", "TO_CALL"] } },
+          { calendarEntries: { none: { type: { in: ["CALL", "EMAIL", "FOLLOW_UP", "LINKEDIN"] }, status: { in: ["PLANNED", "DONE"] } } } },
+          { interactions: { none: { OR: [{ type: { in: ["CALL", "EMAIL", "MEETING"] } }, { subject: "LinkedIn" }] } } },
+        ],
+      },
+      include: { contacts: true },
+    });
     const missing = rated.filter((c) => {
       const emails = new Set(c.contacts.flatMap((k) => [k.email, k.email2]).filter((m) => m?.trim()).map((m) => m.trim().toLowerCase()));
       const mobiles = c.contacts.flatMap((k) => [k.phone, k.phone2]).filter(isMobile).length;
@@ -1199,6 +1219,18 @@ async function main() {
     const sector = await prisma.company.update({ where: { id: fx.oneEmail.id }, data: { sector: "TriSecteur" } });
     const filtered = await get(`/tri?mode=contacts&sector=${sector.sector}`);
     check(tous(filtered) === 1 && tab(filtered, "À contacter") === missing, "filtre secteur : « Tous » suit le filtre, la pastille de l'onglet reste le total de l'onglet", JSON.stringify([tous(filtered), tab(filtered, "À contacter"), missing]));
+    // Tableau de bord : mêmes chiffres que les onglets du Tri, et le tri du jour se voit dans l'activité
+    const dash = await get("/tableau-de-bord");
+    const stat = (html, k) => { const m = html.match(new RegExp(`data-stat="${k}"[^>]*>([\\d\\s\u202f\u00a0]+|·)<`)); return m ? num(m[1] === "·" ? "0" : m[1]) : null; };
+    check(dash.includes("Tableau de bord") && stat(dash, "tri-shopify") === nShop && stat(dash, "tri-presta") === nPresta && stat(dash, "tri-contacts") === missing, "tableau de bord : « à trier » et « à contacter » = pastilles du Tri", JSON.stringify([stat(dash, "tri-shopify"), nShop, stat(dash, "tri-presta"), nPresta, stat(dash, "tri-contacts"), missing]));
+    const gaps = [stat(dash, "gap-phone"), stat(dash, "gap-email"), stat(dash, "gap-both")];
+    check(gaps.every((g) => g !== null) && stat(dash, "to-sort") === nUnrated && gaps[0] + gaps[1] - gaps[2] === missing, "tableau de bord : « ce qui manque » (mobile, emails, les deux) se recoupe avec le total", JSON.stringify([gaps, missing]));
+    const cmsRows = await prisma.company.groupBy({ by: ["cms"], _count: true });
+    check(cmsRows.every((g) => stat(dash, `cms-${g.cms ?? "none"}-total`) === g._count), "tableau de bord : fiches par plateforme = base", JSON.stringify(cmsRows.map((g) => [g.cms, g._count, stat(dash, `cms-${g.cms ?? "none"}-total`)])));
+    const sortedBefore = stat(dash, "sorted-0");
+    const rate = await act("triSetRelevance", fx.shopify.id, "VERY");
+    const dash2 = await get("/tableau-de-bord");
+    check(rate.ok && stat(dash2, "sorted-0") === sortedBefore + 1 && stat(dash2, "tri-shopify") === nShop - 1, "tableau de bord : une fiche triée apparaît dans l'activité du jour et sort des fiches à trier", JSON.stringify([sortedBefore, stat(dash2, "sorted-0"), nShop, stat(dash2, "tri-shopify")]));
     // Ancien lien ou onglet absent : on ouvre le premier onglet qui a des fiches
     const legacy = await get("/tri?mode=relevance");
     check(legacy.includes("Shopify") && legacy.includes("À contacter"), "ancien lien « mode=relevance » : la page s'ouvre sur un onglet valide");

@@ -19,6 +19,7 @@ import { ENTRY_FOLLOW, ENTRY_PROSPECTING } from "@/lib/followUp";
 // L'Admin est un onglet de Gestion : seul un profil restreint (sans Gestion) garde son lien direct.
 const linksFor = (isAdmin: boolean) => [
   { href: "/", label: "Suivi" },
+  { href: "/tableau-de-bord", label: "Tableau de bord" },
   { href: "/companies", label: "Entreprises" },
   { href: "/produits", label: "Tech" },
   ...(isAdmin ? [] : [{ href: "/admin", label: "Admin" }]),

@@ -5,7 +5,8 @@ import { TRI_EMAILS, TRI_MOBILES, type TriGap, type TriView } from "@/lib/triQue
 /**
  * Page « Tri » : les fiches à compléter, une par une, en trois onglets dont les chiffres se recoupent.
  * - « shopify » / « presta » : les entreprises sans critère de pertinence de cette plateforme (« autres » : les autres plateformes ou plateforme inconnue) ;
- * - « contacts » (À contacter) : toutes les entreprises déjà classées (hors « Peu »), quelle que soit la plateforme, qui n'ont pas encore 2 emails et 1 mobile 06/07.
+ * - « contacts » (À contacter) : toutes les entreprises déjà classées (hors « Peu »), quelle que soit la plateforme, pas encore prospectées (jamais contactées, ni « Perdu »
+ *   ni clients en suivi) et qui n'ont pas encore 2 emails et 1 mobile 06/07.
  * Ordre : les plus pertinentes d'abord, puis celles qui ont le moins de contacts (les plus pertinentes sans contact en tête), puis le score.
  * Requêtes SQL fixes et paramétrées (le nombre d'emails / de mobiles se compte en base, jamais en chargeant toutes les fiches).
  */
@@ -16,12 +17,18 @@ const EMAILS = `(SELECT COUNT(DISTINCT LOWER(BTRIM(v.e))) FROM "Contact" k, LATE
 // Mobiles 06/07 : même règle que isMobileNumber (contactPlan.ts) — chiffres seuls, préfixe 0, 33, +33 ou 0033, puis 6 ou 7 et au moins 7 chiffres.
 const MOBILES = `(SELECT COUNT(*) FROM "Contact" k, LATERAL (VALUES (k."phone"), (k."phone2")) v(p) WHERE k."companyId" = c."id" AND regexp_replace(COALESCE(v.p, ''), '[^0-9+]', '', 'g') ~ '^(\\+33|0033|33|0)[67][0-9]{7,}')`;
 
-function base(mode: TriView, gap: TriGap) {
+// Jamais contactée, sur aucun canal : mêmes règles que NEVER_CONTACTED (companyFilters.ts) — prospect « À contacter / À appeler », aucune tâche de prospection
+// prévue ou faite, aucun appel / mail / rendez-vous / message LinkedIn noté. Exclut donc « Perdu », « En attente » et les clients en suivi.
+const NEVER_CONTACTED = `c."status" IN ('TO_CONTACT', 'TO_CALL')
+  AND NOT EXISTS (SELECT 1 FROM "CalendarEntry" e WHERE e."companyId" = c."id" AND e."type" IN ('CALL', 'EMAIL', 'FOLLOW_UP', 'LINKEDIN') AND e."status" IN ('PLANNED', 'DONE'))
+  AND NOT EXISTS (SELECT 1 FROM "Interaction" i WHERE i."companyId" = c."id" AND (i."type" IN ('CALL', 'EMAIL', 'MEETING') OR i."subject" = 'LinkedIn'))`;
+
+export function base(mode: TriView, gap: TriGap) {
   if (mode === "shopify") return `c."relevance" IS NULL AND c."cms" = 'SHOPIFY'`;
   if (mode === "presta") return `c."relevance" IS NULL AND c."cms" = 'PRESTASHOP'`;
   if (mode === "autres") return `c."relevance" IS NULL AND (c."cms" IS NULL OR c."cms" NOT IN ('SHOPIFY', 'PRESTASHOP'))`;
   const missing = gap === "phone" ? `${MOBILES} < ${TRI_MOBILES}` : gap === "email" ? `${EMAILS} < ${TRI_EMAILS}` : `(${MOBILES} < ${TRI_MOBILES} OR ${EMAILS} < ${TRI_EMAILS})`;
-  return `c."relevance" IS NOT NULL AND c."relevance" <> 'LOW' AND ${missing}`;
+  return `c."relevance" IS NOT NULL AND c."relevance" <> 'LOW' AND ${NEVER_CONTACTED} AND ${missing}`;
 }
 
 const bySector = (n: number) => `AND ($${n}::text IS NULL OR LOWER(c."sector") = LOWER($${n}))`;
@@ -88,4 +95,29 @@ export async function triTotals() {
   const n = (mode: TriView) => prisma.$queryRawUnsafe<{ n: number }[]>(`SELECT COUNT(*)::int AS n FROM "Company" c WHERE ${base(mode, "any")}`).then((r) => r[0]?.n ?? 0);
   const [shopify, presta, autres, contacts] = await Promise.all([n("shopify"), n("presta"), n("autres"), n("contacts")]);
   return { shopify, presta, autres, contacts };
+}
+
+/**
+ * Chiffres du tableau de bord : ce qui manque aux fiches « À contacter » (emails, mobile, les deux) et le détail par plateforme.
+ * Mêmes définitions que les onglets du Tri : les chiffres des deux écrans sont toujours identiques.
+ */
+export async function triOverview() {
+  const n = (where: string) => prisma.$queryRawUnsafe<{ n: number }[]>(`SELECT COUNT(*)::int AS n FROM "Company" c WHERE ${where}`).then((r) => r[0]?.n ?? 0);
+  const stages = `('DEMO_SCHEDULED', 'PROPOSAL_TO_SEND', 'NEGOTIATION_CALL', 'WON', 'DEPLOYMENT')`;
+  const inPipeline = `(c."relevance" IS NULL OR c."relevance" <> 'LOW')`;
+  const [any, email, phone, platforms] = await Promise.all([
+    n(base("contacts", "any")),
+    n(base("contacts", "email")),
+    n(base("contacts", "phone")),
+    prisma.$queryRawUnsafe<{ cms: string; total: number; toSort: number; toContact: number; following: number; lost: number; archived: number }[]>(
+      `SELECT COALESCE(c."cms"::text, 'none') AS cms, COUNT(*)::int AS total,
+         COUNT(*) FILTER (WHERE c."relevance" IS NULL)::int AS "toSort",
+         COUNT(*) FILTER (WHERE ${base("contacts", "any")})::int AS "toContact",
+         COUNT(*) FILTER (WHERE c."status" IN ${stages} AND ${inPipeline})::int AS following,
+         COUNT(*) FILTER (WHERE c."status" = 'LOST' AND ${inPipeline})::int AS lost,
+         COUNT(*) FILTER (WHERE c."relevance" = 'LOW')::int AS archived
+       FROM "Company" c GROUP BY 1 ORDER BY total DESC`
+    ),
+  ]);
+  return { any, email, phone, both: email + phone - any, platforms };
 }

@@ -1016,6 +1016,21 @@ async function main() {
     check(got === expected, `Entreprises : filtre plateforme ${param} = ${expected} résultat(s)`, `Entreprises : filtre plateforme ${param} : ${got} au lieu de ${expected}`);
   }
   await page("/companies?cms=SHOPIFY", admin, ["Plateforme : Shopify"]);
+  // Tableau de bord : chaque chiffre est celui de la liste qu'il ouvre (onglets du Tri, pastilles de statut et de pertinence, plateformes).
+  const dashPage = flatHtml((await get("/tableau-de-bord", admin)).html);
+  const stat = (k) => { const m = dashPage.match(new RegExp(`data-stat="${k}"[^>]*>([\\d\\s\u202f\u00a0]+)<`)); return m ? Number(m[1].replace(/[\s\u202f\u00a0]/g, "")) : NaN; };
+  check(dashPage.includes("Tableau de bord") && dashPage.includes("À traiter") && dashPage.includes("Statuts") && dashPage.includes("Pertinence") && dashPage.includes("Plateformes") && dashPage.includes("Activité des 14 derniers jours"), "tableau de bord : sections À traiter, Statuts, Pertinence, Plateformes, Activité", "tableau de bord : sections manquantes");
+  const dashTriSum = (stat("tri-shopify") || 0) + (stat("tri-presta") || 0) + (stat("tri-autres") || 0);
+  check(dashTriSum === unrated && stat("to-sort") === unrated, `tableau de bord : fiches à trier = ${unrated} (Shopify + PrestaShop + autres)`, `tableau de bord : ${dashTriSum} / ${stat("to-sort")} au lieu de ${unrated}`);
+  for (const st of ["TO_CONTACT", "TO_CALL", "NONE", "DEMO_SCHEDULED", "LOST", "ARCHIVED"]) {
+    const listed = resultCount((await get(`/companies?status=${st}`, admin)).html);
+    check(stat(`status-${st}`) === listed, `tableau de bord : statut ${st} = ${listed} (comme la liste des entreprises)`, `tableau de bord : statut ${st} : ${stat(`status-${st}`)} au lieu de ${listed}`);
+  }
+  for (const r of ["EXTREMELY", "none"]) {
+    const listed = resultCount((await get(`/companies?relevance=${r}`, admin)).html);
+    check(stat(`relevance-${r}`) === listed, `tableau de bord : pertinence ${r} = ${listed} (comme la liste)`, `tableau de bord : pertinence ${r} : ${stat(`relevance-${r}`)} au lieu de ${listed}`);
+  }
+  await page("/tableau-de-bord", restricted, ["Tableau de bord", "À traiter"]);
   await page("/tri?mode=contacts&gap=phone", admin, ["Ce qui manque", "Mobile 06/07"]);
   await page("/tri", restricted, ["Tri", "Shopify", "PrestaShop", "À contacter"]);
   const triAdmin = flatHtml((await get("/tri", admin)).html);

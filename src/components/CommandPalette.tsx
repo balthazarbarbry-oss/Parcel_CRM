@@ -166,6 +166,7 @@ export function CommandPalette({ isAdmin }: { isAdmin: boolean }) {
       { title: "Prospecter — LinkedIn", keywords: "cockpit messages", href: "/prospecter?canal=LINKEDIN" },
       { title: "Clients — démo et étapes d'après", keywords: "suivi clients demo proposition negociation signe deploiement", href: "/suivre" },
       { title: "Clients — tous par étape", keywords: "suivi clients vue ensemble", href: "/suivre?vue=tous" },
+      { title: "Tableau de bord — fiches à trier, à contacter, statuts", keywords: "tableau de bord statistiques chiffres statuts pertinence plateforme suivi fiches", href: "/tableau-de-bord" },
       { title: "Tri — pertinence et contacts", keywords: "trier swipe pertinence contacts concurrent", href: "/tri" },
       { title: "Aujourd'hui", keywords: "tâches du jour", href: "/today" },
       { title: "Suivi", keywords: "tableau de bord accueil quoi faire maintenant", href: "/" },
