@@ -417,7 +417,7 @@ async function main() {
   await control("messages", { labelIds: ["INBOX"], snippet: "failed", headers: { From: "postmaster@smokegmail.test", To: "balthazar@example.test", Subject: "Undeliverable: hello", "X-Failed-Recipients": "paul2@smokegmail.test" } });
   const s6 = await syncNow();
   const paul2 = await prisma.contact.findUniqueOrThrow({ where: { id: paul.id } });
-  check(s6.bounces === 1 && paul2.stoppedChannels.includes("EMAIL"), "2e rejet : mails arrêtés pour ce contact", `rejet 2 : ${JSON.stringify(s6)} ${paul2.stoppedChannels}`);
+  check(s6.bounces === 1 && !paul2.email && !paul2.email2 && !paul2.stoppedChannels.includes("EMAIL"), "2e rejet : adresse retirée de la fiche, mails annulés pour ce contact", `rejet 2 : ${JSON.stringify(s6)} ${paul2.email}/${paul2.email2}/${paul2.stoppedChannels}`);
 
   // 7. Réponse automatique : notée, ne crée aucune tâche
   const before = await prisma.calendarEntry.count({ where: { companyId: gco.id } });
@@ -431,8 +431,10 @@ async function main() {
   const scan = (await post("/api/test/action", { action: "scanBounces" })).result;
   const scan2 = (await post("/api/test/action", { action: "scanBounces" })).result;
   const leaAfter = await prisma.contact.findUniqueOrThrow({ where: { id: lea.id } });
-  check(s7b.bounces === 0 && scan?.ok && scan.found === 1 && leaAfter.stoppedChannels.includes("EMAIL") && scan2?.found === 0, "boîte relue : mail rejeté archivé détecté une seule fois, adresse invalide", `scan : ${JSON.stringify([s7b.bounces, scan, scan2?.found, leaAfter.stoppedChannels])}`);
+  check(s7b.bounces === 0 && scan?.ok && scan.found === 1 && !leaAfter.email && scan2?.found === 0, "boîte relue : mail rejeté archivé détecté une seule fois, adresse retirée de la fiche", `scan : ${JSON.stringify([s7b.bounces, scan, scan2?.found, leaAfter.email])}`);
 
+  // L'adresse de Léa a été retirée par le mail rejeté : une nouvelle adresse est saisie avant de tester le brouillon de secours.
+  await prisma.contact.update({ where: { id: lea.id }, data: { email: "lea.nouvelle@smokegmail.test" } });
   // 8. Ancienne connexion (sans droits Gmail) : invitation à reconnecter, aucun plantage
   await prisma.googleAccount.update({ where: { id: account.id }, data: { scope: "https://www.googleapis.com/auth/userinfo.email" } });
   const s8 = await post("/api/mail/sync", { force: true });
@@ -966,7 +968,7 @@ async function main() {
   check((await searchOf("SmokePool E")).companies?.[0]?.status === "ARCHIVED" && (await searchOf("SmokePool G")).companies?.[0]?.status === "BOTH" && (await searchOf("SmokePool F")).companies?.[0]?.status === "NONE", "recherche : Archivée, les deux, sans statut", "recherche : statuts incorrects");
   const ficheE = flatHtml((await get(`/companies/${rowE.co.id}`, admin)).html);
   const ficheG = flatHtml((await get(`/companies/${rowG.co.id}`, admin)).html);
-  check(ficheE.includes("Statut : archivée") && ficheG.includes(">À contacter ·<") && ficheG.includes(">à appeler<") && ficheG.includes("Suivi de prospection"), "fiche : « Archivée », pastille coupée en deux, bloc « Suivi de prospection » pour un prospect", "fiche : statut incorrect");
+  check(ficheE.includes("Statut : archivée") && ficheG.includes(">À contacter ·<") && ficheG.includes(">à appeler<") && ficheG.includes("Pipeline par canal"), "fiche : « Archivée », pastille coupée en deux, bloc « Pipeline par canal » pour un prospect", "fiche : statut incorrect");
   const kanbanPool = flatHtml((await get("/companies?view=pipeline&q=SmokePool", admin)).html);
   const gAnchors = kanbanPool.split(`href="/companies/${rowG.co.id}"`).length - 1;
   check(gAnchors >= 2 && kanbanPool.includes(">Sans statut<") && kanbanPool.includes("hors pipeline"), "pipeline : une entreprise à contacter et à appeler figure dans les deux colonnes, colonnes « Sans statut » et « Archivée »", `pipeline : G dans ${gAnchors} colonne(s)`);

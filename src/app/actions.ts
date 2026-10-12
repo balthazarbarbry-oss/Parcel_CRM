@@ -43,7 +43,7 @@ import { restoreFromTrash, trashCompanies } from "@/lib/trash";
 import { cleanupKeep, cleanupWhere, CLEANUP_SELECT, isCleanupRule } from "@/lib/prestaCleanup";
 import { classifyReply, companyBrief, replyCategoryLabels } from "@/lib/aiAssist";
 import { NO_END, rescheduleForLeave } from "@/lib/leaves";
-import { forgetDead, markDead, sweepDead, unmarkDead } from "@/lib/deadContacts";
+import { awaitsAddress, forgetDead, markDead, sweepDead, unmarkDead } from "@/lib/deadContacts";
 import { setStatus } from "@/lib/status";
 import { RULE_STATUSES, RULE_TASKS, TRIGGER_OPTIONS, fireRules, isRuleAction, isTrigger, type RuleParams } from "@/lib/rules";
 import { dailyDigestKey } from "@/lib/reports";
@@ -473,13 +473,32 @@ export async function triAddContact(companyId: string, formData: FormData): Prom
       isPrimary: existing === 0,
     },
   });
+  if (email) await restartMailIfAwaiting(created.id);
   return triContact(created);
+}
+
+/**
+ * Une adresse mail vient d'être ajoutée à un contact dont la précédente était invalide : le mail repart demain (une seule tâche à la fois).
+ * Ne concerne que les fiches qui attendaient une nouvelle adresse ; les autres suivent la file de prospection habituelle.
+ */
+async function restartMailIfAwaiting(contactId: string) {
+  const c = await prisma.contact.findUnique({ where: { id: contactId }, include: { company: { select: { id: true, status: true, relevance: true, assignedToId: true } } } });
+  if (!c || (!c.email?.trim() && !c.email2?.trim()) || c.stoppedChannels.includes("EMAIL")) return;
+  const { company } = c;
+  if (!SEQUENCE_STATUSES.includes(company.status) || company.relevance === null || company.relevance === "LOW") return;
+  if (!(await awaitsAddress(company.id))) return;
+  const open = await prisma.calendarEntry.count({ where: { contactId: c.id, status: "PLANNED", type: { in: [...CHANNEL_ENTRY_TYPES.EMAIL] } } });
+  if (open) return;
+  await prisma.calendarEntry.create({
+    data: { companyId: company.id, contactId: c.id, ownerId: company.assignedToId ?? (await currentUser())?.uid ?? null, volet: "SALES", type: "EMAIL", date: dayAt(1), notes: "Premier mail à la nouvelle adresse (l'ancienne était invalide)" },
+  });
 }
 
 /** Ajoute un numéro, un email ou un profil LinkedIn à un contact existant depuis « Tri ». */
 export async function triSaveContactDetail(contactId: string, field: "phone" | "email" | "linkedin", value: string): Promise<TriContact & { warning: string | null }> {
   if (!(await currentUser())) throw new Error("Non connecté");
   const { warning } = await applyContactDetail(contactId, field, value);
+  if (field === "email") await restartMailIfAwaiting(contactId);
   const contact = await prisma.contact.findUniqueOrThrow({ where: { id: contactId } });
   return { ...triContact(contact), warning };
 }
@@ -960,7 +979,7 @@ export async function saveContactDetail(contactId: string, field: "phone" | "ema
 /** Remet un contact arrêté dans la séquence : ses canaux sont réactivés et le moteur peut le relancer. */
 export async function resumeContact(contactId: string) {
   // Décision explicite : ses coordonnées ne sont plus considérées comme invalides ou introuvables.
-  const before = await prisma.contact.findUnique({ where: { id: contactId }, select: { email: true, email2: true, linkedin: true } });
+  const before = await prisma.contact.findUnique({ where: { id: contactId }, select: { id: true, email: true, email2: true, linkedin: true } });
   if (before) await forgetDead(before);
   const contact = await prisma.contact.update({ where: { id: contactId }, data: { stoppedChannels: [] }, select: { companyId: true } });
   const company = await prisma.company.findUnique({ where: { id: contact.companyId }, select: { assignedToId: true } });
@@ -1526,6 +1545,10 @@ async function advanceSequence(
 
   const remaining = await prisma.calendarEntry.count({ where: { companyId, status: "PLANNED", type: { in: PROSPECTING_TYPES } } });
   if (remaining > 0) return [];
+  // Une adresse mail invalide a été retirée et plus aucun contact n'a d'adresse : la fiche attend une nouvelle adresse (Tri › Contacts), elle n'est pas perdue.
+  if (!company.contacts.some((c) => c.email?.trim() || c.email2?.trim()) && (await awaitsAddress(companyId))) {
+    return ["plus d'adresse mail valable : fiche à compléter dans Tri › Contacts"];
+  }
   const changeId = await setStatus(companyId, "LOST");
   if (changeId) opts.undo?.statusChangeIds.push(changeId);
   const note = await prisma.interaction.create({
@@ -1658,6 +1681,23 @@ async function stopContactChannels(ctx: CockpitContext, channels: Channel[]) {
   await prisma.contact.update({ where: { id: c.id }, data: { stoppedChannels: stopped } });
   c.stoppedChannels = stopped;
   return cancelContactEntries(ctx, c, channels);
+}
+
+/** Retire l'adresse mail invalide du contact et annule ses mails prévus (le canal reste ouvert pour une nouvelle adresse). */
+async function removeContactEmail(ctx: CockpitContext) {
+  const c = ctx.contact;
+  if (!c) return 0;
+  snapshotContact(ctx, c);
+  const gone = c.email;
+  await prisma.contact.update({ where: { id: c.id }, data: { email: null } });
+  c.email = null;
+  if (gone) {
+    const note = await prisma.interaction.create({
+      data: { companyId: ctx.entry.companyId, contactId: c.id, type: "NOTE", subject: "Adresse invalide", content: `Adresse invalide retirée : ${gone}`, authorName: ctx.me?.displayName, authorId: ctx.me?.uid ?? null },
+    });
+    ctx.undo.interactionIds.push(note.id);
+  }
+  return cancelContactEntries(ctx, c, ["EMAIL"]);
 }
 
 /** Remplace le numéro / l'email invalide par le second, s'il existe. */
@@ -2028,11 +2068,15 @@ async function processOutcome(
         const created = await prisma.calendarEntry.create({ data: { ...ctx.base, type: entry.type, date: dayAt(1) } });
         ctx.undo.createdEntryIds.push(created.id);
         summary.push(`2e ${field === "phone" ? "numéro" : "email"} utilisé, nouvelle tentative demain`);
+      } else if (def.key === "BOUNCED") {
+        // Pas de 2e adresse : l'adresse invalide sort de la fiche (elle repasse dans Tri › Contacts pour en trouver une autre).
+        await removeContactEmail(ctx);
+        summary.push(`adresse retirée de la fiche de ${ctx.contact?.name ?? "ce contact"}, mails annulés pour lui`);
       } else {
         await stopContactChannels(ctx, [channel]);
-        summary.push(`${field === "phone" ? "appels" : "mails"} arrêtés pour ${ctx.contact?.name ?? "ce contact"}`);
+        summary.push(`appels arrêtés pour ${ctx.contact?.name ?? "ce contact"}`);
       }
-      const deadKey = badEmail ? await markDead("EMAIL", badEmail, { by: ctx.me?.displayName, reason: "Adresse invalide" }) : null;
+      const deadKey = badEmail ? await markDead("EMAIL", badEmail, { by: ctx.me?.displayName, reason: "Adresse invalide", quietFor: ctx.contact?.id }) : null;
       if (deadKey) {
         (ctx.undo.deadKeys ??= []).push(deadKey);
         summary.push(`${badEmail} ne sera plus jamais proposée`);
@@ -2589,32 +2633,20 @@ async function applyMailEvent(ev: MailEvent, me: NonNullable<Awaited<ReturnType<
     if (!claimed) return;
     result.bounces++;
     const same = (a: string | null) => a?.trim().toLowerCase() === ev.address;
-    if (same(contact.email) && contact.email2) {
-      await prisma.contact.update({ where: { id: contact.id }, data: { email: contact.email2, email2: null } });
+    const wasMain = same(contact.email);
+    const wasSecond = same(contact.email2);
+    const hadSecond = !!contact.email2?.trim();
+    // Adresse rejetée : retirée de toutes les fiches (la 2e adresse prend sa place si elle est bonne) et plus jamais proposée.
+    // Sans autre adresse, les mails prévus pour ce contact sont annulés (voir deadContacts).
+    await markDead("EMAIL", ev.address, { by: me.displayName, reason: "Mail non remis", quietFor: contact.id });
+    if (wasMain && hadSecond) {
       result.details.push(`${company.name} : adresse de ${contactName} invalide, 2e email utilisé`);
-    } else if (same(contact.email2)) {
-      await prisma.contact.update({ where: { id: contact.id }, data: { email2: null } });
+    } else if (wasSecond) {
       result.details.push(`${company.name} : 2e adresse de ${contactName} invalide, retirée`);
-    } else if (same(contact.email)) {
-      const stopped = Array.from(new Set([...contact.stoppedChannels, "EMAIL"]));
-      await prisma.contact.update({ where: { id: contact.id }, data: { stoppedChannels: stopped } });
-      const isLead = contacts[0]?.id === contact.id;
-      const open = await prisma.calendarEntry.findMany({
-        where: {
-          companyId: company.id,
-          status: "PLANNED",
-          type: { in: [...CHANNEL_ENTRY_TYPES.EMAIL] },
-          OR: [{ contactId: contact.id }, ...(isLead ? [{ contactId: null }] : [])],
-        },
-        select: { id: true, notes: true },
-      });
-      const cancel = open.filter((e) => !isReplyTask(e.notes)).map((e) => e.id);
-      if (cancel.length) await prisma.calendarEntry.updateMany({ where: { id: { in: cancel } }, data: { status: "CANCELLED" } });
+    } else if (wasMain) {
       await advanceSequence(company.id, { ownerId: company.assignedToId ?? me.uid, volet: "SALES", authorName: me.displayName, authorId: me.uid });
-      result.details.push(`${company.name} : adresse de ${contactName} invalide, mails arrêtés pour ce contact`);
+      result.details.push(`${company.name} : adresse de ${contactName} invalide, retirée de la fiche`);
     }
-    // Adresse rejetée : plus jamais proposée, sur aucune fiche.
-    await markDead("EMAIL", ev.address, { by: me.displayName, reason: "Mail non remis" });
     return;
   }
 

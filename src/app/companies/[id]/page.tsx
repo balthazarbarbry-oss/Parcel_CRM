@@ -42,6 +42,10 @@ import { AiMailButton } from "@/components/AiMailButton";
 import { BriefButton } from "@/components/BriefButton";
 import { isMobileNumber, phonesOf, pickForChannel, sortContacts } from "@/lib/contactPlan";
 import { CHANNEL_ENTRY_TYPES, type Channel } from "@/lib/outcomes";
+import { channelPipeline } from "@/lib/channelPipeline";
+import { ChannelPipelineCard } from "@/components/ChannelPipelineCard";
+import { getCadence } from "@/lib/cadence";
+import { awaitsAddress } from "@/lib/deadContacts";
 import { withBuiltinTemplates } from "@/lib/stageTemplates";
 import { LinkedText } from "@/components/LinkedText";
 import { CopyButton } from "@/components/CopyButton";
@@ -64,7 +68,6 @@ import {
   hasTime,
   interactionTypeLabels,
   isFilterStatus,
-  isProspectStatus,
   pipelineStatusLabels,
   pipelineStatusTone,
   reachOf,
@@ -159,19 +162,15 @@ export default async function CompanyDetailPage({
   const done = company.calendarEntries.filter((e) => e.status === "DONE").slice(-5).reverse();
   const next = planned[0];
 
-  const contactChannels = ["EMAIL", "LINKEDIN", "CALL"] as const;
-  const contactStats = contactChannels.map((type) => {
-    const doneForType = company.calendarEntries.filter((e) => e.type === type && e.status === "DONE");
-    const nextForType = planned
-      .filter((e) => e.type === type)
-      .sort((a, b) => a.date.getTime() - b.date.getTime())[0];
-    const lastDate = doneForType.reduce<Date | null>((acc, e) => {
-      const at = e.completedAt ?? e.date;
-      return !acc || at > acc ? at : acc;
-    }, null);
-    return { type, attempts: doneForType.length, lastDate, next: nextForType };
+  const pipeline = channelPipeline({
+    status: company.status,
+    relevance: company.relevance,
+    contacts: company.contacts,
+    entries: company.calendarEntries,
+    interactions: company.interactions,
+    cadence: await getCadence(),
+    awaitsAddress: await awaitsAddress(company.id),
   });
-  const totalAttempts = contactStats.reduce((sum, s) => sum + s.attempts, 0);
   const asQuick = (c: (typeof company.contacts)[number] | null | undefined) =>
     c
       ? {
@@ -389,28 +388,7 @@ export default async function CompanyDetailPage({
           <QuickNote companyId={company.id} />
         </div>
 
-        {isProspectStatus(company.status) && (
-          <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs text-slate-700">
-            <p className="mb-1 font-semibold">Suivi de prospection · {totalAttempts === 0 ? "jamais contactée" : `${totalAttempts} tentative(s)`}</p>
-            <ul className="flex flex-col gap-0.5">
-              {contactStats.map((s) => (
-                <li key={s.type} className="flex flex-wrap items-center gap-x-2">
-                  <span className="w-16 shrink-0 font-semibold">{calendarEntryTypeLabels[s.type]}</span>
-                  <span>
-                    {s.attempts === 0 ? "aucune tentative" : `${s.attempts} tentative(s)`}
-                    {s.lastDate ? ` · dernière le ${format(s.lastDate, "dd/MM/yyyy")}` : ""}
-                  </span>
-                  {s.next && (
-                    <span className="inline-flex items-center gap-1 font-medium text-blue-800">
-                      → <FollowUpBadge n={s.next.followUpNumber} />
-                      {s.next.followUpNumber === 0 && "prévu"} le {format(s.next.date, "dd/MM/yyyy")}
-                    </span>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
+        <ChannelPipelineCard pipeline={pipeline} />
       </div>
 
       <Tabs

@@ -1,7 +1,7 @@
 import type { Prisma } from "@/generated/prisma";
 import { prisma } from "@/lib/prisma";
 import { CHANNEL_ENTRY_TYPES } from "@/lib/outcomes";
-import { eligibleFor } from "@/lib/contactPlan";
+import { eligibleFor, sortContacts } from "@/lib/contactPlan";
 
 /**
  * Coordonnées mortes : une adresse mail qualifiée « invalide » (ou rejetée par le serveur de mail) et un profil LinkedIn qualifié
@@ -9,6 +9,9 @@ import { eligibleFor } from "@/lib/contactPlan";
  * ajouté plus tard avec la même coordonnée (import, extension, enrichissement, saisie). Leurs tâches prévues sont annulées et ils sortent
  * de la pipeline de prospection de ce canal.
  * « Reprendre » sur la fiche du contact lève l'interdiction (décision explicite).
+ * Une adresse mail morte est RETIRÉE de la fiche contact (la 2e adresse, si elle est bonne, prend sa place) ; elle reste écrite dans l'historique
+ * (« Mail non remis à … », « Adresse invalide retirée : … »). Sans adresse valable, le contact sort des mails (ses tâches mail sont annulées)
+ * et la fiche attend une nouvelle adresse dans Tri › Contacts.
  *
  * Rangement (table Setting) : dead:EMAIL:<adresse en minuscules> et dead:LINKEDIN:<identifiant du profil /in/…>.
  */
@@ -40,31 +43,78 @@ async function deadValues(kind: DeadKind): Promise<Set<string>> {
   return new Set(rows.map((r) => r.key.slice(`${PREFIX}${kind}:`.length)));
 }
 
-/** Retire la coordonnée morte de chaque contact concerné : 2e adresse utilisée si elle est bonne, sinon canal arrêté et tâches annulées. */
-async function apply(rows: Row[], dead: { EMAIL: Set<string>; LINKEDIN: Set<string> }) {
+/** Marque d'une fiche qui attend une nouvelle adresse mail : un mail non remis ou une adresse qualifiée invalide dans son historique. */
+export const ADDRESS_NOTE_PREFIXES = ["Mail non remis à ", "Adresse invalide"] as const;
+export const awaitsAddress = async (companyId: string) =>
+  (await prisma.interaction.count({ where: { companyId, OR: ADDRESS_NOTE_PREFIXES.map((p) => ({ content: { startsWith: p } })) } })) > 0;
+
+type ApplyOpts = { by?: string | null; /** Contact qui a déjà sa propre note d'historique (pas de seconde note). */ quietFor?: string | null };
+
+/**
+ * Retire la coordonnée morte de chaque contact concerné :
+ * - mail : l'adresse sort de la fiche (la 2e prend sa place si elle est bonne) ; sans adresse valable, les tâches mail du contact sont annulées ;
+ * - LinkedIn : le canal est arrêté pour ce contact.
+ */
+async function apply(rows: Row[], dead: { EMAIL: Set<string>; LINKEDIN: Set<string> }, opts: ApplyOpts = {}) {
   let stopped = 0;
   let cancelled = 0;
+  let removed = 0;
   const touched = new Map<string, Set<"EMAIL" | "LINKEDIN">>();
   for (const c of rows) {
     const data: Prisma.ContactUpdateInput = {};
-    const stop = new Set<"EMAIL" | "LINKEDIN">();
-    const e1 = normEmail(c.email);
-    const e2 = normEmail(c.email2);
-    if (e2 && dead.EMAIL.has(e2)) data.email2 = null;
-    if (e1 && dead.EMAIL.has(e1) && !c.stoppedChannels.includes("EMAIL")) {
-      if (e2 && !dead.EMAIL.has(e2)) Object.assign(data, { email: c.email2, email2: null });
-      else stop.add("EMAIL");
+    let list = c.stoppedChannels;
+    let listChanged = false;
+    const gone: string[] = [];
+    let email = normEmail(c.email) ? c.email : null;
+    let email2 = normEmail(c.email2) ? c.email2 : null;
+    if (email2 && dead.EMAIL.has(normEmail(email2)!)) {
+      gone.push(email2.trim());
+      email2 = null;
     }
+    if (email && dead.EMAIL.has(normEmail(email)!)) {
+      gone.push(email.trim());
+      email = email2;
+      email2 = null;
+    }
+    const lostMail = gone.length > 0 && !email;
+    if (gone.length) {
+      removed += gone.length;
+      Object.assign(data, { email, email2 });
+      // Le canal n'était arrêté que pour cette adresse : une nouvelle adresse doit pouvoir servir (les contacts « ne plus contacter » restent arrêtés).
+      if (lostMail && list.includes("EMAIL") && !list.includes("CALL") && !list.includes("LINKEDIN")) {
+        list = list.filter((x) => x !== "EMAIL");
+        listChanged = true;
+      }
+    }
+    const stop = new Set<"LINKEDIN">();
     const slug = linkedinSlug(c.linkedin);
-    if (slug && dead.LINKEDIN.has(slug) && !c.stoppedChannels.includes("LINKEDIN")) stop.add("LINKEDIN");
-    if (stop.size) data.stoppedChannels = [...new Set([...c.stoppedChannels, ...stop])];
+    if (slug && dead.LINKEDIN.has(slug) && !list.includes("LINKEDIN")) {
+      stop.add("LINKEDIN");
+      list = [...new Set([...list, "LINKEDIN"])];
+      listChanged = true;
+    }
+    if (listChanged) data.stoppedChannels = list;
     if (!Object.keys(data).length) continue;
     await prisma.contact.update({ where: { id: c.id }, data });
-    if (!stop.size) continue;
+    if (gone.length && c.id !== opts.quietFor) {
+      await prisma.interaction.create({
+        data: { companyId: c.companyId, contactId: c.id, type: "NOTE", subject: "Adresse invalide", content: `Adresse invalide retirée : ${gone.join(", ")}`, authorName: opts.by ?? null },
+      });
+    }
+    const channels = new Set<"EMAIL" | "LINKEDIN">([...stop, ...(lostMail ? (["EMAIL"] as const) : [])]);
+    if (!channels.size) continue;
     stopped++;
-    const types = [...stop].flatMap((ch) => [...CHANNEL_ENTRY_TYPES[ch]]);
-    cancelled += (await prisma.calendarEntry.updateMany({ where: { contactId: c.id, status: "PLANNED", type: { in: types } }, data: { status: "CANCELLED" } })).count;
-    touched.set(c.companyId, new Set([...(touched.get(c.companyId) ?? []), ...stop]));
+    const all = await prisma.contact.findMany({ where: { companyId: c.companyId }, select: { id: true, isDecisionMaker: true, isPrimary: true, createdAt: true } });
+    const isLead = sortContacts(all)[0]?.id === c.id;
+    const types = [...channels].flatMap((ch) => [...CHANNEL_ENTRY_TYPES[ch]]);
+    // Les tâches sans contact précis comptent pour le contact de tête.
+    cancelled += (
+      await prisma.calendarEntry.updateMany({
+        where: { status: "PLANNED", type: { in: types }, OR: [{ contactId: c.id }, ...(isLead ? [{ companyId: c.companyId, contactId: null }] : [])] },
+        data: { status: "CANCELLED" },
+      })
+    ).count;
+    touched.set(c.companyId, new Set([...(touched.get(c.companyId) ?? []), ...channels]));
   }
   // Tâches sans contact précis : annulées si plus personne dans l'entreprise n'est joignable par ce canal.
   for (const [companyId, channels] of touched) {
@@ -76,7 +126,7 @@ async function apply(rows: Row[], dead: { EMAIL: Set<string>; LINKEDIN: Set<stri
       ).count;
     }
   }
-  return { stopped, cancelled };
+  return { stopped, cancelled, removed };
 }
 
 /** Contacts qui portent une coordonnée morte (tous, ou seulement ceux modifiés depuis `since`). */
@@ -96,7 +146,7 @@ async function candidates(dead: { EMAIL: Set<string>; LINKEDIN: Set<string> }, s
 }
 
 /** Qualifie une coordonnée comme morte et l'applique tout de suite partout. Renvoie la clé enregistrée (pour l'annulation), ou null. */
-export async function markDead(kind: DeadKind, raw: string | null | undefined, info: { by?: string | null; reason?: string } = {}) {
+export async function markDead(kind: DeadKind, raw: string | null | undefined, info: { by?: string | null; reason?: string; quietFor?: string | null } = {}) {
   const value = norm(kind, raw);
   if (!value) return null;
   const k = key(kind, value);
@@ -104,14 +154,27 @@ export async function markDead(kind: DeadKind, raw: string | null | undefined, i
   await prisma.setting.upsert({ where: { key: k }, create: { key: k, value: v }, update: {} });
   const dead = { EMAIL: new Set<string>(), LINKEDIN: new Set<string>() };
   dead[kind].add(value);
-  await apply(await candidates(dead), dead);
+  await apply(await candidates(dead), dead, { by: info.by, quietFor: info.quietFor });
   return k;
 }
 
-/** « Reprendre » un contact : ses coordonnées ne sont plus considérées comme mortes. */
-export async function forgetDead(c: { email?: string | null; email2?: string | null; linkedin?: string | null }) {
+/** Adresses mail retirées de la fiche d'un contact, relues dans son historique (« Mail non remis à … », « Adresse invalide retirée : … »). */
+async function removedAddresses(contactId: string): Promise<string[]> {
+  const notes = await prisma.interaction.findMany({
+    where: { contactId, OR: [{ content: { startsWith: "Mail non remis à " } }, { content: { startsWith: "Adresse invalide retirée : " } }] },
+    select: { content: true },
+  });
+  return notes.flatMap((n) => n.content.replace(/^(Mail non remis à |Adresse invalide retirée : )/, "").split(/[\s,]+/).filter((w) => w.includes("@")));
+}
+
+/**
+ * « Reprendre » un contact : ses coordonnées ne sont plus considérées comme mortes, y compris les adresses déjà retirées de sa fiche
+ * (elles ne reviennent pas toutes seules : on peut les ressaisir).
+ */
+export async function forgetDead(c: { id?: string; email?: string | null; email2?: string | null; linkedin?: string | null }) {
+  const removed = c.id ? await removedAddresses(c.id) : [];
   const keys = [
-    ...[c.email, c.email2].map((e) => normEmail(e)).filter((v): v is string => !!v).map((v) => key("EMAIL", v)),
+    ...[c.email, c.email2, ...removed].map((e) => normEmail(e)).filter((v): v is string => !!v).map((v) => key("EMAIL", v)),
     ...[linkedinSlug(c.linkedin)].filter((v): v is string => !!v).map((v) => key("LINKEDIN", v)),
   ];
   if (keys.length) await prisma.setting.deleteMany({ where: { key: { in: keys } } });
@@ -136,7 +199,7 @@ export const isDeadEmail = async (raw: string | null | undefined) => {
 export async function sweepDead(opts: { since?: Date } = {}) {
   if (!opts.since) await backfill();
   const dead = { EMAIL: await deadValues("EMAIL"), LINKEDIN: await deadValues("LINKEDIN") };
-  if (!dead.EMAIL.size && !dead.LINKEDIN.size) return { stopped: 0, cancelled: 0 };
+  if (!dead.EMAIL.size && !dead.LINKEDIN.size) return { stopped: 0, cancelled: 0, removed: 0 };
   return apply(await candidates(dead, opts.since), dead);
 }
 

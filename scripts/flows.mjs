@@ -1090,12 +1090,13 @@ async function main() {
     const r = await act("recordProspectOutcome", ta.id, "BOUNCED", form());
     const cb = await prisma.contact.findFirst({ where: { companyId: b.id } });
     const tbAfter = await prisma.calendarEntry.findUnique({ where: { id: tb.id } });
-    check(r.ok && cb.stoppedChannels.includes("EMAIL") && tbAfter.status === "CANCELLED", "adresse invalide : arrêtée aussi sur le doublon, sa tâche mail annulée", JSON.stringify([r.result?.summary, cb.stoppedChannels, tbAfter.status]));
+    const caAfter = await prisma.contact.findFirst({ where: { companyId: a.id } });
+    check(r.ok && !caAfter.email && !cb.email && !cb.stoppedChannels.includes("EMAIL") && tbAfter.status === "CANCELLED", "adresse invalide : retirée de la fiche et du doublon, sa tâche mail annulée", JSON.stringify([r.result?.summary, caAfter.email, cb.email, cb.stoppedChannels, tbAfter.status]));
     // Contact ajouté plus tard ailleurs avec la même adresse : arrêté d'office.
     const c = await company("Dead C", { status: "TO_CONTACT", contacts: [] });
     await act("createContact", c.id, form({ name: "Jo Dead", email: "jo.dead@deadmail.test", phone: "06 55 44 33 22" }));
     const cc = await prisma.contact.findFirst({ where: { companyId: c.id } });
-    check(cc?.stoppedChannels.includes("EMAIL") && !cc.stoppedChannels.includes("CALL"), "nouveau contact avec une adresse déjà invalide : mails arrêtés d'office (appels toujours possibles)", JSON.stringify(cc?.stoppedChannels));
+    check(cc && !cc.email && cc.phone && !cc.stoppedChannels.includes("CALL"), "nouveau contact avec une adresse déjà invalide : adresse retirée d'office (le numéro reste utilisable)", JSON.stringify([cc?.email, cc?.phone, cc?.stoppedChannels]));
     const queued = await act("fillProspectQueue", "EMAIL", 50);
     const mailTasks = await prisma.calendarEntry.count({ where: { companyId: { in: [a.id, b.id, c.id] }, type: "EMAIL", status: "PLANNED" } });
     check(queued.ok && mailTasks === 0, "file de mails : aucune des trois fiches n'est reproposée", String(mailTasks));
@@ -1117,6 +1118,69 @@ async function main() {
     const still = await prisma.setting.count({ where: { key: { in: ["dead:EMAIL:jo.dead@deadmail.test", "dead:LINKEDIN:jo-dead-test"] } } });
     check(resumed.stoppedChannels.length === 0 && still === 0, "« Reprendre » : l'adresse et le profil sont de nouveau utilisables", JSON.stringify([resumed.stoppedChannels, still]));
     await prisma.setting.deleteMany({ where: { key: { in: ["dead:EMAIL:jo.dead@deadmail.test", "dead:LINKEDIN:jo-dead-test"] } } });
+  }
+
+  console.log("Adresse invalide retirée de la fiche : pas de « Perdu », la fiche repasse dans Tri › Contacts, le mail repart avec la nouvelle adresse");
+  {
+    await prisma.setting.deleteMany({ where: { key: { in: ["dead:EMAIL:solo.dead@deadmail.test", "dead:EMAIL:legacy.dead@deadmail.test"] } } });
+    const num = (v) => Number(String(v ?? "").replace(/[\s\u202f\u00a0]/g, ""));
+    const triContacts = async () => {
+      const html = (await fetch(`${BASE}/tableau-de-bord`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+      const m = html.match(/data-stat="tri-contacts"[^>]*>([\d\s\u202f\u00a0]+)</);
+      return m ? num(m[1]) : null;
+    };
+    const solo = await company("Dead Solo", { status: "TO_CONTACT", relevance: "VERY", contacts: [{ name: "Solo Dead", email: "solo.dead@deadmail.test", isPrimary: true, isDecisionMaker: true }] });
+    await task(solo, "LINKEDIN", { status: "DONE", completedAt: new Date() });
+    const mail = await task(solo, "EMAIL");
+    const before = await triContacts();
+    const r = await act("recordProspectOutcome", mail.id, "BOUNCED", form());
+    const k = await prisma.contact.findFirst({ where: { companyId: solo.id } });
+    const co = await prisma.company.findUnique({ where: { id: solo.id } });
+    const note = await prisma.interaction.findFirst({ where: { companyId: solo.id, content: { startsWith: "Adresse invalide" } } });
+    check(r.ok && !k.email && !k.email2 && k.stoppedChannels.length === 0, "adresse invalide sans 2e adresse : retirée de la fiche contact, canal mail non arrêté", JSON.stringify([r.result?.summary, k.email, k.stoppedChannels]));
+    check(co.status === "TO_CONTACT" && !!note, "plus aucune adresse : la fiche n'est pas passée en « Perdu », l'historique garde la trace", JSON.stringify([co.status, !!note]));
+    const after = await triContacts();
+    check(after === before + 1, "la fiche repasse dans Tri › Contacts (compteur +1)", JSON.stringify([before, after]));
+    const page = (await fetch(`${BASE}/companies/${solo.id}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    check(page.includes('data-channel="EMAIL" data-state="Adresse à renouveler"') && page.includes("Ouvrir Tri"), "fiche : le canal mail affiche « Adresse à renouveler » avec un lien vers Tri", "carte absente");
+    // Nouvelle adresse saisie dans Tri : le mail repart demain, une seule tâche.
+    const add = await act("triSaveContactDetail", k.id, "email", "solo.nouveau@deadmail.test");
+    const again = await act("triSaveContactDetail", k.id, "email", "solo.second@deadmail.test");
+    const mails = await prisma.calendarEntry.findMany({ where: { companyId: solo.id, type: "EMAIL", status: "PLANNED" } });
+    check(add.ok && again.ok && mails.length === 1 && mails[0].contactId === k.id, "nouvelle adresse saisie dans Tri : premier mail planifié (une seule tâche)", JSON.stringify([add.ok, add.error, again.ok, mails.map((m) => [m.date, m.contactId === k.id])]));
+    // Anciennes fiches (adresse restée sur le contact, mails arrêtés) : nettoyées au prochain passage.
+    const legacy = await company("Dead Legacy", { status: "TO_CONTACT", relevance: "VERY", contacts: [{ name: "Leg Acy", email: "legacy.dead@deadmail.test", phone: "06 12 34 56 78", stoppedChannels: ["EMAIL"], isPrimary: true }] });
+    await prisma.setting.create({ data: { key: "dead:EMAIL:legacy.dead@deadmail.test", value: JSON.stringify({ at: new Date().toISOString(), reason: "test" }) } });
+    const filler = await company("Dead Filler", { status: "TO_CONTACT", contacts: [] });
+    await act("createContact", filler.id, form({ name: "Autre Personne", phone: "06 99 88 77 66" }));
+    const lk = await prisma.contact.findFirst({ where: { companyId: legacy.id } });
+    check(!lk.email && lk.stoppedChannels.length === 0 && lk.phone, "ancienne adresse invalide restée sur la fiche : retirée, canal de nouveau ouvert", JSON.stringify([lk.email, lk.stoppedChannels]));
+    await prisma.setting.deleteMany({ where: { key: { in: ["dead:EMAIL:solo.dead@deadmail.test", "dead:EMAIL:legacy.dead@deadmail.test"] } } });
+    await prisma.company.deleteMany({ where: { id: { in: [solo.id, legacy.id, filler.id] } } });
+  }
+
+  console.log("Fiche : état des lieux de la pipeline par canal (fait, prochaine tâche, suite automatique)");
+  {
+    const page = async (c) => (await fetch(`${BASE}/companies/${c.id}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    const card = (html, channel) => {
+      const i = html.indexOf(`data-channel="${channel}"`);
+      const j = html.indexOf("data-channel=", i + 20);
+      return i < 0 ? "" : html.slice(i, j < 0 ? i + 4000 : j);
+    };
+    const a = await company("Pipe Canaux", { status: "TO_CONTACT", relevance: "VERY", contacts: [{ name: "Pia Pipe", email: "pia@pipe.test", phone: "06 12 34 56 78", isPrimary: true, isDecisionMaker: true }] });
+    await task(a, "EMAIL", { status: "DONE", completedAt: new Date(Date.now() - 86_400_000), date: day(-1) });
+    await task(a, "EMAIL", { date: day(2), followUpNumber: 1 });
+    const html = await page(a);
+    const mail = card(html, "EMAIL");
+    check(mail.includes('data-state="En cours"') && mail.includes("Prochain : Relance n°1") && mail.includes("1 tentative") && mail.includes("Relance n°2") && mail.includes("Relance n°3") && mail.includes("Ensuite, automatiquement"), "mail : en cours, relance n°1 prochaine, relances n°2 et n°3 annoncées", mail.replace(/<[^>]+>/g, " ").slice(0, 400));
+    check(card(html, "CALL").includes('data-state="Pas démarré"') && card(html, "LINKEDIN").includes('data-state="Pas démarré"') && card(html, "CALL").includes("Démarre automatiquement"), "appel et LinkedIn : pas démarrés, démarrage automatique annoncé");
+    const unrated = await company("Pipe Non classée", { status: "TO_CONTACT", relevance: null, contacts: [{ name: "Una Rated", email: "una@pipe.test", isPrimary: true }] });
+    check(card(await page(unrated), "EMAIL").includes('data-state="Pas dans la file"'), "fiche non classée : « Pas dans la file », à classer dans Tri");
+    const client = await company("Pipe Client", { status: "WON", relevance: "VERY", contacts: [{ name: "Cli Ent", email: "cli@pipe.test", isPrimary: true }] });
+    check(card(await page(client), "EMAIL").includes('data-state="Prospection terminée"'), "client en suivi : « Prospection terminée »");
+    const noPhone = await company("Pipe Sans numéro", { status: "TO_CONTACT", relevance: "VERY", contacts: [{ name: "Sans Tel", email: "st@pipe.test", isPrimary: true }] });
+    check(card(await page(noPhone), "CALL").includes('data-state="Indisponible"'), "aucun numéro : appel « Indisponible »");
+    await prisma.company.deleteMany({ where: { id: { in: [a.id, unrated.id, client.id, noPhone.id] } } });
   }
 
   console.log("Historique : tout est tracé (qui, quoi, avant → après) et visible par toute l'équipe");
@@ -1266,8 +1330,18 @@ async function main() {
           { relevance: { not: null } },
           { relevance: { not: "LOW" } },
           { status: { in: ["TO_CONTACT", "TO_CALL"] } },
-          { calendarEntries: { none: { type: { in: ["CALL", "EMAIL", "FOLLOW_UP", "LINKEDIN"] }, status: { in: ["PLANNED", "DONE"] } } } },
-          { interactions: { none: { OR: [{ type: { in: ["CALL", "EMAIL", "MEETING"] } }, { subject: "LinkedIn" }] } } },
+          {
+            OR: [
+              {
+                AND: [
+                  { calendarEntries: { none: { type: { in: ["CALL", "EMAIL", "FOLLOW_UP", "LINKEDIN"] }, status: { in: ["PLANNED", "DONE"] } } } },
+                  { interactions: { none: { OR: [{ type: { in: ["CALL", "EMAIL", "MEETING"] } }, { subject: "LinkedIn" }] } } },
+                ],
+              },
+              // ou fiche qui attend une nouvelle adresse (mail non remis / adresse invalide retirée)
+              { interactions: { some: { OR: [{ content: { startsWith: "Mail non remis à " } }, { content: { startsWith: "Adresse invalide" } }] } } },
+            ],
+          },
         ],
       },
       include: { contacts: true },

@@ -8,6 +8,7 @@ import { suggestionFor, type ScoreRow } from "@/lib/relevanceScoreRow";
  * - « shopify » / « presta » : les entreprises sans critère de pertinence de cette plateforme (« autres » : les autres plateformes ou plateforme inconnue) ;
  * - « contacts » (À contacter) : toutes les entreprises déjà classées (hors « Peu »), quelle que soit la plateforme, pas encore prospectées (jamais contactées, ni « Perdu »
  *   ni clients en suivi) et qui n'ont pas encore 2 emails et 1 mobile 06/07.
+ *   S'y ajoutent les fiches dont l'adresse mail est invalide (retirée de la fiche) et qui attendent une nouvelle adresse.
  * Ordre : les plus pertinentes d'abord, puis celles qui ont le moins de contacts (les plus pertinentes sans contact en tête), puis le score.
  * Requêtes SQL fixes et paramétrées (le nombre d'emails / de mobiles se compte en base, jamais en chargeant toutes les fiches).
  */
@@ -24,12 +25,16 @@ const NEVER_CONTACTED = `c."status" IN ('TO_CONTACT', 'TO_CALL')
   AND NOT EXISTS (SELECT 1 FROM "CalendarEntry" e WHERE e."companyId" = c."id" AND e."type" IN ('CALL', 'EMAIL', 'FOLLOW_UP', 'LINKEDIN') AND e."status" IN ('PLANNED', 'DONE'))
   AND NOT EXISTS (SELECT 1 FROM "Interaction" i WHERE i."companyId" = c."id" AND (i."type" IN ('CALL', 'EMAIL', 'MEETING') OR i."subject" = 'LinkedIn'))`;
 
+// Fiche qui attend une nouvelle adresse mail : un mail non remis ou une adresse qualifiée invalide (retirée de la fiche) dans son historique, encore prospect (voir awaitsAddress, deadContacts.ts).
+const AWAITING_ADDRESS = `c."status" IN ('TO_CONTACT', 'TO_CALL')
+  AND EXISTS (SELECT 1 FROM "Interaction" i WHERE i."companyId" = c."id" AND (i."content" LIKE 'Mail non remis à %' OR i."content" LIKE 'Adresse invalide%'))`;
+
 export function base(mode: TriView, gap: TriGap) {
   if (mode === "shopify") return `c."relevance" IS NULL AND c."cms" = 'SHOPIFY'`;
   if (mode === "presta") return `c."relevance" IS NULL AND c."cms" = 'PRESTASHOP'`;
   if (mode === "autres") return `c."relevance" IS NULL AND (c."cms" IS NULL OR c."cms" NOT IN ('SHOPIFY', 'PRESTASHOP'))`;
   const missing = gap === "phone" ? `${MOBILES} < ${TRI_MOBILES}` : gap === "email" ? `${EMAILS} < ${TRI_EMAILS}` : `(${MOBILES} < ${TRI_MOBILES} OR ${EMAILS} < ${TRI_EMAILS})`;
-  return `c."relevance" IS NOT NULL AND c."relevance" <> 'LOW' AND ${NEVER_CONTACTED} AND ${missing}`;
+  return `c."relevance" IS NOT NULL AND c."relevance" <> 'LOW' AND ((${NEVER_CONTACTED}) OR (${AWAITING_ADDRESS})) AND ${missing}`;
 }
 
 const bySector = (n: number) => `AND ($${n}::text IS NULL OR LOWER(c."sector") = LOWER($${n}))`;
