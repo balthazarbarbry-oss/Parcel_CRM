@@ -1076,6 +1076,34 @@ async function main() {
     check(!/en retard/i.test(list.slice(list.indexOf(`${PREFIX}Retard`), list.indexOf(`${PREFIX}Retard`) + 3000)), "liste des entreprises : la prochaine action n'est plus « en retard »");
   }
 
+  console.log("Un mail envoyé depuis une autre tâche répond à la réponse du prospect restée à traiter");
+  {
+    const co = await company("Loewi Test", {
+      status: "TO_CONTACT",
+      relevance: "VERY",
+      contacts: [
+        { name: "Tanguy Test", email: "tanguy@loewi.test", isPrimary: true, isDecisionMaker: true },
+        { name: "Francis Test", email: "francis@loewi.test" },
+      ],
+    });
+    const [tanguy, francis] = co.contacts;
+    const reply = await task(co, "EMAIL", { contact: tanguy, notes: "↩ Réponse reçue de Tanguy Test : « Re: Suite à notre appel »" });
+    const first = await task(co, "EMAIL", { contact: francis });
+    const r = await act("recordProspectOutcome", first.id, "SENT", form());
+    const replyAfter = await prisma.calendarEntry.findUnique({ where: { id: reply.id } });
+    const relances = await prisma.calendarEntry.findMany({ where: { companyId: co.id, status: "PLANNED", type: { in: ["EMAIL", "FOLLOW_UP"] } } });
+    check(r.ok && replyAfter.status === "DONE" && relances.length === 1 && relances[0].followUpNumber === 1 && /réponse\(s\) à traiter terminée/.test(r.result?.summary ?? ""), "mail envoyé à un autre contact : la tâche « Répondre » est terminée, une seule relance prévue", JSON.stringify([r.result?.summary, replyAfter.status, relances.map((x) => x.notes)]));
+    const u = await act("undoProspectAction", r.result.undo);
+    const back = await prisma.calendarEntry.findUnique({ where: { id: reply.id } });
+    check(u.ok && back.status === "PLANNED", "annulation : la réponse à traiter revient");
+    // Depuis la tâche « Répondre » elle-même : comme avant (« J'ai répondu », relance dans 3 jours).
+    await prisma.calendarEntry.updateMany({ where: { companyId: co.id, status: "PLANNED", id: { not: reply.id } }, data: { status: "CANCELLED" } });
+    const own = await act("recordProspectOutcome", reply.id, "REPLIED", form());
+    const sansNouvelle = await prisma.calendarEntry.count({ where: { companyId: co.id, status: "PLANNED", notes: { startsWith: "Relance : pas de nouvelle" } } });
+    check(own.ok && sansNouvelle === 1, "depuis la tâche « Répondre » : « J'ai répondu », relance « pas de nouvelle » inchangée", JSON.stringify(own));
+    await prisma.company.deleteMany({ where: { id: co.id } });
+  }
+
   console.log("Adresse invalide / LinkedIn introuvable : plus jamais proposés, sur aucune fiche");
   {
     await prisma.setting.deleteMany({ where: { key: { startsWith: "dead:EMAIL:jo.dead" } } });

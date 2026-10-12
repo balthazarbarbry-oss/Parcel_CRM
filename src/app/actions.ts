@@ -1604,6 +1604,35 @@ async function completeEntry(ctx: CockpitContext, entryId: string) {
   if (done.companyId) fireRules({ trigger: "TASK_DONE", value: done.type, companyId: done.companyId, actorId: ctx.me?.uid ?? null });
 }
 
+/**
+ * Un mail envoyé à l'entreprise répond aux réponses en attente : leurs tâches « Répondre » sont terminées (la relance de ce mail suffit, pas de seconde relance).
+ * Vaut pour tout mail noté ou envoyé depuis une autre tâche (cockpit, fiche, envoi depuis le CRM) ; la synchro Gmail passe déjà par la tâche « Répondre » d'abord.
+ */
+async function closeReplyTasks(ctx: CockpitContext, summary: string[]) {
+  const open = await prisma.calendarEntry.findMany({
+    where: { companyId: ctx.entry.companyId, status: "PLANNED", type: { in: [...CHANNEL_ENTRY_TYPES.EMAIL] }, id: { not: ctx.entry.id } },
+    select: { id: true, notes: true, contactId: true },
+  });
+  const replies = open.filter((e) => isReplyTask(e.notes));
+  for (const r of replies) {
+    await completeEntry(ctx, r.id);
+    const note = await prisma.interaction.create({
+      data: {
+        companyId: ctx.entry.companyId,
+        contactId: r.contactId,
+        type: "NOTE",
+        content: "Réponse envoyée : ce mail répond au message reçu",
+        authorName: ctx.me?.displayName,
+        authorId: ctx.me?.uid ?? null,
+        calendarEntryId: r.id,
+        date: ctx.at,
+      },
+    });
+    ctx.undo.interactionIds.push(note.id);
+  }
+  if (replies.length) summary.push(`${replies.length} réponse(s) à traiter terminée(s) : ce mail y répond`);
+}
+
 async function logInteraction(ctx: CockpitContext, type: InteractionType, content: string, subject: string | null = null) {
   const i = await prisma.interaction.create({
     data: {
@@ -1929,6 +1958,9 @@ async function processOutcome(
     note ? `${def.label} — ${note}` : def.label,
     channel === "LINKEDIN" ? "LinkedIn" : null
   );
+
+  // Un mail envoyé depuis une tâche ordinaire répond aussi à une réponse de prospect restée à traiter sur la même fiche.
+  if (channel === "EMAIL" && def.key === "SENT" && !isReplyTask(entry.notes)) await closeReplyTasks(ctx, summary);
 
   switch (def.key) {
     case "NO_ANSWER":
