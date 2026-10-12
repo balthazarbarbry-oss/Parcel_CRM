@@ -179,6 +179,16 @@ export default async function DashboardPage() {
 
         <section className={`${card} flex flex-col gap-3 p-5`}>
           <h2 className={sectionTitle}>Score de pertinence Parcel : accord avec tes classements</h2>
+          {agreement.unratedTotal > 0 && (
+            <p className="text-sm text-slate-700">
+              Si on appliquait le score aux <span data-stat="split-total" className="font-semibold">{n(agreement.unratedTotal)}</span> fiches sans pertinence :{" "}
+              <span data-stat="split-EXTREMELY" className="font-semibold">{n(agreement.split.EXTREMELY)}</span> Extrêmement ·{" "}
+              <span data-stat="split-VERY" className="font-semibold">{n(agreement.split.VERY)}</span> Très ·{" "}
+              <span data-stat="split-MEDIUM" className="font-semibold">{n(agreement.split.MEDIUM)}</span> Moyennement ·{" "}
+              <span data-stat="split-LOW" className="font-semibold">{n(agreement.split.LOW)}</span> Peu ·{" "}
+              <span data-stat="split-REVIEW" className="font-semibold">{n(agreement.split.REVIEW)}</span> à vérifier (presque aucune donnée).
+            </p>
+          )}
           {agreement.total === 0 ? (
             <p className="text-sm text-slate-500">Aucune fiche classée pour l&apos;instant : l&apos;accord se calcule dès que tu en as trié quelques-unes.</p>
           ) : (

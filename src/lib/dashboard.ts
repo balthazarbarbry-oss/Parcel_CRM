@@ -38,7 +38,18 @@ async function scoreAgreement() {
     if (gap <= 1) within1++;
     if (s.confidence === "low") lowConfidence++;
   }
-  return { total: rows.length, exact, within1, lowConfidence, matrix, levels: LEVELS };
+  // Si on appliquait le score aux fiches sans pertinence : la sévérité se lit ici d'un coup d'œil.
+  const unrated = await prisma.company.findMany({
+    where: { relevance: null },
+    select: { relevance: true, name: true, sector: true, tags: true, website: true, productCount: true, avgPrice: true, monthlyVisits: true, cms: true, revenue: true, size: true },
+    take: 20_000,
+  });
+  const split: Record<SuggestedLevel | "REVIEW", number> = { EXTREMELY: 0, VERY: 0, MEDIUM: 0, LOW: 0, REVIEW: 0 };
+  for (const r of unrated) {
+    const s = suggestionFor(r);
+    split[s.reviewOnly ? "REVIEW" : s.level]++;
+  }
+  return { total: rows.length, exact, within1, lowConfidence, matrix, levels: LEVELS, unratedTotal: unrated.length, split };
 }
 
 /**

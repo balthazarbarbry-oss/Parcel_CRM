@@ -3,6 +3,7 @@
  * Parcel est un vendeur IA : il sert quand l'achat demande du conseil, et seulement s'il y a assez de catalogue et de visiteurs pour que ça rapporte.
  *
  *   Secteur (0-40) + Catalogue (0-25 : taille 0-15, prix moyen 0-10) + Trafic (0-25) + Maturité (0-10), puis des garde-fous.
+ * Sévère par construction : un site sans visiteurs, sans catalogue ou dont on ne sait presque rien ne dépasse pas « Peu » ; « Moyennement » se mérite.
  *
  * Fonction pure, sans dépendance (testable seule). Le secteur attendu est le nom standard de la liste du CRM (sectors.ts) : voir relevanceScoreRow.ts.
  */
@@ -32,7 +33,7 @@ export type Suggestion = {
   parts: { sector: number; catalogue: number; traffic: number; maturity: number };
   /** Ce qui a modifié le score (plancher, plafond, mot-clé…), en français. */
   notes: string[];
-  /** Données qui manquent (le bloc correspondant prend alors une valeur neutre). */
+  /** Données qui manquent (le bloc correspondant est alors compté au plus bas). */
   missing: string[];
   /** Confiance faible et niveau « Peu » : à vérifier à la main, jamais présélectionné. */
   reviewOnly: boolean;
@@ -40,11 +41,16 @@ export type Suggestion = {
 
 export const SCORE_MAX = { sector: 40, catalogue: 25, traffic: 25, maturity: 10 } as const;
 export const LEVEL_THRESHOLDS: { level: SuggestedLevel; min: number }[] = [
-  { level: "EXTREMELY", min: 75 },
-  { level: "VERY", min: 55 },
-  { level: "MEDIUM", min: 35 },
+  { level: "EXTREMELY", min: 80 },
+  { level: "VERY", min: 60 },
+  { level: "MEDIUM", min: 45 },
   { level: "LOW", min: 0 },
 ];
+/** Plafonds des garde-fous : le score le plus haut de chaque niveau, au-dessus du seuil du niveau inférieur. */
+const CAP_LOW = 29; // « Peu » franc (pas de visiteurs, tout petit site)
+const CAP_LOW_EDGE = 44; // dernier score de « Peu »
+const CAP_MEDIUM = 59; // dernier score de « Moyennement »
+const CAP_VERY = 79; // dernier score de « Très »
 export const levelOf = (score: number): SuggestedLevel => LEVEL_THRESHOLDS.find((t) => score >= t.min)!.level;
 
 /** Besoin de conseil du secteur (points sur 40). */
@@ -65,7 +71,7 @@ const SECTOR_POINTS: Record<string, number> = {
   "Mode & accessoires": 8,
   "Bijoux & montres": 6,
 };
-const SECTOR_UNKNOWN = 15;
+const SECTOR_UNKNOWN = 10;
 /** Secteurs où un produit est complexe en lui-même : un petit catalogue de produits chers y demande quand même du conseil (vélos, ordinateurs, outillage). */
 const EXPERT_SECTORS = ["Sport & outdoor", "High-tech & électronique", "Bricolage & jardin"];
 /** Secteurs où le goût esthétique pèse le plus (sauf produits techniques : matelas, électroménager, chaussures de sport…). */
@@ -91,11 +97,11 @@ const KEYWORDS: KeywordRule[] = [
 ];
 const hit = (tokens: string[], padded: string, word: string) => (word.includes(" ") ? padded.includes(` ${word} `) : tokens.some((t) => t === word || (word.length >= 4 && t.startsWith(word))));
 
-const tailleCatalogue = (n: number) => (n < 20 ? 0 : n < 50 ? 3 : n < 200 ? 6 : n < 1000 ? 10 : n < 5000 ? 13 : 15);
+const tailleCatalogue = (n: number) => (n < 20 ? 0 : n < 50 ? 2 : n < 200 ? 5 : n < 1000 ? 9 : n < 5000 ? 12 : 15);
 const prixMoyen = (p: number) => (p < 15 ? 0 : p < 40 ? 3 : p < 100 ? 6 : p < 300 ? 9 : 10);
-const trafic = (v: number) => (v < 1000 ? 0 : v < 5000 ? 5 : v < 20000 ? 11 : v < 50000 ? 17 : v < 200000 ? 22 : 25);
-/** Valeurs neutres quand une donnée manque : ni bonne ni mauvaise nouvelle. */
-const NEUTRAL = { taille: 6, prix: 5, trafic: 8 };
+const trafic = (v: number) => (v < 1000 ? 0 : v < 5000 ? 3 : v < 20000 ? 8 : v < 50000 ? 15 : v < 200000 ? 21 : 25);
+/** Valeurs prudentes quand une donnée manque : une donnée inconnue ne vaut jamais plus qu'un site tout petit. */
+const NEUTRAL = { taille: 3, prix: 3, trafic: 3 };
 
 /** Premier nombre d'un effectif (« 100-199 », « 10 à 19 salariés », « 1 000+ »). */
 const headcount = (size: string | null) => {
@@ -138,7 +144,7 @@ export function scoreCompany(input: ScoreInput): Suggestion {
   let taille = products == null ? NEUTRAL.taille : tailleCatalogue(products);
   const expert = !!sector && EXPERT_SECTORS.includes(sector);
   if (expert && price != null && price >= 150) {
-    const floor = price >= 500 ? 12 : 10;
+    const floor = price >= 500 ? 12 : 9;
     if (taille < floor) {
       taille = floor;
       notes.push(`Petit catalogue mais produits chers et complexes (${Math.round(price).toLocaleString("fr-FR")} € en moyenne) : taille comptée ${floor}/15`);
@@ -172,12 +178,15 @@ export function scoreCompany(input: ScoreInput): Suggestion {
       notes.push(why);
     }
   };
-  if (visits != null && visits < 1000) cap(29, "Moins de 1 000 visites par mois : plafonné à « Peu »");
-  if (products != null && products < 20 && visits != null && visits < 10_000 && !(expert && price != null && price >= 150)) {
-    cap(29, "Moins de 20 produits et moins de 10 000 visites : plafonné à « Peu »");
+  const expertHighTicket = expert && price != null && price >= 150;
+  if (visits != null && visits < 1000) cap(CAP_LOW, "Moins de 1 000 visites par mois : plafonné à « Peu »");
+  else if (visits != null && visits < 5000) {
+    if (expertHighTicket) cap(CAP_MEDIUM, "Moins de 5 000 visites par mois : au mieux « Moyennement » (produits chers, secteur expert)");
+    else cap(CAP_LOW_EDGE, "Moins de 5 000 visites par mois : plafonné à « Peu »");
   }
-  if (aesthetic) cap(54, "Secteur où l'esthétique pèse : plafonné à « Moyennement »");
-  if (visits == null || visits < 20_000) cap(74, visits == null ? "Visites inconnues : pas d'« Extrêmement » sans les connaître" : "Moins de 20 000 visites par mois : pas d'« Extrêmement »");
+  if (products != null && products < 30 && visits != null && visits < 10_000 && !expertHighTicket) cap(CAP_LOW, "Moins de 30 produits et moins de 10 000 visites : plafonné à « Peu »");
+  if (aesthetic) cap(CAP_MEDIUM, "Secteur où l'esthétique pèse : plafonné à « Moyennement »");
+  if (visits == null || visits < 20_000) cap(CAP_VERY, visits == null ? "Visites inconnues : pas d'« Extrêmement » sans les connaître" : "Moins de 20 000 visites par mois : pas d'« Extrêmement »");
   score = Math.max(0, Math.min(100, Math.round(score)));
 
   const level = levelOf(score);
