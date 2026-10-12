@@ -1,10 +1,14 @@
 import Link from "next/link";
+import { currentUser } from "@/lib/currentUser";
 import { dashboardData } from "@/lib/dashboard";
+import { LowCleanup } from "@/components/LowCleanup";
 import { TRI_EMAILS, TRI_MOBILES } from "@/lib/triQueueShared";
-import { RELEVANCE_UNSET, companyCmsLabels, companyRelevanceColors, companyRelevanceLabels, filterStatusChip, filterStatusLabel, type FilterStatus } from "@/lib/labels";
+import { RELEVANCE_UNSET, companyCmsLabels, companyRelevanceColors, companyRelevanceLabels, filterStatusChip, filterStatusLabel, pipelineStatusLabels, type FilterStatus } from "@/lib/labels";
 import { card, fieldLabel, pageTitle, pill, sectionTitle, toolPageInner, toolPageOuter } from "@/lib/ui";
 
 export const dynamic = "force-dynamic";
+// La suppression groupée des « Peu » appelle une action serveur par lots : on laisse chaque lot finir tranquillement.
+export const maxDuration = 60;
 
 const n = (v: number) => v.toLocaleString("fr-FR");
 const pct = (v: number, total: number) => (total > 0 ? Math.round((v / total) * 100) : 0);
@@ -39,7 +43,8 @@ function Todo({ stat, label, v, href, hint, tone }: { stat: string; label: strin
 
 /** Tableau de bord des fiches : à trier, à contacter, statuts, pertinence, plateformes et activité récente. Chaque chiffre mène à la liste qu'il compte. */
 export default async function DashboardPage() {
-  const { total, tri, overview, statuses, relevance, relevanceOrder, days, agreement } = await dashboardData();
+  const [{ total, tri, overview, statuses, relevance, relevanceOrder, days, agreement, prep }, user] = await Promise.all([dashboardData(), currentUser()]);
+  const canDelete = !!user && user.role !== "RESTRICTED";
   const toSort = tri.shopify + tri.presta + tri.autres;
   const maxSorted = Math.max(1, ...days.map((d) => d.sorted));
 
@@ -49,12 +54,144 @@ export default async function DashboardPage() {
         <div className="flex flex-col gap-1">
           <h1 className={pageTitle}>Tableau de bord</h1>
           <p className="text-sm text-slate-500">
-            <span data-stat="total">{n(total)}</span> fiches au total. Chaque chiffre est cliquable et mène à la liste qu&apos;il compte.
+            <span data-stat="total">{n(total)}</span> fiches au total. Les chiffres cliquables mènent à la liste qu&apos;ils comptent.
           </p>
         </div>
 
-        <section className="flex flex-col gap-3">
-          <h2 className={sectionTitle}>À traiter</h2>
+        <section className="flex flex-col gap-3" aria-label="Vue d'ensemble">
+          <h2 className={sectionTitle}>Vue d&apos;ensemble</h2>
+          <div className="grid gap-3 md:grid-cols-3">
+            <a href="#pipeline" className={`${card} flex flex-col gap-1 border-emerald-200 p-4 transition-colors hover:bg-emerald-50/40`}>
+              <span className={fieldLabel}>Dans la pipeline</span>
+              <span data-stat="prep-ready" className="text-3xl font-semibold tabular-nums text-emerald-700">{n(prep.ready)}</span>
+              <span className="text-xs text-slate-500">Complètes : pertinence, plateforme et contacts</span>
+            </a>
+            <a href="#en-cours" className={`${card} flex flex-col gap-1 border-amber-200 p-4 transition-colors hover:bg-amber-50/40`}>
+              <span className={fieldLabel}>En cours de traitement</span>
+              <span data-stat="prep-progress" className="text-3xl font-semibold tabular-nums text-amber-700">{n(prep.progress)}</span>
+              <span className="text-xs text-slate-500">Il manque la pertinence, la plateforme ou des contacts</span>
+            </a>
+            <a href="#peu" className={`${card} flex flex-col gap-1 border-red-200 p-4 transition-colors hover:bg-red-50/40`}>
+              <span className={fieldLabel}>En « Peu »</span>
+              <span data-stat="prep-low" className="text-3xl font-semibold tabular-nums text-red-700">{n(prep.low)}</span>
+              <span className="text-xs text-slate-500">Hors pipeline : à supprimer pour alléger le CRM</span>
+            </a>
+          </div>
+          <div className="flex h-2.5 overflow-hidden rounded-full bg-slate-100" aria-hidden>
+            <span className="bg-emerald-500" style={{ width: `${pct(prep.ready, prep.total)}%` }} />
+            <span className="bg-amber-400" style={{ width: `${pct(prep.progress, prep.total)}%` }} />
+            <span className="bg-red-400" style={{ width: `${pct(prep.low, prep.total)}%` }} />
+          </div>
+          <p className="text-xs text-slate-500">
+            Chaque fiche est dans un seul de ces trois groupes : {n(prep.ready)} + {n(prep.progress)} + {n(prep.low)} = <span data-stat="prep-total">{n(prep.total)}</span> fiches.
+          </p>
+        </section>
+
+        <section id="pipeline" className={`${card} flex scroll-mt-24 flex-col gap-4 p-5`}>
+          <div>
+            <h2 className={sectionTitle}>Dans la pipeline · {n(prep.ready)} fiches complètes</h2>
+            <p className="text-sm text-slate-500">Pertinence renseignée (hors « Peu »), plateforme connue, contacts suffisants : prêtes pour la prospection ou déjà en suivi.</p>
+          </div>
+          <div className="grid gap-6 md:grid-cols-3">
+            <div className="flex flex-col gap-2">
+              <span className={fieldLabel}>Pertinence</span>
+              {(["EXTREMELY", "VERY", "MEDIUM"] as const).map((r) => (
+                <div key={r} className="flex items-center gap-2 text-sm">
+                  <span className={`${pill} w-36 shrink-0 justify-start ${companyRelevanceColors[r].bg} ${companyRelevanceColors[r].text}`}>{companyRelevanceLabels[r]}</span>
+                  <span className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100">
+                    <span className={`block h-full rounded-full ${companyRelevanceColors[r].bg}`} style={{ width: `${pct(prep.readyByRelevance[r] ?? 0, prep.ready)}%` }} />
+                  </span>
+                  <span data-stat={`ready-relevance-${r}`} className="w-12 text-right font-semibold tabular-nums">{n(prep.readyByRelevance[r] ?? 0)}</span>
+                </div>
+              ))}
+            </div>
+            <div className="flex flex-col gap-2">
+              <span className={fieldLabel}>Plateforme</span>
+              {prep.readyByCms.length === 0 && <span className="text-sm text-slate-400">Aucune fiche complète pour l&apos;instant.</span>}
+              {prep.readyByCms.map((c) => (
+                <div key={c.k} className="flex items-center gap-2 text-sm">
+                  <span className="w-28 shrink-0 truncate text-slate-700">{cmsName(c.k)}</span>
+                  <span className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100">
+                    <span className="block h-full rounded-full bg-blue-900/70" style={{ width: `${pct(c.n, prep.ready)}%` }} />
+                  </span>
+                  <span data-stat={`ready-cms-${c.k}`} className="w-12 text-right font-semibold tabular-nums">{n(c.n)}</span>
+                </div>
+              ))}
+            </div>
+            <div className="flex flex-col gap-2">
+              <span className={fieldLabel}>Étape</span>
+              {(() => {
+                const prospects = (["TO_CONTACT", "TO_CALL", "ON_HOLD"] as const).reduce((sum, k) => sum + (prep.readyByStatus[k] ?? 0), 0);
+                const rows: [string, string, number][] = [
+                  ["PROSPECT", "Prospects prêts", prospects],
+                  ...(["DEMO_SCHEDULED", "TESTING", "NEGOTIATION_CALL", "WON", "DEPLOYMENT", "LOST"] as const).map((k) => [k, pipelineStatusLabels[k], prep.readyByStatus[k] ?? 0] as [string, string, number]),
+                ];
+                return rows.map(([k, label, v]) => (
+                  <div key={k} className="flex items-center gap-2 text-sm">
+                    <span className="w-36 shrink-0 truncate text-slate-700">{label}</span>
+                    <span className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100">
+                      <span className="block h-full rounded-full bg-emerald-500/70" style={{ width: `${pct(v, prep.ready)}%` }} />
+                    </span>
+                    <span data-stat={`ready-status-${k}`} className="w-12 text-right font-semibold tabular-nums">{n(v)}</span>
+                  </div>
+                ));
+              })()}
+            </div>
+          </div>
+        </section>
+
+        <section id="en-cours" className={`${card} flex scroll-mt-24 flex-col gap-5 p-5`}>
+          <div>
+            <h2 className={sectionTitle}>En cours de traitement · {n(prep.progress)} fiches à compléter</h2>
+            <p className="text-sm text-slate-500">Hors « Peu ». Une fiche peut cumuler plusieurs manques : les lignes ci-dessous se comptent chacune à part.</p>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[520px] text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 text-left">
+                  <th className={`${fieldLabel} py-2`}>Ce qui manque</th>
+                  <th className={`${fieldLabel} py-2 text-right`}>Fiches</th>
+                  <th className={`${fieldLabel} py-2 pl-6`}>Où le régler</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                <tr>
+                  <td className="py-2 font-medium text-slate-800">Pertinence</td>
+                  <td className="py-2 text-right"><Num stat="miss-relevance" v={prep.missing.noRelevance} href="/companies?relevance=none" /></td>
+                  <td className="py-2 pl-6 text-slate-500"><Link href="/tri" className="underline">Tri</Link> (onglets Shopify, PrestaShop, Autres)</td>
+                </tr>
+                <tr>
+                  <td className="py-2 font-medium text-slate-800">Contacts (2 emails et 1 mobile, pas encore prospectées)</td>
+                  <td className="py-2 text-right"><Num stat="miss-contacts" v={prep.missing.noContacts} href="/tri?mode=contacts" /></td>
+                  <td className="py-2 pl-6 text-slate-500"><Link href="/tri?mode=contacts" className="underline">Tri › À contacter</Link></td>
+                </tr>
+                <tr>
+                  <td className="py-2 font-medium text-slate-800">Plateforme (CMS)</td>
+                  <td className="py-2 text-right"><Num stat="miss-cms" v={prep.missing.noCms} href="/companies?cms=none&pipeline=1" /></td>
+                  <td className="py-2 pl-6 text-slate-500">
+                    {n(prep.missing.noCmsSite)} ont un site (détection automatique) · {n(prep.missing.noCms - prep.missing.noCmsSite)} sans site : à renseigner à la main
+                  </td>
+                </tr>
+                <tr>
+                  <td className="py-2 font-medium text-slate-800">Secteur</td>
+                  <td className="py-2 text-right"><span data-stat="miss-sector" className="font-semibold tabular-nums">{n(prep.missing.noSector)}</span></td>
+                  <td className="py-2 pl-6 text-slate-500">Rempli par l&apos;annuaire des entreprises quand le SIREN est connu</td>
+                </tr>
+                <tr>
+                  <td className="py-2 font-medium text-slate-800">Site web</td>
+                  <td className="py-2 text-right"><span data-stat="miss-site" className="font-semibold tabular-nums">{n(prep.missing.noSite)}</span></td>
+                  <td className="py-2 pl-6 text-slate-500">À ajouter sur la fiche (sans site, pas de plateforme ni de catalogue)</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          {prep.analysisPending > 0 && (
+            <p className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-900">
+              <span data-stat="analysis-pending" className="font-semibold">{n(prep.analysisPending)}</span> fiche(s) attendent l&apos;analyse automatique de leur site (plateforme, catalogue) : elle avance quand tu ouvres la liste des entreprises ou le Tri, et chaque nuit.
+            </p>
+          )}
+          <div className="flex flex-col gap-3">
+          <h3 className="text-sm font-semibold text-slate-700">À traiter</h3>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
             <Todo stat="tri-shopify" label="Shopify à trier" v={tri.shopify} href="/tri?mode=shopify" hint="Sans critère de pertinence" tone="text-amber-800" />
             <Todo stat="tri-presta" label="PrestaShop à trier" v={tri.presta} href="/tri?mode=presta" hint="Sans critère de pertinence" tone="text-amber-800" />
@@ -85,7 +222,45 @@ export default async function DashboardPage() {
           <p className="text-xs text-slate-500">
             Fiches sans pertinence : <span data-stat="to-sort">{n(toSort)}</span> en tout (Shopify + PrestaShop + autres).
           </p>
+        </div>        </section>
+
+        <section id="peu" className={`${card} flex scroll-mt-24 flex-col gap-4 p-5`}>
+          <div>
+            <h2 className={sectionTitle}>En « Peu » · {n(prep.low)} fiches hors pipeline</h2>
+            <p className="text-sm text-slate-500">Pas dans la prospection, pas dans les chiffres. Tu peux les sortir du CRM d&apos;un coup.</p>
+          </div>
+          <div className="grid gap-6 md:grid-cols-2">
+            <div className="flex flex-col gap-2">
+              <span className={fieldLabel}>Par plateforme</span>
+              {prep.lowByCms.length === 0 && <span className="text-sm text-slate-400">Aucune fiche « Peu ».</span>}
+              {prep.lowByCms.map((c) => (
+                <div key={c.k} className="flex items-center justify-between gap-2 text-sm">
+                  <span className="text-slate-700">{cmsName(c.k)}</span>
+                  <Num stat={`low-cms-${c.k}`} v={c.n} href={`/companies?relevance=LOW&cms=${c.k}`} />
+                </div>
+              ))}
+              <p className="mt-1 text-xs text-slate-500">
+                <Link href="/companies?relevance=LOW" className="underline">Voir toutes les fiches « Peu »</Link>
+              </p>
+            </div>
+            <div className="flex flex-col gap-2">
+              <span className={fieldLabel}>Quelques-unes</span>
+              {prep.lowSample.map((c) => (
+                <Link key={c.id} href={`/companies/${c.id}`} className="truncate text-sm text-slate-700 hover:underline">
+                  {c.name}
+                  {c.cms && <span className="text-slate-400"> · {cmsName(c.cms)}</span>}
+                </Link>
+              ))}
+              {prep.lowSample.length === 0 && <span className="text-sm text-slate-400">Rien à supprimer.</span>}
+            </div>
+          </div>
+          <p className="text-sm text-slate-600">
+            <span data-stat="low-deletable" className="font-semibold">{n(prep.lowDeletable)}</span> à supprimer · <span data-stat="low-kept" className="font-semibold">{n(prep.lowKept)}</span> gardées (en suivi client : démo planifiée et après).
+          </p>
+          {canDelete ? <LowCleanup deletable={prep.lowDeletable} kept={prep.lowKept} /> : <p className="text-xs text-slate-500">La suppression est réservée aux administrateurs.</p>}
         </section>
+
+        <h2 className="-mb-3 text-xs font-semibold uppercase tracking-wide text-slate-400">Toutes les fiches, en détail</h2>
 
         <div className="grid gap-6 lg:grid-cols-2">
           <section className={`${card} flex flex-col gap-3 p-5`}>

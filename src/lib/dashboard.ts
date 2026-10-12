@@ -1,11 +1,74 @@
 import { prisma } from "@/lib/prisma";
 import { statusWhere } from "@/lib/companyFilters";
 import { FILTER_STATUS_ORDER, companyRelevanceOrder } from "@/lib/labels";
-import { triOverview, triTotals } from "@/lib/triQueue";
+import { base, triOverview, triTotals } from "@/lib/triQueue";
+import { FOLLOW_STATUSES } from "@/lib/followUp";
+import { pendingCount } from "@/lib/enrich";
 import { LEVEL_THRESHOLDS, type SuggestedLevel } from "@/lib/relevanceScore";
 import { suggestionFor } from "@/lib/relevanceScoreRow";
 
 const DAYS = 14;
+
+// Les fiches en suivi client (démo planifiée et après) ne sont jamais supprimées avec les « Peu » : ce sont des affaires en cours.
+const FOLLOW_SQL = `(${FOLLOW_STATUSES.map((s) => `'${s}'`).join(", ")})`;
+const HAS_SITE = `COALESCE(BTRIM(c."website"), '') <> ''`;
+const NO_SECTOR = `COALESCE(BTRIM(c."sector"), '') = ''`;
+
+/**
+ * Toutes les fiches en trois groupes qui se recoupent exactement (leur somme est le nombre total de fiches) :
+ * - « Peu » : pertinence « Peu », hors pipeline ;
+ * - « en cours de traitement » : pas « Peu » et il manque quelque chose : la pertinence, la plateforme (CMS), ou des contacts (mêmes règles que le Tri) ;
+ * - « dans la pipeline » : le reste, des fiches complètes (pertinence, plateforme, contacts).
+ */
+async function preparation() {
+  const rows = <T,>(sql: string) => prisma.$queryRawUnsafe<T[]>(sql);
+  const contactsMissing = base("contacts", "any");
+  const notLow = `c."relevance" IS DISTINCT FROM 'LOW'`;
+  const READY = `${notLow} AND c."relevance" IS NOT NULL AND c."cms" IS NOT NULL AND NOT (${contactsMissing})`;
+  const [[split], [missing], readyByRelevance, readyByCms, readyByStatus, lowByCms, [low], sample, pending] = await Promise.all([
+    rows<{ total: number; low: number; progress: number; ready: number }>(
+      `SELECT COUNT(*)::int AS total,
+         COUNT(*) FILTER (WHERE c."relevance" = 'LOW')::int AS low,
+         COUNT(*) FILTER (WHERE ${notLow} AND (c."relevance" IS NULL OR c."cms" IS NULL OR (${contactsMissing})))::int AS progress,
+         COUNT(*) FILTER (WHERE ${READY})::int AS ready
+       FROM "Company" c`
+    ),
+    // Ce qui manque (hors « Peu »), chaque manque compté à part : une fiche peut en cumuler plusieurs.
+    rows<{ noRelevance: number; noCms: number; noCmsSite: number; noSector: number; noSite: number; noContacts: number }>(
+      `SELECT COUNT(*) FILTER (WHERE c."relevance" IS NULL)::int AS "noRelevance",
+         COUNT(*) FILTER (WHERE c."cms" IS NULL)::int AS "noCms",
+         COUNT(*) FILTER (WHERE c."cms" IS NULL AND ${HAS_SITE})::int AS "noCmsSite",
+         COUNT(*) FILTER (WHERE ${NO_SECTOR})::int AS "noSector",
+         COUNT(*) FILTER (WHERE NOT (${HAS_SITE}))::int AS "noSite",
+         COUNT(*) FILTER (WHERE ${contactsMissing})::int AS "noContacts"
+       FROM "Company" c WHERE ${notLow}`
+    ),
+    rows<{ k: string; n: number }>(`SELECT c."relevance"::text AS k, COUNT(*)::int AS n FROM "Company" c WHERE ${READY} GROUP BY 1`),
+    rows<{ k: string; n: number }>(`SELECT c."cms"::text AS k, COUNT(*)::int AS n FROM "Company" c WHERE ${READY} GROUP BY 1 ORDER BY n DESC`),
+    rows<{ k: string; n: number }>(`SELECT c."status"::text AS k, COUNT(*)::int AS n FROM "Company" c WHERE ${READY} GROUP BY 1`),
+    rows<{ k: string; n: number }>(`SELECT COALESCE(c."cms"::text, 'none') AS k, COUNT(*)::int AS n FROM "Company" c WHERE c."relevance" = 'LOW' GROUP BY 1 ORDER BY n DESC`),
+    rows<{ deletable: number; kept: number }>(
+      `SELECT COUNT(*) FILTER (WHERE c."status" NOT IN ${FOLLOW_SQL})::int AS deletable, COUNT(*) FILTER (WHERE c."status" IN ${FOLLOW_SQL})::int AS kept FROM "Company" c WHERE c."relevance" = 'LOW'`
+    ),
+    rows<{ id: string; name: string; website: string | null; cms: string | null }>(
+      `SELECT c."id", c."name", c."website", c."cms"::text AS cms FROM "Company" c WHERE c."relevance" = 'LOW' AND c."status" NOT IN ${FOLLOW_SQL} ORDER BY c."updatedAt" DESC LIMIT 8`
+    ),
+    pendingCount(),
+  ]);
+  const toMap = (list: { k: string; n: number }[]) => Object.fromEntries(list.map((r) => [r.k, r.n])) as Record<string, number>;
+  return {
+    ...split,
+    missing,
+    readyByRelevance: toMap(readyByRelevance),
+    readyByCms,
+    readyByStatus: toMap(readyByStatus),
+    lowByCms,
+    lowDeletable: low.deletable,
+    lowKept: low.kept,
+    lowSample: sample,
+    analysisPending: pending,
+  };
+}
 const dayKey = (d: Date) => d.toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" });
 
 /** Nombre d'événements par jour (heure de Paris) sur les 14 derniers jours : `sql` renvoie des lignes { d: 'AAAA-MM-JJ', n }. */
@@ -57,7 +120,7 @@ async function scoreAgreement() {
  * (onglets du Tri, pastilles de statut et de pertinence de la liste des entreprises).
  */
 export async function dashboardData() {
-  const [total, tri, overview, statuses, relevanceGroups, added, sorted, changed, agreement] = await Promise.all([
+  const [total, tri, overview, statuses, relevanceGroups, added, sorted, changed, agreement, prep] = await Promise.all([
     prisma.company.count(),
     triTotals(),
     triOverview(),
@@ -71,6 +134,7 @@ export async function dashboardData() {
     ),
     perDay(`SELECT ${DAY(`"createdAt"`)} AS d, COUNT(*)::int AS n FROM "StatusChange" WHERE "createdAt" >= ${SINCE} GROUP BY 1`),
     scoreAgreement(),
+    preparation(),
   ]);
   const days = Array.from({ length: DAYS }, (_, i) => dayKey(new Date(Date.now() - i * 86_400_000))).map((d) => ({
     day: d,
@@ -79,5 +143,5 @@ export async function dashboardData() {
     changed: changed.get(d) ?? 0,
   }));
   const relevance = Object.fromEntries(relevanceGroups.map((g) => [g.relevance ?? "none", g._count])) as Record<string, number>;
-  return { total, tri, overview, statuses, relevance, relevanceOrder: [...companyRelevanceOrder, "none"] as string[], days, agreement };
+  return { total, tri, overview, statuses, relevance, relevanceOrder: [...companyRelevanceOrder, "none"] as string[], days, agreement, prep };
 }

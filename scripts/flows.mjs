@@ -1355,6 +1355,65 @@ async function main() {
     await prisma.company.deleteMany({ where: { id: { in: [velo.id, bijou.id] } } });
   }
 
+  console.log("Tableau de bord : pipeline / en cours de traitement / « Peu », et suppression groupée des « Peu »");
+  {
+    const FOLLOW = ["DEMO_SCHEDULED", "TESTING", "NEGOTIATION_CALL", "WON", "DEPLOYMENT"];
+    const num = (v) => Number(String(v ?? "").replace(/[\s\u202f\u00a0]/g, ""));
+    const read = async () => {
+      const html = (await fetch(`${BASE}/tableau-de-bord`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+      const stat = (k) => { const m = html.match(new RegExp(`data-stat="${k}"[^>]*>([\\d\\s\u202f\u00a0]+)<`)); return m ? num(m[1]) : null; };
+      return { html, stat };
+    };
+    const before = await read();
+    const lowProspect = await company("PeuProspect", { relevance: "LOW", status: "TO_CONTACT", cms: "SHOPIFY", contacts: [] });
+    const lowLost = await company("PeuPerdu", { relevance: "LOW", status: "LOST", cms: null, contacts: [] });
+    const lowClient = await company("PeuClient", { relevance: "LOW", status: "WON", cms: "SHOPIFY", contacts: [] });
+    const lowDemo = await company("PeuDemo", { relevance: "LOW", status: "DEMO_SCHEDULED", cms: "SHOPIFY", contacts: [] });
+    const readyCo = await company("PretPipeline", { relevance: "VERY", status: "DEMO_SCHEDULED", cms: "SHOPIFY", contacts: [] });
+    const progressCo = await company("EnCoursSansCms", { relevance: "VERY", status: "DEMO_SCHEDULED", cms: null, contacts: [] });
+    const mine = [lowProspect, lowLost, lowClient, lowDemo, readyCo, progressCo];
+    const after = await read();
+    const d = (k) => after.stat(k) - before.stat(k);
+    check(d("prep-total") === 6 && d("prep-low") === 4 && d("prep-ready") === 1 && d("prep-progress") === 1, "vue d'ensemble : chaque nouvelle fiche tombe dans un seul groupe (pipeline, en cours, « Peu »)", JSON.stringify(["prep-total", "prep-low", "prep-ready", "prep-progress"].map((k) => [k, d(k)])));
+    check(after.stat("prep-ready") + after.stat("prep-progress") + after.stat("prep-low") === after.stat("prep-total") && after.stat("prep-total") === (await prisma.company.count()), "pipeline + en cours + « Peu » = toutes les fiches de la base", JSON.stringify(["prep-ready", "prep-progress", "prep-low", "prep-total"].map((k) => after.stat(k))));
+    const notLow = { OR: [{ relevance: null }, { relevance: { not: "LOW" } }] };
+    check(
+      after.stat("prep-low") === (await prisma.company.count({ where: { relevance: "LOW" } })) &&
+        after.stat("miss-relevance") === (await prisma.company.count({ where: { relevance: null } })) &&
+        after.stat("miss-cms") === (await prisma.company.count({ where: { AND: [notLow, { cms: null }] } })),
+      "« Peu », sans pertinence et sans plateforme : mêmes chiffres que la base"
+    );
+    check(after.stat("miss-contacts") === after.stat("tri-contacts") && after.stat("miss-relevance") === after.stat("to-sort"), "en cours de traitement : mêmes chiffres que les onglets du Tri");
+    check(after.stat("prep-progress") >= Math.max(after.stat("miss-relevance"), after.stat("miss-cms"), after.stat("miss-contacts")), "les fiches en cours couvrent chaque manque");
+    check(after.stat("low-kept") - before.stat("low-kept") === 2 && after.stat("low-deletable") - before.stat("low-deletable") === 2, "« Peu » : 2 à supprimer, 2 gardées (en suivi client)");
+
+    // Suppression groupée : refusée à un profil restreint, puis faite par lots
+    const savedCookie = cookie;
+    cookie = await sessionCookie("alexis");
+    const refused = await act("deleteLowBatch");
+    cookie = savedCookie;
+    check(!refused.ok, "suppression groupée refusée à un profil restreint");
+    const lowBefore = await prisma.company.findMany({ where: { relevance: "LOW", status: { notIn: FOLLOW } }, select: { id: true, name: true } });
+    let batches = 0;
+    let r;
+    do {
+      r = await act("deleteLowBatch");
+      batches++;
+    } while (r.ok && r.result.remaining > 0 && r.result.deleted > 0 && batches < 50);
+    check(r.ok && r.result.remaining === 0, "suppression des « Peu » par lots jusqu'au bout", JSON.stringify(r));
+    const stillThere = async (c) => !!(await prisma.company.findUnique({ where: { id: c.id } }));
+    check(!(await stillThere(lowProspect)) && !(await stillThere(lowLost)) && (await prisma.deletedCompany.count({ where: { companyId: { in: [lowProspect.id, lowLost.id] } } })) === 2, "prospect et perdu « Peu » : supprimés, dans la corbeille");
+    check((await stillThere(lowClient)) && (await stillThere(lowDemo)) && (await stillThere(readyCo)) && (await stillThere(progressCo)), "« Peu » en suivi client et fiches non « Peu » : jamais touchées");
+    const final = await read();
+    check(final.stat("low-deletable") === 0 && final.stat("prep-low") === (await prisma.company.count({ where: { relevance: "LOW" } })), "tableau de bord après suppression : plus rien à supprimer");
+
+    // Restauration (corbeille) : les fiches supprimées reviennent, y compris celles de la base de test
+    const trashed = await prisma.deletedCompany.findMany({ where: { companyId: { in: lowBefore.map((c) => c.id) } } });
+    for (const t of trashed) await act("restoreDeletedCompany", t.id);
+    check((await prisma.company.count({ where: { id: { in: lowBefore.map((c) => c.id) } } })) === lowBefore.length, "restauration depuis la corbeille : toutes les fiches reviennent");
+    await prisma.company.deleteMany({ where: { id: { in: mine.map((c) => c.id) } } });
+  }
+
   console.log("Planification en masse : jamais d'entreprise « non classifiée » pour une tâche de prospection");
   {
     const rated = await company("BulkRated", { relevance: "VERY" });

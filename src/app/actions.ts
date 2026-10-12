@@ -3601,6 +3601,20 @@ export async function bulkDelete(target: BulkTarget) {
   return { deleted: ids.length };
 }
 
+/**
+ * Supprime les fiches de pertinence « Peu » (tableau de bord), par lots : elles vont à la corbeille (récupérables 30 jours), avec leurs contacts, leur historique et leurs tâches.
+ * Les « Peu » en suivi client (démo planifiée et après) ne sont jamais touchées. À rappeler tant qu'il en reste (`remaining`) : chaque appel reste court.
+ */
+export async function deleteLowBatch(): Promise<{ deleted: number; remaining: number }> {
+  const me = await requireAdmin();
+  const where: Prisma.CompanyWhereInput = { relevance: "LOW", status: { notIn: FOLLOW_STATUSES } };
+  const rows = await prisma.company.findMany({ where, select: { id: true }, orderBy: { updatedAt: "asc" }, take: 40 });
+  const trashed = rows.length ? await trashCompanies(rows.map((r) => r.id), me.uid) : [];
+  const remaining = await prisma.company.count({ where });
+  if (remaining === 0 || trashed.length === 0) refreshAll();
+  return { deleted: trashed.length, remaining };
+}
+
 export async function bulkAssignOwner(target: BulkTarget, userId: string | null) {
   await requireAdmin();
   const ids = await resolveTarget(target);

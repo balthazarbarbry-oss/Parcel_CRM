@@ -1038,6 +1038,9 @@ async function main() {
     const listed = resultCount((await get(`/companies?relevance=${r}`, admin)).html);
     check(stat(`relevance-${r}`) === listed, `tableau de bord : pertinence ${r} = ${listed} (comme la liste)`, `tableau de bord : pertinence ${r} : ${stat(`relevance-${r}`)} au lieu de ${listed}`);
   }
+  check(["Vue d'ensemble", "Dans la pipeline", "En cours de traitement", "En « Peu »", "Ce qui manque"].every((t) => dashPage.includes(t)) && dashPage.includes("Supprimer les"), "tableau de bord : pipeline, en cours de traitement, « Peu » et bouton de suppression groupée (administrateur)", "tableau de bord : blocs pipeline / en cours / Peu absents");
+  const dashRestricted = flatHtml((await get("/tableau-de-bord", restricted)).html);
+  check(dashRestricted.includes("En « Peu »") && !dashRestricted.includes("Oui, tout supprimer") && !/Supprimer les [\d\s\u202f\u00a0]+ fiche/.test(dashRestricted), "tableau de bord : pas de suppression groupée pour un profil restreint", "tableau de bord : suppression groupée visible pour Alexis");
   await page("/tableau-de-bord", restricted, ["Tableau de bord", "À traiter"]);
   await page("/tri?mode=contacts&gap=phone", admin, ["Ce qui manque", "Mobile 06/07"]);
   await page("/tri", restricted, ["Tri", "Shopify", "PrestaShop", "À contacter"]);
