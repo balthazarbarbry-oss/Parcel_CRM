@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { companyCmsLabels } from "@/lib/labels";
 import { TRI_EMAILS, TRI_MOBILES, type TriGap, type TriView } from "@/lib/triQueueShared";
+import { suggestionFor, type ScoreRow } from "@/lib/relevanceScoreRow";
 
 /**
  * Page « Tri » : les fiches à compléter, une par une, en trois onglets dont les chiffres se recoupent.
@@ -61,14 +62,23 @@ export async function triCandidates(f: TriFilters, limit = 200) {
   const sector = f.sector ?? null;
   const status = byStatus(f.status);
   const cms = byCms(f.cms);
+  const order = `${f.mode === "presta" ? `c."createdAt" DESC,` : ""} CASE c."relevance" WHEN 'EXTREMELY' THEN 0 WHEN 'VERY' THEN 1 WHEN 'MEDIUM' THEN 2 ELSE 3 END,
+         (SELECT COUNT(*) FROM "Contact" k WHERE k."companyId" = c."id") ASC, c."score" DESC NULLS LAST, c."name" ASC`;
+  // Onglets Shopify et Autres : les mieux notés par le score de pertinence Parcel d'abord (le score se calcule en code : on lit les données des fiches, au plus 5 000).
+  const scored = f.mode === "shopify" || f.mode === "autres";
   const [rows, sectors, statuses, all, platforms] = await Promise.all([
-    prisma.$queryRawUnsafe<{ id: string; total: number }[]>(
-      `SELECT c."id", COUNT(*) OVER()::int AS total FROM "Company" c WHERE ${where} ${bySector(1)} ${status} ${cms}
-       ORDER BY ${f.mode === "presta" ? `c."createdAt" DESC,` : ""} CASE c."relevance" WHEN 'EXTREMELY' THEN 0 WHEN 'VERY' THEN 1 WHEN 'MEDIUM' THEN 2 ELSE 3 END,
-         (SELECT COUNT(*) FROM "Contact" k WHERE k."companyId" = c."id") ASC, c."score" DESC NULLS LAST, c."name" ASC
-       LIMIT ${Math.max(1, Math.floor(limit))}`,
-      sector
-    ),
+    scored
+      ? prisma.$queryRawUnsafe<(ScoreRow & { id: string; total: number })[]>(
+          `SELECT c."id", COUNT(*) OVER()::int AS total, c."name", c."sector", c."tags", c."website", c."productCount", c."avgPrice", c."monthlyVisits", c."cms"::text AS "cms", c."revenue", c."size"
+           FROM "Company" c WHERE ${where} ${bySector(1)} ${status} ${cms} ORDER BY ${order} LIMIT 5000`,
+          sector
+        )
+      : prisma.$queryRawUnsafe<{ id: string; total: number }[]>(
+          `SELECT c."id", COUNT(*) OVER()::int AS total FROM "Company" c WHERE ${where} ${bySector(1)} ${status} ${cms}
+           ORDER BY ${order}
+           LIMIT ${Math.max(1, Math.floor(limit))}`,
+          sector
+        ),
     // Effectifs affichés à gauche : chaque groupe est compté avec l'autre filtre appliqué (sauf le sien).
     prisma.$queryRawUnsafe<{ sector: string; n: number }[]>(
       `SELECT c."sector" AS sector, COUNT(*)::int AS n FROM "Company" c WHERE ${where} AND c."sector" IS NOT NULL ${status} ${cms}
@@ -87,7 +97,8 @@ export async function triCandidates(f: TriFilters, limit = 200) {
       sector
     ),
   ]);
-  return { ids: rows.map((r) => r.id), total: rows[0]?.total ?? 0, sectors, statuses, all: all[0]?.n ?? 0, platforms };
+  const ranked = scored ? rows.map((r) => ({ id: r.id, score: suggestionFor(r as unknown as ScoreRow).score })).sort((a, b) => b.score - a.score).slice(0, Math.max(1, Math.floor(limit))) : rows;
+  return { ids: ranked.map((r) => r.id), total: rows[0]?.total ?? 0, sectors, statuses, all: all[0]?.n ?? 0, platforms };
 }
 
 /** Nombre de fiches de chaque onglet, sans aucun filtre (pastilles des onglets) : c'est aussi le « Tous » de la liste quand aucun filtre n'est choisi. */

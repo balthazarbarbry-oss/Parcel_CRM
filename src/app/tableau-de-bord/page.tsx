@@ -39,7 +39,7 @@ function Todo({ stat, label, v, href, hint, tone }: { stat: string; label: strin
 
 /** Tableau de bord des fiches : à trier, à contacter, statuts, pertinence, plateformes et activité récente. Chaque chiffre mène à la liste qu'il compte. */
 export default async function DashboardPage() {
-  const { total, tri, overview, statuses, relevance, relevanceOrder, days } = await dashboardData();
+  const { total, tri, overview, statuses, relevance, relevanceOrder, days, agreement } = await dashboardData();
   const toSort = tri.shopify + tri.presta + tri.autres;
   const maxSorted = Math.max(1, ...days.map((d) => d.sorted));
 
@@ -175,6 +175,51 @@ export default async function DashboardPage() {
             </table>
           </div>
           <p className="text-xs text-slate-500">« À trier » compte toutes les fiches sans pertinence de la plateforme ; « En suivi » : de « Call de démo planifié » au déploiement.</p>
+        </section>
+
+        <section className={`${card} flex flex-col gap-3 p-5`}>
+          <h2 className={sectionTitle}>Score de pertinence Parcel : accord avec tes classements</h2>
+          {agreement.total === 0 ? (
+            <p className="text-sm text-slate-500">Aucune fiche classée pour l&apos;instant : l&apos;accord se calcule dès que tu en as trié quelques-unes.</p>
+          ) : (
+            <>
+              <p className="text-sm text-slate-700">
+                Sur <span data-stat="agree-total" className="font-semibold">{n(agreement.total)}</span> fiches classées à la main, le score propose le même niveau pour{" "}
+                <span data-stat="agree-exact" className="font-semibold">{n(agreement.exact)}</span> ({pct(agreement.exact, agreement.total)} %), à un niveau près pour{" "}
+                <span data-stat="agree-near" className="font-semibold">{n(agreement.within1)}</span> ({pct(agreement.within1, agreement.total)} %).{" "}
+                <span className="text-slate-500">
+                  {n(agreement.lowConfidence)} fiche(s) n&apos;ont presque aucune donnée (secteur, produits, prix, visites) : le score y est peu fiable.
+                </span>
+              </p>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[480px] text-sm">
+                  <thead>
+                    <tr className="border-b border-slate-200">
+                      <th className={`${fieldLabel} py-2 text-left`}>Ton classement ↓ / score →</th>
+                      {agreement.levels.map((l) => (
+                        <th key={l} className={`${fieldLabel} py-2 text-right`}>
+                          {companyRelevanceLabels[l]}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {agreement.levels.map((mine) => (
+                      <tr key={mine}>
+                        <td className="py-1.5 font-medium text-slate-800">{companyRelevanceLabels[mine]}</td>
+                        {agreement.levels.map((l) => (
+                          <td key={l} className={`py-1.5 text-right tabular-nums ${mine === l ? "font-semibold text-emerald-700" : "text-slate-600"}`}>
+                            {agreement.matrix[mine][l] || "·"}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="text-xs text-slate-500">Si l&apos;accord est trop bas, on ajuste les points par secteur, par taille de catalogue ou de trafic, et les seuils.</p>
+            </>
+          )}
         </section>
 
         <section className={`${card} flex flex-col gap-3 p-5`}>

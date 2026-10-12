@@ -12,6 +12,7 @@ import { MailIcon, PhoneIcon } from "@/components/ChannelIcons";
 import { StatusPill } from "@/components/StatusPill";
 import { companyRelevanceColors, companyRelevanceLabels, reachOf, statusKey } from "@/lib/labels";
 import type { CompanyRelevance, PipelineStatus } from "@/generated/prisma";
+import type { Suggestion } from "@/lib/relevanceScore";
 
 export type TriItem = {
   id: string;
@@ -22,6 +23,8 @@ export type TriItem = {
   contacts: TriContact[];
   /** Concurrents déjà en place chez cette entreprise (Ask Dialog, iAdvize…). */
   competitors: string[];
+  /** Pertinence suggérée par le score Parcel (fiches sans pertinence seulement). */
+  suggestion?: Suggestion;
 };
 
 type Entry = { item: TriItem; kind: "relevance" | "seen" | "deleted"; /** Pour une fiche supprimée : de quoi la remettre en place. */ snapshot?: string };
@@ -48,6 +51,31 @@ const isTyping = (el: EventTarget | null) => {
   const t = el as HTMLElement | null;
   return !!t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
 };
+
+const CONFIDENCE_LABELS = { high: "élevée", medium: "moyenne", low: "faible" } as const;
+
+/** Ce que le score Parcel propose pour la fiche, avec le détail : le niveau n'est jamais appliqué sans ton geste. */
+function SuggestionBanner({ s }: { s: Suggestion }) {
+  return (
+    <div data-suggestion={s.reviewOnly ? "REVIEW" : s.level} className={`rounded-xl border px-4 py-2.5 text-sm ${s.reviewOnly ? "border-slate-200 bg-slate-50 text-slate-700" : "border-amber-200 bg-amber-50 text-amber-950"}`}>
+      <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+        <span className="font-semibold">Suggestion Parcel : {s.reviewOnly ? "à vérifier" : companyRelevanceLabels[s.level]}</span>
+        <span className="font-bold tabular-nums">{s.score}/100</span>
+        <span className="text-xs opacity-70">confiance {CONFIDENCE_LABELS[s.confidence]}</span>
+        {!s.reviewOnly && <span className="text-xs opacity-70">· Entrée pour l&apos;appliquer</span>}
+      </p>
+      <p className="text-xs opacity-80">
+        Secteur {s.parts.sector}/40 · Catalogue {s.parts.catalogue}/25 · Trafic {s.parts.traffic}/25 · Maturité {s.parts.maturity}/10
+      </p>
+      {s.missing.length > 0 && <p className="text-xs opacity-80">Données manquantes (valeur neutre) : {s.missing.join(", ")}</p>}
+      {s.notes.map((n) => (
+        <p key={n} className="text-xs opacity-80">
+          • {n}
+        </p>
+      ))}
+    </div>
+  );
+}
 
 function Counter({ label, n, target }: { label: string; n: number; target: number }) {
   const ok = n >= target;
@@ -214,9 +242,10 @@ export function TriSession({ mode, items, total, competitorOptions, canDelete = 
   // Les raccourcis clavier voient toujours l'état courant sans se réinscrire à chaque geste.
   const blocked = showCompetitors || noteOpen;
   const site = current?.facts.companyWebsite ? cleanHref(current.facts.companyWebsite) : null;
-  const latest = useRef({ decide, markSeen, pass, undo, mode, blocked, site });
+  const suggested = current?.suggestion && !current.suggestion.reviewOnly ? current.suggestion.level : null;
+  const latest = useRef({ decide, markSeen, pass, undo, mode, blocked, site, suggested });
   useEffect(() => {
-    latest.current = { decide, markSeen, pass, undo, mode, blocked, site };
+    latest.current = { decide, markSeen, pass, undo, mode, blocked, site, suggested };
   });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -232,6 +261,7 @@ export function TriSession({ mode, items, total, competitorOptions, canDelete = 
         const byArrow = k.startsWith("Arrow") ? DIR_RELEVANCE[k.slice(5).toLowerCase() as Dir] : undefined;
         const r = byKey?.relevance ?? byArrow;
         if (r) return void (e.preventDefault(), h.decide(r));
+        if (k === "Enter" && h.suggested) return void (e.preventDefault(), h.decide(h.suggested));
       } else {
         if (k === "ArrowRight" || k === "n" || k === "N") return void (e.preventDefault(), h.markSeen());
         if (k === "ArrowLeft") return void (e.preventDefault(), h.pass());
@@ -607,14 +637,17 @@ export function TriSession({ mode, items, total, competitorOptions, canDelete = 
       {error && <p className="rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">{error}</p>}
 
       {mode === "relevance" ? (
+        <div className="flex flex-col gap-2">
+          {current.suggestion && <SuggestionBanner s={current.suggestion} />}
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {RELEVANCE_ACTIONS.map((a) => (
-            <button key={a.relevance} type="button" onClick={() => decide(a.relevance)} className={`flex flex-col items-center gap-0.5 rounded-xl px-3 py-3 font-bold shadow-sm transition-colors ${a.className}`}>
+            <button key={a.relevance} type="button" onClick={() => decide(a.relevance)} className={`flex flex-col items-center gap-0.5 rounded-xl px-3 py-3 font-bold shadow-sm transition-colors ${a.className} ${a.relevance === suggested ? "ring-4 ring-amber-700/50 ring-offset-2" : ""}`}>
               <span className="text-lg leading-none">{a.arrow}</span>
               <span>{companyRelevanceLabels[a.relevance]}</span>
               <span className="text-[10px] font-medium opacity-70">touche {a.key}</span>
             </button>
           ))}
+        </div>
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-2">
@@ -637,7 +670,7 @@ export function TriSession({ mode, items, total, competitorOptions, canDelete = 
           </button>
         )}
         <span className="hidden text-xs sm:inline">
-          {mode === "relevance" ? "Glisse la carte (souris ou doigt) ou utilise les flèches et les touches 1 à 4 · O ouvre le site" : "Glisse la carte vers la droite quand c'est bon, vers la gauche pour passer"}
+          {mode === "relevance" ? "Glisse la carte (souris ou doigt) ou utilise les flèches et les touches 1 à 4 · Entrée applique la suggestion · O ouvre le site" : "Glisse la carte vers la droite quand c'est bon, vers la gauche pour passer"}
         </span>
       </div>
     </div>

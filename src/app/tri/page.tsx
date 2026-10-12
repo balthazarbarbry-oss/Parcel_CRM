@@ -8,6 +8,7 @@ import { TriSession, type TriItem } from "@/components/TriSession";
 import { EnrichProgress } from "@/components/EnrichProgress";
 import { pendingCount } from "@/lib/enrich";
 import { competitorsOf } from "@/lib/competitors";
+import { suggestionFor } from "@/lib/relevanceScoreRow";
 import { getCompetitorOptions } from "@/lib/competitorSettings";
 import { ARCHIVED, FILTER_ACTIVE, FILTER_STATUS_ORDER, companyCmsLabels, filterStatusChip, filterStatusLabel, isFilterStatus } from "@/lib/labels";
 
@@ -47,6 +48,8 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
       status: c.status,
       relevance: c.relevance,
       competitors: competitorsOf(c.tags),
+      // Fiche sans pertinence : ce que le score Parcel propose (onglet « À contacter » : déjà classée, rien à proposer).
+      suggestion: mode === "contacts" ? undefined : suggestionFor(c),
       facts: {
         companyWebsite: c.website,
         companySector: c.sector,

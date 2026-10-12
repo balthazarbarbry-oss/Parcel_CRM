@@ -2,6 +2,9 @@
 // puis vérifie en base ce qu'elles ont produit (tâches, historique, statuts, relances, annulation).
 // Prérequis : node scripts/testdb.mjs + scripts/dev-test.sh en cours d'exécution (port 3100).
 
+// Fonction pure du score de pertinence (aucune dépendance : Node la lit telle quelle).
+import { scoreCompany } from "../src/lib/relevanceScore.ts";
+
 const BASE = process.env.SMOKE_BASE ?? "http://localhost:3100";
 const SECRET = process.env.SESSION_SECRET_TEST ?? "local-test-secret-not-for-production";
 process.env.DATABASE_URL = "postgresql://postgres:postgres@localhost:54329/crm_test";
@@ -1235,6 +1238,46 @@ async function main() {
     const legacy = await get("/tri?mode=relevance");
     check(legacy.includes("Shopify") && legacy.includes("À contacter"), "ancien lien « mode=relevance » : la page s'ouvre sur un onglet valide");
     await prisma.company.deleteMany({ where: { id: { in: Object.values(fx).map((c) => c.id) } } });
+  }
+
+  console.log("Score de pertinence Parcel : exemples chiffrés, garde-fous, suggestion et ordre du Tri");
+  {
+    const base = { revenue: null, size: null, cms: "SHOPIFY" };
+    const cases = [
+      ["vélos (petit catalogue, cher, très visité)", { ...base, sector: "Sport & outdoor", name: "Velo Pro", productCount: 40, avgPrice: 1400, monthlyVisits: 35000, revenue: 1.5e6 }, 87, "EXTREMELY"],
+      ["high-tech à 15 000 visites : pas d'Extrêmement", { ...base, sector: "High-tech & électronique", productCount: 25, avgPrice: 1200, monthlyVisits: 15000 }, 74, "VERY"],
+      ["cosmétiques", { ...base, sector: "Beauté & cosmétique", productCount: 80, avgPrice: 45, monthlyVisits: 12000 }, 68, "VERY"],
+      ["animalerie", { ...base, sector: "Animaux", productCount: 2000, avgPrice: 25, monthlyVisits: 30000 }, 74, "VERY"],
+      ["pièces auto", { ...base, cms: "PRESTASHOP", sector: "Auto & moto", productCount: 5000, avgPrice: 60, monthlyVisits: 80000 }, 71, "VERY"],
+      ["meubles design : plafond Moyennement", { ...base, sector: "Maison & déco", name: "Meubles design", productCount: 3000, avgPrice: 450, monthlyVisits: 90000 }, 54, "MEDIUM"],
+      ["bijoutier : Peu", { ...base, sector: "Bijoux & montres", productCount: 150, avgPrice: 120, monthlyVisits: 8000 }, 27, "LOW"],
+      ["high-tech sans visiteurs : plafond Peu", { ...base, sector: "High-tech & électronique", productCount: 25, avgPrice: 80, monthlyVisits: 600 }, 29, "LOW"],
+    ];
+    for (const [label, input, score, level] of cases) {
+      const r = scoreCompany(input);
+      check(r.score === score && r.level === level && r.confidence === "high", `score : ${label} = ${score} (${level})`, JSON.stringify([r.score, r.level, r.confidence]));
+    }
+    const blank = scoreCompany({ sector: null, productCount: null, avgPrice: null, monthlyVisits: null, cms: null, revenue: null, size: null });
+    check(blank.confidence === "low" && blank.reviewOnly && blank.missing.length === 4, "score : sans aucune donnée, confiance faible et « à vérifier » (jamais « Peu » présélectionné)", JSON.stringify(blank));
+    const unknownVisits = scoreCompany({ ...base, sector: "Sport & outdoor", productCount: 6000, avgPrice: 900, monthlyVisits: null });
+    check(unknownVisits.score <= 74 && unknownVisits.level !== "EXTREMELY", "score : visites inconnues, jamais « Extrêmement »", JSON.stringify([unknownVisits.score, unknownVisits.level]));
+    const fewProducts = scoreCompany({ ...base, sector: "Beauté & cosmétique", productCount: 12, avgPrice: 40, monthlyVisits: 60000 });
+    check(fewProducts.level !== "LOW", "score : peu de produits mais très visité : pas écarté (seul le « tout petit site » l'est)", JSON.stringify([fewProducts.score, fewProducts.level]));
+    const tech = scoreCompany({ ...base, sector: "Maison & déco", name: "Literie Confort", productCount: 400, avgPrice: 600, monthlyVisits: 40000 });
+    check(tech.parts.sector > 12 && tech.notes.some((n) => n.includes("literie")), "score : literie dans « Maison & déco » remonte (produit technique, pas esthétique)", JSON.stringify(tech));
+
+    // Dans le CRM : suggestion sur la carte, et les mieux notés d'abord dans l'onglet Shopify (devant un score importé plus élevé)
+    const velo = await company("ScoreVelo", { relevance: null, cms: "SHOPIFY", contacts: [], sector: "Sport & outdoor", productCount: 40, avgPrice: 1400, monthlyVisits: 35000, revenue: 1.5e6, score: 10 });
+    const bijou = await company("ScoreBijoux", { relevance: null, cms: "SHOPIFY", contacts: [], sector: "Bijoux & montres", productCount: 150, avgPrice: 120, monthlyVisits: 8000, score: 99 });
+    const tri = await fetch(`${BASE}/tri?mode=shopify`, { headers: { cookie } }).then((r) => r.text());
+    check(tri.indexOf(velo.name) > -1 && tri.indexOf(velo.name) < tri.indexOf(bijou.name), "Tri Shopify : le mieux noté par le score Parcel passe en premier (même devant un score importé plus haut)", JSON.stringify([tri.indexOf(velo.name), tri.indexOf(bijou.name)]));
+    const flatTri = tri.replace(/<!-- -->/g, "");
+    check(flatTri.includes('data-suggestion="EXTREMELY"') && flatTri.includes("Suggestion Parcel : Extrêmement") && flatTri.includes("87/100"), "Tri : « Suggestion Parcel : Extrêmement · 87/100 » sur la première carte");
+    const dash = await fetch(`${BASE}/tableau-de-bord`, { headers: { cookie } }).then((r) => r.text());
+    const ratedCount = await prisma.company.count({ where: { relevance: { not: null } } });
+    const agreeTotal = Number((dash.match(/data-stat="agree-total"[^>]*>([\d\s\u202f\u00a0]+)</) ?? [])[1]?.replace(/[\s\u202f\u00a0]/g, ""));
+    check(dash.includes("accord avec tes classements") && agreeTotal === ratedCount, "tableau de bord : accord du score avec les fiches classées (même nombre de fiches que la base)", JSON.stringify([agreeTotal, ratedCount]));
+    await prisma.company.deleteMany({ where: { id: { in: [velo.id, bijou.id] } } });
   }
 
   console.log("Planification en masse : jamais d'entreprise « non classifiée » pour une tâche de prospection");
