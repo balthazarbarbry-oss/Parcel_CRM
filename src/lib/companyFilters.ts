@@ -114,13 +114,13 @@ export function statusWhere(status: FilterStatus): Prisma.CompanyWhereInput {
  */
 /**
  * Jamais contactée, sur aucun canal : ni tâche de prospection prévue ou faite (une tâche seulement annulée ne compte pas), ni appel, mail,
- * rendez-vous ou message LinkedIn noté. Une entreprise déjà contactée avance par sa séquence (relances, autres canaux), jamais comme
+ * rendez-vous, message LinkedIn ou WhatsApp noté. Une entreprise déjà contactée avance par sa séquence (relances, autres canaux), jamais comme
  * « nouveau prospect » ; une entreprise « En attente » a déjà eu un échange (elle a sa tâche de recontact).
  */
 export const NEVER_CONTACTED: Prisma.CompanyWhereInput = {
   status: { in: ["TO_CONTACT", "TO_CALL"] },
   calendarEntries: { none: { type: { in: ["CALL", "EMAIL", "FOLLOW_UP", "LINKEDIN"] }, status: { in: ["PLANNED", "DONE"] } } },
-  interactions: { none: { OR: [{ type: { in: ["CALL", "EMAIL", "MEETING"] } }, { subject: "LinkedIn" }] } },
+  interactions: { none: { OR: [{ type: { in: ["CALL", "EMAIL", "MEETING"] } }, { subject: { in: ["LinkedIn", "WhatsApp"] } }] } },
 };
 
 /**

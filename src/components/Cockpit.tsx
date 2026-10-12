@@ -37,7 +37,7 @@ import { NextStepsBar, serializeSteps } from "@/components/NextSteps";
 import { LANES, laneOf, reasonOf } from "@/lib/priority";
 import { AiMailButton } from "@/components/AiMailButton";
 import { Kbd } from "@/components/Kbd";
-import { intlNumber, isMobileNumber, phonesOf } from "@/lib/contactPlan";
+import { isMobileNumber, phonesOf, whatsappUrl } from "@/lib/contactPlan";
 import { LinkedText } from "@/components/LinkedText";
 import { OutcomeForm, OutcomeGrid } from "@/components/OutcomePicker";
 import { RelevanceSelect } from "@/components/RelevanceSelect";
@@ -348,7 +348,7 @@ export function Cockpit({
     call: phone ? `tel:${phone.replace(/\s/g, "")}` : null,
     mail: email ? gmailComposeUrl({ to: email, subject: mailSubject, body: mailBody, authuser: gmailAccountEmail }) : null,
     linkedin: current ? (current.contact?.linkedin ?? current.company.linkedin ?? linkedinSearch) : null,
-    whatsapp: mobile ? `https://wa.me/${intlNumber(mobile)}?text=${encodeURIComponent(shortMessage)}` : null,
+    whatsapp: whatsappUrl(mobile ?? phone, shortMessage),
     sms: mobile ? `sms:${mobile.replace(/\s/g, "")}?&body=${encodeURIComponent(shortMessage)}` : null,
   };
 

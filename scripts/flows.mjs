@@ -1131,6 +1131,44 @@ async function main() {
     await prisma.company.deleteMany({ where: { id: { in: Object.values(fx).map((c) => c.id) } } });
   }
 
+  console.log("WhatsApp : canal de contact dès qu'il y a un numéro");
+  {
+    const page = async (c) => (await fetch(`${BASE}/companies/${c.id}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    const card = (html) => {
+      const i = html.indexOf('data-channel="WHATSAPP"');
+      return i < 0 ? "" : html.slice(i, html.indexOf("</li>", i) + 5);
+    };
+    const num = (v) => Number(String(v ?? "").replace(/[\s\u202f\u00a0]/g, ""));
+    const triContacts = async () => {
+      const html = (await fetch(`${BASE}/tableau-de-bord`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+      const m = html.match(/data-stat="tri-contacts"[^>]*>([\d\s\u202f\u00a0]+)</);
+      return m ? num(m[1]) : null;
+    };
+    const wa = await company("Wa Fiche", { status: "TO_CONTACT", relevance: "VERY", contacts: [{ name: "Wanda Test", phone: "06 12 34 56 78", email: "wanda@wa.test", isPrimary: true }] });
+    const html = await page(wa);
+    check(html.includes('href="https://wa.me/33612345678"') && /Écrire sur WhatsApp/.test(html), "fiche : lien WhatsApp à côté du numéro (en-tête et onglet Contacts)");
+    check(card(html).includes('data-state="Disponible"') && card(html).includes("Aucune relance automatique"), "pipeline par canal : WhatsApp « Disponible », sans relance automatique");
+    const landline = await company("Wa Fixe", { status: "TO_CONTACT", relevance: "VERY", contacts: [{ name: "Fixe Test", phone: "01 23 45 67 89", isPrimary: true }] });
+    check((await page(landline)).includes('href="https://wa.me/33123456789"'), "numéro fixe : le lien WhatsApp est proposé aussi");
+    const none = await company("Wa Sans numéro", { status: "TO_CONTACT", relevance: "VERY", contacts: [{ name: "Sans Numero", email: "sn@wa.test", isPrimary: true }] });
+    const noneHtml = await page(none);
+    check(card(noneHtml).includes('data-state="Indisponible"') && !noneHtml.includes("https://wa.me/"), "aucun numéro : WhatsApp « Indisponible », aucun lien");
+    // Noter un message : historique, pipeline, et la fiche n'est plus « jamais contactée »
+    const before = await triContacts();
+    const r = await act("logWhatsappMessage", wa.id, wa.contacts[0].id);
+    const note = await prisma.interaction.findFirst({ where: { companyId: wa.id, subject: "WhatsApp" } });
+    const after = await triContacts();
+    const html2 = await page(wa);
+    check(r.ok && note?.contactId === wa.contacts[0].id && card(html2).includes('data-state="Message envoyé"') && card(html2).includes("1 tentative"), "message WhatsApp noté : historique et pipeline à jour", JSON.stringify([r, card(html2).slice(0, 200)]));
+    check(after === before - 1, "une fiche contactée par WhatsApp n'est plus « jamais contactée » (sort de Tri › À contacter)", JSON.stringify([before, after]));
+    const savedCookie = cookie;
+    cookie = await sessionCookie("alexis");
+    const refused = await act("logWhatsappMessage", wa.id, null);
+    cookie = savedCookie;
+    check(!refused.ok, "message WhatsApp noté : refusé à un profil restreint");
+    await prisma.company.deleteMany({ where: { id: { in: [wa.id, landline.id, none.id] } } });
+  }
+
   console.log("Adresse invalide / LinkedIn introuvable : plus jamais proposés, sur aucune fiche");
   {
     await prisma.setting.deleteMany({ where: { key: { startsWith: "dead:EMAIL:jo.dead" } } });
@@ -1390,7 +1428,7 @@ async function main() {
               {
                 AND: [
                   { calendarEntries: { none: { type: { in: ["CALL", "EMAIL", "FOLLOW_UP", "LINKEDIN"] }, status: { in: ["PLANNED", "DONE"] } } } },
-                  { interactions: { none: { OR: [{ type: { in: ["CALL", "EMAIL", "MEETING"] } }, { subject: "LinkedIn" }] } } },
+                  { interactions: { none: { OR: [{ type: { in: ["CALL", "EMAIL", "MEETING"] } }, { subject: { in: ["LinkedIn", "WhatsApp"] } }] } } },
                 ],
               },
               // ou fiche qui attend une nouvelle adresse (mail non remis / adresse invalide retirée)

@@ -40,7 +40,7 @@ import Link from "next/link";
 import { ShareButton } from "@/components/ShareButton";
 import { AiMailButton } from "@/components/AiMailButton";
 import { BriefButton } from "@/components/BriefButton";
-import { isMobileNumber, phonesOf, pickForChannel, sortContacts } from "@/lib/contactPlan";
+import { isMobileNumber, phonesOf, pickForChannel, sortContacts, whatsappUrl } from "@/lib/contactPlan";
 import { CHANNEL_ENTRY_TYPES, type Channel } from "@/lib/outcomes";
 import { channelPipeline } from "@/lib/channelPipeline";
 import { ChannelPipelineCard } from "@/components/ChannelPipelineCard";
@@ -49,7 +49,7 @@ import { awaitsAddress } from "@/lib/deadContacts";
 import { withBuiltinTemplates } from "@/lib/stageTemplates";
 import { LinkedText } from "@/components/LinkedText";
 import { CopyButton } from "@/components/CopyButton";
-import { LinkedinIcon, MailIcon, PhoneIcon } from "@/components/ChannelIcons";
+import { LinkedinIcon, MailIcon, PhoneIcon, WhatsappIcon } from "@/components/ChannelIcons";
 import { cleanHref, formatPhone, shortUrl } from "@/lib/format";
 import { LastCompaniesLink } from "@/components/CompaniesListMemory";
 import { googleCalendarUrl } from "@/lib/gcal";
@@ -170,6 +170,10 @@ export default async function CompanyDetailPage({
     interactions: company.interactions,
     cadence: await getCadence(),
     awaitsAddress: await awaitsAddress(company.id),
+    whatsapp: {
+      hasNumber: company.contacts.some((c) => phonesOf(c).some((p) => whatsappUrl(p))),
+      sent: company.interactions.filter((i) => i.subject === "WhatsApp").map((i) => i.date),
+    },
   });
   const asQuick = (c: (typeof company.contacts)[number] | null | undefined) =>
     c
@@ -275,6 +279,12 @@ export default async function CompanyDetailPage({
                   <a href={`tel:${knownContact.phone.replace(/\s/g, "")}`} className="inline-flex items-center gap-1.5 text-base font-semibold tabular-nums text-slate-900 hover:text-blue-800 hover:underline">
                     <PhoneIcon className="h-4 w-4 text-slate-500" />
                     {formatPhone(knownContact.phone)}
+                  </a>
+                )}
+                {knownContact.phone && whatsappUrl(knownContact.phone) && (
+                  <a href={whatsappUrl(knownContact.phone)!} target="_blank" rel="noopener noreferrer" title="Écrire sur WhatsApp" aria-label="Écrire sur WhatsApp" className="inline-flex items-center gap-1.5 text-sm font-semibold text-emerald-700 hover:text-emerald-900 hover:underline">
+                    <WhatsappIcon className="h-4 w-4" />
+                    WhatsApp
                   </a>
                 )}
                 {knownContact.email && (
@@ -568,7 +578,22 @@ export default async function CompanyDetailPage({
                         </div>
                         <div className="mt-3 grid grid-cols-1 gap-2 md:grid-cols-2">
                           {phones.map((p) => (
-                            <Coord key={p} icon={<PhoneIcon className="h-4 w-4" />} href={`tel:${p.replace(/\s/g, "")}`} value={formatPhone(p)} copy={p} badge={isMobileNumber(p) ? "Mobile" : null} preferred={prefTitle("CALL")} />
+                            <Coord
+                              key={p}
+                              icon={<PhoneIcon className="h-4 w-4" />}
+                              href={`tel:${p.replace(/\s/g, "")}`}
+                              value={formatPhone(p)}
+                              copy={p}
+                              badge={isMobileNumber(p) ? "Mobile" : null}
+                              preferred={prefTitle("CALL")}
+                              extra={
+                                whatsappUrl(p) ? (
+                                  <a href={whatsappUrl(p)!} target="_blank" rel="noopener noreferrer" title="Écrire sur WhatsApp" aria-label={`Écrire sur WhatsApp à ${formatPhone(p)}`} className="shrink-0 rounded-md p-1 text-emerald-700 hover:bg-emerald-50">
+                                    <WhatsappIcon className="h-4 w-4" />
+                                  </a>
+                                ) : null
+                              }
+                            />
                           ))}
                           {mails.map((m) => (
                             <Coord key={m} icon={<MailIcon className="h-4 w-4" />} href={`mailto:${m}`} value={m} copy={m} preferred={prefTitle("EMAIL")} />
@@ -819,7 +844,7 @@ function LinkList({ title, children }: { title: string; children: React.ReactNod
 }
 
 /** Une coordonnée (numéro, email, profil) en gros caractères, cliquable et copiable ; encadrée en vert sur le canal à privilégier. */
-function Coord({ icon, href, value, copy, badge, preferred, external }: { icon: React.ReactNode; href: string; value: string; copy?: string; badge?: string | null; preferred?: string; external?: boolean }) {
+function Coord({ icon, href, value, copy, badge, preferred, external, extra }: { icon: React.ReactNode; href: string; value: string; copy?: string; badge?: string | null; preferred?: string; external?: boolean; extra?: React.ReactNode }) {
   return (
     <div title={preferred} className={`flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 rounded-lg border px-3 py-2 ${preferred ? "border-emerald-500 bg-emerald-50 ring-1 ring-emerald-500" : "border-slate-200 bg-white"}`}>
       <span className="shrink-0 text-slate-500">{icon}</span>
@@ -828,6 +853,7 @@ function Coord({ icon, href, value, copy, badge, preferred, external }: { icon: 
       </a>
       {badge && <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800">{badge}</span>}
       {preferred && <span className="shrink-0 text-xs font-bold text-emerald-700">à privilégier</span>}
+      {extra}
       {copy && <CopyButton value={copy} />}
     </div>
   );

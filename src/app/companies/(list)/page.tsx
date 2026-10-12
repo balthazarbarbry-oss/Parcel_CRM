@@ -112,7 +112,7 @@ export default async function CompaniesPage({
     assignedTo: { select: { displayName: true } },
     // Dernier contact (appel, mail, rendez-vous, message LinkedIn : pas les simples notes) et prochaine action prévue.
     interactions: {
-      where: { OR: [{ type: { not: "NOTE" as const } }, { subject: "LinkedIn" }] },
+      where: { OR: [{ type: { not: "NOTE" as const } }, { subject: { in: ["LinkedIn", "WhatsApp"] } }] },
       orderBy: { date: "desc" as const },
       take: 1,
       select: { type: true, subject: true, date: true },

@@ -2321,6 +2321,19 @@ export async function recordCompanyOutcome(companyId: string, channel: string, o
   }
 }
 
+/** Note sur la fiche qu'un message WhatsApp vient d'être envoyé (depuis la fiche, sans tâche en cours). Pas de relance automatique : WhatsApp reste un canal manuel. */
+export async function logWhatsappMessage(companyId: string, contactId: string | null): Promise<void> {
+  await blockIfRestricted();
+  const user = await currentUser();
+  const company = await prisma.company.findUnique({ where: { id: companyId }, select: { id: true } });
+  if (!company) throw new Error("Entreprise introuvable");
+  const contact = contactId ? await prisma.contact.findFirst({ where: { id: contactId, companyId }, select: { id: true } }) : null;
+  await prisma.interaction.create({
+    data: { companyId, contactId: contact?.id ?? null, type: "NOTE", subject: "WhatsApp", content: "Message WhatsApp envoyé", authorName: user?.displayName, authorId: user?.uid ?? null },
+  });
+  await settle();
+}
+
 /**
  * Action express lancée depuis le cockpit, sans quitter le prospect en cours :
  * mail ou message LinkedIn envoyé (journalisé + relance planifiée), WhatsApp/SMS, ou réunion Google Meet immédiate.

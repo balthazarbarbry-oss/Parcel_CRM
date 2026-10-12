@@ -2,7 +2,7 @@ import Link from "next/link";
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
 import { CHANNEL_TITLE, type ChannelBlock, type ChannelPipelineResult, type ChannelTone } from "@/lib/channelPipeline";
-import { LinkedinIcon, MailIcon, PhoneIcon } from "@/components/ChannelIcons";
+import { LinkedinIcon, MailIcon, PhoneIcon, WhatsappIcon } from "@/components/ChannelIcons";
 
 const TONE: Record<ChannelTone, { card: string; chip: string }> = {
   blue: { card: "border-blue-200 bg-blue-50/60", chip: "bg-blue-100 text-blue-900" },
@@ -11,7 +11,7 @@ const TONE: Record<ChannelTone, { card: string; chip: string }> = {
   red: { card: "border-red-200 bg-red-50/60", chip: "bg-red-100 text-red-900" },
   slate: { card: "border-slate-200 bg-slate-50", chip: "bg-slate-200 text-slate-700" },
 };
-const ICON = { EMAIL: MailIcon, LINKEDIN: LinkedinIcon, CALL: PhoneIcon } as const;
+const ICON = { EMAIL: MailIcon, LINKEDIN: LinkedinIcon, CALL: PhoneIcon, WHATSAPP: WhatsappIcon } as const;
 const day = (d: Date) => format(d, "EEE d MMM", { locale: fr });
 
 function Block({ b }: { b: ChannelBlock }) {
@@ -64,7 +64,7 @@ export function ChannelPipelineCard({ pipeline }: { pipeline: ChannelPipelineRes
   return (
     <div className="mt-3 rounded-xl border border-slate-200 bg-white px-4 py-3" data-testid="channel-pipeline">
       <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Pipeline par canal</p>
-      <ul className="grid gap-3 md:grid-cols-3">
+      <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
         {pipeline.channels.map((b) => (
           <Block key={b.channel} b={b} />
         ))}

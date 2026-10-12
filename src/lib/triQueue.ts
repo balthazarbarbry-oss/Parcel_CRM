@@ -23,10 +23,10 @@ const EMAILS = `(SELECT COUNT(DISTINCT LOWER(BTRIM(v.e))) FROM "Contact" k, LATE
 const MOBILES = `(SELECT COUNT(*) FROM "Contact" k, LATERAL (VALUES (k."phone"), (k."phone2")) v(p) WHERE k."companyId" = c."id" AND regexp_replace(COALESCE(v.p, ''), '[^0-9+]', '', 'g') ~ '^(\\+33|0033|33|0)[67][0-9]{7,}')`;
 
 // Jamais contactée, sur aucun canal : mêmes règles que NEVER_CONTACTED (companyFilters.ts) — prospect « À contacter / À appeler », aucune tâche de prospection
-// prévue ou faite, aucun appel / mail / rendez-vous / message LinkedIn noté. Exclut donc « Perdu », « En attente » et les clients en suivi.
+// prévue ou faite, aucun appel / mail / rendez-vous / message LinkedIn ou WhatsApp noté. Exclut donc « Perdu », « En attente » et les clients en suivi.
 const NEVER_CONTACTED = `c."status" IN ('TO_CONTACT', 'TO_CALL')
   AND NOT EXISTS (SELECT 1 FROM "CalendarEntry" e WHERE e."companyId" = c."id" AND e."type" IN ('CALL', 'EMAIL', 'FOLLOW_UP', 'LINKEDIN') AND e."status" IN ('PLANNED', 'DONE'))
-  AND NOT EXISTS (SELECT 1 FROM "Interaction" i WHERE i."companyId" = c."id" AND (i."type" IN ('CALL', 'EMAIL', 'MEETING') OR i."subject" = 'LinkedIn'))`;
+  AND NOT EXISTS (SELECT 1 FROM "Interaction" i WHERE i."companyId" = c."id" AND (i."type" IN ('CALL', 'EMAIL', 'MEETING') OR i."subject" IN ('LinkedIn', 'WhatsApp')))`;
 
 // Fiche qui attend une nouvelle adresse mail : un mail non remis ou une adresse qualifiée invalide (retirée de la fiche) dans son historique, encore prospect (voir awaitsAddress, deadContacts.ts).
 const AWAITING_ADDRESS = `c."status" IN ('TO_CONTACT', 'TO_CALL')

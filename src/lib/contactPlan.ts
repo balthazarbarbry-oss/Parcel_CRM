@@ -39,6 +39,11 @@ export function intlNumber(phone: string): string | null {
   else if (d.startsWith("0")) d = `33${d.slice(1)}`;
   return d.length >= 10 ? d : null;
 }
+/** Lien WhatsApp (wa.me) d'un numéro, avec un message pré-rempli facultatif ; null si le numéro est inutilisable. */
+export function whatsappUrl(phone: string | null | undefined, text?: string): string | null {
+  const n = phone ? intlNumber(phone) : null;
+  return n ? `https://wa.me/${n}${text ? `?text=${encodeURIComponent(text)}` : ""}` : null;
+}
 export const isMobileNumber = (phone: string | null | undefined) => !!phone && /^33[67]/.test(intlNumber(phone) ?? "");
 
 /** Numéros du contact, mobile en premier (plus de chances de joindre la personne). */

@@ -19,11 +19,13 @@ export type PipelineInput = {
   cadence: Cadence;
   /** Une adresse mail invalide a été retirée de la fiche : elle attend une nouvelle adresse (voir awaitsAddress). */
   awaitsAddress: boolean;
+  /** WhatsApp : canal manuel, ouvert dès qu'un numéro existe ; dates des messages déjà notés sur la fiche. */
+  whatsapp: { hasNumber: boolean; sent: Date[] };
 };
 
 export type ChannelTone = "blue" | "green" | "amber" | "slate" | "red";
 export type ChannelBlock = {
-  channel: Channel;
+  channel: Channel | "WHATSAPP";
   tone: ChannelTone;
   state: string;
   why: string | null;
@@ -36,7 +38,7 @@ export type ChannelBlock = {
 export type ChannelPipelineResult = { prospect: boolean; channels: ChannelBlock[]; notes: string[] };
 
 const CHANNELS: Channel[] = ["EMAIL", "LINKEDIN", "CALL"];
-export const CHANNEL_TITLE: Record<Channel, string> = { EMAIL: "Mail", LINKEDIN: "LinkedIn", CALL: "Appel" };
+export const CHANNEL_TITLE: Record<Channel | "WHATSAPP", string> = { EMAIL: "Mail", LINKEDIN: "LinkedIn", CALL: "Appel", WHATSAPP: "WhatsApp" };
 const FIRST: Record<Channel, string> = { EMAIL: "Premier mail", LINKEDIN: "Demande de connexion", CALL: "Premier appel" };
 const short = (s: string, n = 60) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
@@ -144,6 +146,20 @@ export function channelPipeline(input: PipelineInput): ChannelPipelineResult {
     if (cadence.mode === "cadence" && !days.length) block.auto = ["Ce canal n'est pas dans la cadence de l'équipe : aucune tâche automatique."];
     else block.auto = [cadence.mode === "cadence" ? `Démarre automatiquement à ${days[0] === 0 ? "J0" : `J+${days[0]}`} de la cadence (J0 = premier contact de la fiche).` : "Démarre automatiquement dès que la fiche entre dans la file de prospection."];
     return block;
+  });
+
+  // WhatsApp : canal manuel (aucune relance automatique), ouvert dès qu'un numéro existe.
+  const waSent = [...input.whatsapp.sent].sort((x, y) => x.getTime() - y.getTime());
+  const waLast = waSent[waSent.length - 1];
+  channels.push({
+    channel: "WHATSAPP",
+    tone: !input.whatsapp.hasNumber ? "slate" : waSent.length ? "green" : "blue",
+    state: !input.whatsapp.hasNumber ? "Indisponible" : waSent.length ? "Message envoyé" : "Disponible",
+    why: !input.whatsapp.hasNumber ? "Aucun numéro de téléphone sur la fiche." : "Écrire depuis la fiche (bouton WhatsApp) ou le cockpit : le message est pré-rempli.",
+    attempts: waSent.length,
+    last: waLast ? { at: waLast, result: null } : null,
+    next: null,
+    auto: input.whatsapp.hasNumber ? ["Aucune relance automatique : WhatsApp se lance à la main."] : [],
   });
 
   const notes: string[] = [];

@@ -2,11 +2,14 @@
 
 import { CircleCheck, Pencil, X } from "lucide-react";
 import { LogActionDialog } from "@/components/LogActionDialog";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { logWhatsappMessage } from "@/app/actions";
+import { hasRealName, whatsappUrl } from "@/lib/contactPlan";
 import { fillTemplate, fillTemplateNodes, templateVarsFrom } from "@/lib/templateVars";
 import { gmailComposeUrl } from "@/lib/gmailCompose";
 import { GoogleMeetButton } from "@/components/SessionRunner";
-import { LinkedinIcon, MailIcon, PhoneIcon } from "@/components/ChannelIcons";
+import { LinkedinIcon, MailIcon, PhoneIcon, WhatsappIcon } from "@/components/ChannelIcons";
 import { CompanyFacts, ContactCard, OtherContacts, type CompanyFactsData, type ProspectContact } from "@/components/ProspectInfo";
 import { OutcomePicker } from "@/components/OutcomePicker";
 import { FAMILY_PATTERN, STAGE_GOALS, isStageStatus, playFor } from "@/lib/stagePlaybook";
@@ -86,6 +89,30 @@ export function QuickLaunch({
   const [targeted, setTargeted] = useState<Partial<Record<Channel, string>>>({});
   const [open, setOpen] = useState<Channel | null>(null);
   const [logging, setLogging] = useState(false);
+  // WhatsApp : canal manuel ouvert dès qu'un contact a un numéro (mobile d'abord). On ouvre la conversation, puis on demande si le message est parti pour le noter.
+  const router = useRouter();
+  const [waAsked, setWaAsked] = useState<{ contactId: string; name: string } | null>(null);
+  const [waNoted, setWaNoted] = useState(false);
+  const [waPending, startWa] = useTransition();
+  const waContact = (contacts.length ? contacts : defaultContact ? [defaultContact] : []).find((c) => c.phones.some((p) => whatsappUrl(p)));
+  const waPhone = waContact?.phones.find((p) => whatsappUrl(p)) ?? null;
+  function openWhatsapp() {
+    if (!waContact || !waPhone) return;
+    const first = hasRealName(waContact.name) ? waContact.name.trim().split(/\s+/)[0] : "";
+    const text = `Bonjour${first ? ` ${first}` : ""}, ${meName ? `${meName} de Parcel` : "Parcel"}. J'ai essayé de vous joindre au sujet de ${company.name} : quand seriez-vous disponible pour un court échange ?`;
+    window.open(whatsappUrl(waPhone, text)!, "_blank", "noopener,noreferrer");
+    setWaNoted(false);
+    setWaAsked({ contactId: waContact.id, name: waContact.name });
+  }
+  function noteWhatsapp() {
+    if (!waAsked) return;
+    startWa(async () => {
+      await logWhatsappMessage(companyId, waAsked.contactId);
+      setWaAsked(null);
+      setWaNoted(true);
+      router.refresh();
+    });
+  }
   const [draftState, setDraftState] = useState<{ pending: boolean; text: string | null; ok: boolean }>({ pending: false, text: null, ok: true });
   // Modèle choisi à la main, par canal et par type d'action (l'action change avec l'étape : le choix ne doit pas la suivre).
   const [picked, setPicked] = useState<Record<string, string>>({});
@@ -209,6 +236,12 @@ export function QuickLaunch({
             {plays[b.key].pill}
           </button>
         ))}
+        {waPhone && (
+          <button type="button" onClick={openWhatsapp} title="Écrire sur WhatsApp (message pré-rempli)" aria-label="Écrire sur WhatsApp" className={`${buttonBase} bg-green-500 hover:bg-green-600`} data-testid="quick-whatsapp">
+            <WhatsappIcon />
+            WhatsApp
+          </button>
+        )}
         <button
           type="button"
           onClick={() => setLogging(true)}
@@ -219,6 +252,22 @@ export function QuickLaunch({
           J&apos;ai fait…
         </button>
       </div>
+      {waAsked && (
+        <div role="status" className="flex flex-wrap items-center gap-3 rounded-xl border border-green-200 bg-green-50 px-4 py-2.5 text-sm text-green-950" data-testid="whatsapp-confirm">
+          <span>WhatsApp ouvert pour {waAsked.name}, message pré-rempli. Tu l&apos;as envoyé ?</span>
+          <button type="button" onClick={noteWhatsapp} disabled={waPending} className="rounded-lg bg-green-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-green-700 disabled:opacity-50">
+            Oui, noter sur la fiche
+          </button>
+          <button type="button" onClick={() => setWaAsked(null)} className="text-xs font-medium text-green-900 hover:underline">
+            Non
+          </button>
+        </div>
+      )}
+      {waNoted && (
+        <p role="status" className="rounded-xl border border-green-200 bg-green-50 px-4 py-2 text-sm text-green-900">
+          ✓ Message WhatsApp noté sur la fiche. Aucune relance automatique : WhatsApp se lance à la main.
+        </p>
+      )}
       {logging && (
         <LogActionDialog
           companyId={companyId}
@@ -251,6 +300,12 @@ export function QuickLaunch({
               {plays[b.key].pill}
             </button>
           ))}
+          {waPhone && (
+            <button type="button" tabIndex={stuck ? 0 : -1} onClick={openWhatsapp} title="Écrire sur WhatsApp (message pré-rempli)" aria-label="Écrire sur WhatsApp" className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-green-500 px-3 text-xs font-semibold text-white transition-colors hover:bg-green-600">
+              <WhatsappIcon className="h-3.5 w-3.5" />
+              WhatsApp
+            </button>
+          )}
           <button
             type="button"
             tabIndex={stuck ? 0 : -1}

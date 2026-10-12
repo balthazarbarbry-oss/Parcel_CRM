@@ -864,7 +864,9 @@ async function main() {
       data: { name: `SmokeStage ${status}`, status, contacts: { create: [{ name: "Test Étape", email: "etape@smokestage.test", phone: "01 88 88 88 88", isPrimary: true }] } },
     });
     const found = await stageButtons(c.id);
-    check(JSON.stringify(found) === JSON.stringify(labels), `étape ${status} : « ${labels.join(" », « ")} »`, `étape ${status} : boutons ${JSON.stringify(found)} au lieu de ${JSON.stringify(labels)}`);
+    // Le contact a un numéro : WhatsApp s'ajoute aux trois boutons de l'étape.
+    const expected = [...labels, "WhatsApp"];
+    check(JSON.stringify(found) === JSON.stringify(expected), `étape ${status} : « ${labels.join(" », « ")} » + WhatsApp (un numéro existe)`, `étape ${status} : boutons ${JSON.stringify(found)} au lieu de ${JSON.stringify(expected)}`);
   }
   const relanceCo = await prisma.company.create({
     data: {
@@ -875,7 +877,7 @@ async function main() {
     },
   });
   const relanceFound = await stageButtons(relanceCo.id);
-  check(JSON.stringify(relanceFound) === JSON.stringify(["Appel", "Relance mail", "Message"]), "prospection : « Relance mail » dès qu'un premier mail est parti (les autres canaux restent en premier contact)", `relance : ${JSON.stringify(relanceFound)}`);
+  check(JSON.stringify(relanceFound) === JSON.stringify(["Appel", "Relance mail", "Message", "WhatsApp"]), "prospection : « Relance mail » dès qu'un premier mail est parti (les autres canaux restent en premier contact)", `relance : ${JSON.stringify(relanceFound)}`);
   await prisma.company.deleteMany({ where: { name: { startsWith: "SmokeStage" } } });
 
   console.log("Pertinence « Peu » hors pipeline, filtre « Non classifié », pipeline cliquable, page Tri");
