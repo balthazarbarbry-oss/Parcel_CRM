@@ -40,6 +40,7 @@ import { cleanEmail, cleanPhone, parseEmail, parsePhone } from "@/lib/contactInp
 import { currentUser } from "@/lib/currentUser";
 import { addWorkdays, workday, workdaysBetween } from "@/lib/dates";
 import { restoreFromTrash, trashCompanies } from "@/lib/trash";
+import { cleanupKeep, cleanupWhere, CLEANUP_SELECT, isCleanupRule } from "@/lib/prestaCleanup";
 import { classifyReply, companyBrief, replyCategoryLabels } from "@/lib/aiAssist";
 import { NO_END, rescheduleForLeave } from "@/lib/leaves";
 import { forgetDead, markDead, sweepDead, unmarkDead } from "@/lib/deadContacts";
@@ -3613,6 +3614,27 @@ export async function deleteLowBatch(): Promise<{ deleted: number; remaining: nu
   const remaining = await prisma.company.count({ where });
   if (remaining === 0 || trashed.length === 0) refreshAll();
   return { deleted: trashed.length, remaining };
+}
+
+/**
+ * Nettoyage des boutiques PrestaShop (page Entreprises › Nettoyage) : met à la corbeille, par lots, les fiches que la règle désigne.
+ * La règle est recalculée ici à chaque lot (jamais de liste envoyée par le navigateur) ; `after` est le curseur du lot précédent.
+ */
+export async function cleanupBatch(rule: string, after: string | null): Promise<{ deleted: number; next: string | null }> {
+  const me = await requireAdmin();
+  if (!isCleanupRule(rule)) throw new Error("Règle invalide");
+  const LOT = 60;
+  const rows = await prisma.company.findMany({
+    where: { AND: [cleanupWhere(rule), after ? { id: { gt: after } } : {}] },
+    select: CLEANUP_SELECT,
+    orderBy: { id: "asc" },
+    take: LOT,
+  });
+  const ids = rows.filter((r) => !cleanupKeep(rule, r)).map((r) => r.id);
+  const trashed = ids.length ? await trashCompanies(ids, me.uid) : [];
+  const next = rows.length === LOT ? rows[rows.length - 1].id : null;
+  if (!next) refreshAll();
+  return { deleted: trashed.length, next };
 }
 
 export async function bulkAssignOwner(target: BulkTarget, userId: string | null) {

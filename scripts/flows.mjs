@@ -1414,6 +1414,82 @@ async function main() {
     await prisma.company.deleteMany({ where: { id: { in: mine.map((c) => c.id) } } });
   }
 
+  console.log("Nettoyage des boutiques PrestaShop : inactives, secteurs (avec exceptions), sans visiteurs");
+  {
+    const FOLLOW = ["DEMO_SCHEDULED", "TESTING", "NEGOTIATION_CALL", "WON", "DEPLOYMENT"];
+    const t0 = new Date();
+    const P = { cms: "PRESTASHOP", status: "TO_CONTACT", relevance: null, contacts: [] };
+    const fx = {
+      inactifRecent: await company("NetInactifRecent", { ...P, revenue: 0, revenueYear: "2024" }),
+      inactifAncien: await company("NetInactifAncien", { ...P, revenue: 0, revenueYear: "2019" }),
+      caInconnu: await company("NetCaInconnu", { ...P }),
+      inactifClient: await company("NetInactifClient", { ...P, status: "WON", revenue: 0, revenueYear: "2024" }),
+      inactifShopify: await company("NetInactifShopify", { ...P, cms: "SHOPIFY", revenue: 0, revenueYear: "2024" }),
+      mode: await company("NetRobeJolie", { ...P, sector: "Mode & accessoires" }),
+      modeSport: await company("NetTrail Running Wear", { ...P, sector: "Mode & accessoires" }),
+      modeHote: await company("NetBoutiqueAlpha", { ...P, sector: "Mode & accessoires", website: "https://www.monsportstore.fr" }),
+      alim: await company("NetEpicerieFine", { ...P, sector: "Alimentation & boissons" }),
+      alimCompl: await company("NetWhey Nutrition Pro", { ...P, sector: "Alimentation & boissons" }),
+      alimAnimaux: await company("NetCroquettes Gourmandes", { ...P, sector: "Alimentation & boissons" }),
+      chateau: await company("NetChâteau Pain", { ...P, sector: "Alimentation & boissons" }),
+      cadeaux: await company("NetIdéeCadeau", { ...P, sector: "Cadeaux & objets" }),
+      cadeauxSport: await company("NetSport Cadeaux", { ...P, sector: "Cadeaux" }),
+      sansSecteur: await company("NetSansSecteur", { ...P, sector: null }),
+      rang50M: await company("NetRang50M", { ...P, trafficRank: 50_000_000 }),
+      rang10M: await company("NetRang10M", { ...P, trafficRank: 10_000_000 }),
+      peuDeVisites: await company("NetPeuDeVisites", { ...P, monthlyVisits: 100 }),
+      visitesOk: await company("NetVisitesOk", { ...P, monthlyVisits: 20000, trafficRank: 5_000_000 }),
+      rang50MShopify: await company("NetRang50MShopify", { ...P, cms: "SHOPIFY", trafficRank: 50_000_000 }),
+    };
+    const gone = ["inactifRecent", "mode", "alim", "chateau", "cadeaux", "cadeauxSport", "rang50M", "peuDeVisites"];
+    const stay = Object.keys(fx).filter((k) => !gone.includes(k));
+    const exists = async (k) => !!(await prisma.company.findUnique({ where: { id: fx[k].id } }));
+    const num = (v) => Number(String(v ?? "").replace(/[\s\u202f\u00a0]/g, ""));
+
+    // Page de contrôle : mêmes chiffres que la base, avant toute suppression
+    const html = (await fetch(`${BASE}/companies/nettoyage`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    const stat = (k) => { const m = html.match(new RegExp(`data-stat="${k}"[^>]*>([\\d\\s\u202f\u00a0]+)<`)); return m ? num(m[1]) : null; };
+    const presta = { cms: "PRESTASHOP", status: { notIn: FOLLOW } };
+    const dbInactif = await prisma.company.count({ where: { ...presta, revenue: 0, revenueYear: { gte: "2023" } } });
+    const dbTrafic = await prisma.company.count({ where: { ...presta, OR: [{ trafficRank: { gte: 50_000_000 } }, { monthlyVisits: { lt: 500 } }] } });
+    check(stat("cleanup-inactif") === dbInactif && stat("cleanup-trafic") === dbTrafic && stat("cleanup-secteurs") > 0 && stat("cleanup-secteurs-kept") >= 3, "page Nettoyage : chiffres alignés sur la base (inactives, sans visiteurs, secteurs et exceptions)", JSON.stringify([stat("cleanup-inactif"), dbInactif, stat("cleanup-trafic"), dbTrafic, stat("cleanup-secteurs"), stat("cleanup-secteurs-kept")]));
+    check((await Promise.all(Object.keys(fx).map(exists))).every(Boolean), "avant le clic : aucune fiche supprimée");
+
+    // Droits et règle inconnue
+    const savedCookie = cookie;
+    cookie = await sessionCookie("alexis");
+    const refused = await act("cleanupBatch", "inactif", null);
+    const page = await fetch(`${BASE}/companies/nettoyage`, { headers: { cookie }, redirect: "manual" });
+    cookie = savedCookie;
+    check(!refused.ok && page.status >= 300 && page.status < 400, "nettoyage refusé à un profil restreint (action et page)", JSON.stringify([refused, page.status]));
+    const unknown = await act("cleanupBatch", "tout", null);
+    check(!unknown.ok && (await exists("inactifRecent")), "règle inconnue refusée", JSON.stringify(unknown));
+
+    // Suppression règle par règle, par lots, jusqu'au bout
+    for (const rule of ["inactif", "secteurs", "trafic"]) {
+      let after = null;
+      let batches = 0;
+      let r;
+      do {
+        r = await act("cleanupBatch", rule, after);
+        after = r.ok ? r.result.next : null;
+        batches++;
+      } while (after && batches < 500);
+      check(r.ok && !r.result.next, `nettoyage « ${rule} » : lots jusqu'au bout`, JSON.stringify(r));
+    }
+    const left = await Promise.all(gone.map(exists));
+    check(left.every((v) => !v), "supprimées : CA nul récent, Mode, Alimentation, Cadeaux (même « Sport Cadeaux »), rang le plus bas, très peu de visites", JSON.stringify(gone.filter((k, i) => left[i])));
+    const kept = await Promise.all(stay.map(exists));
+    check(kept.every(Boolean), "gardées : CA nul ancien ou inconnu, client en suivi, autre plateforme, exceptions sport / compléments / animaux, « Château », sans secteur, rang moyen, bon trafic", JSON.stringify(stay.filter((k, i) => !kept[i])));
+    check((await prisma.deletedCompany.count({ where: { companyId: { in: gone.map((k) => fx[k].id) } } })) === gone.length, "les fiches supprimées sont dans la corbeille");
+
+    // Corbeille : tout revient (y compris les fiches de la base de test touchées par les règles)
+    const trashed = await prisma.deletedCompany.findMany({ where: { deletedAt: { gte: t0 } } });
+    for (const t of trashed) await act("restoreDeletedCompany", t.id);
+    check((await prisma.company.count({ where: { id: { in: gone.map((k) => fx[k].id) } } })) === gone.length, "restauration depuis la corbeille : les fiches reviennent");
+    await prisma.company.deleteMany({ where: { id: { in: Object.values(fx).map((c) => c.id) } } });
+  }
+
   console.log("Planification en masse : jamais d'entreprise « non classifiée » pour une tâche de prospection");
   {
     const rated = await company("BulkRated", { relevance: "VERY" });

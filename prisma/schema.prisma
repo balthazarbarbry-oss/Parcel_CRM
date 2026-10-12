@@ -151,6 +151,8 @@ model Company {
   enrichedAt       DateTime?
   /// Dernière recherche automatique de la plateforme (CMS) sur le site, trouvée ou non (vide : jamais cherchée).
   cmsCheckedAt     DateTime?
+  /// Popularité du site (fichier de boutiques importé) : tranche de classement, 50 000 = parmi les plus visités … 50 000 000 = pratiquement aucun trafic. Vide : inconnue.
+  trafficRank      Int?
   status           PipelineStatus    @default(TO_CONTACT)
   firstContactDate DateTime?
   assignedToId     String?

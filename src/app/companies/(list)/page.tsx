@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ChevronDown, ChevronLeft, ChevronRight, Columns3, Copy, Download, List, Plus, Tags, Trash2, X } from "lucide-react";
+import { Eraser, ChevronDown, ChevronLeft, ChevronRight, Columns3, Copy, Download, List, Plus, Tags, Trash2, X } from "lucide-react";
 import { redirect } from "next/navigation";
 import { TRASH_DAYS } from "@/lib/trash";
 import { btn, card, field, pageTitle, textarea, toolPageInner, toolPageOuter } from "@/lib/ui";
@@ -362,6 +362,10 @@ export default async function CompaniesPage({
               <Link href="/companies/secteurs" className={btn("ghost")}>
                 <Tags aria-hidden className="h-4 w-4" />
                 Secteurs
+              </Link>
+              <Link href="/companies/nettoyage" className={btn("ghost")}>
+                <Eraser aria-hidden className="h-4 w-4" />
+                Nettoyage
               </Link>
               <Link href="/companies/corbeille" className={btn("ghost")}>
                 <Trash2 aria-hidden className="h-4 w-4" />

@@ -97,6 +97,7 @@ async function main() {
   }
   await page("/gestion", admin, ["Gestion"]);
   await page("/companies/duplicates", admin);
+  await page("/companies/nettoyage", admin, ["Nettoyage des boutiques PrestaShop", "Inactives", "Sites sans visiteurs"]);
   await page("/companies/new", admin);
   await page("/prospecter", admin, ["Prospecter", "Résultat"]);
   // Responsive : les résultats restent à l'écran (carte sous la colonne de droite sur ordinateur, barre collée en bas sur téléphone et tablette),
@@ -1080,6 +1081,8 @@ async function main() {
   await page("/companies/secteurs", admin, ["Secteurs", "Liste des secteurs"]);
   const secteursAlexis = await get("/companies/secteurs", restricted);
   check(secteursAlexis.status === 307 || secteursAlexis.status === 303, "page Secteurs réservée aux administrateurs", `Secteurs : ${secteursAlexis.status} pour Alexis`);
+  const nettoyageAlexis = await get("/companies/nettoyage", restricted);
+  check(nettoyageAlexis.status === 307 || nettoyageAlexis.status === 303, "page Nettoyage réservée aux administrateurs", `Nettoyage : ${nettoyageAlexis.status} pour Alexis`);
   const sectorRows = await prisma.company.groupBy({ by: ["sector"], where: { sector: { not: null } } });
   const norm = (x) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   const duplicates = Object.values(sectorRows.reduce((acc, r) => ((acc[norm(r.sector)] ??= []).push(r.sector), acc), {})).filter((v) => v.length > 1);
