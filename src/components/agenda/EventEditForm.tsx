@@ -11,7 +11,7 @@ const label = "mb-1 block text-xs font-semibold text-slate-500";
 const TYPES = [
   { key: "DEMO", label: "Démo", emoji: "🎥", on: "bg-emerald-600 text-white ring-emerald-600" },
   { key: "VISIT", label: "Visite", emoji: "📍", on: "bg-teal-600 text-white ring-teal-600" },
-  { key: "OTHER", label: "Autre", emoji: "📌", on: "bg-indigo-600 text-white ring-indigo-600" },
+  { key: "OTHER", label: "Partenaire / autre", emoji: "🤝", on: "bg-indigo-600 text-white ring-indigo-600" },
 ] as const;
 
 /** Modifier un événement depuis sa fiche : jour, heure, type, titre, contact, responsable et autres personnes, notes. */

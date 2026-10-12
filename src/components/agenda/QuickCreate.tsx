@@ -14,14 +14,14 @@ const KINDS: { key: Kind; label: string; emoji: string; on: string }[] = [
   { key: "DEMO", label: "Démo", emoji: "🎥", on: "bg-emerald-600 text-white ring-emerald-600" },
   { key: "CALL", label: "Rappel", emoji: "📞", on: "bg-amber-500 text-white ring-amber-500" },
   { key: "VISIT", label: "Visite", emoji: "📍", on: "bg-teal-600 text-white ring-teal-600" },
-  { key: "OTHER", label: "Autre", emoji: "📌", on: "bg-indigo-600 text-white ring-indigo-600" },
+  { key: "OTHER", label: "Partenaire / autre", emoji: "🤝", on: "bg-indigo-600 text-white ring-indigo-600" },
 ];
 
 const field = "w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-100";
 
 /**
  * Création rapide depuis l'agenda (clic sur un créneau, ou touche N) : le jour et l'heure sont déjà remplis, il reste à dire quoi et avec qui.
- * Une démo, une visite ou un rappel concernent une entreprise ; « Autre » peut être un simple titre (point d'équipe, tâche perso).
+ * Une démo, une visite ou un rappel concernent une entreprise ; « Partenaire / autre » n'en demande pas : un simple titre suffit (partenaire, professionnel du métier, point d'équipe).
  */
 export function QuickCreate({
   dayKey,
@@ -56,6 +56,7 @@ export function QuickCreate({
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const search = useRef<HTMLInputElement>(null);
+  const titleRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     search.current?.focus();
@@ -82,11 +83,17 @@ export function QuickCreate({
 
   const needsCompany = kind !== "OTHER";
 
+  // Un partenaire n'a pas d'entreprise à chercher : on écrit directement avec qui.
+  useEffect(() => {
+    if (kind === "OTHER") titleRef.current?.focus();
+    else search.current?.focus();
+  }, [kind]);
+
   function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     if (needsCompany && !company) return setError("Choisis l'entreprise concernée.");
-    if (!company && !title.trim()) return setError("Donne un titre, ou choisis une entreprise.");
+    if (!company && !title.trim()) return setError(kind === "OTHER" ? "Indique avec qui (un nom suffit)." : "Donne un titre, ou choisis une entreprise.");
     const fd = new FormData();
     fd.set("type", kind);
     fd.set("date", day);
@@ -101,7 +108,7 @@ export function QuickCreate({
     start(async () => {
       try {
         await quickAddEntry(fd);
-        const what = KINDS.find((k) => k.key === kind)!.label;
+        const what = kind === "OTHER" ? "Rendez-vous" : KINDS.find((k) => k.key === kind)!.label;
         onCreated(`${what} ajouté${kind === "VISIT" || kind === "DEMO" ? "e" : ""} · ${format(new Date(`${day}T12:00`), "EEE d MMM", { locale: fr })} à ${at}`);
         onClose();
       } catch (err) {
@@ -109,6 +116,13 @@ export function QuickCreate({
       }
     });
   }
+
+  const titleField = (
+        <label className="block">
+          <span className="mb-1 block text-xs font-semibold text-slate-500">{kind === "OTHER" ? "Avec qui ?" : company ? "Objet (facultatif)" : "Titre"}</span>
+          <input ref={titleRef} value={title} onChange={(e) => setTitle(e.target.value)} placeholder={kind === "OTHER" ? "Ex. Call avec Marie, agence partenaire" : company ? "Ex. présentation du module IA" : "Ex. point d'équipe, déjeuner client…"} className={field} />
+        </label>
+  );
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/30 p-0 backdrop-blur-[1px] sm:items-center sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
@@ -134,8 +148,10 @@ export function QuickCreate({
           ))}
         </div>
 
+        {kind === "OTHER" && titleField}
+
         <div className="relative">
-          <span className="mb-1 block text-xs font-semibold text-slate-500">Entreprise {needsCompany ? "" : "(facultatif)"}</span>
+          <span className="mb-1 block text-xs font-semibold text-slate-500">{needsCompany ? "Entreprise" : "Entreprise liée (facultatif)"}</span>
           {company ? (
             <div className="flex items-center justify-between rounded-lg bg-blue-50 px-3 py-2 text-sm ring-1 ring-blue-200">
               <span className="font-semibold text-blue-950">
@@ -185,10 +201,7 @@ export function QuickCreate({
           </label>
         )}
 
-        <label className="block">
-          <span className="mb-1 block text-xs font-semibold text-slate-500">{company ? "Objet (facultatif)" : "Titre"}</span>
-          <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={company ? "Ex. présentation du module IA" : "Ex. point d'équipe, déjeuner client…"} className={field} />
-        </label>
+        {kind !== "OTHER" && titleField}
 
         <div className="grid grid-cols-3 gap-2">
           <label className="block">
@@ -219,7 +232,7 @@ export function QuickCreate({
 
         {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
         <p className="-mt-1 text-xs text-slate-400">
-          {kind === "DEMO" || kind === "VISIT" || kind === "OTHER" ? "Envoyé dans Google Agenda s'il est connecté." : "Le rappel passera en tête de la journée à cette heure-là."}
+          {kind === "OTHER" ? "Pas besoin d'entreprise : partenaire, professionnel du métier, point d'équipe… Envoyé dans Google Agenda s'il est connecté." : kind === "DEMO" || kind === "VISIT" ? "Envoyé dans Google Agenda s'il est connecté." : "Le rappel passera en tête de la journée à cette heure-là."}
         </p>
         <div className="flex justify-end gap-2">
           <button type="button" onClick={onClose} className="rounded-lg px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100">
