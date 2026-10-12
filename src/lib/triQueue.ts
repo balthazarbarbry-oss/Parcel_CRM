@@ -118,7 +118,7 @@ export async function triCandidates(f: TriFilters, limit = 200) {
   const [rows, sectors, statuses, all, platforms] = await Promise.all([
     scored
       ? prisma.$queryRawUnsafe<(ScoreRow & { id: string; total: number })[]>(
-          `SELECT c."id", COUNT(*) OVER()::int AS total, c."name", c."sector", c."tags", c."website", c."productCount", c."avgPrice", c."monthlyVisits", c."cms"::text AS "cms", c."revenue", c."size"
+          `SELECT c."id", COUNT(*) OVER()::int AS total, c."name", c."sector", c."tags", c."website", c."productCount", c."avgPrice", c."monthlyVisits", c."cms"::text AS "cms", c."revenue", c."revenueYear", c."trafficRank", c."size"
            FROM "Company" c WHERE ${where} ${bySector(1)} ${status} ${cms} ORDER BY ${order} LIMIT 5000`,
           sector
         )

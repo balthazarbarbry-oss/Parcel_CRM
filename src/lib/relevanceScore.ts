@@ -5,6 +5,11 @@
  *   Secteur (0-40) + Catalogue (0-25 : taille 0-15, prix moyen 0-10) + Trafic (0-25) + Maturité (0-10), puis des garde-fous.
  * Sévère par construction : un site sans visiteurs, sans catalogue ou dont on ne sait presque rien ne dépasse pas « Peu » ; « Moyennement » se mérite.
  *
+ * Quand une donnée manque, le score cherche une estimation avant de la compter au plus bas :
+ * - secteur absent : celui que le nom et le site laissent deviner (sectorInferred, voir shopCategory.ts) ;
+ * - visites absentes : le classement de popularité du site (trafficRank, fichier de boutiques importé) donne un ordre de grandeur.
+ * Une estimation compte pour du vrai dans les points, mais moitié moins dans la confiance, et elle est annoncée (« estimé »).
+ *
  * Fonction pure, sans dépendance (testable seule). Le secteur attendu est le nom standard de la liste du CRM (sectors.ts) : voir relevanceScoreRow.ts.
  */
 export type SuggestedLevel = "EXTREMELY" | "VERY" | "MEDIUM" | "LOW";
@@ -23,6 +28,12 @@ export type ScoreInput = {
   name?: string | null;
   tags?: string[] | null;
   website?: string | null;
+  /** Le secteur fourni est une déduction (nom, site), pas celui de la fiche. */
+  sectorInferred?: boolean;
+  /** Tranche de classement de popularité du site (50 000 = parmi les plus visités … 50 000 000 = presque aucun trafic) : sert d'estimation des visites quand elles manquent. */
+  trafficRank?: number | null;
+  /** Année du chiffre d'affaires (un CA nul récent = entreprise inactive). */
+  revenueYear?: string | null;
 };
 
 export type Suggestion = {
@@ -35,6 +46,8 @@ export type Suggestion = {
   notes: string[];
   /** Données qui manquent (le bloc correspondant est alors compté au plus bas). */
   missing: string[];
+  /** Données estimées faute de mieux (secteur déduit du nom, visites d'après la popularité) : elles comptent, mais la confiance baisse. */
+  estimated: string[];
   /** Confiance faible et niveau « Peu » : à vérifier à la main, jamais présélectionné. */
   reviewOnly: boolean;
 };
@@ -97,6 +110,13 @@ const KEYWORDS: KeywordRule[] = [
 ];
 const hit = (tokens: string[], padded: string, word: string) => (word.includes(" ") ? padded.includes(` ${word} `) : tokens.some((t) => t === word || (word.length >= 4 && t.startsWith(word))));
 
+/**
+ * Visites mensuelles estimées d'après la tranche de classement de popularité (50 000 = parmi les 50 000 sites les plus visités … 50 000 000 = presque aucun trafic).
+ * Ordre de grandeur prudent : les paliers de 5 millions et plus tombent sous les seuils de trafic (5 000 puis 1 000) qui plafonnent le score.
+ */
+const RANK_VISITS: [number, number][] = [[5_000, 3_000_000], [10_000, 1_500_000], [50_000, 400_000], [100_000, 200_000], [500_000, 40_000], [1_000_000, 20_000], [5_000_000, 6_000], [10_000_000, 2_500], [Infinity, 500]];
+const visitsFromRank = (rank: number) => RANK_VISITS.find(([max]) => rank <= max)![1];
+
 const tailleCatalogue = (n: number) => (n < 20 ? 0 : n < 50 ? 2 : n < 200 ? 5 : n < 1000 ? 9 : n < 5000 ? 12 : 15);
 const prixMoyen = (p: number) => (p < 15 ? 0 : p < 40 ? 3 : p < 100 ? 6 : p < 300 ? 9 : 10);
 const trafic = (v: number) => (v < 1000 ? 0 : v < 5000 ? 3 : v < 20000 ? 8 : v < 50000 ? 15 : v < 200000 ? 21 : 25);
@@ -117,7 +137,9 @@ export function scoreCompany(input: ScoreInput): Suggestion {
   // --- Secteur
   const sector = input.sector?.trim() || null;
   const sectorKnown = !!sector && sector in SECTOR_POINTS;
+  const estimated: string[] = [];
   if (!sectorKnown) missing.push("secteur");
+  else if (input.sectorInferred) estimated.push("secteur (déduit du nom et du site, non renseigné sur la fiche)");
   let sectorPoints = sectorKnown ? SECTOR_POINTS[sector!] : SECTOR_UNKNOWN;
   // Le nom du secteur standard ne sert pas de mot-clé (« Maison & déco » contient « déco ») : seulement un secteur saisi en texte libre.
   const text = norm([input.name, sectorKnown ? null : sector, ...(input.tags ?? []), input.website?.replace(/^https?:\/\//, "").split("/")[0]].filter(Boolean).join(" "));
@@ -153,8 +175,14 @@ export function scoreCompany(input: ScoreInput): Suggestion {
   const catalogue = taille + (price == null ? NEUTRAL.prix : prixMoyen(price));
 
   // --- Trafic
-  const visits = known(input.monthlyVisits) ? input.monthlyVisits : null;
+  const realVisits = known(input.monthlyVisits) ? input.monthlyVisits : null;
+  const rankVisits = realVisits == null && known(input.trafficRank) ? visitsFromRank(input.trafficRank) : null;
+  const visits = realVisits ?? rankVisits;
   if (visits == null) missing.push("visites par mois");
+  if (rankVisits != null) {
+    estimated.push(`visites (~${rankVisits.toLocaleString("fr-FR")} par mois, d'après la popularité du site)`);
+    notes.push(`Visites estimées d'après la popularité du site : environ ${rankVisits.toLocaleString("fr-FR")} par mois`);
+  }
   const traffic = visits == null ? NEUTRAL.trafic : trafic(visits);
 
   // --- Maturité
@@ -185,13 +213,20 @@ export function scoreCompany(input: ScoreInput): Suggestion {
     else cap(CAP_LOW_EDGE, "Moins de 5 000 visites par mois : plafonné à « Peu »");
   }
   if (products != null && products < 30 && visits != null && visits < 10_000 && !expertHighTicket) cap(CAP_LOW, "Moins de 30 produits et moins de 10 000 visites : plafonné à « Peu »");
+  // Chiffre d'affaires nul sur une année récente : entreprise inactive, jamais un prospect.
+  if (known(input.revenue) && input.revenue === 0 && input.revenueYear && input.revenueYear >= "2023") cap(CAP_LOW, `Chiffre d'affaires nul en ${input.revenueYear} : entreprise probablement inactive, plafonné à « Peu »`);
   if (aesthetic) cap(CAP_MEDIUM, "Secteur où l'esthétique pèse : plafonné à « Moyennement »");
+  // Un score bâti sur des estimations sans aucune donnée de catalogue ne monte pas au-dessus de « Moyennement ».
+  if (estimated.length > 0 && products == null && price == null) cap(CAP_MEDIUM, "Données estimées et catalogue inconnu : au mieux « Moyennement »");
   if (visits == null || visits < 20_000) cap(CAP_VERY, visits == null ? "Visites inconnues : pas d'« Extrêmement » sans les connaître" : "Moins de 20 000 visites par mois : pas d'« Extrêmement »");
   score = Math.max(0, Math.min(100, Math.round(score)));
 
   const level = levelOf(score);
-  const knownCount = [sectorKnown, products != null, price != null, visits != null].filter(Boolean).length;
-  const confidence: Confidence = knownCount === 4 ? "high" : knownCount === 3 ? "medium" : "low";
+  // Une donnée estimée compte pour moitié : secteur déduit + visites estimées + catalogue connu = confiance moyenne au mieux.
+  const weight = (solid: boolean, guess: boolean) => (solid ? 1 : guess ? 0.5 : 0);
+  const knownCount =
+    weight(sectorKnown && !input.sectorInferred, sectorKnown && !!input.sectorInferred) + weight(products != null, false) + weight(price != null, false) + weight(realVisits != null, rankVisits != null);
+  const confidence: Confidence = knownCount >= 4 ? "high" : knownCount >= 3 ? "medium" : "low";
   return {
     score,
     level,
@@ -199,6 +234,7 @@ export function scoreCompany(input: ScoreInput): Suggestion {
     parts: { sector: sectorPoints, catalogue, traffic, maturity },
     notes,
     missing,
+    estimated,
     reviewOnly: confidence === "low" && level === "LOW",
   };
 }

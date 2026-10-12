@@ -67,6 +67,7 @@ function SuggestionBanner({ s }: { s: Suggestion }) {
       <p className="text-xs opacity-80">
         Secteur {s.parts.sector}/40 · Catalogue {s.parts.catalogue}/25 · Trafic {s.parts.traffic}/25 · Maturité {s.parts.maturity}/10
       </p>
+      {s.estimated.length > 0 && <p className="text-xs opacity-80">Estimé faute de mieux : {s.estimated.join(" ; ")}</p>}
       {s.missing.length > 0 && <p className="text-xs opacity-80">Données manquantes (comptées au plus bas) : {s.missing.join(", ")}</p>}
       {s.notes.map((n) => (
         <p key={n} className="text-xs opacity-80">

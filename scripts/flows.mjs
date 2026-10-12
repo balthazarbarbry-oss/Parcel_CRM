@@ -1467,6 +1467,26 @@ async function main() {
     const tech = scoreCompany({ ...base, sector: "Maison & déco", name: "Literie Confort", productCount: 400, avgPrice: 600, monthlyVisits: 40000 });
     check(tech.parts.sector > 12 && tech.notes.some((n) => n.includes("literie")), "score : literie dans « Maison & déco » remonte (produit technique, pas esthétique)", JSON.stringify(tech));
 
+    // Estimations : secteur déduit du nom, visites d'après la popularité du site, entreprise inactive
+    const vSector = scoreCompany({ ...base, sector: "Sport & outdoor", sectorInferred: true, productCount: 300, avgPrice: 200, monthlyVisits: 30000 });
+    check(vSector.parts.sector === 40 && vSector.estimated.length === 1 && vSector.missing.length === 0 && vSector.confidence === "medium", "score : secteur déduit du nom = points du secteur (40/40), annoncé « estimé », confiance moyenne", JSON.stringify([vSector.parts, vSector.estimated, vSector.confidence]));
+    const vRank = scoreCompany({ ...base, sector: "Sport & outdoor", productCount: 300, avgPrice: 200, monthlyVisits: null, trafficRank: 500_000 });
+    check(vRank.parts.traffic === 15 && vRank.estimated.length === 1 && vRank.missing.length === 0, "score : visites inconnues mais popularité connue = visites estimées (15/25)", JSON.stringify([vRank.parts, vRank.estimated, vRank.missing]));
+    const vNone = scoreCompany({ ...base, sector: "Sport & outdoor", productCount: 300, avgPrice: 200, monthlyVisits: null, trafficRank: 50_000_000 });
+    check(vNone.score <= 29 && vNone.level === "LOW", "score : popularité tout en bas du classement = presque aucun visiteur, plafonné à « Peu »", JSON.stringify([vNone.score, vNone.level]));
+    const vGuess = scoreCompany({ ...base, sector: "Sport & outdoor", sectorInferred: true, productCount: null, avgPrice: null, monthlyVisits: null, trafficRank: 500_000 });
+    check(vGuess.level !== "VERY" && vGuess.level !== "EXTREMELY" && vGuess.confidence === "low", "score : secteur et visites estimés sans catalogue : jamais au-dessus de « Moyennement »", JSON.stringify([vGuess.score, vGuess.level, vGuess.confidence]));
+    const vDead = scoreCompany({ ...base, sector: "Sport & outdoor", productCount: 300, avgPrice: 200, monthlyVisits: 30000, revenue: 0, revenueYear: "2024" });
+    check(vDead.score <= 29 && vDead.level === "LOW" && vDead.notes.some((n) => n.includes("inactive")), "score : chiffre d'affaires nul récent = entreprise inactive, plafonné à « Peu »", JSON.stringify([vDead.score, vDead.notes]));
+    const vOld = scoreCompany({ ...base, sector: "Sport & outdoor", productCount: 300, avgPrice: 200, monthlyVisits: 30000, revenue: 0, revenueYear: "2019" });
+    check(vOld.score > 29, "score : chiffre d'affaires nul d'une année ancienne : pas considéré comme inactif", JSON.stringify([vOld.score]));
+    // Dans l'onglet PrestaShop : une boutique de vélos sans secteur renseigné n'a plus « Secteur 10/40 »
+    const deduced = await company("ScoreDéduit Vélo", { relevance: null, cms: "PRESTASHOP", contacts: [], sector: null, website: "https://velo-passion-score.fr", productCount: 300, avgPrice: 250, trafficRank: 500_000 });
+    const triPresta = (await fetch(`${BASE}/tri?mode=presta`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    const at = triPresta.indexOf("ScoreDéduit Vélo");
+    check(at > -1 && triPresta.includes("Secteur 40/40") && triPresta.includes("Estimé faute de mieux") && !triPresta.includes("Secteur 10/40"), "Tri : boutique de vélos sans secteur : « Secteur 40/40 » (déduit du nom), estimation annoncée", "bannière absente");
+    await prisma.company.deleteMany({ where: { id: deduced.id } });
+
     // Dans le CRM : suggestion sur la carte, et les mieux notés d'abord dans l'onglet Shopify (devant un score importé plus élevé)
     const velo = await company("ScoreVelo", { relevance: null, cms: "SHOPIFY", contacts: [], sector: "Sport & outdoor", productCount: 40, avgPrice: 1400, monthlyVisits: 35000, revenue: 1.5e6, score: 10 });
     const bijou = await company("ScoreBijoux", { relevance: null, cms: "SHOPIFY", contacts: [], sector: "Bijoux & montres", productCount: 150, avgPrice: 120, monthlyVisits: 8000, score: 99 });
