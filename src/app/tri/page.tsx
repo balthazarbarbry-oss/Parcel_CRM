@@ -9,6 +9,9 @@ import { EnrichProgress } from "@/components/EnrichProgress";
 import { pendingCount } from "@/lib/enrich";
 import { competitorsOf } from "@/lib/competitors";
 import { suggestionFor } from "@/lib/relevanceScoreRow";
+import { categoryOf } from "@/lib/shopCategory";
+import { getSectorExtras } from "@/lib/sectorSettings";
+import { sectorNames } from "@/lib/sectors";
 import { getCompetitorOptions } from "@/lib/competitorSettings";
 import { ARCHIVED, FILTER_ACTIVE, FILTER_STATUS_ORDER, companyCmsLabels, filterStatusChip, filterStatusLabel, isFilterStatus } from "@/lib/labels";
 
@@ -35,6 +38,7 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
   const cmsFilterable = mode === "autres" || mode === "contacts";
   const cms = cmsFilterable && (sp.cms === "none" || (sp.cms && Object.hasOwn(companyCmsLabels, sp.cms))) ? sp.cms : undefined;
   const [{ ids, total, sectors, statuses, all, platforms }, competitorOptions, user] = await Promise.all([triCandidates({ mode, sector, status, cms, gap }), getCompetitorOptions(), currentUser()]);
+  const categoryNames = mode === "presta" ? sectorNames(await getSectorExtras()) : [];
   const rows = ids.length
     ? await prisma.company.findMany({ where: { id: { in: ids } }, include: { contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }] } } })
     : [];
@@ -52,7 +56,8 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
       suggestion: mode === "contacts" ? undefined : suggestionFor(c),
       facts: {
         companyWebsite: c.website,
-        companySector: c.sector,
+        // Onglet PrestaShop : sans secteur, la catégorie déduite du nom et du site est proposée (à confirmer sur le site).
+        companySector: mode === "presta" ? (() => { const k = categoryOf(c, categoryNames); return k.suggested ? `${k.category} (suggéré)` : k.category; })() : c.sector,
         companyCity: c.city,
         companyScore: c.score,
         companySize: c.size,
@@ -176,10 +181,11 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
         )}
 
         <div className="flex flex-col gap-2.5">
-          <span className={sectionTitle}>Secteur</span>
+          <span className={sectionTitle}>{mode === "presta" ? "Catégorie de boutique" : "Secteur"}</span>
+          {mode === "presta" && <p className="-mt-1 text-xs text-slate-500">Le secteur de la fiche, ou une suggestion déduite du nom et du site quand il manque. À confirmer sur le site.</p>}
           <div className="flex max-h-72 flex-col gap-1 overflow-y-auto pr-1">
             <Link href={href({ sector: undefined })} className={`flex items-center justify-between rounded-lg px-3 py-1.5 text-sm ${!sector ? "bg-slate-800 font-semibold text-white" : "text-slate-600 hover:bg-slate-100"}`}>
-              Tous les secteurs
+              {mode === "presta" ? "Toutes les catégories" : "Tous les secteurs"}
             </Link>
             {sectors.map((s) => (
               <Link
@@ -189,11 +195,11 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
                   sector?.toLowerCase() === s.sector.toLowerCase() ? `${FILTER_ACTIVE} font-semibold` : "text-slate-700 hover:bg-slate-100"
                 }`}
               >
-                <span className="truncate">{s.sector}</span>
+                <span className="truncate">{s.sector === "none" ? "Sans catégorie" : s.sector}</span>
                 <span className="text-xs tabular-nums opacity-60">{s.n.toLocaleString("fr-FR")}</span>
               </Link>
             ))}
-            {sectors.length === 0 && <p className="px-3 text-xs text-slate-400">Aucun secteur renseigné.</p>}
+            {sectors.length === 0 && <p className="px-3 text-xs text-slate-400">{mode === "presta" ? "Aucune boutique à classer." : "Aucun secteur renseigné."}</p>}
           </div>
         </div>
       </aside>

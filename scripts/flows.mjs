@@ -1104,6 +1104,33 @@ async function main() {
     await prisma.company.deleteMany({ where: { id: co.id } });
   }
 
+  console.log("Tri › PrestaShop : catégories de boutiques (secteur, ou suggestion déduite du nom et du site)");
+  {
+    const get = async (path) => (await fetch(`${BASE}${path}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    const P = { cms: "PRESTASHOP", status: "TO_CONTACT", relevance: null, contacts: [] };
+    const fx = {
+      velo: await company("CatVélo Passion", { ...P, website: "https://www.velo-passion.fr" }),
+      croquettes: await company("CatCroquettes Gourmandes", { ...P, website: "https://croquettes-chien.fr" }),
+      matelas: await company("CatMatelas Bio", { ...P, website: "https://matelas-bio.fr" }),
+      inconnue: await company("CatZorglub", { ...P, website: "https://zorglub.fr" }),
+      secteur: await company("CatPied Sport", { ...P, website: "https://pied-sport.fr", sector: "Mode & accessoires" }),
+      shopify: await company("CatShopifyVélo", { ...P, cms: "SHOPIFY", website: "https://velo-shopify.fr" }),
+    };
+    const inList = (html, c) => html.includes(c.name);
+    const page = await get("/tri?mode=presta");
+    check(page.includes("Catégorie de boutique") && page.includes("Sans catégorie") && page.includes("Sport &amp; outdoor") && page.includes("Animaux") && page.includes("(suggéré)"), "onglet PrestaShop : filtre « Catégorie de boutique » avec effectifs, « Sans catégorie » et suggestions");
+    const sport = await get(`/tri?mode=presta&sector=${encodeURIComponent("Sport & outdoor")}`);
+    check(inList(sport, fx.velo) && !inList(sport, fx.croquettes) && !inList(sport, fx.matelas) && !inList(sport, fx.inconnue) && !inList(sport, fx.secteur) && !inList(sport, fx.shopify), "catégorie « Sport & outdoor » : la boutique de vélos seulement (ni le secteur déjà renseigné, ni une boutique Shopify)");
+    const animaux = await get(`/tri?mode=presta&sector=Animaux`);
+    const maison = await get(`/tri?mode=presta&sector=${encodeURIComponent("Maison & déco")}`);
+    check(inList(animaux, fx.croquettes) && !inList(animaux, fx.velo) && inList(maison, fx.matelas) && !inList(maison, fx.croquettes), "catégories « Animaux » (croquettes pour chien) et « Maison & déco » (matelas)");
+    const none = await get("/tri?mode=presta&sector=none");
+    check(inList(none, fx.inconnue) && !inList(none, fx.velo) && !inList(none, fx.secteur), "« Sans catégorie » : les boutiques où rien ne se reconnaît");
+    const mode = await get(`/tri?mode=presta&sector=${encodeURIComponent("Mode & accessoires")}`);
+    check(inList(mode, fx.secteur) && !inList(mode, fx.velo), "un secteur déjà renseigné l'emporte sur la suggestion");
+    await prisma.company.deleteMany({ where: { id: { in: Object.values(fx).map((c) => c.id) } } });
+  }
+
   console.log("Adresse invalide / LinkedIn introuvable : plus jamais proposés, sur aucune fiche");
   {
     await prisma.setting.deleteMany({ where: { key: { startsWith: "dead:EMAIL:jo.dead" } } });

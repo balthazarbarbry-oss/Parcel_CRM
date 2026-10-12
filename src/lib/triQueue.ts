@@ -2,6 +2,9 @@ import { prisma } from "@/lib/prisma";
 import { companyCmsLabels } from "@/lib/labels";
 import { TRI_EMAILS, TRI_MOBILES, type TriGap, type TriView } from "@/lib/triQueueShared";
 import { suggestionFor, type ScoreRow } from "@/lib/relevanceScoreRow";
+import { categoryOf } from "@/lib/shopCategory";
+import { getSectorExtras } from "@/lib/sectorSettings";
+import { sectorNames } from "@/lib/sectors";
 
 /**
  * Page « Tri » : les fiches à compléter, une par une, en trois onglets dont les chiffres se recoupent.
@@ -62,13 +65,54 @@ const byStatus = (status?: string) => (status && STATUS_SQL[status] ? `AND (${ST
 /** Plateforme : une valeur de la liste fixe (jamais collée telle quelle), ou « none » pour les fiches sans plateforme. */
 const byCms = (cms?: string) => (cms === "none" ? `AND c."cms" IS NULL` : cms && Object.hasOwn(companyCmsLabels, cms) ? `AND c."cms" = '${cms}'` : "");
 
+const ORDER_BY_RELEVANCE = `CASE c."relevance" WHEN 'EXTREMELY' THEN 0 WHEN 'VERY' THEN 1 WHEN 'MEDIUM' THEN 2 ELSE 3 END,
+         (SELECT COUNT(*) FROM "Contact" k WHERE k."companyId" = c."id") ASC, c."score" DESC NULLS LAST, c."name" ASC`;
+
+/**
+ * Onglet PrestaShop : le « secteur » du filtre est la catégorie de la boutique (son secteur, ou une suggestion déduite du nom et du site quand il manque ; « none » = sans catégorie).
+ * Elle se calcule en code : on lit toutes les boutiques de l'onglet (identité seulement), puis les effectifs et le filtre se font ici.
+ */
+async function triCandidatesPresta(f: TriFilters, limit: number) {
+  const where = base("presta", f.gap);
+  const names = sectorNames(await getSectorExtras());
+  const wide = await prisma.$queryRawUnsafe<{ id: string; name: string; website: string | null; tags: string[]; sector: string | null }[]>(
+    `SELECT c."id", c."name", c."website", c."tags", c."sector" FROM "Company" c WHERE ${where} ORDER BY c."createdAt" DESC, ${ORDER_BY_RELEVANCE}`
+  );
+  const withCategory = wide.map((r) => ({ id: r.id, category: categoryOf(r, names).category }));
+  // Statut choisi : seules ces fiches comptent pour les effectifs par catégorie et pour la liste.
+  const statusIds = f.status
+    ? new Set((await prisma.$queryRawUnsafe<{ id: string }[]>(`SELECT c."id" FROM "Company" c WHERE ${where} ${byStatus(f.status)}`)).map((r) => r.id))
+    : null;
+  const counted = statusIds ? withCategory.filter((r) => statusIds.has(r.id)) : withCategory;
+  const tally = new Map<string, number>();
+  for (const r of counted) tally.set(r.category ?? "none", (tally.get(r.category ?? "none") ?? 0) + 1);
+  const sectors = [...tally].map(([sector, n]) => ({ sector, n })).sort((a, b) => Number(a.sector === "none") - Number(b.sector === "none") || b.n - a.n || a.sector.localeCompare(b.sector));
+  const want = f.sector?.toLowerCase();
+  const inCategory = (r: { category: string | null }) => !want || (want === "none" ? !r.category : r.category?.toLowerCase() === want);
+  const picked = counted.filter(inCategory);
+  // Effectifs par statut et total : la catégorie est appliquée, pas le statut.
+  const scope = want ? withCategory.filter(inCategory).map((r) => r.id) : null;
+  const byScope = `AND ($1::text[] IS NULL OR c."id" = ANY($1::text[]))`;
+  const [statuses, all] = await Promise.all([
+    prisma.$queryRawUnsafe<{ status: string; n: number }[]>(
+      `SELECT 'NONE' AS status, COUNT(*)::int AS n FROM "Company" c WHERE ${where} ${byScope} AND (${STATUS_SQL.NONE})
+       UNION ALL SELECT 'TO_CONTACT', COUNT(*)::int FROM "Company" c WHERE ${where} ${byScope} AND (${STATUS_SQL.TO_CONTACT})
+       UNION ALL SELECT 'TO_CALL', COUNT(*)::int FROM "Company" c WHERE ${where} ${byScope} AND (${STATUS_SQL.TO_CALL})
+       UNION ALL SELECT c."status"::text, COUNT(*)::int FROM "Company" c WHERE ${where} ${byScope} AND NOT (${PROSPECT}) GROUP BY c."status"`,
+      scope
+    ),
+    prisma.$queryRawUnsafe<{ n: number }[]>(`SELECT COUNT(*)::int AS n FROM "Company" c WHERE ${where} ${byScope}`, scope),
+  ]);
+  return { ids: picked.slice(0, Math.max(1, Math.floor(limit))).map((r) => r.id), total: picked.length, sectors, statuses, all: all[0]?.n ?? 0, platforms: [] as { cms: string; n: number }[] };
+}
+
 export async function triCandidates(f: TriFilters, limit = 200) {
+  if (f.mode === "presta") return triCandidatesPresta(f, limit);
   const where = base(f.mode, f.gap);
   const sector = f.sector ?? null;
   const status = byStatus(f.status);
   const cms = byCms(f.cms);
-  const order = `${f.mode === "presta" ? `c."createdAt" DESC,` : ""} CASE c."relevance" WHEN 'EXTREMELY' THEN 0 WHEN 'VERY' THEN 1 WHEN 'MEDIUM' THEN 2 ELSE 3 END,
-         (SELECT COUNT(*) FROM "Contact" k WHERE k."companyId" = c."id") ASC, c."score" DESC NULLS LAST, c."name" ASC`;
+  const order = ORDER_BY_RELEVANCE;
   // Onglets Shopify et Autres : les mieux notés par le score de pertinence Parcel d'abord (le score se calcule en code : on lit les données des fiches, au plus 5 000).
   const scored = f.mode === "shopify" || f.mode === "autres";
   const [rows, sectors, statuses, all, platforms] = await Promise.all([
