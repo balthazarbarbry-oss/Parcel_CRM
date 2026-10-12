@@ -52,6 +52,7 @@ export function OutcomeGrid({
   withKeys = true,
   columns = 2,
   singleRow = false,
+  compact = false,
   onChoose,
 }: {
   outcomes: OutcomeDef[];
@@ -62,11 +63,13 @@ export function OutcomeGrid({
   columns?: 2 | 3;
   /** Tous les résultats sur une seule ligne (écran large) : une colonne par résultat. */
   singleRow?: boolean;
+  /** Boutons plus bas (cockpit, où les résultats restent à l'écran) : la phrase d'explication ne s'affiche que sur très grand écran (elle reste en infobulle). */
+  compact?: boolean;
   onChoose: (def: OutcomeDef) => void;
 }) {
   return (
     <div
-      className={`grid grid-cols-2 gap-2 ${singleRow ? "sm:[grid-template-columns:repeat(var(--cols),minmax(0,1fr))]" : columns === 3 ? "sm:grid-cols-3" : ""}`}
+      className={`grid ${compact ? "grid-cols-3 gap-1.5 sm:gap-2" : "grid-cols-2 gap-2"} ${singleRow ? "sm:grid-cols-3 xl:[grid-template-columns:repeat(var(--cols),minmax(0,1fr))]" : columns === 3 ? "sm:grid-cols-3" : ""}`}
       style={singleRow ? ({ "--cols": outcomes.length } as React.CSSProperties) : undefined}
     >
       {outcomes.map((o, i) => {
@@ -76,14 +79,15 @@ export function OutcomeGrid({
             key={o.key}
             type="button"
             onClick={() => onChoose(o)}
-            className={`flex flex-col items-center justify-center gap-0.5 rounded-xl px-3 py-3 text-center font-bold shadow-sm transition-colors ${t.box} ${
+            title={o.hint}
+            className={`flex flex-col items-center justify-center gap-0.5 rounded-xl text-center font-bold shadow-sm transition-colors ${compact ? "px-1.5 py-1.5 text-xs sm:px-2 sm:py-2 sm:text-base" : "px-3 py-3"} ${t.box} ${
               active?.key === o.key ? "ring-2 ring-offset-2 ring-blue-500" : ""
             }`}
           >
             <ToneIcon kind={t.icon} />
             <span className="leading-tight">{o.label}</span>
-            <span className="line-clamp-3 text-xs font-medium leading-tight opacity-80" title={o.hint}>{o.input === "demo" && googleReady ? "Démo + invitation Google Meet" : o.hint}</span>
-            {withKeys && <span className="text-xs font-medium opacity-70">touche {i + 1}</span>}
+            <span className={`${compact ? "hidden 2xl:block" : ""} line-clamp-3 text-xs font-medium leading-tight opacity-80`} title={o.hint}>{o.input === "demo" && googleReady ? "Démo + invitation Google Meet" : o.hint}</span>
+            {withKeys && <span className={`${compact ? "hidden xl:block" : ""} text-xs font-medium opacity-70`}>touche {i + 1}</span>}
           </button>
         );
       })}

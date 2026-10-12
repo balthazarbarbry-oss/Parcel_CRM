@@ -258,6 +258,8 @@ export function Cockpit({
   const fxSeq = useRef(0);
   const [active, setActive] = useState<OutcomeDef | null>(null);
   const [note, setNote] = useState("");
+  // Écrans de moins de 1280 px : la note, les suites et « Passer » se déplient depuis la carte des résultats (au-delà, tout est visible).
+  const [moreOpen, setMoreOpen] = useState(false);
   const [steps, setSteps] = useState<NextStep[]>([]);
   const [templateChoice, setTemplateChoice] = useState<string | null>(null);
   const [editingTemplate, setEditingTemplate] = useState(false);
@@ -735,7 +737,7 @@ export function Cockpit({
 
   return (
     <div className="mx-[calc(50%-50vw)] px-4 sm:px-6">
-      <div className="max-w-[1400px] mx-auto flex flex-col gap-4">
+      <div className="max-w-[1400px] mx-auto flex flex-col gap-4 lg:h-[calc(100dvh-var(--header-h,7rem)-3.5rem)] lg:min-h-[28rem] lg:gap-3">
         <header className="flex items-center justify-between flex-wrap gap-3">
           <div className="flex items-center gap-4 flex-wrap">
             <h1 className="text-2xl font-semibold tracking-tight">{mode === "follow" ? "Clients" : "Prospecter"}</h1>
@@ -857,7 +859,7 @@ export function Cockpit({
         )}
 
         <div className="flex items-center gap-3" aria-label="Avancement de la file">
-          <div className="h-3 flex-1 overflow-hidden rounded-full bg-slate-200">
+          <div className="h-3 flex-1 overflow-hidden rounded-full bg-slate-200 lg:h-2">
             <div
               className={`h-full rounded-full transition-all duration-500 ${channel === "CALL" ? "bg-violet-600" : channel === "EMAIL" ? "bg-red-600" : "bg-blue-950"}`}
               style={{ width: `${processed + queue.length > 0 ? (processed / (processed + queue.length)) * 100 : 0}%` }}
@@ -1019,8 +1021,8 @@ export function Cockpit({
             </div>
           </section>
         ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-4 items-start">
-            <section className="rounded-2xl border border-black/10 bg-white p-5 sm:p-6 flex flex-col gap-5">
+          <div className="grid grid-cols-1 items-start gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:grid-rows-[minmax(0,1fr)_auto] lg:items-stretch lg:gap-x-4 lg:gap-y-3">
+            <section className="flex flex-col gap-5 rounded-2xl border border-black/10 bg-white p-5 sm:p-6 lg:row-span-2 lg:min-h-0 lg:overflow-y-auto">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
@@ -1326,7 +1328,7 @@ export function Cockpit({
               </dl>
             </section>
 
-            <aside className="flex flex-col gap-4">
+            <aside className="flex flex-col gap-4 lg:min-h-0 lg:overflow-y-auto lg:pr-1">
               {channel === "EMAIL" && (
                 <section className="rounded-2xl border-2 border-red-200 bg-red-50/40 p-5 flex flex-col gap-3">
                   {replyTask ? (
@@ -1473,50 +1475,6 @@ export function Cockpit({
               )}
 
               <section className="rounded-2xl border border-black/10 bg-white p-5 flex flex-col gap-3">
-                <h3 className="text-xs font-bold tracking-widest text-slate-400 uppercase">Résultat</h3>
-                <OutcomeGrid outcomes={outcomes} active={active} googleReady={googleReady} columns={3} singleRow={mode === "prospect" && outcomes.length <= 6} onChoose={choose} />
-
-                {active && (
-                  <OutcomeForm
-                    key={`${current.id}-${active.key}`}
-                    def={active}
-                    email={email}
-                    googleReady={googleReady}
-                    note={note}
-                    onNoteChange={setNote}
-                    onSubmit={(fd) => submit(active, fd)}
-                    onCancel={() => setActive(null)}
-                    onMeetNow={(fd) => runExpress("MEET_NOW", fd)}
-                    formRef={formRef}
-                    interestedChoices={channel === "CALL" && mode === "prospect" ? { companyId: current.company.id, contactId: current.contact?.id ?? null } : undefined}
-                    nextSteps={steps}
-                  />
-                )}
-
-                <NextStepsBar key={`steps-${current.id}`} steps={steps} onChange={setSteps} />
-
-                {active?.input !== "reason" && (
-                  <textarea
-                    id="cockpit-note"
-                    value={note}
-                    onChange={(e) => setNote(e.target.value)}
-                    rows={2}
-                    placeholder="Note (optionnelle) — ajoutée à l'historique avec le résultat"
-                    className="rounded-lg border border-black/15 px-3 py-2 text-sm"
-                  />
-                )}
-
-                <div className="flex items-center gap-2 text-sm">
-                  <button type="button" onClick={skip} disabled={queue.length < 2} className="rounded-md border border-black/15 px-3 py-1.5 hover:bg-slate-50 disabled:opacity-40">
-                    Passer <Kbd>S</Kbd>
-                  </button>
-                  <button type="button" onClick={postpone} className="rounded-md border border-black/15 px-3 py-1.5 hover:bg-slate-50">
-                    Reporter à demain <Kbd>D</Kbd>
-                  </button>
-                </div>
-              </section>
-
-              <section className="rounded-2xl border border-black/10 bg-white p-5 flex flex-col gap-3">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="font-semibold">Historique</h3>
                   <a href={`/companies/${current.company.id}#historique`} target="_blank" rel="noopener noreferrer" className="text-xs font-semibold text-blue-800 hover:underline">
@@ -1559,6 +1517,59 @@ export function Cockpit({
                 </section>
               )}
             </aside>
+
+            {/* Résultats : toujours à l'écran. Ordinateur : sous la colonne de droite ; téléphone et tablette : barre collée en bas. */}
+            <section className="sticky bottom-0 z-20 -mx-4 flex max-h-[78dvh] flex-col gap-2 overflow-y-auto rounded-t-2xl border border-black/10 bg-white p-3 sm:p-4 shadow-[0_-10px_30px_rgba(15,23,42,0.12)] sm:-mx-6 lg:static lg:z-auto lg:col-start-2 lg:row-start-2 lg:mx-0 lg:max-h-[26rem] lg:rounded-2xl lg:p-4 lg:shadow-none">
+              <h3 className="sr-only">Résultat</h3>
+              <OutcomeGrid outcomes={outcomes} active={active} googleReady={googleReady} columns={3} singleRow={mode === "prospect" && outcomes.length <= 6} compact onChoose={choose} />
+
+              {active && (
+                <OutcomeForm
+                  key={`${current.id}-${active.key}`}
+                  def={active}
+                  email={email}
+                  googleReady={googleReady}
+                  note={note}
+                  onNoteChange={setNote}
+                  onSubmit={(fd) => submit(active, fd)}
+                  onCancel={() => setActive(null)}
+                  onMeetNow={(fd) => runExpress("MEET_NOW", fd)}
+                  formRef={formRef}
+                  interestedChoices={channel === "CALL" && mode === "prospect" ? { companyId: current.company.id, contactId: current.contact?.id ?? null } : undefined}
+                  nextSteps={steps}
+                />
+              )}
+
+              <button type="button" onClick={() => setMoreOpen((v) => !v)} aria-expanded={moreOpen} className="self-start rounded-md border border-black/15 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50 xl:hidden">
+              {moreOpen ? "Masquer" : "Note, suites, passer"} {moreOpen ? "▴" : "▾"}
+            </button>
+
+            <div className={`${moreOpen ? "flex" : "hidden"} flex-col gap-2.5 xl:grid xl:grid-cols-[minmax(0,1fr)_auto] xl:items-start xl:gap-2`}>
+            <div className="xl:col-span-2">
+              <NextStepsBar key={`steps-${current.id}`} steps={steps} onChange={setSteps} />
+            </div>
+
+              {active?.input !== "reason" && (
+                <textarea
+                  id="cockpit-note"
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  rows={1}
+                  placeholder="Note (optionnelle) — ajoutée à l'historique avec le résultat"
+                  className="min-h-[4.5rem] rounded-lg border border-black/15 px-3 py-2 text-sm xl:h-10 xl:min-h-0 xl:resize-y"
+                />
+              )}
+
+              <div className="flex items-center gap-2 text-sm">
+                <button type="button" onClick={skip} disabled={queue.length < 2} className="rounded-md border border-black/15 px-3 py-1.5 hover:bg-slate-50 disabled:opacity-40">
+                  Passer <Kbd>S</Kbd>
+                </button>
+                <button type="button" onClick={postpone} className="rounded-md border border-black/15 px-3 py-1.5 hover:bg-slate-50">
+                  Reporter à demain <Kbd>D</Kbd>
+                </button>
+              </div>
+              </div>
+            </section>
           </div>
         )}
       </div>

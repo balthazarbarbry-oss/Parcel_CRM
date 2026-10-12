@@ -99,6 +99,14 @@ async function main() {
   await page("/companies/duplicates", admin);
   await page("/companies/new", admin);
   await page("/prospecter", admin, ["Prospecter", "Résultat"]);
+  // Responsive : les résultats restent à l'écran (carte sous la colonne de droite sur ordinateur, barre collée en bas sur téléphone et tablette),
+  // la fiche et le script défilent à part, les suites et la note se déplient sur écran moyen.
+  const cockpitLayout = (await get("/prospecter", admin)).html;
+  check(
+    /sticky bottom-0[^"]*lg:static[^"]*lg:col-start-2/.test(cockpitLayout) && cockpitLayout.includes("lg:overflow-y-auto") && cockpitLayout.includes("Note, suites, passer") && cockpitLayout.includes("100dvh-var(--header-h"),
+    "Prospecter : résultats toujours à l'écran (carte fixe sous la colonne de droite, barre en bas sur petit écran), fiche et script qui défilent à part",
+    "Prospecter : mise en page adaptative absente"
+  );
   await page("/prospecter?canal=EMAIL", admin, ["Prospecter"]);
   await page("/prospecter?canal=LINKEDIN&who=all", admin, ["Prospecter"]);
 

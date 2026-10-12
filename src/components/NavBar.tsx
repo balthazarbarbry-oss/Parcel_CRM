@@ -97,14 +97,14 @@ export async function NavBar() {
     <header className="sticky top-0 z-10 bg-[#0a1029] text-white shadow-sm">
       <HeaderHeight />
       {/* Grand écran : la marque, les onglets des pages, puis les outils et les modes de travail à droite. Écran plus étroit : les onglets passent sur une seconde ligne. */}
-      <div className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-x-4 gap-y-2 px-6 py-3 xl:flex-nowrap">
+      <div className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-x-4 gap-y-2 px-6 py-3 2xl:flex-nowrap">
         <Link href="/" className="order-1 flex shrink-0 items-center gap-2.5" aria-label="Parcel CRM, tableau de bord">
           <Brand />
         </Link>
-        <nav aria-label="Pages" className="order-3 flex w-full flex-wrap items-center gap-1 xl:order-2 xl:w-auto xl:flex-1">
+        <nav aria-label="Pages" className="order-3 flex w-full flex-wrap items-center gap-1 2xl:order-2 2xl:w-auto 2xl:flex-1">
           <NavTabs links={linksFor(isAdmin)} />
         </nav>
-        <div className="order-2 flex flex-wrap items-center justify-end gap-2 xl:order-3 xl:shrink-0">
+        <div className="order-2 flex flex-wrap items-center justify-end gap-2 2xl:order-3 2xl:shrink-0">
           <div className="flex items-center gap-0.5">
             <PaletteButton />
             <NotificationCenter />
