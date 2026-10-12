@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { companyCmsLabels } from "@/lib/labels";
-import { TRI_EMAILS, TRI_MOBILES, type TriGap, type TriView } from "@/lib/triQueueShared";
+import { TRI_EMAILS, TRI_MOBILES, type TriGap, type TriOrder, type TriView } from "@/lib/triQueueShared";
 import { suggestionFor, type ScoreRow } from "@/lib/relevanceScoreRow";
 import { categoryOf } from "@/lib/shopCategory";
 import { getSectorExtras } from "@/lib/sectorSettings";
@@ -15,7 +15,7 @@ import { sectorNames } from "@/lib/sectors";
  * Ordre : les plus pertinentes d'abord, puis celles qui ont le moins de contacts (les plus pertinentes sans contact en tête), puis le score.
  * Requêtes SQL fixes et paramétrées (le nombre d'emails / de mobiles se compte en base, jamais en chargeant toutes les fiches).
  */
-export type TriFilters = { mode: TriView; sector?: string; status?: string; cms?: string; gap: TriGap };
+export type TriFilters = { mode: TriView; sector?: string; status?: string; cms?: string; gap: TriGap; /** Onglets Shopify, PrestaShop et Autres : croissant par défaut. */ order?: TriOrder };
 
 // Adresses email distinctes de la fiche (un même email sur deux contacts ne compte qu'une fois).
 const EMAILS = `(SELECT COUNT(DISTINCT LOWER(BTRIM(v.e))) FROM "Contact" k, LATERAL (VALUES (k."email"), (k."email2")) v(e) WHERE k."companyId" = c."id" AND COALESCE(BTRIM(v.e), '') <> '')`;
@@ -75,10 +75,15 @@ const ORDER_BY_RELEVANCE = `CASE c."relevance" WHEN 'EXTREMELY' THEN 0 WHEN 'VER
 async function triCandidatesPresta(f: TriFilters, limit: number) {
   const where = base("presta", f.gap);
   const names = sectorNames(await getSectorExtras());
-  const wide = await prisma.$queryRawUnsafe<{ id: string; name: string; website: string | null; tags: string[]; sector: string | null }[]>(
-    `SELECT c."id", c."name", c."website", c."tags", c."sector" FROM "Company" c WHERE ${where} ORDER BY c."createdAt" DESC, ${ORDER_BY_RELEVANCE}`
+  const wide = await prisma.$queryRawUnsafe<(ScoreRow & { id: string })[]>(
+    `SELECT c."id", c."name", c."website", c."tags", c."sector", c."productCount", c."avgPrice", c."monthlyVisits", c."cms"::text AS "cms", c."revenue", c."revenueYear", c."trafficRank", c."size"
+     FROM "Company" c WHERE ${where} ORDER BY c."createdAt" DESC, ${ORDER_BY_RELEVANCE}`
   );
-  const withCategory = wide.map((r) => ({ id: r.id, category: categoryOf(r, names).category }));
+  // Classées par score de pertinence Parcel (croissant par défaut) ; à score égal, les dernières ajoutées d'abord.
+  const sign = f.order === "desc" ? -1 : 1;
+  const withCategory = wide
+    .map((r) => ({ id: r.id, category: categoryOf({ name: r.name ?? "", website: r.website, tags: r.tags ?? [], sector: r.sector }, names).category, score: suggestionFor(r).score }))
+    .sort((a, b) => sign * (a.score - b.score));
   // Statut choisi : seules ces fiches comptent pour les effectifs par catégorie et pour la liste.
   const statusIds = f.status
     ? new Set((await prisma.$queryRawUnsafe<{ id: string }[]>(`SELECT c."id" FROM "Company" c WHERE ${where} ${byStatus(f.status)}`)).map((r) => r.id))
@@ -113,7 +118,7 @@ export async function triCandidates(f: TriFilters, limit = 200) {
   const status = byStatus(f.status);
   const cms = byCms(f.cms);
   const order = ORDER_BY_RELEVANCE;
-  // Onglets Shopify et Autres : les mieux notés par le score de pertinence Parcel d'abord (le score se calcule en code : on lit les données des fiches, au plus 5 000).
+  // Onglets Shopify et Autres : classés par score de pertinence Parcel, croissant par défaut (le score se calcule en code : on lit les données des fiches, au plus 5 000).
   const scored = f.mode === "shopify" || f.mode === "autres";
   const [rows, sectors, statuses, all, platforms] = await Promise.all([
     scored
@@ -146,7 +151,7 @@ export async function triCandidates(f: TriFilters, limit = 200) {
       sector
     ),
   ]);
-  const ranked = scored ? rows.map((r) => ({ id: r.id, score: suggestionFor(r as unknown as ScoreRow).score })).sort((a, b) => b.score - a.score).slice(0, Math.max(1, Math.floor(limit))) : rows;
+  const ranked = scored ? rows.map((r) => ({ id: r.id, score: suggestionFor(r as unknown as ScoreRow).score })).sort((a, b) => (f.order === "desc" ? -1 : 1) * (a.score - b.score)).slice(0, Math.max(1, Math.floor(limit))) : rows;
   return { ids: ranked.map((r) => r.id), total: rows[0]?.total ?? 0, sectors, statuses, all: all[0]?.n ?? 0, platforms };
 }
 

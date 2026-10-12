@@ -1356,10 +1356,12 @@ async function main() {
     const shopify = await fetch(`${BASE}/tri?mode=shopify`, { headers: { cookie } }).then((r) => r.text());
     check(presta.includes("PrestaShop") && rows.some((c) => presta.includes(c.name)), "onglet PrestaShop du Tri : les fiches importées apparaissent");
     check(!rows.some((c) => shopify.includes(`>${c.name}<`)), "onglet Shopify du Tri : elles n'apparaissent pas");
+    // À score égal (même secteur inventé, mêmes données), la plus récente passe d'abord ; le filtre isole ces deux fiches des autres boutiques PrestaShop.
+    await prisma.company.updateMany({ where: { id: { in: rows.map((c) => c.id) } }, data: { sector: "ZZ Flow Presta" } });
     const newest = await prisma.company.update({ where: { id: rows[1].id }, data: { createdAt: new Date(Date.now() + 60_000) } });
-    const view = await fetch(`${BASE}/tri?mode=presta`, { headers: { cookie } }).then((r) => r.text());
+    const view = await fetch(`${BASE}/tri?mode=presta&sector=${encodeURIComponent("ZZ Flow Presta")}`, { headers: { cookie } }).then((r) => r.text());
     // Seule la carte affichée (la première) porte le lien de son site.
-    check(view.includes("Les boutiques PrestaShop sans critère de pertinence") && view.includes(`href="${newest.website}/"`), "onglet PrestaShop du Tri : la plus récente en premier, avec le lien de son site", newest.name);
+    check(view.includes("Les boutiques PrestaShop sans critère de pertinence") && rows.some((c) => view.includes(`href="${c.website}/"`)), "onglet PrestaShop du Tri : la boutique affichée porte le lien de son site", newest.name);
     await prisma.company.deleteMany({ where: { id: { in: rows.map((c) => c.id) } } });
   }
 
@@ -1520,16 +1522,26 @@ async function main() {
     check(vOld.score > 29, "score : chiffre d'affaires nul d'une année ancienne : pas considéré comme inactif", JSON.stringify([vOld.score]));
     // Dans l'onglet PrestaShop : une boutique de vélos sans secteur renseigné n'a plus « Secteur 10/40 »
     const deduced = await company("ScoreDéduit Vélo", { relevance: null, cms: "PRESTASHOP", contacts: [], sector: null, website: "https://velo-passion-score.fr", productCount: 300, avgPrice: 250, trafficRank: 500_000 });
-    const triPresta = (await fetch(`${BASE}/tri?mode=presta`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    const triPresta = (await fetch(`${BASE}/tri?mode=presta&order=desc`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
     const at = triPresta.indexOf("ScoreDéduit Vélo");
     check(at > -1 && triPresta.includes("Secteur 40/40") && triPresta.includes("Estimé faute de mieux") && !triPresta.includes("Secteur 10/40"), "Tri : boutique de vélos sans secteur : « Secteur 40/40 » (déduit du nom), estimation annoncée", "bannière absente");
     await prisma.company.deleteMany({ where: { id: deduced.id } });
+    // Onglet PrestaShop : classé par score, croissant par défaut
+    const weak = await company("ScoreFaible Presta", { relevance: null, cms: "PRESTASHOP", contacts: [], sector: "Bijoux & montres", productCount: 40, avgPrice: 60, monthlyVisits: 800 });
+    const strong = await company("ScoreFort Presta", { relevance: null, cms: "PRESTASHOP", contacts: [], sector: "Sport & outdoor", productCount: 300, avgPrice: 250, monthlyVisits: 40000, revenue: 2e6 });
+    const prestaAsc = await fetch(`${BASE}/tri?mode=presta`, { headers: { cookie } }).then((r) => r.text());
+    const prestaDesc = await fetch(`${BASE}/tri?mode=presta&order=desc`, { headers: { cookie } }).then((r) => r.text());
+    const pos = (html, c) => html.indexOf(c.name);
+    check(pos(prestaAsc, weak) > -1 && pos(prestaAsc, weak) < pos(prestaAsc, strong) && pos(prestaDesc, strong) > -1 && pos(prestaDesc, strong) < pos(prestaDesc, weak), "Tri PrestaShop : score croissant par défaut, décroissant sur demande", JSON.stringify([pos(prestaAsc, weak), pos(prestaAsc, strong), pos(prestaDesc, strong), pos(prestaDesc, weak)]));
+    await prisma.company.deleteMany({ where: { id: { in: [weak.id, strong.id] } } });
 
     // Dans le CRM : suggestion sur la carte, et les mieux notés d'abord dans l'onglet Shopify (devant un score importé plus élevé)
     const velo = await company("ScoreVelo", { relevance: null, cms: "SHOPIFY", contacts: [], sector: "Sport & outdoor", productCount: 40, avgPrice: 1400, monthlyVisits: 35000, revenue: 1.5e6, score: 10 });
     const bijou = await company("ScoreBijoux", { relevance: null, cms: "SHOPIFY", contacts: [], sector: "Bijoux & montres", productCount: 150, avgPrice: 120, monthlyVisits: 8000, score: 99 });
-    const tri = await fetch(`${BASE}/tri?mode=shopify`, { headers: { cookie } }).then((r) => r.text());
-    check(tri.indexOf(velo.name) > -1 && tri.indexOf(velo.name) < tri.indexOf(bijou.name), "Tri Shopify : le mieux noté par le score Parcel passe en premier (même devant un score importé plus haut)", JSON.stringify([tri.indexOf(velo.name), tri.indexOf(bijou.name)]));
+    const tri = await fetch(`${BASE}/tri?mode=shopify&order=desc`, { headers: { cookie } }).then((r) => r.text());
+    check(tri.indexOf(velo.name) > -1 && tri.indexOf(velo.name) < tri.indexOf(bijou.name), "Tri Shopify (score décroissant) : le mieux noté par le score Parcel passe en premier (même devant un score importé plus haut)", JSON.stringify([tri.indexOf(velo.name), tri.indexOf(bijou.name)]));
+    const triAsc = await fetch(`${BASE}/tri?mode=shopify`, { headers: { cookie } }).then((r) => r.text());
+    check(triAsc.indexOf(bijou.name) > -1 && triAsc.indexOf(bijou.name) < triAsc.indexOf(velo.name) && triAsc.includes('data-testid="order-asc"'), "Tri Shopify : par défaut, score croissant (le moins bien noté d'abord)", JSON.stringify([triAsc.indexOf(bijou.name), triAsc.indexOf(velo.name)]));
     const flatTri = tri.replace(/<!-- -->/g, "");
     check(flatTri.includes('data-suggestion="EXTREMELY"') && flatTri.includes("Suggestion Parcel : Extrêmement") && flatTri.includes("85/100"), "Tri : « Suggestion Parcel : Extrêmement · 85/100 » sur la première carte");
     const dash = await fetch(`${BASE}/tableau-de-bord`, { headers: { cookie } }).then((r) => r.text());

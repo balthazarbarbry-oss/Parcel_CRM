@@ -9,6 +9,8 @@ export type TriView = "shopify" | "presta" | "autres" | "contacts";
 export const TRI_VIEWS: TriView[] = ["shopify", "presta", "autres", "contacts"];
 export const isTriView = (v: unknown): v is TriView => TRI_VIEWS.includes(v as TriView);
 export type TriGap = "any" | "phone" | "email";
+/** Ordre des onglets classés par score de pertinence Parcel : croissant (les moins bien notés d'abord, pour écarter vite) ou décroissant. */
+export type TriOrder = "asc" | "desc";
 
 /** Pour sortir de « À contacter » : au moins 2 adresses email et 1 mobile (06 ou 07). */
 export const TRI_EMAILS = 2;

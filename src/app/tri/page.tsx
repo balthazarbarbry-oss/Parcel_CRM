@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { phonesOf, sortContacts } from "@/lib/contactPlan";
 import { currentUser } from "@/lib/currentUser";
 import { triCandidates, triTotals } from "@/lib/triQueue";
-import { TRI_EMAILS, TRI_MOBILES, TRI_VIEWS, isTriView, type TriGap, type TriView } from "@/lib/triQueueShared";
+import { TRI_EMAILS, TRI_MOBILES, TRI_VIEWS, isTriView, type TriGap, type TriOrder, type TriView } from "@/lib/triQueueShared";
 import { TriSession, type TriItem } from "@/components/TriSession";
 import { EnrichProgress } from "@/components/EnrichProgress";
 import { pendingCount } from "@/lib/enrich";
@@ -28,6 +28,8 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
   const sp = await searchParams;
   const gap: TriGap = sp.gap === "phone" || sp.gap === "email" ? sp.gap : "any";
   const sector = sp.sector?.trim() || undefined;
+  // Onglets classés par score : croissant par défaut (les moins bien notés d'abord), « desc » pour les mieux notés d'abord.
+  const order: TriOrder = sp.order === "desc" ? "desc" : "asc";
   const status = isFilterStatus(sp.status) && sp.status !== ARCHIVED ? sp.status : undefined;
 
   // Fiches importées pas encore complétées (site analysé, CMS détecté) : complétées pendant qu'on trie, bandeau au-dessus de la carte.
@@ -37,7 +39,7 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
   // La plateforme est fixée par les onglets Shopify et PrestaShop : le filtre ne sert que pour « Autres » et « À contacter ».
   const cmsFilterable = mode === "autres" || mode === "contacts";
   const cms = cmsFilterable && (sp.cms === "none" || (sp.cms && Object.hasOwn(companyCmsLabels, sp.cms))) ? sp.cms : undefined;
-  const [{ ids, total, sectors, statuses, all, platforms }, competitorOptions, user] = await Promise.all([triCandidates({ mode, sector, status, cms, gap }), getCompetitorOptions(), currentUser()]);
+  const [{ ids, total, sectors, statuses, all, platforms }, competitorOptions, user] = await Promise.all([triCandidates({ mode, sector, status, cms, gap, order }), getCompetitorOptions(), currentUser()]);
   const categoryNames = mode === "presta" ? sectorNames(await getSectorExtras()) : [];
   const rows = ids.length
     ? await prisma.company.findMany({ where: { id: { in: ids } }, include: { contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }] } } })
@@ -81,7 +83,7 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
     }));
 
   const href = (patch: Record<string, string | undefined>) => {
-    const next: Record<string, string | undefined> = { mode, gap: gap !== "any" ? gap : undefined, sector, status, cms, ...patch };
+    const next: Record<string, string | undefined> = { mode, gap: gap !== "any" ? gap : undefined, sector, status, cms, order: order === "desc" ? "desc" : undefined, ...patch };
     const params = new URLSearchParams();
     for (const [k, v] of Object.entries(next)) if (v) params.set(k, v);
     return `/tri${params.toString() ? `?${params.toString()}` : ""}`;
@@ -120,13 +122,32 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
         </div>
         <p className="-mt-3 text-xs text-slate-500">
           {mode === "shopify"
-            ? "Les boutiques Shopify sans critère de pertinence."
+            ? "Les boutiques Shopify sans critère de pertinence, classées par score de pertinence Parcel."
             : mode === "presta"
-              ? "Les boutiques PrestaShop sans critère de pertinence, les dernières ajoutées d'abord."
+              ? "Les boutiques PrestaShop sans critère de pertinence, classées par score de pertinence Parcel."
               : mode === "autres"
                 ? "Les entreprises sans critère de pertinence dont la plateforme n'est ni Shopify ni PrestaShop (ou inconnue)."
                 : `Les entreprises déjà classées en pertinence (hors « Peu », quelle que soit la plateforme), pas encore prospectées, à qui il manque des contacts : il faut au moins ${TRI_EMAILS} emails et ${TRI_MOBILES} mobile 06/07 pour sortir de cette liste.`}
         </p>
+
+        {mode !== "contacts" && (
+          <div className="flex flex-col gap-2.5">
+            <span className={sectionTitle}>Ordre</span>
+            <div className="flex flex-wrap gap-1.5">
+              {(
+                [
+                  ["asc", "Score croissant"],
+                  ["desc", "Score décroissant"],
+                ] as const
+              ).map(([o, text]) => (
+                <Link key={o} href={href({ order: o === "desc" ? "desc" : undefined })} className={`${chipBase} ${active(order === o, "border-black/10 bg-slate-50 text-slate-700 hover:bg-slate-100")}`} data-testid={`order-${o}`}>
+                  {text}
+                </Link>
+              ))}
+            </div>
+            <p className="text-xs text-slate-500">Score de pertinence Parcel : {order === "asc" ? "les moins bien notés d'abord, pour écarter vite." : "les mieux notés d'abord."}</p>
+          </div>
+        )}
 
         {mode === "contacts" && (
           <div className="flex flex-col gap-2.5">
@@ -206,7 +227,7 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
 
       <main className="min-w-0 flex-1 pb-10">
         {pendingEnrich > 0 && user?.role !== "RESTRICTED" && <EnrichProgress initialRemaining={pendingEnrich} />}
-        <TriSession key={`${mode}|${gap}|${sector ?? ""}|${status ?? ""}|${cms ?? ""}`} mode={mode === "contacts" ? "contacts" : "relevance"} items={items} total={total} competitorOptions={competitorOptions} canDelete={!!user && user.role !== "RESTRICTED"} />
+        <TriSession key={`${mode}|${gap}|${sector ?? ""}|${status ?? ""}|${cms ?? ""}|${order}`} mode={mode === "contacts" ? "contacts" : "relevance"} items={items} total={total} competitorOptions={competitorOptions} canDelete={!!user && user.role !== "RESTRICTED"} />
       </main>
     </div>
   );
