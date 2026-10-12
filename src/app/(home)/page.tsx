@@ -36,7 +36,7 @@ const circleColors: Partial<Record<PipelineStatus, string>> = {
   TO_CONTACT: "bg-red-100 border-red-300 text-red-700",
   TO_CALL: "bg-violet-100 border-violet-300 text-violet-700",
   DEMO_SCHEDULED: "bg-blue-200 border-blue-800 text-blue-900",
-  PROPOSAL_TO_SEND: "bg-sky-100 border-sky-300 text-sky-700",
+  TESTING: "bg-sky-100 border-sky-300 text-sky-700",
   NEGOTIATION_CALL: "bg-yellow-100 border-yellow-400 text-yellow-800",
   WON: "bg-emerald-100 border-emerald-300 text-emerald-700",
 };
@@ -45,7 +45,7 @@ const circleColors: Partial<Record<PipelineStatus, string>> = {
 const leftTiles: { status: PipelineStatus; label: string; className: string; title?: string }[] = [
   { status: "TO_CONTACT", label: "À contacter (moi)", className: "bg-red-500 text-white hover:bg-red-600", title: "Mes prospects d'avant le call de démo qui ont au moins un email" },
   { status: "TO_CALL", label: "À appeler (équipe)", className: "bg-violet-500 text-white hover:bg-violet-600", title: "Prospects de l'équipe d'avant le call de démo qui ont au moins un numéro de téléphone" },
-  { status: "PROPOSAL_TO_SEND", label: "Proposition", className: "bg-sky-400 text-white hover:bg-sky-500" },
+  { status: "TESTING", label: "En test", className: "bg-sky-400 text-white hover:bg-sky-500" },
 ];
 
 /** Nom de la tâche : lien vers l'entreprise, ou simple titre pour une tâche sans entreprise (ex. Management). */

@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { goalsWithProgress, metricLabel, metricValue, periodRange } from "@/lib/goals";
 import { calendarEntryTypeLabels, statusName, voletLabels, voletOrder } from "@/lib/labels";
 import { dueByChannel } from "@/lib/dayPlan";
-import { staleDeals, STALE_DAYS } from "@/lib/staleDeals";
+import { staleDeals, STALE_DAYS, TRIAL_STALE_DAYS } from "@/lib/staleDeals";
 import { REPLY_NOTE_PREFIX } from "@/lib/outcomes";
 import { MIN_SENT_TO_DECIDE, bestIndex, getSubjectTest, pct, subjectTestStats, type SubjectStat } from "@/lib/subjectTest";
 
@@ -94,7 +94,7 @@ export async function buildWeeklyReport(now = new Date()): Promise<Report> {
       const goals = weekly.goals.filter((g) => g.volet === v);
       return `<div style="margin-bottom:8px"><b style="font-size:13px">${esc(voletLabels[v])}</b>${goals.length ? goals.map((g) => bar(metricLabel(g.metric), g.value, g.target)).join("") : p("Aucun objectif.")}</div>`;
     }),
-    h2(`Deals qui stagnent (rien depuis ${STALE_DAYS} jours ouvrés)`),
+    h2(`Deals qui stagnent (rien depuis ${STALE_DAYS} jours ouvrés, ${TRIAL_STALE_DAYS} en test)`),
     stale.length ? stale.map((d) => p(`${link(`/companies/${d.id}`, d.name)} · ${esc(statusName(d.status))} · ${esc(d.owner)}`)).join("") : p("Aucun, bravo."),
     ...(subjects ? [h2("Test d’objets de mail"), p(esc(subjects.headline)), subjectTable(subjects.stats)] : []),
   ].join(""));
@@ -152,7 +152,7 @@ export async function buildDailyDigest(user: { id: string; displayName: string }
       { label: "Réponses à traiter", value: replies },
     ]),
     meetings.length ? h2("Rendez-vous du jour") + meetings.map((m) => p(`<b>${format(m.date, "HH:mm")}</b> · ${calendarEntryTypeLabels[m.type]} · ${m.company ? link(`/companies/${m.company.id}`, m.company.name) : esc(m.title ?? "")}`)).join("") : "",
-    stale.length ? h2(`Deals qui stagnent (rien depuis ${STALE_DAYS} jours ouvrés)`) + stale.map((d) => p(`${link(`/companies/${d.id}`, d.name)} · ${esc(statusName(d.status))}`)).join("") : "",
+    stale.length ? h2(`Deals qui stagnent (rien depuis ${STALE_DAYS} jours ouvrés, ${TRIAL_STALE_DAYS} en test)`) + stale.map((d) => p(`${link(`/companies/${d.id}`, d.name)} · ${esc(statusName(d.status))}`)).join("") : "",
     p(`Hier : ${yesterday} tâche(s) faite(s).`),
     p(link("/today", "Commencer la journée →")),
   ].join(""));

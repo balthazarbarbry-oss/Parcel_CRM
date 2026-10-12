@@ -36,7 +36,7 @@ export function StatusSelect({
   call?: boolean;
 }) {
   const [isPending, startTransition] = useTransition();
-  // Passer en « Call de démo planifié » ou « Proposition à envoyer » ouvre un pop-up avant de changer le statut.
+  // Passer en « Call de démo planifié » ou « En test » ouvre un pop-up avant de changer le statut.
   const [dialog, setDialog] = useState<PipelineStatus | null>(null);
 
   if (archived) {

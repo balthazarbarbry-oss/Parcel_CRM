@@ -842,7 +842,7 @@ async function main() {
     TO_CONTACT: ["Appel", "Mail", "Message"],
     TO_CALL: ["Appel", "Mail", "Message"],
     DEMO_SCHEDULED: ["Appel de confirmation", "Mail de confirmation", "Message de rappel"],
-    PROPOSAL_TO_SEND: ["Appel avant proposition", "Envoyer la proposition", "Message de suivi"],
+    TESTING: ["Appel de suivi", "Mail de suivi", "Message de suivi"],
     NEGOTIATION_CALL: ["Call de négo", "Relance proposition", "Relance LinkedIn"],
     WON: ["Appel de suivi", "Mail de bienvenue", "Message de remerciement"],
     DEPLOYMENT: ["Point de déploiement", "Suivi de déploiement", "Message de suivi"],

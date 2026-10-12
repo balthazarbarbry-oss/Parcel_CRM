@@ -303,11 +303,13 @@ export function Cockpit({
   });
   // Clients en suivi : le modèle proposé est celui de l'étape (confirmation de démo, relance de proposition…), avec les modèles par défaut du CRM
   // de cette étape à défaut des tiens.
-  const stageFamily = current && isStageStatus(current.company.status) ? playFor(current.company.status, channel, true).family : null;
+  const stagePlay = current && isStageStatus(current.company.status) ? playFor(current.company.status, channel, true) : null;
+  const stageFamily = stagePlay?.family ?? null;
+  const stageFamilies = stagePlay ? [stagePlay.family, ...(stagePlay.also ?? [])] : [];
   // Tâche « envoyer la documentation » (appel intéressé sans démo) : le modèle de documentation (le tien, sinon celui du CRM) est proposé.
   const docsTask = channel === "EMAIL" && current?.notes === DOCS_NOTE;
   const channelTemplates = templates[channel].filter(
-    (t) => !t.id.startsWith("builtin:") || (stageFamily !== null && t.id.startsWith(`builtin:${stageFamily}:`)) || (docsTask && t.id === DOCS_TEMPLATE_ID)
+    (t) => !t.id.startsWith("builtin:") || stageFamilies.some((f) => t.id.startsWith(`builtin:${f}:`)) || (docsTask && t.id === DOCS_TEMPLATE_ID)
   );
   const templateId =
     templateChoice ??

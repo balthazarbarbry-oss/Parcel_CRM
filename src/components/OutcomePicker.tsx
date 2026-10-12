@@ -119,7 +119,8 @@ function CallbackDialog({
   }, [onCancel]);
 
   const isCall = def.key === "CALLBACK";
-  const title = isCall ? "Reprogrammer l'appel" : def.key === "LATER" ? "Quand recontacter ?" : "Pour quelle date ?";
+  const nextContact = def.key.startsWith("ST_TEST_") || def.key === "ST_DEMO_DONE";
+  const title = isCall ? "Reprogrammer l'appel" : def.key === "LATER" || def.key === "ST_DEMO_LATER" ? "Quand recontacter ?" : nextContact ? "Prochain contact : quand ?" : "Pour quelle date ?";
   const timePresets = ["09:00", "10:00", "11:00", "14:00", "16:00"];
   const chosen = new Date(`${date}T${time || "10:00"}`);
   const valid = !Number.isNaN(chosen.getTime());

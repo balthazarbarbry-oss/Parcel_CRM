@@ -8,12 +8,13 @@ import type { Channel, OutcomeDef } from "@/lib/outcomes";
  */
 
 /** Familles de modèles : le modèle proposé par défaut est celui dont le nom correspond (à défaut, un modèle par défaut du CRM). */
-export type TemplateFamily = "FIRST" | "FOLLOW_UP" | "DEMO_CONFIRM" | "PROPOSAL" | "PROPOSAL_FOLLOW_UP" | "WELCOME" | "DEPLOYMENT" | "REACTIVATION";
+export type TemplateFamily = "FIRST" | "FOLLOW_UP" | "DEMO_CONFIRM" | "TRIAL" | "PROPOSAL" | "PROPOSAL_FOLLOW_UP" | "WELCOME" | "DEPLOYMENT" | "REACTIVATION";
 
 export const FAMILY_PATTERN: Record<TemplateFamily, RegExp> = {
   FIRST: /premier|contact/i,
   FOLLOW_UP: /^(?!.*(propos|devis|offre|d[ée]mo|r[ée]activ)).*relance/i,
   DEMO_CONFIRM: /d[ée]mo|confirmation/i,
+  TRIAL: /essai|en test/i,
   PROPOSAL: /^(?!.*relance).*(propos|devis|offre)/i,
   PROPOSAL_FOLLOW_UP: /relance.*(propos|devis|offre)|(propos|devis|offre).*relance/i,
   WELCOME: /bienvenue|onboarding|f[ée]licitation/i,
@@ -21,8 +22,8 @@ export const FAMILY_PATTERN: Record<TemplateFamily, RegExp> = {
   REACTIVATION: /r[ée]activ|reprise de contact|des nouvelles/i,
 };
 
-export type StageStatus = Extract<PipelineStatus, "DEMO_SCHEDULED" | "PROPOSAL_TO_SEND" | "NEGOTIATION_CALL" | "WON" | "DEPLOYMENT" | "LOST">;
-const STAGE_STATUSES: PipelineStatus[] = ["DEMO_SCHEDULED", "PROPOSAL_TO_SEND", "NEGOTIATION_CALL", "WON", "DEPLOYMENT", "LOST"];
+export type StageStatus = Extract<PipelineStatus, "DEMO_SCHEDULED" | "TESTING" | "NEGOTIATION_CALL" | "WON" | "DEPLOYMENT" | "LOST">;
+const STAGE_STATUSES: PipelineStatus[] = ["DEMO_SCHEDULED", "TESTING", "NEGOTIATION_CALL", "WON", "DEPLOYMENT", "LOST"];
 
 /** Étape après la prospection : les boutons et les résultats ne sont plus ceux de la prospection. */
 export const isStageStatus = (status: PipelineStatus): status is StageStatus => STAGE_STATUSES.includes(status);
@@ -36,6 +37,8 @@ export type Play = {
   /** Titre du panneau. */
   title: string;
   family: TemplateFamily;
+  /** Autres familles dont les modèles par défaut sont aussi proposés (en test : la proposition commerciale). */
+  also?: TemplateFamily[];
   /** Texte du grand bouton qui crée le brouillon (canal mail). */
   send: string;
   /** Brouillon placé dans le fil du mail précédent (relances) plutôt que dans une nouvelle conversation. */
@@ -60,8 +63,9 @@ const stage = (
   title: string,
   family: TemplateFamily,
   send = "Envoyer le mail",
-  threaded = false
-): Play => ({ kind: "stage", pill, label, title, family, send, threaded });
+  threaded = false,
+  also?: TemplateFamily[]
+): Play => ({ kind: "stage", pill, label, title, family, send, threaded, ...(also ? { also } : {}) });
 
 const STAGE_PLAYS: Record<StageStatus, Record<Channel, Play>> = {
   DEMO_SCHEDULED: {
@@ -69,10 +73,10 @@ const STAGE_PLAYS: Record<StageStatus, Record<Channel, Play>> = {
     EMAIL: stage("Mail de confirmation", "Envoyer un mail de confirmation de la démo", "Confirmer la démo par mail", "DEMO_CONFIRM", "Envoyer la confirmation", true),
     LINKEDIN: stage("Message de rappel", "Rappeler la démo par message LinkedIn", "Rappeler la démo sur LinkedIn", "DEMO_CONFIRM"),
   },
-  PROPOSAL_TO_SEND: {
-    CALL: stage("Appel avant proposition", "Appeler avant d'envoyer la proposition", "Appel avant la proposition", "PROPOSAL"),
-    EMAIL: stage("Envoyer la proposition", "Envoyer la proposition par mail", "Proposition commerciale", "PROPOSAL", "Envoyer la proposition"),
-    LINKEDIN: stage("Message de suivi", "Envoyer un message LinkedIn de suivi", "Message LinkedIn de suivi", "PROPOSAL"),
+  TESTING: {
+    CALL: stage("Appel de suivi", "Faire le point sur l'essai par téléphone", "Point sur l'essai", "TRIAL"),
+    EMAIL: stage("Mail de suivi", "Envoyer un mail de suivi de l'essai", "Suivi de l'essai par mail", "TRIAL", "Envoyer le mail de suivi", false, ["PROPOSAL"]),
+    LINKEDIN: stage("Message de suivi", "Envoyer un message LinkedIn de suivi de l'essai", "Message LinkedIn de suivi de l'essai", "TRIAL"),
   },
   NEGOTIATION_CALL: {
     CALL: stage("Call de négo", "Lancer le call de négociation", "Call de négociation", "PROPOSAL_FOLLOW_UP"),
@@ -99,7 +103,7 @@ const STAGE_PLAYS: Record<StageStatus, Record<Channel, Play>> = {
 /** Phrase d'orientation affichée en haut du panneau, propre à l'étape. */
 export const STAGE_GOALS: Record<StageStatus, string> = {
   DEMO_SCHEDULED: "Démo planifiée : envoie l'invitation, relance et précise si besoin, puis note « Démo réalisée » pour passer à la proposition.",
-  PROPOSAL_TO_SEND: "Cadre la proposition (call de cadrage, précisions), puis envoie-la : le statut passera en « Call de négo » avec un rappel dans 3 jours.",
+  TESTING: "Le prospect teste le produit : appelle, écris, relance quand il le faut, et choisis le prochain contact à chaque action. Envoie la proposition quand il est convaincu (« Proposition envoyée » passe en « Call de négo »), ou note « Signé » / « Perdu » dès que c'est tranché.",
   NEGOTIATION_CALL: "Négociation : relance la proposition, et note « Signé » ou « Perdu » dès que c'est tranché.",
   WON: "Client signé : accueille-le, puis passe en « Déploiement ».",
   DEPLOYMENT: "Déploiement en cours : garde le contact et planifie le prochain point.",
@@ -184,21 +188,43 @@ function stageList(status: StageStatus, channel: Channel): StageOutcomeDef[] {
           { demo: "cancel", status: "ON_HOLD", next: { type: T, days: 7, note: "Recontacter après l'annulation du call de démo" } },
           "callback"
         ),
-        o("ST_DEMO_DONE", "Démo réalisée", "positive", "Passe en « Proposition à envoyer »", { demo: "done", status: "PROPOSAL_TO_SEND" }),
+        // Fin de démo : le prospect part (perdu), reste et teste le produit (« En test »), ou on en reparle plus tard (« En attente »).
+        o(
+          "ST_DEMO_DONE",
+          "Démo réalisée : séduit",
+          "positive",
+          "Passe en « En test » + prochain contact à la date choisie",
+          { demo: "done", status: "TESTING", next: { type: T, days: 2, note: "Prendre des nouvelles de l'essai" } },
+          "callback"
+        ),
+        o("ST_DEMO_NOT_CONVINCED", "Démo réalisée : pas séduit", "negative", "Passe en « Perdu » (tâches restantes annulées)", { demo: "done", status: "LOST", closing: true }, "reason"),
+        o(
+          "ST_DEMO_LATER",
+          "Démo réalisée : à revoir plus tard",
+          "warning",
+          "Passe en « En attente » + recontact à la date choisie",
+          { demo: "done", status: "ON_HOLD", next: { type: T, days: 14, note: "Recontacter après la démo" } },
+          "callback"
+        ),
         lost(),
       ];
-    case "PROPOSAL_TO_SEND":
+    case "TESTING": {
+      // Étape flottante : pas de séquence imposée. Chaque action demande le prochain contact (une seule tâche suivante prévue à la fois).
+      const label = call ? "Point fait" : channel === "EMAIL" ? "Mail de suivi envoyé" : "Message de suivi envoyé";
+      const next = (type: "CALL" | "EMAIL" | "LINKEDIN", days: number, note: string): StageEffect => ({ next: { type, days, note } });
       return [
-        reply("Call de cadrage envoyé", "Invitation au call de cadrage envoyée", "info", "ST_FRAMING_SENT"),
-        reply("Relance", "Nouvelle relance dans 3 jours", "warning", "ST_RELANCE", {
-          next: { type: T, days: 3, note: "Relancer pour le cadrage ou la proposition", relance: true },
-        }),
-        reply("Précisions envoyées", "Noté sur la fiche", "info", "ST_PRECISION"),
-        o("ST_FRAMING_DONE", "Cadrage fait", "positive", "Une tâche « Envoyer la proposition » est prévue demain", {
-          next: { type: "EMAIL", days: 1, note: "Envoyer la proposition", unique: true },
-        }),
-        o("ST_REFRAMING", "Reprogrammation du cadrage", "warning", "Nouvel appel de cadrage à la date choisie", { next: { type: "CALL", days: 2, note: "Call de cadrage (reprogrammé)" } }, "callback"),
-        ...(call ? [noAnswer("Rappeler pour le cadrage", 1)] : []),
+        reply(call ? "Essai lancé (accès donné)" : "Essai lancé (accès envoyé)", "Prochain contact à la date choisie", "info", "ST_TEST_STARTED", next(T, 2, "Prendre des nouvelles de l'essai")),
+        ...(call
+          ? [
+              o("ST_TEST_FOLLOWUP", label, "info", "Prochain appel à la date choisie", next("CALL", 4, "Suivi de l'essai"), "callback"),
+              o("ST_TEST_FOLLOWUP_MAIL", "Point fait, envoyer un mail", "info", "Mail de suivi à la date choisie", next("EMAIL", 1, "Envoyer un mail après le point sur l'essai"), "callback"),
+            ]
+          : [
+              reply(label, "Prochain contact à la date choisie", "info", "ST_TEST_FOLLOWUP", next(T, 4, "Suivi de l'essai")),
+              reply("Documentation envoyée", "Prochain contact à la date choisie", "info", "ST_TEST_DOCS", next(T, 4, "Suivi de l'essai après l'envoi de la documentation")),
+              o("ST_TEST_FOLLOWUP_CALL", "Suivi envoyé, rappeler", "info", "Appel à la date choisie", { sent, ...next("CALL", 3, "Faire le point sur l'essai par téléphone") }, "callback"),
+            ]),
+        ...(call ? [noAnswer("Rappeler pour l'essai", 2)] : []),
         o(
           "ST_PROPOSAL_SENT",
           call ? "Proposition présentée" : "Proposition envoyée",
@@ -206,8 +232,10 @@ function stageList(status: StageStatus, channel: Channel): StageOutcomeDef[] {
           "Passe en « Call de négo » + rappel dans 3 jours",
           { sent, status: "NEGOTIATION_CALL", next: { type: "CALL", days: 3, note: "Call de négo : relancer la proposition" } }
         ),
+        won(),
         lost(),
       ];
+    }
     case "NEGOTIATION_CALL":
       return [
         reply("Call de négo proposé", "Invitation au call de négo envoyée", "info", "ST_NEGO_SENT"),

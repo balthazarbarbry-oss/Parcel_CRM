@@ -45,7 +45,7 @@ const STATUS_SQL: Record<string, string> = {
   TO_CONTACT: `${PROSPECT} AND ${HAS_EMAIL}`,
   TO_CALL: `${PROSPECT} AND ${HAS_PHONE}`,
   DEMO_SCHEDULED: `c."status" = 'DEMO_SCHEDULED'`,
-  PROPOSAL_TO_SEND: `c."status" = 'PROPOSAL_TO_SEND'`,
+  TESTING: `c."status" = 'TESTING'`,
   NEGOTIATION_CALL: `c."status" = 'NEGOTIATION_CALL'`,
   WON: `c."status" = 'WON'`,
   DEPLOYMENT: `c."status" = 'DEPLOYMENT'`,
@@ -114,7 +114,7 @@ export async function triTotals() {
  */
 export async function triOverview() {
   const n = (where: string) => prisma.$queryRawUnsafe<{ n: number }[]>(`SELECT COUNT(*)::int AS n FROM "Company" c WHERE ${where}`).then((r) => r[0]?.n ?? 0);
-  const stages = `('DEMO_SCHEDULED', 'PROPOSAL_TO_SEND', 'NEGOTIATION_CALL', 'WON', 'DEPLOYMENT')`;
+  const stages = `('DEMO_SCHEDULED', 'TESTING', 'NEGOTIATION_CALL', 'WON', 'DEPLOYMENT')`;
   const inPipeline = `(c."relevance" IS NULL OR c."relevance" <> 'LOW')`;
   const [any, email, phone, platforms] = await Promise.all([
     n(base("contacts", "any")),

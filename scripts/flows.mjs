@@ -187,15 +187,73 @@ async function main() {
     check((await prisma.interaction.count({ where: { companyId: c.id } })) === 0, "historique nettoyé");
   }
 
-  console.log("Étape démo : « Démo réalisée » → statut « Proposition à envoyer »");
+  console.log("Fin de démo : séduit → « En test », pas séduit → « Perdu », à revoir plus tard → « En attente »");
   {
     const c = await company("DemoDone", { status: "DEMO_SCHEDULED" });
     await task(c, "DEMO", { date: day(0, 10) });
     const t = await task(c, "CALL");
-    const r = await act("recordProspectOutcome", t.id, "ST_DEMO_DONE", form());
+    const next = workday(3);
+    const r = await act("recordProspectOutcome", t.id, "ST_DEMO_DONE", form({ date: ymd(next), time: "10:30" }));
     check(r.ok, "résultat enregistré", r.error);
-    check((await prisma.company.findUnique({ where: { id: c.id } })).status === "PROPOSAL_TO_SEND", "statut « Proposition à envoyer »");
+    check((await prisma.company.findUnique({ where: { id: c.id } })).status === "TESTING", "séduit : statut « En test »");
     check((await planned(c.id, { type: "DEMO" })).length === 0, "démo notée réalisée");
+    const follow = (await planned(c.id, { type: "CALL" }))[0];
+    check(!!follow && ymd(follow.date) === ymd(next) && (follow.notes ?? "").includes("essai"), "séduit : prochain contact à la date choisie", JSON.stringify(follow && [follow.date, follow.notes]));
+
+    const lostCo = await company("DemoNotConvinced", { status: "DEMO_SCHEDULED" });
+    await task(lostCo, "DEMO", { date: day(0, 11) });
+    const lostTask = await task(lostCo, "CALL");
+    const rl = await act("recordProspectOutcome", lostTask.id, "ST_DEMO_NOT_CONVINCED", form({ note: "Pas convaincu par le prix" }));
+    check(rl.ok && (await prisma.company.findUnique({ where: { id: lostCo.id } })).status === "LOST" && (await planned(lostCo.id)).length === 0, "pas séduit : « Perdu », plus aucune tâche prévue", rl.error);
+
+    const laterCo = await company("DemoLater", { status: "DEMO_SCHEDULED" });
+    await task(laterCo, "DEMO", { date: day(0, 14) });
+    const laterTask = await task(laterCo, "CALL");
+    const back = workday(10);
+    const rt = await act("recordProspectOutcome", laterTask.id, "ST_DEMO_LATER", form({ date: ymd(back), time: "09:30" }));
+    const laterPlanned = await planned(laterCo.id);
+    check(rt.ok && (await prisma.company.findUnique({ where: { id: laterCo.id } })).status === "ON_HOLD" && laterPlanned.length === 1 && ymd(laterPlanned[0].date) === ymd(back), "à revoir plus tard : « En attente » + recontact à la date choisie", rt.error);
+  }
+
+  console.log("« En test » : étape flottante, prochain contact choisi à chaque action, proposition → Call de négo");
+  {
+    const c = await company("EnTest", { status: "TESTING", contacts: [{ name: "Léa Test", email: "lea@entest.test", phone: "06 12 12 12 12", isPrimary: true }] });
+    const t = await task(c, "CALL");
+    const d1 = workday(3);
+    const r1 = await act("recordProspectOutcome", t.id, "ST_TEST_FOLLOWUP", form({ date: ymd(d1), time: "15:00", note: "Il teste avec son équipe" }));
+    const calls = await planned(c.id, { type: "CALL" });
+    check(r1.ok && calls.length === 1 && ymd(calls[0].date) === ymd(d1) && calls[0].date.getHours() === 15 && (calls[0].notes ?? "").includes("équipe"), "point fait : prochain appel à la date choisie, note gardée", r1.error ?? JSON.stringify(calls.map((x) => [x.date, x.notes])));
+    check((await prisma.company.findUnique({ where: { id: c.id } })).status === "TESTING", "le statut reste « En test » (pas de séquence imposée)");
+
+    // Autre canal, depuis la fiche : plusieurs actions possibles, une tâche suivante par action
+    const d2 = workday(5);
+    const r2 = await act("recordStageOutcome", c.id, "EMAIL", "ST_TEST_FOLLOWUP_CALL", form({ date: ymd(d2), time: "11:00" }));
+    const callsAfter = await planned(c.id, { type: "CALL" });
+    check(r2.ok && callsAfter.some((x) => ymd(x.date) === ymd(d2)), "mail de suivi : rappel prévu à la date choisie", r2.error);
+    const r3 = await act("recordStageOutcome", c.id, "CALL", "ST_NO_ANSWER", form());
+    check(r3.ok && (await prisma.company.findUnique({ where: { id: c.id } })).status === "TESTING", "pas de réponse : toujours « En test », rappel replanifié", r3.error);
+
+    // Proposition envoyée → Call de négo
+    const proposal = await act("recordStageOutcome", c.id, "EMAIL", "ST_PROPOSAL_SENT", form());
+    check(proposal.ok && (await prisma.company.findUnique({ where: { id: c.id } })).status === "NEGOTIATION_CALL", "proposition envoyée : passe en « Call de négo »", proposal.error);
+    check((await planned(c.id, { type: "CALL", notes: "Call de négo : relancer la proposition" })).length === 1, "rappel du call de négo prévu");
+
+    // Signature directe depuis « En test »
+    const direct = await company("EnTestSigne", { status: "TESTING" });
+    const dt = await task(direct, "CALL");
+    const rs = await act("recordProspectOutcome", dt.id, "ST_WON", form());
+    check(rs.ok && (await prisma.company.findUnique({ where: { id: direct.id } })).status === "WON", "signé directement depuis « En test »", rs.error);
+
+    // Pop-up de changement de statut : prochain contact, canal, notes, responsable
+    const dlg = await company("EnTestDialog", { status: "DEMO_SCHEDULED" });
+    const when = workday(2);
+    const rd = await act("changeStatusWithDetails", dlg.id, "TESTING", form({ date: ymd(when), time: "10:00", nextType: "EMAIL", trialNotes: "Teste la recherche conversationnelle", assigneeId: owner.id }));
+    const dlgTasks = await planned(dlg.id, { type: "EMAIL" });
+    check(rd.ok && (await prisma.company.findUnique({ where: { id: dlg.id } })).status === "TESTING" && dlgTasks.length === 1 && ymd(dlgTasks[0].date) === ymd(when) && (dlgTasks[0].notes ?? "").includes("Point sur l'essai"), "pop-up « En test » : statut, prochain contact (mail) à la date choisie", rd.error);
+    const rd2 = await act("changeStatusWithDetails", dlg.id, "TESTING", form({ date: ymd(workday(4)), time: "10:00", nextType: "CALL", trialNotes: "", assigneeId: owner.id }));
+    check(rd2.ok && (await planned(dlg.id)).filter((x) => (x.notes ?? "").startsWith("Point sur l'essai")).length === 1, "un seul « prochain contact » posé par le pop-up à la fois", rd2.error);
+    const old = await act("changeStatusWithDetails", dlg.id, "PROPOSAL_TO_SEND", form());
+    check(!old.ok, "l'ancien statut « Proposition à envoyer » n'existe plus");
   }
 
   console.log("Fiche entreprise : résultat sans tâche prévue → même automatisation");
@@ -812,10 +870,10 @@ async function main() {
     };
     // Règle : quand le statut passe à « Proposition à envoyer », tâche mail à J+1 pour le responsable.
     await prisma.rule.deleteMany({});
-    const made = await act("createRule", form({ name: "Proposition après démo", when: "STATUS_CHANGED|PROPOSAL_TO_SEND", action: "CREATE_TASK", type: "EMAIL", days: "1", owner: "owner", notes: "Envoyer la proposition" }));
+    const made = await act("createRule", form({ name: "Proposition après démo", when: "STATUS_CHANGED|TESTING", action: "CREATE_TASK", type: "EMAIL", days: "1", owner: "owner", notes: "Envoyer la proposition" }));
     check(made.ok, "automatisation créée", JSON.stringify(made));
     const c = await company("Regles", { status: "DEMO_SCHEDULED" });
-    await act("updateCompanyStatus", c.id, "PROPOSAL_TO_SEND");
+    await act("updateCompanyStatus", c.id, "TESTING");
     const created = await waitFor(() => prisma.calendarEntry.findFirst({ where: { companyId: c.id, notes: "Envoyer la proposition", status: "PLANNED" } }));
     const trace = await prisma.interaction.findFirst({ where: { companyId: c.id, subject: "Automatisation" } });
     check(!!created && created.type === "EMAIL" && created.ownerId === owner.id && sameDay(created.date, workday(1)) && !!trace, "règle : la tâche se crée seule à J+1 ouvré, avec une note « 🤖 » sur la fiche", JSON.stringify(created));
@@ -834,10 +892,19 @@ async function main() {
     await prisma.rule.deleteMany({});
 
     // Deal sans activité depuis plus de 7 jours ouvrés et sans tâche : alerte.
-    const stale = await company("Stagne", { status: "PROPOSAL_TO_SEND", contacts: [{ name: "Zoé Stagne", phone: "06 10 10 10 10", isPrimary: true }] });
-    await prisma.statusChange.create({ data: { companyId: stale.id, status: "PROPOSAL_TO_SEND", createdAt: day(-20) } });
+    const stale = await company("Stagne", { status: "DEMO_SCHEDULED", contacts: [{ name: "Zoé Stagne", phone: "06 10 10 10 10", isPrimary: true }] });
+    await prisma.statusChange.create({ data: { companyId: stale.id, status: "DEMO_SCHEDULED", createdAt: day(-20) } });
+    // En test (étape flottante) : 14 jours ouvrés avant l'alerte de stagnation, et « à trancher » après 21 jours.
+    const trialRecent = await company("EssaiRecent", { status: "TESTING", contacts: [{ name: "Max Essai", phone: "06 20 20 20 20", isPrimary: true }] });
+    await prisma.statusChange.create({ data: { companyId: trialRecent.id, status: "TESTING", createdAt: day(-10) } });
+    const trialLong = await company("EssaiLong", { status: "TESTING", contacts: [{ name: "Eve Essai", phone: "06 30 30 30 30", isPrimary: true }] });
+    await prisma.statusChange.create({ data: { companyId: trialLong.id, status: "TESTING", createdAt: day(-30) } });
     const notes = await fetch(`${BASE}/api/notifications`, { headers: { cookie } }).then((r) => r.json());
-    check(notes.some((n) => n.kind === "stale" && n.href?.includes(stale.id)), "deal qui stagne : alerte dans les notifications");
+    check(notes.some((n) => n.kind === "stale" && n.href?.includes(stale.id) && n.title.includes("7 jours ouvrés")), "deal qui stagne : alerte dans les notifications");
+    check(!notes.some((n) => n.href?.includes(trialRecent.id)), "en test depuis 10 jours : pas d'alerte (14 jours ouvrés avant la stagnation)");
+    check(notes.some((n) => n.href?.includes(trialLong.id) && n.title.includes("en test depuis")), "en test depuis plus de 21 jours : alerte « à trancher »");
+    const follow = await fetch(`${BASE}/suivre`, { headers: { cookie } }).then((r) => r.text());
+    check(follow.replace(/<!-- -->/g, "").includes("à trancher") && follow.replace(/<!-- -->/g, "").includes("en test depuis"), "Clients : « à trancher » et « en test depuis N jours » sur l'étape En test");
 
     // Congé : les tâches de prospection prévues pendant l'absence passent au retour.
     const leaveCo = await company("Conge");

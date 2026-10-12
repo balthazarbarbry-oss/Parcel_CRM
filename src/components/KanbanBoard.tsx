@@ -38,7 +38,7 @@ export function KanbanBoard({
 }) {
   const [, startTransition] = useTransition();
   const [dragOver, setDragOver] = useState<FilterStatus | null>(null);
-  // Déposer une entreprise en « Call de démo planifié » ou « Proposition à envoyer » ouvre un pop-up avant de changer son statut.
+  // Déposer une entreprise en « Call de démo planifié » ou « En test » ouvre un pop-up avant de changer son statut.
   const [dialog, setDialog] = useState<{ id: string; name: string; status: StageStatus } | null>(null);
   const [items, moveItem] = useOptimistic(columns, (state, move: { id: string; status: StageStatus }) => {
     const card = state.flatMap((c) => c.cards).find((c) => c.id === move.id);

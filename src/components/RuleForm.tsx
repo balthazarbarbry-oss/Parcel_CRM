@@ -25,7 +25,7 @@ export function RuleForm({ triggers, actions, taskTypes, statuses, users }: { tr
       }
       className="flex flex-col gap-3 rounded-lg border border-slate-200 bg-slate-50 p-4"
     >
-      <input name="name" required placeholder="Nom (ex. Proposition après la démo)" className={field} />
+      <input name="name" required placeholder="Nom (ex. Mail de suivi après le passage en test)" className={field} />
       <label className="flex flex-wrap items-center gap-2 text-sm">
         <span className="font-semibold">Quand</span>
         <select name="when" className={`${field} min-w-0 flex-1`}>

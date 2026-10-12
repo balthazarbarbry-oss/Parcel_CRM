@@ -2,7 +2,7 @@ import { endOfDay, format, startOfDay } from "date-fns";
 import type { Prisma } from "@/generated/prisma";
 import { prisma } from "@/lib/prisma";
 import { entrySubject, statusName } from "@/lib/labels";
-import { STALE_DAYS, staleDeals } from "@/lib/staleDeals";
+import { staleDaysOf, staleDeals, trialsToDecide } from "@/lib/staleDeals";
 import { isOffDay } from "@/lib/dates";
 import { leaveOn } from "@/lib/leaves";
 import { MINUTES_PER_TASK } from "@/lib/agendaPlan";
@@ -119,14 +119,28 @@ export async function buildNotifications(user: { uid: string; role?: string }, n
     console.error("Notifications : messages indisponibles", e);
   }
 
-  // Deals qui stagnent : rien depuis STALE_DAYS jours ouvrés et aucune tâche prévue (une alerte par deal et par jour).
+  // Deals qui stagnent : rien depuis 7 jours ouvrés (14 en test) et aucune tâche prévue ; essais à trancher après 21 jours (une alerte par deal et par jour).
   try {
     const day = format(now, "yyyy-MM-dd");
-    for (const d of await staleDeals(user.uid)) {
+    // Un essai qui dure depuis trop longtemps est annoncé à part (« à trancher ») : pas deux alertes pour le même deal.
+    const decide = await trialsToDecide(user.uid);
+    for (const d of decide) {
+      const days = Math.floor((now.getTime() - d.since.getTime()) / 86_400_000);
+      out.push({
+        id: `decide:${d.id}:${day}`,
+        kind: "stale",
+        title: `⏳ ${d.name} : en test depuis ${days} jours`,
+        body: "À trancher : envoie la proposition, relance, ou passe-le en « Perdu ».",
+        href: `/companies/${d.id}#taches`,
+        at: now.toISOString(),
+        urgent: false,
+      });
+    }
+    for (const d of (await staleDeals(user.uid)).filter((s) => !decide.some((x) => x.id === s.id))) {
       out.push({
         id: `stale:${d.id}:${day}`,
         kind: "stale",
-        title: `🧊 ${d.name} : rien depuis ${STALE_DAYS} jours ouvrés`,
+        title: `🧊 ${d.name} : rien depuis ${staleDaysOf(d.status)} jours ouvrés`,
         body: `${statusName(d.status)} — aucune tâche prévue. Planifie la suite avant que le deal refroidisse.`,
         href: `/companies/${d.id}#taches`,
         at: now.toISOString(),

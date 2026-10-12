@@ -136,7 +136,7 @@ const STATUSES: PipelineStatus[] = [
   "TO_CONTACT",
   "TO_CALL",
   "DEMO_SCHEDULED",
-  "PROPOSAL_TO_SEND",
+  "TESTING",
   "NEGOTIATION_CALL",
   "WON",
   "DEPLOYMENT",
@@ -519,10 +519,10 @@ export async function triAddNote(companyId: string, text: string): Promise<strin
   return notes;
 }
 
-// ---------- Changement de statut avec pop-up (démo planifiée, proposition à envoyer) ----------
+// ---------- Changement de statut avec pop-up (démo planifiée, en test) ----------
 
 /** Statuts pour lesquels le changement de statut ouvre un pop-up (date, notes, actions à planifier). */
-const STATUS_DIALOG: PipelineStatus[] = ["DEMO_SCHEDULED", "PROPOSAL_TO_SEND"];
+const STATUS_DIALOG: PipelineStatus[] = ["DEMO_SCHEDULED", "TESTING"];
 
 /** Ce que le pop-up propose de choisir : contacts de l'entreprise (adresses d'envoi), équipe, et Google Agenda pour la visio. */
 export async function statusDialogData(companyId: string) {
@@ -567,9 +567,9 @@ function workdayAfter(date: Date, hour: number) {
 }
 
 /**
- * Passe une entreprise en « Call de démo planifié » ou « Proposition à envoyer » avec ce que le pop-up a recueilli :
+ * Passe une entreprise en « Call de démo planifié » ou « En test » avec ce que le pop-up a recueilli :
  * - démo : date, invitation Google Meet, notes, et les tâches de préparation cochées (confirmation, rappel, préparation, récap) ;
- * - proposition : deadline (tâche « Envoyer la proposition »), adresse d'envoi, cadrage, responsable, et un call de cadrage optionnel.
+ * - en test : prochain contact (date, canal, notes) et responsable.
  */
 export async function changeStatusWithDetails(companyId: string, status: string, formData: FormData): Promise<{ summary: string[] }> {
   if (!STATUS_DIALOG.includes(status as PipelineStatus)) throw new Error("Statut invalide");
@@ -650,58 +650,19 @@ export async function changeStatusWithDetails(companyId: string, status: string,
     const notes = text("demoNotes");
     await note(`Démo planifiée le ${dayLabel(at)} à ${format(at, "HH:mm")}${notes ? ` — ${notes}` : ""}`);
   } else {
-    const deadline = dateFromForm(formData, 3, 9);
-    // Adresse d'envoi : celle d'un contact, ou une adresse saisie (rattachée au contact choisi, sinon à un nouveau contact).
-    const chosenId = text("sendContactId");
-    const typed = text("sendEmail");
-    const target = company.contacts.find((c) => c.id === chosenId) ?? lead;
-    let targetId = target?.id ?? null;
-    let email = target?.email ?? target?.email2 ?? null;
-    if (EMAIL_RE.test(typed)) {
-      // L'adresse choisie devient l'adresse principale du contact : c'est elle qu'utilisent le brouillon et les envois.
-      const same = (m: string | null | undefined) => m?.toLowerCase() === typed.toLowerCase();
-      const known = company.contacts.find((c) => same(c.email) || same(c.email2));
-      if (known) {
-        targetId = known.id;
-        if (!same(known.email)) {
-          await prisma.contact.update({ where: { id: known.id }, data: { email: typed, email2: known.email } });
-          summary.push(`${typed} devient l'adresse principale de ${known.name}`);
-        }
-      } else if (target && !target.email) await prisma.contact.update({ where: { id: target.id }, data: { email: typed } });
-      else if (target && !target.email2) await prisma.contact.update({ where: { id: target.id }, data: { email: typed, email2: target.email } });
-      else {
-        const created = await prisma.contact.create({ data: { companyId, name: "Contact", email: typed, isPrimary: company.contacts.length === 0 } });
-        targetId = created.id;
-        summary.push("nouveau contact créé pour cette adresse");
-      }
-      email = typed;
-    }
-    const framing = text("framing");
-    // La tâche « Envoyer la proposition » est unique : la deadline choisie remplace celle qui existait.
-    await prisma.calendarEntry.updateMany({
-      where: { companyId, status: "PLANNED", type: "EMAIL", notes: { startsWith: "Envoyer la proposition" } },
-      data: { status: "CANCELLED" },
-    });
-    await addTask(
-      "EMAIL",
-      deadline,
-      `Envoyer la proposition${email ? ` à ${email}` : ""}${framing ? `\nCadrage : ${framing}` : ""}`,
-      targetId
-    );
-    summary.push(`proposition à envoyer avant le ${dayLabel(deadline)}${email ? ` à ${email}` : ""}`);
-    if (formData.get("framingCall") === "on") {
-      const when = new FormData();
-      when.set("date", text("framingDate"));
-      when.set("time", text("framingTime"));
-      const callAt = dateFromForm(when, 1, 10);
-      await addTask("CALL", callAt, `Call de cadrage de la proposition${framing ? `\n${framing}` : ""}`, targetId);
-      summary.push(`call de cadrage le ${dayLabel(callAt)} à ${format(callAt, "HH:mm")}`);
-    }
+    // En test : l'étape est flottante (pas de séquence). On fixe seulement le prochain contact (date, canal, notes) : la cadence est propre à chaque entreprise.
+    const at = dateFromForm(formData, 2, 10);
+    const nextType = (["CALL", "EMAIL", "LINKEDIN"] as const).find((t) => t === text("nextType")) ?? "CALL";
+    const notes = text("trialNotes");
+    // Un seul « prochain contact » posé par ce pop-up à la fois : le nouveau remplace le précédent.
+    await prisma.calendarEntry.updateMany({ where: { companyId, status: "PLANNED", notes: { startsWith: "Point sur l'essai" } }, data: { status: "CANCELLED" } });
+    await addTask(nextType, at, `Point sur l'essai${notes ? `\n${notes}` : ""}`);
+    summary.push(`prochain contact le ${dayLabel(at)}`);
     if (assignee !== company.assignedToId) {
       await prisma.company.update({ where: { id: companyId }, data: { assignedToId: assignee } });
       summary.push("responsable mis à jour");
     }
-    await note(`Proposition à envoyer avant le ${dayLabel(deadline)}${email ? ` (à ${email})` : ""}${framing ? ` — cadrage : ${framing}` : ""}`);
+    await note(`En test : prochain contact le ${dayLabel(at)}${notes ? ` — ${notes}` : ""}`);
   }
 
   if (await setStatus(companyId, status as PipelineStatus)) summary.push(`statut « ${statusName(status as PipelineStatus)} »`);

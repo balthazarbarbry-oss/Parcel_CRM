@@ -8,7 +8,7 @@ import { DateField, TimeInput } from "@/components/DateFields";
 import type { PipelineStatus } from "@/generated/prisma";
 
 /** Statuts qui ouvrent un pop-up quand on y déplace une entreprise. */
-export const DIALOG_STATUSES: PipelineStatus[] = ["DEMO_SCHEDULED", "PROPOSAL_TO_SEND"];
+export const DIALOG_STATUSES: PipelineStatus[] = ["DEMO_SCHEDULED", "TESTING"];
 export const needsStatusDialog = (status: PipelineStatus) => DIALOG_STATUSES.includes(status);
 
 type Data = Awaited<ReturnType<typeof statusDialogData>>;
@@ -27,7 +27,7 @@ function Check({ name, children, defaultChecked }: { name: string; children: Rea
 }
 
 /**
- * Pop-up affiché quand une entreprise passe en « Call de démo planifié » ou « Proposition à envoyer » :
+ * Pop-up affiché quand une entreprise passe en « Call de démo planifié » ou « En test » :
  * on y recueille la date, les notes et les actions à planifier, puis tout est créé d'un coup (statut, tâches, historique).
  */
 export function StatusChangeDialog({
@@ -45,9 +45,7 @@ export function StatusChangeDialog({
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<string[] | null>(null);
   const [pending, startTransition] = useTransition();
-  const [pick, setPick] = useState("");
-  const [framingCall, setFramingCall] = useState(false);
-  const [agenda, setAgenda] = useState(true);
+    const [agenda, setAgenda] = useState(true);
   const [invite, setInvite] = useState(true);
   const isDemo = status === "DEMO_SCHEDULED";
 
@@ -68,7 +66,6 @@ export function StatusChangeDialog({
   }, [onClose]);
 
   const emails = data?.contacts.flatMap((c) => c.emails.map((m) => ({ key: `${c.id}::${m}`, contactId: c.id, email: m, name: c.name }))) ?? [];
-  const chosen = pick === "other" ? null : (emails.find((e) => e.key === pick) ?? emails[0] ?? null);
 
   function submit(form: FormData) {
     setError(null);
@@ -85,10 +82,10 @@ export function StatusChangeDialog({
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4 sm:p-8" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div role="dialog" aria-modal="true" aria-label="Changement de statut" className="w-full max-w-xl rounded-xl bg-white shadow-2xl">
-        <div className={`rounded-t-xl border-b px-6 py-4 ${isDemo ? "border-blue-200 bg-blue-50" : "border-amber-200 bg-amber-50"}`}>
-          <h2 className="text-lg font-bold text-slate-900">{isDemo ? "Call de démo planifié" : "Proposition à envoyer"}</h2>
+        <div className={`rounded-t-xl border-b px-6 py-4 ${isDemo ? "border-blue-200 bg-blue-50" : "border-cyan-200 bg-cyan-50"}`}>
+          <h2 className="text-lg font-bold text-slate-900">{isDemo ? "Call de démo planifié" : "En test"}</h2>
           <p className="text-sm text-slate-600">
-            {companyName} · {isDemo ? "date, notes et actions à planifier pour la démo" : "deadline, adresse d'envoi, cadrage et responsable"}
+            {companyName} · {isDemo ? "date, notes et actions à planifier pour la démo" : "prochain contact, notes et responsable"}
           </p>
         </div>
 
@@ -179,32 +176,27 @@ export function StatusChangeDialog({
               </>
             ) : (
               <>
-                <label className={label}>
-                  <span className={labelText}>Deadline d&apos;envoi</span>
-                  <DateField name="date" required offsetDays={3} className={field} autoFocus />
-                </label>
-                <div className="flex flex-col gap-2">
+                <div className="grid grid-cols-2 gap-3">
+                  <label className={`${label} col-span-2`}>
+                    <span className={labelText}>Prochain contact</span>
+                    <DateField name="date" required offsetDays={2} className={field} autoFocus />
+                  </label>
                   <label className={label}>
-                    <span className={labelText}>Mail d&apos;envoi</span>
-                    <select value={pick || chosen?.key || "other"} onChange={(e) => setPick(e.target.value)} className={field}>
-                      {emails.map((m) => (
-                        <option key={m.key} value={m.key}>
-                          {m.name} — {m.email}
-                        </option>
-                      ))}
-                      <option value="other">Autre adresse…</option>
+                    <span className={labelText}>Heure</span>
+                    <TimeInput name="time" required defaultValue="10:00" className={field} />
+                  </label>
+                  <label className={label}>
+                    <span className={labelText}>Par</span>
+                    <select name="nextType" defaultValue="CALL" className={field}>
+                      <option value="CALL">Appel</option>
+                      <option value="EMAIL">Mail</option>
+                      <option value="LINKEDIN">Message LinkedIn</option>
                     </select>
                   </label>
-                  <input type="hidden" name="sendContactId" value={chosen?.contactId ?? data.contacts[0]?.id ?? ""} />
-                  {chosen ? (
-                    <input type="hidden" name="sendEmail" value={chosen.email} />
-                  ) : (
-                    <input type="email" name="sendEmail" required placeholder="Adresse où envoyer la proposition" className={field} />
-                  )}
                 </div>
                 <label className={label}>
-                  <span className={labelText}>Cadrage de la proposition</span>
-                  <textarea name="framing" rows={4} placeholder="Besoins, périmètre, budget, contraintes, personne qui valide…" className={field} />
+                  <span className={labelText}>Notes sur l&apos;essai</span>
+                  <textarea name="trialNotes" rows={3} placeholder="Ce qu'il teste, qui l'utilise, ce qui reste à voir…" className={field} />
                 </label>
                 <label className={label}>
                   <span className={labelText}>Assigné à</span>
@@ -216,20 +208,7 @@ export function StatusChangeDialog({
                     ))}
                   </select>
                 </label>
-                <fieldset className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
-                  <legend className={`${labelText} px-1`}>Actions à planifier</legend>
-                  <label className="flex items-center gap-2 text-sm">
-                    <input type="checkbox" name="framingCall" checked={framingCall} onChange={(e) => setFramingCall(e.target.checked)} className="h-4 w-4" />
-                    Planifier un call de cadrage
-                  </label>
-                  {framingCall && (
-                    <div className="grid grid-cols-2 gap-3">
-                      <DateField name="framingDate" required offsetDays={1} className={field} ariaLabel="Date du call de cadrage" />
-                      <TimeInput name="framingTime" required defaultValue="10:00" className={field} ariaLabel="Heure du call de cadrage" />
-                    </div>
-                  )}
-                  <p className="text-xs text-slate-500">La tâche « Envoyer la proposition » est créée à la deadline choisie, au nom de la personne assignée.</p>
-                </fieldset>
+                <p className="text-xs text-slate-500">Pas de séquence imposée : à chaque appel ou mail, tu choisis le prochain contact.</p>
               </>
             )}
 

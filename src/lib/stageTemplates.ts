@@ -13,6 +13,7 @@ type Family = Exclude<TemplateFamily, "FIRST">;
 const NAME: Record<Family, string> = {
   FOLLOW_UP: "Relance",
   DEMO_CONFIRM: "Confirmation de démo",
+  TRIAL: "Suivi de l'essai",
   PROPOSAL: "Proposition commerciale",
   PROPOSAL_FOLLOW_UP: "Relance de la proposition",
   WELCOME: "Bienvenue",
@@ -41,6 +42,17 @@ const BUILTIN: Record<Family, Record<Channel, { subject: string; body: string }>
     CALL: {
       subject: "",
       body: "Bonjour [Prénom], [Signature] de Parcel. Je vous appelle pour confirmer notre démo.\n\n• Le créneau vous convient toujours ?\n• Qui sera présent de votre côté ?\n• Des points précis à voir en priorité ?",
+    },
+  },
+  TRIAL: {
+    EMAIL: {
+      subject: "Où en êtes-vous de votre essai de Parcel ?",
+      body: "Bonjour [Prénom],\n\nJe prends de vos nouvelles pour savoir comment se passe votre essai de Parcel chez [Entreprise] : avez-vous pu le prendre en main ? Y a-t-il des points à éclaircir ou un réglage à faire ensemble ?\n\nJe reste disponible pour un point rapide quand cela vous arrange.\n\nBien cordialement,\n[Signature]",
+    },
+    LINKEDIN: { subject: "", body: "Bonjour [Prénom], je prends de vos nouvelles sur votre essai de Parcel : tout se passe bien ? Dites-moi si je peux vous aider sur un point !" },
+    CALL: {
+      subject: "",
+      body: "Bonjour [Prénom], [Signature] de Parcel. Je vous appelle pour faire le point sur votre essai.\n\n• Comment se passe la prise en main ?\n• Des questions ou des blocages ?\n• Ce qui reste à voir avant de décider (équipe, budget, calendrier) ?\n• Prochain point : quand ?",
     },
   },
   PROPOSAL: {

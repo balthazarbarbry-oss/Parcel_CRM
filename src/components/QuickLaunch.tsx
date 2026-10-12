@@ -138,7 +138,7 @@ export function QuickLaunch({
   const contact = chosenContact ?? (open && contactsByChannel?.[open]) ?? defaultContact;
   const others = contacts.filter((c) => c.id !== contact?.id);
   // Ses modèles, plus les modèles par défaut de l'action en cours (jamais ceux des autres étapes).
-  const list = open && play ? templates[open].filter((t) => !t.id.startsWith("builtin:") || t.id.startsWith(`builtin:${play.family}:`)) : [];
+  const list = open && play ? templates[open].filter((t) => !t.id.startsWith("builtin:") || [play.family, ...(play.also ?? [])].some((f) => t.id.startsWith(`builtin:${f}:`))) : [];
   const pickKey = open && play ? `${open}:${play.family}` : "";
   const templateId = open && play ? (picked[pickKey] && list.some((t) => t.id === picked[pickKey]) ? picked[pickKey] : pickDefault(list, play.family, open === "EMAIL" ? favoriteTemplateId : null)) : "";
   const template = list.find((t) => t.id === templateId);

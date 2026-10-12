@@ -18,7 +18,7 @@ export const pipelineStatusLabels: Record<PipelineStatus, string> = {
   TO_CONTACT: "À contacter",
   TO_CALL: "À appeler",
   DEMO_SCHEDULED: "Call de démo planifié",
-  PROPOSAL_TO_SEND: "Proposition à envoyer",
+  TESTING: "En test",
   NEGOTIATION_CALL: "Call de négo",
   WON: "Signé",
   DEPLOYMENT: "Déploiement",
@@ -38,7 +38,7 @@ export const isProspectStatus = (status: PipelineStatus) => PRE_DEMO_STATUSES.in
 
 /** Étapes à partir du call de démo, et « Perdu » : les statuts qui se choisissent. */
 export type StageStatus = Exclude<PipelineStatus, "TO_CONTACT" | "TO_CALL" | "ON_HOLD">;
-export const STAGE_STATUSES: StageStatus[] = ["DEMO_SCHEDULED", "PROPOSAL_TO_SEND", "NEGOTIATION_CALL", "WON", "DEPLOYMENT", "LOST"];
+export const STAGE_STATUSES: StageStatus[] = ["DEMO_SCHEDULED", "TESTING", "NEGOTIATION_CALL", "WON", "DEPLOYMENT", "LOST"];
 
 /**
  * Catégorie « Archivée » : les entreprises de pertinence « Peu » (hors pipeline). Ce n'est pas un statut enregistré : le statut d'origine
@@ -78,7 +78,7 @@ export const pipelineStatusOrder: PipelineStatus[] = [
   "TO_CONTACT",
   "TO_CALL",
   "DEMO_SCHEDULED",
-  "PROPOSAL_TO_SEND",
+  "TESTING",
   "NEGOTIATION_CALL",
   "WON",
   "DEPLOYMENT",
@@ -91,7 +91,7 @@ export const pipelineStatusSolid: Record<PipelineStatus, { bg: string; text: str
   TO_CONTACT: { bg: "bg-red-500", text: "text-white" },
   TO_CALL: { bg: "bg-violet-500", text: "text-white" },
   DEMO_SCHEDULED: { bg: "bg-blue-600", text: "text-white" },
-  PROPOSAL_TO_SEND: { bg: "bg-sky-500", text: "text-white" },
+  TESTING: { bg: "bg-sky-500", text: "text-white" },
   NEGOTIATION_CALL: { bg: "bg-yellow-400", text: "text-slate-900" },
   WON: { bg: "bg-emerald-500", text: "text-white" },
   DEPLOYMENT: { bg: "bg-teal-500", text: "text-white" },
@@ -103,7 +103,7 @@ export const pipelineStatusColors: Record<PipelineStatus, string> = {
   TO_CONTACT: "bg-slate-100 text-slate-700 border-slate-300",
   TO_CALL: "bg-blue-50 text-blue-700 border-blue-300",
   DEMO_SCHEDULED: "bg-violet-50 text-violet-700 border-violet-300",
-  PROPOSAL_TO_SEND: "bg-amber-50 text-amber-700 border-amber-300",
+  TESTING: "bg-amber-50 text-amber-700 border-amber-300",
   NEGOTIATION_CALL: "bg-cyan-50 text-cyan-700 border-cyan-300",
   WON: "bg-emerald-50 text-emerald-700 border-emerald-300",
   DEPLOYMENT: "bg-teal-50 text-teal-700 border-teal-300",
@@ -116,7 +116,7 @@ export const pipelineStatusChip: Record<PipelineStatus, string> = {
   TO_CONTACT: "bg-red-50 text-red-700 border-red-200 hover:bg-red-100",
   TO_CALL: "bg-violet-50 text-violet-700 border-violet-200 hover:bg-violet-100",
   DEMO_SCHEDULED: "bg-blue-50 text-blue-800 border-blue-200 hover:bg-blue-100",
-  PROPOSAL_TO_SEND: "bg-sky-50 text-sky-700 border-sky-200 hover:bg-sky-100",
+  TESTING: "bg-sky-50 text-sky-700 border-sky-200 hover:bg-sky-100",
   NEGOTIATION_CALL: "bg-yellow-50 text-yellow-800 border-yellow-300 hover:bg-yellow-100",
   WON: "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100",
   DEPLOYMENT: "bg-teal-50 text-teal-700 border-teal-200 hover:bg-teal-100",
@@ -135,7 +135,7 @@ export const pipelineStatusTone: Record<PipelineStatus, string> = {
   TO_CONTACT: "bg-red-50 text-red-700 ring-1 ring-inset ring-red-200",
   TO_CALL: "bg-violet-50 text-violet-700 ring-1 ring-inset ring-violet-200",
   DEMO_SCHEDULED: "bg-blue-50 text-blue-700 ring-1 ring-inset ring-blue-200",
-  PROPOSAL_TO_SEND: "bg-cyan-50 text-cyan-800 ring-1 ring-inset ring-cyan-200",
+  TESTING: "bg-cyan-50 text-cyan-800 ring-1 ring-inset ring-cyan-200",
   NEGOTIATION_CALL: "bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-200",
   WON: "bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200",
   DEPLOYMENT: "bg-teal-50 text-teal-700 ring-1 ring-inset ring-teal-200",

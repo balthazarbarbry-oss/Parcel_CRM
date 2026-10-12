@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { endOfDay, format, formatDistanceToNowStrict, startOfDay } from "date-fns";
+import { differenceInBusinessDays, endOfDay, format, formatDistanceToNowStrict, startOfDay } from "date-fns";
 import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
 import { currentUser } from "@/lib/currentUser";
@@ -8,8 +8,7 @@ import { FOLLOW_STATUSES } from "@/lib/followUp";
 import { CHANNEL_ENTRY_TYPES } from "@/lib/outcomes";
 import { calendarEntryTypeLabels, pipelineStatusLabels, pipelineStatusSolid } from "@/lib/labels";
 import type { Prisma } from "@/generated/prisma";
-
-const STALE_DAYS = 7;
+import { STALE_DAYS, TRIAL_DECIDE_DAYS, TRIAL_STALE_DAYS } from "@/lib/staleDeals";
 
 /**
  * « Clients » (/suivre) — vue d'ensemble : tous les clients de « Call de démo planifié » jusqu'au déploiement, par étape,
@@ -31,6 +30,8 @@ export async function FollowOverview() {
       assignedTo: { select: { displayName: true } },
       calendarEntries: { where: { status: "PLANNED" }, orderBy: { date: "asc" }, take: 1 },
       interactions: { orderBy: { date: "desc" }, take: 1 },
+      // Depuis quand l'entreprise est « En test » (dernière entrée dans cette étape).
+      statusChanges: { where: { status: "TESTING" }, orderBy: { createdAt: "desc" }, take: 1, select: { createdAt: true } },
     },
   });
 
@@ -41,14 +42,19 @@ export async function FollowOverview() {
     const idleDays = Math.floor((now.getTime() - lastAt.getTime()) / 86400000);
     const overdue = next ? next.date < today : false;
     const due = next ? next.date <= endOfDay(now) : false;
-    // Sans tâche prévue et sans échange depuis une semaine : le client risque d'être oublié.
-    const stale = !next && idleDays >= STALE_DAYS;
-    return { c, next, last, lastAt, idleDays, overdue, due, stale };
+    // Sans tâche prévue et sans échange depuis une semaine (14 jours ouvrés en test, étape flottante) : le client risque d'être oublié.
+    const testing = c.status === "TESTING";
+    const stale = !next && (testing ? differenceInBusinessDays(now, lastAt) >= TRIAL_STALE_DAYS : idleDays >= STALE_DAYS);
+    // En test depuis trop longtemps : il faut trancher.
+    const trialDays = testing && c.statusChanges[0] ? Math.floor((now.getTime() - c.statusChanges[0].createdAt.getTime()) / 86_400_000) : null;
+    const decide = trialDays !== null && trialDays >= TRIAL_DECIDE_DAYS;
+    return { c, next, last, lastAt, idleDays, overdue, due, stale, trialDays, decide };
   });
 
   const lateCount = rows.filter((r) => r.overdue).length;
   const todayCount = rows.filter((r) => r.due && !r.overdue).length;
   const staleCount = rows.filter((r) => r.stale).length;
+  const decideCount = rows.filter((r) => r.decide).length;
 
   return (
     <div className="mx-[calc(50%-50vw)] px-4 sm:px-6">
@@ -62,6 +68,7 @@ export async function FollowOverview() {
             {lateCount > 0 && <span className="font-semibold text-red-600">{lateCount} en retard</span>}
             {todayCount > 0 && <span className="font-semibold text-sky-700">{todayCount} à traiter aujourd&apos;hui</span>}
             {staleCount > 0 && <span className="font-semibold text-amber-700">{staleCount} à relancer</span>}
+            {decideCount > 0 && <span className="font-semibold text-rose-700">{decideCount} à trancher</span>}
           </p>
         </header>
 
@@ -86,7 +93,7 @@ export async function FollowOverview() {
                   <span className="text-sm font-semibold tabular-nums text-slate-500">{list.length}</span>
                 </div>
                 {list.length === 0 && <p className="px-1 text-sm text-slate-400">Aucun client à cette étape.</p>}
-                {list.map(({ c, next, last, lastAt, idleDays, overdue, due, stale }) => {
+                {list.map(({ c, next, last, lastAt, idleDays, overdue, due, stale, trialDays, decide }) => {
                   const channelType = next ? (["CALL", "EMAIL", "LINKEDIN"] as const).find((ch) => (CHANNEL_ENTRY_TYPES[ch] as readonly string[]).includes(next.type)) : undefined;
                   return (
                     <div key={c.id} className={`flex flex-col gap-2 rounded-xl border bg-white p-3.5 shadow-sm ${overdue ? "border-red-300" : due ? "border-sky-300" : "border-black/10"}`}>
@@ -130,6 +137,11 @@ export async function FollowOverview() {
                           </Link>
                         )}
                         {stale && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">À relancer</span>}
+                        {trialDays !== null && (
+                          <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${decide ? "bg-rose-100 text-rose-800" : "bg-cyan-50 text-cyan-800"}`}>
+                            {decide ? "À trancher · " : ""}en test depuis {trialDays} jour{trialDays > 1 ? "s" : ""}
+                          </span>
+                        )}
                       </div>
                     </div>
                   );
