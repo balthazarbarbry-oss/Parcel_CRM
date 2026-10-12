@@ -20,7 +20,8 @@ const num = (v: string | undefined) => (v && Number.isFinite(Number(v)) ? Number
 export async function enrichCompany(id: string) {
   const c = await prisma.company.findUnique({ where: { id }, include: { _count: { select: { contacts: true } } } });
   if (!c) return null;
-  const data: Prisma.CompanyUpdateInput = { enrichedAt: new Date() };
+  // L'analyse du site (CMS compris) se fait ici quand il y a un site : inutile de la refaire à part.
+  const data: Prisma.CompanyUpdateInput = { enrichedAt: new Date(), ...(c.website ? { cmsCheckedAt: new Date() } : {}) };
   const filled: string[] = [];
   const fill = <K extends keyof typeof c>(key: K, value: (typeof c)[K] | undefined) => {
     if (value != null && value !== "" && (c[key] == null || c[key] === "")) {
@@ -100,10 +101,34 @@ async function repairUrlNames() {
 
 const pendingWhere: Prisma.CompanyWhereInput = { enrichedAt: null, OR: [{ siren: { not: null } }, { website: { not: null } }] };
 
-/** Fiches qui attendent d'être complétées. */
+/**
+ * Fiches déjà complétées mais dont la plateforme (CMS) est « non renseignée » alors qu'elles ont un site, jamais cherchée : la plateforme se détecte sur le site.
+ * (Les fiches pas encore complétées passent par enrichCompany, qui analyse le site elle-même.)
+ */
+const cmsPendingWhere: Prisma.CompanyWhereInput = { enrichedAt: { not: null }, cms: null, cmsCheckedAt: null, website: { not: null } };
+
+/**
+ * Détecte la plateforme d'un site (Shopify, PrestaShop, WooCommerce…) et la note sur la fiche, avec le nombre de produits et le prix moyen quand le site les donne.
+ * Ne remplit que les champs vides ; un site introuvable ou sans plateforme reconnue est noté « cherché » et ne repasse pas.
+ */
+export async function detectCms(id: string) {
+  const c = await prisma.company.findUnique({ where: { id }, select: { website: true, productCount: true, avgPrice: true } });
+  if (!c?.website) return null;
+  const site = await analyzeSite(c.website).catch(() => null);
+  const cms = site?.ok ? site.cms : null;
+  await prisma.company.updateMany({ where: { id, cms: null }, data: { cmsCheckedAt: new Date(), ...(cms ? { cms } : {}) } });
+  if (cms && site?.catalogue) {
+    if (c.productCount == null && site.catalogue.productCount != null) await prisma.company.updateMany({ where: { id, productCount: null }, data: { productCount: site.catalogue.productCount } });
+    if (c.avgPrice == null && site.catalogue.avgPrice != null) await prisma.company.updateMany({ where: { id, avgPrice: null }, data: { avgPrice: site.catalogue.avgPrice } });
+  }
+  return cms;
+}
+
+/** Fiches qui attendent d'être complétées (ou dont la plateforme reste à détecter). */
 export const pendingCount = async () => {
   await repairUrlNames();
-  return prisma.company.count({ where: pendingWhere });
+  const [full, cms] = await Promise.all([prisma.company.count({ where: pendingWhere }), prisma.company.count({ where: cmsPendingWhere })]);
+  return full + cms;
 };
 
 /**
@@ -116,7 +141,19 @@ export async function enrichPending(opts: { batch?: number; untilMs?: number } =
   await repairUrlNames();
   do {
     const todo = await prisma.company.findMany({ where: pendingWhere, orderBy: { createdAt: "asc" }, take: batch, select: { id: true, name: true } });
-    if (!todo.length) break;
+    if (!todo.length) {
+      // Plus rien à compléter : on détecte la plateforme des fiches qui n'en ont pas.
+      const cmsTodo = await prisma.company.findMany({ where: cmsPendingWhere, orderBy: { createdAt: "asc" }, take: batch, select: { id: true, name: true } });
+      if (!cmsTodo.length) break;
+      await Promise.all(
+        cmsTodo.map(async (t) => {
+          // Réservée avant d'être traitée, comme pour l'enrichissement complet.
+          const { count } = await prisma.company.updateMany({ where: { id: t.id, cmsCheckedAt: null }, data: { cmsCheckedAt: new Date() } });
+          if (count) out[t.name] = (await detectCms(t.id).catch(() => null)) ? ["cms"] : [];
+        })
+      );
+      continue;
+    }
     await Promise.all(
       todo.map(async (t) => {
         // Réservée avant d'être traitée : deux onglets ouverts n'enrichissent jamais la même fiche (pas de dirigeant en double).

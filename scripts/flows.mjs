@@ -1389,6 +1389,35 @@ async function main() {
     await prisma.company.deleteMany({ where: { id: { in: [fresh?.id, old.id].filter(Boolean) } } });
   }
 
+  console.log("Plateforme « non renseignée » : détectée toute seule sur le site des fiches déjà complétées");
+  {
+    const done = new Date();
+    const mk = (name, extra) => company(name, { relevance: null, contacts: [], enrichedAt: done, ...extra });
+    const shop = await mk("CmsShopifyAuto", { cms: null, website: "http://localhost:54331" });
+    const woo = await mk("CmsWooAuto", { cms: null, website: "http://localhost:54332" });
+    const presta = await mk("CmsPrestaAuto", { cms: null, website: "http://localhost:54333" });
+    const dead = await mk("CmsIntrouvable", { cms: null, website: "http://localhost:54399" });
+    const noSite = await mk("CmsSansSite", { cms: null, website: null });
+    const known = await mk("CmsDejaRenseigne", { cms: "WIX", website: "http://localhost:54331" });
+    const typed = await mk("CmsSaisieManuelle", { cms: null, website: "http://localhost:54332", productCount: 12 });
+    const ids = [shop, woo, presta, dead, noSite, known, typed].map((c) => c.id);
+    const before = await fetch(`${BASE}/api/enrich`, { headers: { cookie } }).then((r) => r.json());
+    check(before.ok && before.remaining >= 5, "le bandeau compte les fiches dont la plateforme reste à détecter", JSON.stringify(before));
+    const run = await fetch(`${BASE}/api/enrich`, { method: "POST", headers: { cookie } }).then((r) => r.json());
+    const rows = Object.fromEntries((await prisma.company.findMany({ where: { id: { in: ids } } })).map((c) => [c.name.replace(PREFIX, ""), c]));
+    check(run.ok && rows.CmsShopifyAuto.cms === "SHOPIFY" && rows.CmsWooAuto.cms === "WOOCOMMERCE" && rows.CmsPrestaAuto.cms === "PRESTASHOP", "plateforme détectée sur le site : Shopify, WooCommerce, PrestaShop", JSON.stringify(Object.values(rows).map((c) => [c.name, c.cms])));
+    check(rows.CmsShopifyAuto.productCount === 260, "le catalogue du site (nombre de produits) est noté en même temps", String(rows.CmsShopifyAuto.productCount));
+    check(rows.CmsSaisieManuelle.productCount === 12, "une valeur déjà saisie n'est jamais écrasée", String(rows.CmsSaisieManuelle.productCount));
+    check(rows.CmsDejaRenseigne.cms === "WIX" && rows.CmsDejaRenseigne.cmsCheckedAt === null, "plateforme déjà renseignée : fiche non touchée");
+    check(rows.CmsSansSite.cms === null && rows.CmsSansSite.cmsCheckedAt === null, "fiche sans site : rien à chercher, non touchée");
+    check(rows.CmsIntrouvable.cms === null && rows.CmsIntrouvable.cmsCheckedAt !== null, "site sans plateforme reconnue : noté « cherché »");
+    const checkedAt = rows.CmsIntrouvable.cmsCheckedAt.getTime();
+    await fetch(`${BASE}/api/enrich`, { method: "POST", headers: { cookie } });
+    const again = await prisma.company.findUniqueOrThrow({ where: { id: dead.id } });
+    check(again.cmsCheckedAt.getTime() === checkedAt, "un site sans plateforme reconnue ne repasse pas en boucle");
+    await prisma.company.deleteMany({ where: { id: { in: ids } } });
+  }
+
   if (typeof extraScenarios === "function") await extraScenarios();
 
   console.log("Week-end off : aucune tâche de prospection posée un samedi ou un dimanche");

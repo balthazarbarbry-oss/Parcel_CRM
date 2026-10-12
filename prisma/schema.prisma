@@ -149,6 +149,8 @@ model Company {
   source           LeadSource?
   /// Enrichissement automatique (annuaire des entreprises + analyse du site) déjà passé ; vide = à faire.
   enrichedAt       DateTime?
+  /// Dernière recherche automatique de la plateforme (CMS) sur le site, trouvée ou non (vide : jamais cherchée).
+  cmsCheckedAt     DateTime?
   status           PipelineStatus    @default(TO_CONTACT)
   firstContactDate DateTime?
   assignedToId     String?

@@ -11,6 +11,7 @@ const REQUIRED: { table: string; column: string; sql: string; after?: string[]; 
   { table: "Contact", column: "linkedin", sql: "TEXT" },
   { table: "Contact", column: "isDecisionMaker", sql: "BOOLEAN NOT NULL DEFAULT false" },
   { table: "Contact", column: "stoppedChannels", sql: "TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[]" },
+  { table: "Company", column: "cmsCheckedAt", sql: "TIMESTAMP(3)" },
   { table: "GoogleAccount", column: "scope", sql: "TEXT" },
   { table: "GoogleAccount", column: "mailSyncedAt", sql: "TIMESTAMP(3)" },
   { table: "GoogleAccount", column: "mailSyncStartedAt", sql: "TIMESTAMP(3)" },
