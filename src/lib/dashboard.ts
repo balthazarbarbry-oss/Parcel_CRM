@@ -85,7 +85,7 @@ const LEVELS = LEVEL_THRESHOLDS.map((t) => t.level);
 async function scoreAgreement() {
   const rows = await prisma.company.findMany({
     where: { relevance: { not: null } },
-    select: { relevance: true, name: true, sector: true, tags: true, website: true, productCount: true, avgPrice: true, monthlyVisits: true, cms: true, revenue: true, revenueYear: true, trafficRank: true, size: true },
+    select: { relevance: true, name: true, sector: true, tags: true, website: true, productCount: true, avgPrice: true, monthlyVisits: true, cms: true, revenue: true, revenueYear: true, trafficRank: true, shopCategory: true, size: true },
     take: 20_000,
   });
   const matrix: Record<SuggestedLevel, Record<SuggestedLevel, number>> = Object.fromEntries(LEVELS.map((a) => [a, Object.fromEntries(LEVELS.map((b) => [b, 0]))])) as never;

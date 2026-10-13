@@ -13,6 +13,8 @@ const REQUIRED: { table: string; column: string; sql: string; after?: string[]; 
   { table: "Contact", column: "stoppedChannels", sql: "TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[]" },
   { table: "Company", column: "cmsCheckedAt", sql: "TIMESTAMP(3)" },
   { table: "Company", column: "trafficRank", sql: "INTEGER" },
+  { table: "Company", column: "shopCategory", sql: "TEXT" },
+  { table: "Company", column: "shopCategoryAt", sql: "TIMESTAMP(3)" },
   { table: "GoogleAccount", column: "scope", sql: "TEXT" },
   { table: "GoogleAccount", column: "mailSyncedAt", sql: "TIMESTAMP(3)" },
   { table: "GoogleAccount", column: "mailSyncStartedAt", sql: "TIMESTAMP(3)" },

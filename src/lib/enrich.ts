@@ -2,12 +2,15 @@ import { prisma } from "@/lib/prisma";
 import { lookupSiren } from "@/lib/entreprisesApi";
 import { findSiren } from "@/lib/sirenFinder";
 import { looksLikeUrl, nameFromDomain } from "@/lib/dedupe";
-import { analyzeSite } from "@/lib/siteAnalysis";
-import { standardizeSector } from "@/lib/sectors";
+import { analyzeSite, readSitePage } from "@/lib/siteAnalysis";
+import { OTHER_SECTOR, sectorNames, standardizeSector } from "@/lib/sectors";
+import { inferFromSite, type PageText } from "@/lib/shopCategory";
 import { getSectorExtras } from "@/lib/sectorSettings";
 import type { Prisma } from "@/generated/prisma";
 
 const BATCH = 8;
+// Lecture de la page d'accueil seule (une requête par site) : on en traite davantage à la fois.
+const CATEGORY_BATCH = 30;
 
 const departmentOf = (postalCode: string) => (/^9[78]/.test(postalCode) ? postalCode.slice(0, 3) : postalCode.slice(0, 2));
 const num = (v: string | undefined) => (v && Number.isFinite(Number(v)) ? Number(v) : undefined);
@@ -32,10 +35,12 @@ export async function enrichCompany(id: string) {
 
   // Site d'abord : son nom affiché aide à retrouver le SIREN, et remplace le nom provisoire tiré du domaine (import d'une liste de sites).
   let siteName: string | null = null;
+  let page: PageText | null = null;
   if (c.website) {
     const site = await analyzeSite(c.website).catch(() => null);
     if (site?.ok) {
       siteName = site.name;
+      page = site.page ?? null;
       fill("cms", site.cms ?? undefined);
       fill("linkedin", site.socials.linkedin);
       fill("instagram", site.socials.instagram);
@@ -84,6 +89,12 @@ export async function enrichCompany(id: string) {
     data.name = (siteName || officialName || nameFromDomain(c.website))!.slice(0, 120);
     filled.push("name");
   }
+  // Boutique PrestaShop sans secteur : sa catégorie se déduit de la page d'accueil déjà lue (rien à relire ensuite).
+  if ((c.cms ?? data.cms) === "PRESTASHOP" && c.website && (!c.sector?.trim() || c.sector === OTHER_SECTOR) && !c.shopCategoryAt) {
+    data.shopCategory = inferFromSite(c, page ?? { head: "", body: "" }, sectorNames(await getSectorExtras()));
+    data.shopCategoryAt = new Date();
+    filled.push("catégorie");
+  }
   await prisma.company.update({ where: { id }, data });
   return filled;
 }
@@ -108,6 +119,27 @@ const pendingWhere: Prisma.CompanyWhereInput = { enrichedAt: null, OR: [{ siren:
 const cmsPendingWhere: Prisma.CompanyWhereInput = { enrichedAt: { not: null }, cms: null, cmsCheckedAt: null, website: { not: null } };
 
 /**
+ * Boutiques PrestaShop sans secteur (vide ou « Autre ») dont la page d'accueil n'a jamais été lue : la catégorie se déduit de ce qu'elle dit du catalogue.
+ * Dernière étape de la file : elle passe après l'enrichissement complet et la détection de la plateforme.
+ */
+const categoryPendingWhere: Prisma.CompanyWhereInput = {
+  cms: "PRESTASHOP",
+  website: { not: null },
+  shopCategoryAt: null,
+  OR: [{ sector: null }, { sector: "" }, { sector: OTHER_SECTOR }],
+};
+
+/** Lit la page d'accueil du site et note la catégorie reconnue (le nom et l'adresse du site comptent aussi) ; site muet : seule l'identité de la fiche parle. */
+export async function readCategory(id: string) {
+  const c = await prisma.company.findUnique({ where: { id }, select: { name: true, website: true, tags: true } });
+  if (!c?.website) return null;
+  const page = await readSitePage(c.website).catch(() => null);
+  const category = inferFromSite(c, page ?? { head: "", body: "" }, sectorNames(await getSectorExtras()));
+  await prisma.company.update({ where: { id }, data: { shopCategory: category } });
+  return category;
+}
+
+/**
  * Détecte la plateforme d'un site (Shopify, PrestaShop, WooCommerce…) et la note sur la fiche, avec le nombre de produits et le prix moyen quand le site les donne.
  * Ne remplit que les champs vides ; un site introuvable ou sans plateforme reconnue est noté « cherché » et ne repasse pas.
  */
@@ -127,8 +159,8 @@ export async function detectCms(id: string) {
 /** Fiches qui attendent d'être complétées (ou dont la plateforme reste à détecter). */
 export const pendingCount = async () => {
   await repairUrlNames();
-  const [full, cms] = await Promise.all([prisma.company.count({ where: pendingWhere }), prisma.company.count({ where: cmsPendingWhere })]);
-  return full + cms;
+  const [full, cms, category] = await Promise.all([prisma.company.count({ where: pendingWhere }), prisma.company.count({ where: cmsPendingWhere }), prisma.company.count({ where: categoryPendingWhere })]);
+  return full + cms + category;
 };
 
 /**
@@ -144,7 +176,19 @@ export async function enrichPending(opts: { batch?: number; untilMs?: number } =
     if (!todo.length) {
       // Plus rien à compléter : on détecte la plateforme des fiches qui n'en ont pas.
       const cmsTodo = await prisma.company.findMany({ where: cmsPendingWhere, orderBy: { createdAt: "asc" }, take: batch, select: { id: true, name: true } });
-      if (!cmsTodo.length) break;
+      if (!cmsTodo.length) {
+        // Puis la catégorie des boutiques PrestaShop sans secteur.
+        const catTodo = await prisma.company.findMany({ where: categoryPendingWhere, orderBy: { createdAt: "asc" }, take: Math.max(batch, CATEGORY_BATCH), select: { id: true, name: true } });
+        if (!catTodo.length) break;
+        await Promise.all(
+          catTodo.map(async (t) => {
+            // Réservée avant d'être lue, comme les autres étapes.
+            const { count } = await prisma.company.updateMany({ where: { id: t.id, shopCategoryAt: null }, data: { shopCategoryAt: new Date() } });
+            if (count) out[t.name] = (await readCategory(t.id).catch(() => null)) ? ["catégorie"] : [];
+          })
+        );
+        continue;
+      }
       await Promise.all(
         cmsTodo.map(async (t) => {
           // Réservée avant d'être traitée, comme pour l'enrichissement complet.

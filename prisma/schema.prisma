@@ -153,6 +153,10 @@ model Company {
   cmsCheckedAt     DateTime?
   /// Popularité du site (fichier de boutiques importé) : tranche de classement, 50 000 = parmi les plus visités … 50 000 000 = pratiquement aucun trafic. Vide : inconnue.
   trafficRank      Int?
+  /// Catégorie de boutique déduite de la page d'accueil du site (fiches sans secteur) ; vide : rien de reconnu.
+  shopCategory     String?
+  /// Dernière lecture de la page d'accueil pour en déduire la catégorie, reconnue ou non (vide : jamais lue).
+  shopCategoryAt   DateTime?
   status           PipelineStatus    @default(TO_CONTACT)
   firstContactDate DateTime?
   assignedToId     String?

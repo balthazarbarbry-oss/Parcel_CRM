@@ -2,7 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { companyCmsLabels } from "@/lib/labels";
 import { TRI_EMAILS, TRI_MOBILES, type TriGap, type TriOrder, type TriView } from "@/lib/triQueueShared";
 import { suggestionFor, type ScoreRow } from "@/lib/relevanceScoreRow";
-import { categoryOf } from "@/lib/shopCategory";
+import { GENERAL_CATEGORY, categoryOf } from "@/lib/shopCategory";
 import { getSectorExtras } from "@/lib/sectorSettings";
 import { sectorNames } from "@/lib/sectors";
 
@@ -68,21 +68,25 @@ const byCms = (cms?: string) => (cms === "none" ? `AND c."cms" IS NULL` : cms &&
 const ORDER_BY_RELEVANCE = `CASE c."relevance" WHEN 'EXTREMELY' THEN 0 WHEN 'VERY' THEN 1 WHEN 'MEDIUM' THEN 2 ELSE 3 END,
          (SELECT COUNT(*) FROM "Contact" k WHERE k."companyId" = c."id") ASC, c."score" DESC NULLS LAST, c."name" ASC`;
 
+/** « Généraliste & divers » puis « Sans catégorie » : en bas de la liste des catégories, quel que soit leur effectif. */
+const lastRank = (sector: string) => (sector === "none" ? 2 : sector === GENERAL_CATEGORY ? 1 : 0);
+
 /**
- * Onglet PrestaShop : le « secteur » du filtre est la catégorie de la boutique (son secteur, ou une suggestion déduite du nom et du site quand il manque ; « none » = sans catégorie).
+ * Onglet PrestaShop : le « secteur » du filtre est la catégorie de la boutique (son secteur, sinon celle lue sur son site ou déduite de son nom, sinon « Généraliste & divers » :
+ * aucune boutique n'est sans catégorie ; « none » ne sert plus qu'aux anciens liens).
  * Elle se calcule en code : on lit toutes les boutiques de l'onglet (identité seulement), puis les effectifs et le filtre se font ici.
  */
 async function triCandidatesPresta(f: TriFilters, limit: number) {
   const where = base("presta", f.gap);
   const names = sectorNames(await getSectorExtras());
   const wide = await prisma.$queryRawUnsafe<(ScoreRow & { id: string })[]>(
-    `SELECT c."id", c."name", c."website", c."tags", c."sector", c."productCount", c."avgPrice", c."monthlyVisits", c."cms"::text AS "cms", c."revenue", c."revenueYear", c."trafficRank", c."size"
+    `SELECT c."id", c."name", c."website", c."tags", c."sector", c."productCount", c."avgPrice", c."monthlyVisits", c."cms"::text AS "cms", c."revenue", c."revenueYear", c."trafficRank", c."shopCategory", c."size"
      FROM "Company" c WHERE ${where} ORDER BY c."createdAt" DESC, ${ORDER_BY_RELEVANCE}`
   );
   // Classées par score de pertinence Parcel (croissant par défaut) ; à score égal, les dernières ajoutées d'abord.
   const sign = f.order === "desc" ? -1 : 1;
   const withCategory = wide
-    .map((r) => ({ id: r.id, category: categoryOf({ name: r.name ?? "", website: r.website, tags: r.tags ?? [], sector: r.sector }, names).category, score: suggestionFor(r).score }))
+    .map((r) => ({ id: r.id, category: categoryOf({ name: r.name ?? "", website: r.website, tags: r.tags ?? [], sector: r.sector, shopCategory: r.shopCategory }, names).category, score: suggestionFor(r).score }))
     .sort((a, b) => sign * (a.score - b.score));
   // Statut choisi : seules ces fiches comptent pour les effectifs par catégorie et pour la liste.
   const statusIds = f.status
@@ -91,7 +95,7 @@ async function triCandidatesPresta(f: TriFilters, limit: number) {
   const counted = statusIds ? withCategory.filter((r) => statusIds.has(r.id)) : withCategory;
   const tally = new Map<string, number>();
   for (const r of counted) tally.set(r.category ?? "none", (tally.get(r.category ?? "none") ?? 0) + 1);
-  const sectors = [...tally].map(([sector, n]) => ({ sector, n })).sort((a, b) => Number(a.sector === "none") - Number(b.sector === "none") || b.n - a.n || a.sector.localeCompare(b.sector));
+  const sectors = [...tally].map(([sector, n]) => ({ sector, n })).sort((a, b) => lastRank(a.sector) - lastRank(b.sector) || b.n - a.n || a.sector.localeCompare(b.sector));
   const want = f.sector?.toLowerCase();
   const inCategory = (r: { category: string | null }) => !want || (want === "none" ? !r.category : r.category?.toLowerCase() === want);
   const picked = counted.filter(inCategory);
@@ -123,7 +127,7 @@ export async function triCandidates(f: TriFilters, limit = 200) {
   const [rows, sectors, statuses, all, platforms] = await Promise.all([
     scored
       ? prisma.$queryRawUnsafe<(ScoreRow & { id: string; total: number })[]>(
-          `SELECT c."id", COUNT(*) OVER()::int AS total, c."name", c."sector", c."tags", c."website", c."productCount", c."avgPrice", c."monthlyVisits", c."cms"::text AS "cms", c."revenue", c."revenueYear", c."trafficRank", c."size"
+          `SELECT c."id", COUNT(*) OVER()::int AS total, c."name", c."sector", c."tags", c."website", c."productCount", c."avgPrice", c."monthlyVisits", c."cms"::text AS "cms", c."revenue", c."revenueYear", c."trafficRank", c."shopCategory", c."size"
            FROM "Company" c WHERE ${where} ${bySector(1)} ${status} ${cms} ORDER BY ${order} LIMIT 5000`,
           sector
         )

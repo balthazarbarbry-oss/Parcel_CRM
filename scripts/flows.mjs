@@ -1118,14 +1118,14 @@ async function main() {
     };
     const inList = (html, c) => html.includes(c.name);
     const page = await get("/tri?mode=presta");
-    check(page.includes("Catégorie de boutique") && page.includes("Sans catégorie") && page.includes("Sport &amp; outdoor") && page.includes("Animaux") && page.includes("(suggéré)"), "onglet PrestaShop : filtre « Catégorie de boutique » avec effectifs, « Sans catégorie » et suggestions");
+    check(page.includes("Catégorie de boutique") && page.includes("Généraliste &amp; divers") && !page.includes("Sans catégorie") && page.includes("Sport &amp; outdoor") && page.includes("Animaux") && page.includes("(suggéré)"), "onglet PrestaShop : filtre « Catégorie de boutique » avec effectifs et suggestions, plus aucune boutique « Sans catégorie »");
     const sport = await get(`/tri?mode=presta&sector=${encodeURIComponent("Sport & outdoor")}`);
     check(inList(sport, fx.velo) && !inList(sport, fx.croquettes) && !inList(sport, fx.matelas) && !inList(sport, fx.inconnue) && !inList(sport, fx.secteur) && !inList(sport, fx.shopify), "catégorie « Sport & outdoor » : la boutique de vélos seulement (ni le secteur déjà renseigné, ni une boutique Shopify)");
     const animaux = await get(`/tri?mode=presta&sector=Animaux`);
     const maison = await get(`/tri?mode=presta&sector=${encodeURIComponent("Maison & déco")}`);
     check(inList(animaux, fx.croquettes) && !inList(animaux, fx.velo) && inList(maison, fx.matelas) && !inList(maison, fx.croquettes), "catégories « Animaux » (croquettes pour chien) et « Maison & déco » (matelas)");
-    const none = await get("/tri?mode=presta&sector=none");
-    check(inList(none, fx.inconnue) && !inList(none, fx.velo) && !inList(none, fx.secteur), "« Sans catégorie » : les boutiques où rien ne se reconnaît");
+    const general = await get(`/tri?mode=presta&sector=${encodeURIComponent("Généraliste & divers")}`);
+    check(inList(general, fx.inconnue) && !inList(general, fx.velo) && !inList(general, fx.secteur), "« Généraliste & divers » : les boutiques où rien ne se reconnaît (jamais « sans catégorie »)");
     const mode = await get(`/tri?mode=presta&sector=${encodeURIComponent("Mode & accessoires")}`);
     check(inList(mode, fx.secteur) && !inList(mode, fx.velo), "un secteur déjà renseigné l'emporte sur la suggestion");
     await prisma.company.deleteMany({ where: { id: { in: Object.values(fx).map((c) => c.id) } } });
@@ -1749,6 +1749,35 @@ async function main() {
     await fetch(`${BASE}/api/enrich`, { method: "POST", headers: { cookie } });
     const again = await prisma.company.findUniqueOrThrow({ where: { id: dead.id } });
     check(again.cmsCheckedAt.getTime() === checkedAt, "un site sans plateforme reconnue ne repasse pas en boucle");
+    await prisma.company.deleteMany({ where: { id: { in: ids } } });
+  }
+
+  console.log("Catégorie des boutiques PrestaShop : lue sur la page d'accueil du site, pour toutes les fiches sans secteur");
+  {
+    const P = { relevance: null, contacts: [], cms: "PRESTASHOP", enrichedAt: new Date() };
+    const read = await company("CatLue", { ...P, website: "http://localhost:54333" });
+    const mute = await company("CatSiteMuet", { ...P, website: "http://localhost:54399" });
+    const own = await company("CatSecteurPropre", { ...P, website: "http://localhost:54333", sector: "Animaux" });
+    const autre = await company("CatSecteurAutre", { ...P, website: "http://localhost:54333", sector: "Autre" });
+    const shop = await company("CatShopify", { ...P, cms: "SHOPIFY", website: "http://localhost:54333" });
+    const ids = [read, mute, own, autre, shop].map((c) => c.id);
+    const before = await fetch(`${BASE}/api/enrich`, { headers: { cookie } }).then((r) => r.json());
+    for (let i = 0; i < 4; i++) await fetch(`${BASE}/api/enrich`, { method: "POST", headers: { cookie } });
+    const rows = Object.fromEntries((await prisma.company.findMany({ where: { id: { in: ids } } })).map((c) => [c.name.replace(PREFIX, ""), c]));
+    check(before.ok && before.remaining >= 3, "le bandeau compte aussi les boutiques dont la catégorie reste à lire", JSON.stringify(before));
+    check(rows.CatLue.shopCategory === "Sport & outdoor" && rows.CatLue.shopCategoryAt, "catégorie lue sur le menu du site (vélos, cyclisme, VTT) : Sport & outdoor", JSON.stringify([rows.CatLue.shopCategory]));
+    check(rows.CatSecteurAutre.shopCategory === "Sport & outdoor", "secteur « Autre » : traité comme absent, la catégorie du site est lue", JSON.stringify([rows.CatSecteurAutre.shopCategory]));
+    check(rows.CatSecteurPropre.shopCategory === null && rows.CatSecteurPropre.shopCategoryAt === null && rows.CatShopify.shopCategoryAt === null, "secteur déjà renseigné ou boutique non PrestaShop : site non relu");
+    check(rows.CatSiteMuet.shopCategory === null && rows.CatSiteMuet.shopCategoryAt !== null, "site qui ne répond pas : noté « lu », sans catégorie inventée");
+    const stamp = rows.CatSiteMuet.shopCategoryAt.getTime();
+    await fetch(`${BASE}/api/enrich`, { method: "POST", headers: { cookie } });
+    const again = await prisma.company.findUniqueOrThrow({ where: { id: mute.id } });
+    check(again.shopCategoryAt.getTime() === stamp, "un site muet ne repasse pas en boucle");
+    const get = async (path) => (await fetch(`${BASE}${path}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    const sport = await get(`/tri?mode=presta&sector=${encodeURIComponent("Sport & outdoor")}`);
+    const general = await get(`/tri?mode=presta&sector=${encodeURIComponent("Généraliste & divers")}`);
+    check(sport.includes(read.name) && sport.includes(autre.name) && !sport.includes(mute.name), "Tri : la boutique lue sur son site est rangée dans « Sport & outdoor »");
+    check(general.includes(mute.name) && !general.includes(read.name), "Tri : la boutique dont le site ne dit rien tombe dans « Généraliste & divers »");
     await prisma.company.deleteMany({ where: { id: { in: ids } } });
   }
 

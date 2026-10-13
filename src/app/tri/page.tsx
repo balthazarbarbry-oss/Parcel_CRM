@@ -58,7 +58,7 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
       suggestion: mode === "contacts" ? undefined : suggestionFor(c),
       facts: {
         companyWebsite: c.website,
-        // Onglet PrestaShop : sans secteur, la catégorie déduite du nom et du site est proposée (à confirmer sur le site).
+        // Onglet PrestaShop : sans secteur, la catégorie lue sur la page d'accueil du site (ou déduite du nom) est proposée, « Généraliste & divers » à défaut (à confirmer sur le site).
         companySector: mode === "presta" ? (() => { const k = categoryOf(c, categoryNames); return k.suggested ? `${k.category} (suggéré)` : k.category; })() : c.sector,
         companyCity: c.city,
         companyScore: c.score,

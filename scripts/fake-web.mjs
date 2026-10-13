@@ -1,7 +1,7 @@
 // Faux web pour tester le remplissage automatique de la création de fiche SANS jamais toucher un vrai service :
 //  - 54331 : faux annuaire des entreprises (/search) + faux site Shopify (260 produits)
 //  - 54332 : faux site WooCommerce (57 produits)
-//  - 54333 : faux site PrestaShop (30 produits dans le plan de site)
+//  - 54333 : faux site PrestaShop (30 produits dans le plan de site, menu de vélos et de cyclisme)
 // Le CRM de test (scripts/dev-test.sh) pointe dessus via ENTREPRISES_API_BASE et ALLOW_PRIVATE_FETCH_PORTS.
 import http from "node:http";
 
@@ -93,7 +93,9 @@ function presta(port) {
       return res.end(`<html><head><script type="application/ld+json">{"@context":"https://schema.org","@type":"Product","name":"Produit ${p[1]}","offers":{"@type":"Offer","price":"${10 + Number(p[1])}.00","priceCurrency":"EUR"}}</script></head></html>`);
     }
     res.writeHead(200, { "content-type": "text/html" });
-    res.end(`<html><head><title>Ma Boutique</title><meta name="generator" content="PrestaShop"></head><body></body></html>`);
+    res.end(`<html><head><title>Ma Boutique</title><meta name="generator" content="PrestaShop"></head><body>
+      <nav><a href="/c/1">V&eacute;los &eacute;lectriques</a><a href="/c/2">Accessoires cyclisme</a><a href="/c/3">VTT</a><a href="/cadeau">Carte cadeau</a></nav>
+      <footer><a href="/cgv">Cartes bancaires</a><a href="/sav">Service client</a><a href="/jeux">Jeux concours</a></footer></body></html>`);
   };
 }
 

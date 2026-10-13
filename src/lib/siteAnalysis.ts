@@ -1,4 +1,5 @@
-import { BlockedUrlError, safeFetchText } from "@/lib/safeFetch";
+import { BlockedUrlError, safeFetchText, type FetchedPage } from "@/lib/safeFetch";
+import type { PageText } from "@/lib/shopCategory";
 import type { CompanyCms } from "@/generated/prisma";
 
 export type SiteAnalysis = {
@@ -11,6 +12,8 @@ export type SiteAnalysis = {
   socials: { linkedin?: string; instagram?: string; facebook?: string };
   catalogue: { productCount: number | null; avgPrice: number | null; source: string; priced: number } | null;
   notes: string[];
+  /** Texte de la page d'accueil (titre, descriptions, menus) : sert à deviner la catégorie de la boutique. */
+  page?: PageText;
 };
 
 const CMS_MARKERS: [CompanyCms, RegExp][] = [
@@ -145,35 +148,62 @@ async function sitemapCatalogue(origin: string) {
   return { productCount: urls.length, avgPrice: prices.length >= 3 ? round2(mean(prices)) : null, source: "plan de site", priced: prices.length };
 }
 
+const entity = (s: string) =>
+  decode(s.replace(/&([a-z])(?:acute|grave|circ|cedil|uml|tilde|ring);/gi, "$1").replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n))));
+
+/** Ce que la page d'accueil dit du catalogue : titre et descriptions (head), puis intitulés de menu et de titres (body). Pied de page, scripts et styles sont écartés. */
+export function pageText(html: string): PageText {
+  const strip = (x: string) => entity(x.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+  const head = [html.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1], meta(html, "description"), meta(html, "keywords"), meta(html, "og:title"), meta(html, "og:description")]
+    .filter(Boolean)
+    .map((t) => entity(t!))
+    .join(" ");
+  const clean = html.replace(/<(script|style|noscript|footer|svg|template)\b[\s\S]*?<\/\1>/gi, " ");
+  const body = [...clean.matchAll(/<(a|h1|h2|h3)\b[^>]*>([\s\S]*?)<\/\1>/gi)]
+    .map((m) => strip(m[2]))
+    .filter((t) => t.length > 2 && t.length < 60)
+    .slice(0, 150)
+    .join(" ");
+  return { head, body };
+}
+
+/** Page d'accueil d'un site : https puis http quand l'adresse est collée sans protocole. */
+async function fetchHome(input: string): Promise<{ home: FetchedPage; start: URL } | { error: string; website: string }> {
+  const typed = input.trim();
+  const candidates = /^https?:\/\//i.test(typed) ? [typed] : [`https://${typed}`, `http://${typed}`];
+  let start: URL | null = null;
+  for (const candidate of candidates) {
+    let url: URL;
+    try {
+      url = new URL(candidate);
+    } catch {
+      return { error: "Lien de site invalide", website: input };
+    }
+    start = url;
+    try {
+      return { home: await safeFetchText(url.origin, { timeoutMs: 9000 }), start: url };
+    } catch (e) {
+      if (e instanceof BlockedUrlError) return { error: e.message, website: url.origin };
+    }
+  }
+  return { error: "Site injoignable", website: start?.origin ?? input };
+}
+
+/** Texte de la page d'accueil seul (pas de catalogue, une seule requête) ; null si le site ne répond pas. */
+export async function readSitePage(input: string): Promise<PageText | null> {
+  const got = await fetchHome(input);
+  return "error" in got || got.home.status >= 400 ? null : pageText(got.home.text);
+}
+
 /**
  * Analyse un site e-commerce : nom de la marque, CMS, réseaux sociaux et catalogue (nombre de produits, prix moyen).
  * Ne lit que des pages publiques, avec des délais courts ; ne plante jamais (renvoie ok: false avec la raison).
  */
 export async function analyzeSite(input: string): Promise<SiteAnalysis> {
   const empty = (error: string, website = input): SiteAnalysis => ({ ok: false, error, website, name: null, cms: null, socials: {}, catalogue: null, notes: [] });
-  // Sans « https:// » ni « http:// » collé, on essaie d'abord https puis http.
-  const typed = input.trim();
-  const candidates = /^https?:\/\//i.test(typed) ? [typed] : [`https://${typed}`, `http://${typed}`];
-  let start: URL | null = null;
-  let home: Awaited<ReturnType<typeof safeFetchText>> | null = null;
-  let failure = "Site injoignable";
-  for (const candidate of candidates) {
-    let url: URL;
-    try {
-      url = new URL(candidate);
-    } catch {
-      return empty("Lien de site invalide");
-    }
-    start = url;
-    try {
-      home = await safeFetchText(url.origin, { timeoutMs: 9000 });
-      break;
-    } catch (e) {
-      if (e instanceof BlockedUrlError) return empty(e.message, url.origin);
-      failure = "Site injoignable";
-    }
-  }
-  if (!home || !start) return empty(failure, start?.origin ?? input);
+  const got = await fetchHome(input);
+  if ("error" in got) return empty(got.error, got.website);
+  const { home, start } = got;
   if (home.status >= 400) return empty(`Le site répond avec une erreur (${home.status})`, start.origin);
 
   const origin = new URL(home.url).origin;
@@ -190,5 +220,5 @@ export async function analyzeSite(input: string): Promise<SiteAnalysis> {
   if (!catalogue) notes.push("Catalogue non lisible automatiquement (à renseigner à la main).");
   else if (catalogue.avgPrice == null) notes.push("Nombre de produits trouvé, mais aucun prix lisible : prix moyen à renseigner.");
 
-  return { ok: true, website: origin, name: siteName(home.text), cms, socials: socialLinks(home.text), catalogue, notes };
+  return { ok: true, website: origin, name: siteName(home.text), cms, socials: socialLinks(home.text), catalogue, notes, page: pageText(home.text) };
 }
