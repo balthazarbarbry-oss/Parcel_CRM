@@ -53,6 +53,7 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
       name: c.name,
       status: c.status,
       relevance: c.relevance,
+      linkedin: c.linkedin,
       competitors: competitorsOf(c.tags),
       // Fiche sans pertinence : ce que le score Parcel propose (onglet « À contacter » : déjà classée, rien à proposer).
       suggestion: mode === "contacts" ? undefined : suggestionFor(c),

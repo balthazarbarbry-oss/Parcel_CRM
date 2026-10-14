@@ -20,6 +20,8 @@ export type TriItem = {
   status: PipelineStatus;
   relevance: CompanyRelevance | null;
   facts: CompanyFactsData;
+  /** Page LinkedIn de l'entreprise (fiche), si elle est connue. */
+  linkedin: string | null;
   contacts: TriContact[];
   /** Concurrents déjà en place chez cette entreprise (Ask Dialog, iAdvize…). */
   competitors: string[];
@@ -243,10 +245,13 @@ export function TriSession({ mode, items, total, competitorOptions, canDelete = 
   // Les raccourcis clavier voient toujours l'état courant sans se réinscrire à chaque geste.
   const blocked = showCompetitors || noteOpen;
   const site = current?.facts.companyWebsite ? cleanHref(current.facts.companyWebsite) : null;
+  // Page LinkedIn de l'entreprise ; sans elle, la recherche LinkedIn sur son nom (un clic pour la retrouver).
+  const linkedinKnown = !!current?.linkedin?.trim();
+  const linkedinHref = current ? (linkedinKnown ? cleanHref(current.linkedin!) : `https://www.linkedin.com/search/results/companies/?keywords=${encodeURIComponent(current.name)}`) : null;
   const suggested = current?.suggestion && !current.suggestion.reviewOnly ? current.suggestion.level : null;
-  const latest = useRef({ decide, markSeen, pass, undo, mode, blocked, site, suggested });
+  const latest = useRef({ decide, markSeen, pass, undo, mode, blocked, site, linkedinHref, suggested });
   useEffect(() => {
-    latest.current = { decide, markSeen, pass, undo, mode, blocked, site, suggested };
+    latest.current = { decide, markSeen, pass, undo, mode, blocked, site, linkedinHref, suggested };
   });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -257,6 +262,7 @@ export function TriSession({ mode, items, total, competitorOptions, canDelete = 
       if (k === "z" || k === "Z" || k === "Backspace") return void (e.preventDefault(), h.undo());
       if (k === "s" || k === "S" || k === " ") return void (e.preventDefault(), h.pass());
       if ((k === "o" || k === "O") && h.site) return void (e.preventDefault(), window.open(h.site, "_blank", "noopener"));
+      if ((k === "l" || k === "L") && h.linkedinHref) return void (e.preventDefault(), window.open(h.linkedinHref, "_blank", "noopener"));
       if (h.mode === "relevance") {
         const byKey = RELEVANCE_ACTIONS.find((a) => a.key === k);
         const byArrow = k.startsWith("Arrow") ? DIR_RELEVANCE[k.slice(5).toLowerCase() as Dir] : undefined;
@@ -423,17 +429,31 @@ export function TriSession({ mode, items, total, competitorOptions, canDelete = 
                   {current.name} <span className="text-base font-medium text-slate-400">↗</span>
                 </Link>
               </h2>
-              {current.facts.companyWebsite && (
-                <a
-                  href={cleanHref(current.facts.companyWebsite)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  title="Ouvrir le site (touche O)"
-                  className="inline-flex w-fit items-center gap-2 rounded-lg bg-blue-800 px-3.5 py-2 text-sm font-bold text-white shadow-sm hover:bg-blue-900"
-                >
-                  🌐 {shortUrl(current.facts.companyWebsite)} ↗<span className="text-xs font-medium opacity-70">O</span>
-                </a>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                {current.facts.companyWebsite && (
+                  <a
+                    href={cleanHref(current.facts.companyWebsite)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="Ouvrir le site (touche O)"
+                    className="inline-flex w-fit items-center gap-2 rounded-lg bg-blue-800 px-3.5 py-2 text-sm font-bold text-white shadow-sm hover:bg-blue-900"
+                  >
+                    🌐 {shortUrl(current.facts.companyWebsite)} ↗<span className="text-xs font-medium opacity-70">O</span>
+                  </a>
+                )}
+                {linkedinHref && (
+                  <a
+                    href={linkedinHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-testid="tri-company-linkedin"
+                    title={linkedinKnown ? "Ouvrir la page LinkedIn de l'entreprise (touche L)" : "Pas de page LinkedIn enregistrée : chercher l'entreprise sur LinkedIn (touche L)"}
+                    className={`inline-flex w-fit items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-bold shadow-sm ${linkedinKnown ? "bg-[#0a66c2] text-white hover:bg-[#004182]" : "border-2 border-[#0a66c2] bg-white text-[#0a66c2] hover:bg-blue-50"}`}
+                  >
+                    in {linkedinKnown ? "LinkedIn" : "Chercher sur LinkedIn"} ↗<span className="text-xs font-medium opacity-70">L</span>
+                  </a>
+                )}
+              </div>
               <div className="mt-1 flex flex-wrap items-center gap-2">
                 <button
                   type="button"
@@ -671,7 +691,7 @@ export function TriSession({ mode, items, total, competitorOptions, canDelete = 
           </button>
         )}
         <span className="hidden text-xs sm:inline">
-          {mode === "relevance" ? "Glisse la carte (souris ou doigt) ou utilise les flèches et les touches 1 à 4 · Entrée applique la suggestion · O ouvre le site" : "Glisse la carte vers la droite quand c'est bon, vers la gauche pour passer"}
+          {mode === "relevance" ? "Glisse la carte (souris ou doigt) ou utilise les flèches et les touches 1 à 4 · Entrée applique la suggestion · O ouvre le site · L ouvre LinkedIn" : "Glisse la carte vers la droite quand c'est bon, vers la gauche pour passer"}
         </span>
       </div>
     </div>

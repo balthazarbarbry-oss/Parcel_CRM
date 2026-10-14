@@ -1781,6 +1781,20 @@ async function main() {
     await prisma.company.deleteMany({ where: { id: { in: ids } } });
   }
 
+  console.log("Tri › À contacter : accès direct à la page LinkedIn de l'entreprise");
+  {
+    const P = { status: "TO_CONTACT", relevance: "VERY", contacts: [{ name: "Lin Test", email: "lin@linkedin-flow.test", isPrimary: true }] };
+    const withPage = await company("LiAvecPage", { ...P, sector: "ZZ LinkedinOui", linkedin: "https://www.linkedin.com/company/acme-flow" });
+    const without = await company("LiSansPage", { ...P, sector: "ZZ LinkedinNon" });
+    const view = async (sector) => (await fetch(`${BASE}/tri?mode=contacts&sector=${encodeURIComponent(sector)}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    const link = (html) => html.match(/<a[^>]*data-testid="tri-company-linkedin"[^>]*>/)?.[0] ?? "";
+    const yes = link(await view("ZZ LinkedinOui"));
+    const no = link(await view("ZZ LinkedinNon"));
+    check(yes.includes('href="https://www.linkedin.com/company/acme-flow"') && yes.includes('target="_blank"'), "À contacter : bouton LinkedIn vers la page de l'entreprise quand elle est connue", yes.slice(0, 200));
+    check(no.includes(`href="https://www.linkedin.com/search/results/companies/?keywords=${encodeURIComponent(without.name)}"`), "À contacter : sans page enregistrée, bouton « Chercher sur LinkedIn » (recherche sur le nom)", no.slice(0, 200));
+    await prisma.company.deleteMany({ where: { id: { in: [withPage.id, without.id] } } });
+  }
+
   if (typeof extraScenarios === "function") await extraScenarios();
 
   console.log("Week-end off : aucune tâche de prospection posée un samedi ou un dimanche");
