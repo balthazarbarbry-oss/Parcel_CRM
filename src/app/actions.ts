@@ -29,7 +29,7 @@ import {
   type UndoToken,
 } from "@/lib/outcomes";
 import { readCompanyFile, toNumber } from "@/lib/companyImport";
-import { ARCHIVED, calendarEntryTypeLabels, companyCmsLabels, hasTime, isFilterStatus, isProspectStatus, leadSourceOrder, statusName } from "@/lib/labels";
+import { ARCHIVED, calendarEntryTypeLabels, companyCmsLabels, hasTime, isFilterStatus, isProspectStatus, leadSourceOrder, pipelineStatusLabels, statusName } from "@/lib/labels";
 import { TEAM, deleteMessage, dmConv, markRead, sendMessage, type MessageRef } from "@/lib/messages";
 import { createMeetEvent, createMeetInvite, disconnectGoogleAccount, getGoogleAccount, hasGmailAccess, isGoogleConfigured, pushEntry, removeEvent } from "@/lib/google";
 import { GmailAuthError, getMessages, listMessageIds } from "@/lib/gmail";
@@ -135,13 +135,17 @@ function parseVolet(value: FormDataEntryValue | null): Volet {
   return (VOLETS as string[]).includes(raw) ? (raw as Volet) : "SALES";
 }
 
+/** Déjà clients : en pilote ou déployés. */
+const CLIENT_STATUSES: PipelineStatus[] = ["PILOT_1", "PILOT_2", "DEPLOYMENT"];
+
 const STATUSES: PipelineStatus[] = [
   "TO_CONTACT",
   "TO_CALL",
   "DEMO_SCHEDULED",
+  "AWAITING_TEST",
   "TESTING",
-  "NEGOTIATION_CALL",
-  "WON",
+  "PILOT_1",
+  "PILOT_2",
   "DEPLOYMENT",
   "ON_HOLD",
   "LOST",
@@ -572,10 +576,10 @@ export async function triAddNote(companyId: string, text: string): Promise<strin
   return notes;
 }
 
-// ---------- Changement de statut avec pop-up (démo planifiée, en test) ----------
+// ---------- Changement de statut avec pop-up (démo planifiée, attente de test, test, pilotes) ----------
 
 /** Statuts pour lesquels le changement de statut ouvre un pop-up (date, notes, actions à planifier). */
-const STATUS_DIALOG: PipelineStatus[] = ["DEMO_SCHEDULED", "TESTING"];
+const STATUS_DIALOG: PipelineStatus[] = ["DEMO_SCHEDULED", "AWAITING_TEST", "TESTING", "PILOT_1", "PILOT_2"];
 
 /** Ce que le pop-up propose de choisir : contacts de l'entreprise (adresses d'envoi), équipe, et Google Agenda pour la visio. */
 export async function statusDialogData(companyId: string) {
@@ -703,19 +707,20 @@ export async function changeStatusWithDetails(companyId: string, status: string,
     const notes = text("demoNotes");
     await note(`Démo planifiée le ${dayLabel(at)} à ${format(at, "HH:mm")}${notes ? ` — ${notes}` : ""}`);
   } else {
-    // En test : l'étape est flottante (pas de séquence). On fixe seulement le prochain contact (date, canal, notes) : la cadence est propre à chaque entreprise.
+    // Attente de test, test, pilotes : étapes flottantes (pas de séquence). On fixe seulement le prochain contact (date, canal, notes).
     const at = dateFromForm(formData, 2, 10);
     const nextType = (["CALL", "EMAIL", "LINKEDIN"] as const).find((t) => t === text("nextType")) ?? "CALL";
     const notes = text("trialNotes");
+    const point = status === "PILOT_1" || status === "PILOT_2" ? "Point pilote" : "Point sur l'essai";
     // Un seul « prochain contact » posé par ce pop-up à la fois : le nouveau remplace le précédent.
-    await prisma.calendarEntry.updateMany({ where: { companyId, status: "PLANNED", notes: { startsWith: "Point sur l'essai" } }, data: { status: "CANCELLED" } });
-    await addTask(nextType, at, `Point sur l'essai${notes ? `\n${notes}` : ""}`);
+    await prisma.calendarEntry.updateMany({ where: { companyId, status: "PLANNED", OR: [{ notes: { startsWith: "Point sur l'essai" } }, { notes: { startsWith: "Point pilote" } }] }, data: { status: "CANCELLED" } });
+    await addTask(nextType, at, `${point}${notes ? `\n${notes}` : ""}`);
     summary.push(`prochain contact le ${dayLabel(at)}`);
     if (assignee !== company.assignedToId) {
       await prisma.company.update({ where: { id: companyId }, data: { assignedToId: assignee } });
       summary.push("responsable mis à jour");
     }
-    await note(`En test : prochain contact le ${dayLabel(at)}${notes ? ` — ${notes}` : ""}`);
+    await note(`${pipelineStatusLabels[status as PipelineStatus]} : prochain contact le ${dayLabel(at)}${notes ? ` — ${notes}` : ""}`);
   }
 
   if (await setStatus(companyId, status as PipelineStatus)) summary.push(`statut « ${statusName(status as PipelineStatus)} »`);
@@ -2064,7 +2069,7 @@ async function processOutcome(
   formData: FormData,
   source: { externalId?: string; at?: Date } = {}
 ): Promise<ActionResult> {
-  // Résultats propres aux étapes après la prospection (démo, proposition, négo, signé…).
+  // Résultats propres aux étapes après la prospection (démo, attente de test, test, pilotes, déployé…).
   if (outcome.startsWith("ST_")) return processStageOutcome(entryId, outcome, formData, source);
   const ctx = await loadCockpitContext(entryId);
   ctx.externalId = source.externalId;
@@ -2275,7 +2280,7 @@ async function processOutcome(
 }
 
 /**
- * Résultat d'une étape après la prospection (confirmation de démo, proposition, relance de négo, signature, déploiement, réactivation) :
+ * Résultat d'une étape après la prospection (confirmation de démo, lancement de l'essai, pilotes, déploiement, réactivation) :
  * même journal, même annulation que la prospection, mais avec les effets propres à l'étape (statut, prochaine tâche, démo).
  */
 async function processStageOutcome(
@@ -2735,7 +2740,7 @@ async function applyMailEvent(ev: MailEvent, me: NonNullable<Awaited<ReturnType<
     if (!claimed) return;
     try {
       result.replies++;
-      if (company.status === "WON" || company.status === "DEPLOYMENT") {
+      if (CLIENT_STATUSES.includes(company.status)) {
         result.details.push(`${company.name} : réponse de ${contactName} (client, notée sur la fiche)`);
         return;
       }
@@ -3679,7 +3684,7 @@ export async function startProspectSession(target: BulkTarget, channelRaw: strin
   for (const c of companies) {
     if (c.relevance === "LOW") skipped.push({ name: c.name, reason: "archivée (pertinence « Peu »)" });
     else if (c.relevance === null) skipped.push({ name: c.name, reason: "pertinence non classifiée (à classer dans Tri)" });
-    else if (c.status === "WON" || c.status === "DEPLOYMENT") skipped.push({ name: c.name, reason: "déjà client" });
+    else if (CLIENT_STATUSES.includes(c.status)) skipped.push({ name: c.name, reason: "déjà client" });
     else if (channel === "CALL" && !pickForChannel(c.contacts, "CALL")) skipped.push({ name: c.name, reason: "aucun numéro" });
     else if (channel === "EMAIL" && !pickForChannel(c.contacts, "EMAIL")) skipped.push({ name: c.name, reason: "aucun email" });
     else if (eligible.length >= SESSION_MAX) overflow++;

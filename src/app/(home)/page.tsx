@@ -29,16 +29,18 @@ export const dynamic = "force-dynamic";
 
 const UPCOMING_PER_POLE = 8;
 
-/** Frise du parcours de prospection : « En attente » et « Perdu » n'y figurent pas, seulement dans la liste des entreprises. */
-const mainSteps = pipelineStatusOrder.filter((s) => s !== "ON_HOLD" && s !== "LOST" && s !== "DEPLOYMENT");
+/** Frise du parcours : « En attente » et « Perdu » n'y figurent pas, seulement dans la liste des entreprises. */
+const mainSteps = pipelineStatusOrder.filter((s) => s !== "ON_HOLD" && s !== "LOST");
 
 const circleColors: Partial<Record<PipelineStatus, string>> = {
   TO_CONTACT: "bg-red-100 border-red-300 text-red-700",
   TO_CALL: "bg-violet-100 border-violet-300 text-violet-700",
   DEMO_SCHEDULED: "bg-blue-200 border-blue-800 text-blue-900",
+  AWAITING_TEST: "bg-indigo-100 border-indigo-300 text-indigo-700",
   TESTING: "bg-sky-100 border-sky-300 text-sky-700",
-  NEGOTIATION_CALL: "bg-yellow-100 border-yellow-400 text-yellow-800",
-  WON: "bg-emerald-100 border-emerald-300 text-emerald-700",
+  PILOT_1: "bg-yellow-100 border-yellow-400 text-yellow-800",
+  PILOT_2: "bg-emerald-100 border-emerald-300 text-emerald-700",
+  DEPLOYMENT: "bg-teal-100 border-teal-300 text-teal-700",
 };
 
 /** « À contacter » = mes prospects avec un email (les mails se répartissent par responsable) ; « À appeler » = ceux de toute l'équipe avec un numéro (une seule file d'appels). */

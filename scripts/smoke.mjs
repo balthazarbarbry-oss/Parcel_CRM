@@ -853,9 +853,10 @@ async function main() {
     TO_CONTACT: ["Appel", "Mail", "Message"],
     TO_CALL: ["Appel", "Mail", "Message"],
     DEMO_SCHEDULED: ["Appel de confirmation", "Mail de confirmation", "Message de rappel"],
+    AWAITING_TEST: ["Appel de lancement", "Mail de lancement", "Message de relance"],
     TESTING: ["Appel de suivi", "Mail de suivi", "Message de suivi"],
-    NEGOTIATION_CALL: ["Call de négo", "Relance proposition", "Relance LinkedIn"],
-    WON: ["Appel de suivi", "Mail de bienvenue", "Message de remerciement"],
+    PILOT_1: ["Point pilote", "Suivi du pilote", "Message de suivi"],
+    PILOT_2: ["Point pilote", "Suivi du pilote", "Message de suivi"],
     DEPLOYMENT: ["Point de déploiement", "Suivi de déploiement", "Message de suivi"],
     LOST: ["Appel de réactivation", "Mail de réactivation", "Message de réactivation"],
   };
@@ -952,7 +953,7 @@ async function main() {
   check((await poolList("status=ARCHIVED")) === "E", "liste « Archivée » : uniquement l'entreprise « Peu »", `status=ARCHIVED : ${await poolList("status=ARCHIVED")}`);
   check((await poolList("status=DEMO_SCHEDULED")) === "C", "liste « Call de démo planifié » : C (statut enregistré)", `status=DEMO_SCHEDULED : ${await poolList("status=DEMO_SCHEDULED")}`);
   const poolPanel = flatHtml((await get("/companies?q=SmokePool", admin)).html);
-  check(/Sans statut[^<]*<span[^>]*tabular-nums[^>]*>1</.test(poolPanel) && /Archivée[^<]*<span[^>]*tabular-nums[^>]*>1</.test(poolPanel) && !poolPanel.includes("En attente"), "filtres : pastilles « Sans statut » et « Archivée » avec leur effectif, plus de « En attente »", "filtres : pastilles de statut incorrectes");
+  check(/Sans statut[^<]*<span[^>]*tabular-nums[^>]*>1</.test(poolPanel) && /Archivée[^<]*<span[^>]*tabular-nums[^>]*>1</.test(poolPanel) && !/En attente(?! de test)/.test(poolPanel), "filtres : pastilles « Sans statut » et « Archivée » avec leur effectif, plus de « En attente » (prospect)", "filtres : pastilles de statut incorrectes");
   const rowOf = async (letter) => {
     const co = await prisma.company.findFirstOrThrow({ where: { name: { startsWith: `SmokePool ${letter}` } } });
     return { co, html: flatHtml((await get(`/companies?q=${encodeURIComponent(co.name)}`, admin)).html) };

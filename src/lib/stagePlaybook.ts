@@ -4,7 +4,7 @@ import type { Channel, OutcomeDef } from "@/lib/outcomes";
 /**
  * Ce que proposent les boutons Appel / Mail / Message selon l'étape de la pipeline.
  * - Prospection (À contacter, À appeler, En attente) : premier contact, puis « Relance » dès qu'un premier essai a été fait.
- * - Après la prospection (démo, proposition, négo, signé, déploiement, perdu) : une action adaptée à l'étape, avec ses propres résultats.
+ * - Après la prospection (démo, attente de test, test, pilotes, déployé, perdu) : une action adaptée à l'étape, avec ses propres résultats.
  */
 
 /** Familles de modèles : le modèle proposé par défaut est celui dont le nom correspond (à défaut, un modèle par défaut du CRM). */
@@ -14,7 +14,7 @@ export const FAMILY_PATTERN: Record<TemplateFamily, RegExp> = {
   FIRST: /premier|contact/i,
   FOLLOW_UP: /^(?!.*(propos|devis|offre|d[ée]mo|r[ée]activ)).*relance/i,
   DEMO_CONFIRM: /d[ée]mo|confirmation/i,
-  TRIAL: /essai|en test/i,
+  TRIAL: /essai|en test|pilote/i,
   PROPOSAL: /^(?!.*relance).*(propos|devis|offre)/i,
   PROPOSAL_FOLLOW_UP: /relance.*(propos|devis|offre)|(propos|devis|offre).*relance/i,
   WELCOME: /bienvenue|onboarding|f[ée]licitation/i,
@@ -22,8 +22,8 @@ export const FAMILY_PATTERN: Record<TemplateFamily, RegExp> = {
   REACTIVATION: /r[ée]activ|reprise de contact|des nouvelles/i,
 };
 
-export type StageStatus = Extract<PipelineStatus, "DEMO_SCHEDULED" | "TESTING" | "NEGOTIATION_CALL" | "WON" | "DEPLOYMENT" | "LOST">;
-const STAGE_STATUSES: PipelineStatus[] = ["DEMO_SCHEDULED", "TESTING", "NEGOTIATION_CALL", "WON", "DEPLOYMENT", "LOST"];
+export type StageStatus = Extract<PipelineStatus, "DEMO_SCHEDULED" | "AWAITING_TEST" | "TESTING" | "PILOT_1" | "PILOT_2" | "DEPLOYMENT" | "LOST">;
+const STAGE_STATUSES: PipelineStatus[] = ["DEMO_SCHEDULED", "AWAITING_TEST", "TESTING", "PILOT_1", "PILOT_2", "DEPLOYMENT", "LOST"];
 
 /** Étape après la prospection : les boutons et les résultats ne sont plus ceux de la prospection. */
 export const isStageStatus = (status: PipelineStatus): status is StageStatus => STAGE_STATUSES.includes(status);
@@ -73,20 +73,25 @@ const STAGE_PLAYS: Record<StageStatus, Record<Channel, Play>> = {
     EMAIL: stage("Mail de confirmation", "Envoyer un mail de confirmation de la démo", "Confirmer la démo par mail", "DEMO_CONFIRM", "Envoyer la confirmation", true),
     LINKEDIN: stage("Message de rappel", "Rappeler la démo par message LinkedIn", "Rappeler la démo sur LinkedIn", "DEMO_CONFIRM"),
   },
+  AWAITING_TEST: {
+    CALL: stage("Appel de lancement", "Appeler pour lancer l'essai", "Lancer l'essai par téléphone", "TRIAL"),
+    EMAIL: stage("Mail de lancement", "Envoyer un mail pour lancer l'essai", "Lancer l'essai par mail", "TRIAL", "Envoyer le mail"),
+    LINKEDIN: stage("Message de relance", "Relancer pour l'essai sur LinkedIn", "Relance LinkedIn pour l'essai", "TRIAL"),
+  },
   TESTING: {
     CALL: stage("Appel de suivi", "Faire le point sur l'essai par téléphone", "Point sur l'essai", "TRIAL"),
-    EMAIL: stage("Mail de suivi", "Envoyer un mail de suivi de l'essai", "Suivi de l'essai par mail", "TRIAL", "Envoyer le mail de suivi", false, ["PROPOSAL"]),
+    EMAIL: stage("Mail de suivi", "Envoyer un mail de suivi de l'essai", "Suivi de l'essai par mail", "TRIAL", "Envoyer le mail de suivi"),
     LINKEDIN: stage("Message de suivi", "Envoyer un message LinkedIn de suivi de l'essai", "Message LinkedIn de suivi de l'essai", "TRIAL"),
   },
-  NEGOTIATION_CALL: {
-    CALL: stage("Call de négo", "Lancer le call de négociation", "Call de négociation", "PROPOSAL_FOLLOW_UP"),
-    EMAIL: stage("Relance proposition", "Relancer la proposition par mail", "Relance de la proposition", "PROPOSAL_FOLLOW_UP", "Envoyer la relance", true),
-    LINKEDIN: stage("Relance LinkedIn", "Relancer la proposition sur LinkedIn", "Relance LinkedIn de la proposition", "PROPOSAL_FOLLOW_UP"),
+  PILOT_1: {
+    CALL: stage("Point pilote", "Faire le point sur le pilote par téléphone", "Point sur le pilote 1", "TRIAL"),
+    EMAIL: stage("Suivi du pilote", "Envoyer un mail de suivi du pilote", "Suivi du pilote 1 par mail", "TRIAL", "Envoyer le suivi"),
+    LINKEDIN: stage("Message de suivi", "Envoyer un message LinkedIn de suivi du pilote", "Message LinkedIn de suivi du pilote", "TRIAL"),
   },
-  WON: {
-    CALL: stage("Appel de suivi", "Appeler pour le suivi client", "Appel de suivi client", "WELCOME"),
-    EMAIL: stage("Mail de bienvenue", "Envoyer le mail de bienvenue", "Mail de bienvenue", "WELCOME", "Envoyer le mail de bienvenue"),
-    LINKEDIN: stage("Message de remerciement", "Envoyer un message de remerciement sur LinkedIn", "Message de remerciement", "WELCOME"),
+  PILOT_2: {
+    CALL: stage("Point pilote", "Faire le point sur le pilote par téléphone", "Point sur le pilote 2", "TRIAL"),
+    EMAIL: stage("Suivi du pilote", "Envoyer un mail de suivi du pilote", "Suivi du pilote 2 par mail", "TRIAL", "Envoyer le suivi"),
+    LINKEDIN: stage("Message de suivi", "Envoyer un message LinkedIn de suivi du pilote", "Message LinkedIn de suivi du pilote", "TRIAL"),
   },
   DEPLOYMENT: {
     CALL: stage("Point de déploiement", "Appeler pour le point de déploiement", "Point de déploiement", "DEPLOYMENT"),
@@ -102,11 +107,12 @@ const STAGE_PLAYS: Record<StageStatus, Record<Channel, Play>> = {
 
 /** Phrase d'orientation affichée en haut du panneau, propre à l'étape. */
 export const STAGE_GOALS: Record<StageStatus, string> = {
-  DEMO_SCHEDULED: "Démo planifiée : envoie l'invitation, relance et précise si besoin, puis note « Démo réalisée » pour passer à la proposition.",
-  TESTING: "Le prospect teste le produit : appelle, écris, relance quand il le faut, et choisis le prochain contact à chaque action. Envoie la proposition quand il est convaincu (« Proposition envoyée » passe en « Call de négo »), ou note « Signé » / « Perdu » dès que c'est tranché.",
-  NEGOTIATION_CALL: "Négociation : relance la proposition, et note « Signé » ou « Perdu » dès que c'est tranché.",
-  WON: "Client signé : accueille-le, puis passe en « Déploiement ».",
-  DEPLOYMENT: "Déploiement en cours : garde le contact et planifie le prochain point.",
+  DEMO_SCHEDULED: "Démo planifiée : envoie l'invitation, relance et précise si besoin, puis note « Démo réalisée » (séduit : « En attente de test »).",
+  AWAITING_TEST: "En attente de test : il a dit oui pour essayer. Relance jusqu'au lancement, puis note « Essai lancé » pour passer « En test ».",
+  TESTING: "Le prospect teste le produit : appelle, écris, relance quand il le faut, et choisis le prochain contact à chaque action. Quand il est convaincu, lance le « Pilote 1 ».",
+  PILOT_1: "Pilote 1 : suis le pilote, planifie les points, puis passe en « Pilote 2 » ou directement en « Déployé ».",
+  PILOT_2: "Pilote 2 : suis le pilote, planifie les points, puis note « Déployé » quand il passe en production.",
+  DEPLOYMENT: "Déployé : garde le contact et planifie le prochain point.",
   LOST: "Perdu : tu peux tenter une réactivation. S'il redevient intéressé, une démo est planifiée.",
 };
 
@@ -157,7 +163,9 @@ const TYPE = { CALL: "CALL", EMAIL: "EMAIL", LINKEDIN: "LINKEDIN" } as const;
 const noAnswer = (note: string, days = 2) =>
   o("ST_NO_ANSWER", "Pas de réponse", "warning", `Rappel dans ${days} jour${days > 1 ? "s" : ""}`, { next: { type: "CALL", days, note } });
 const lost = (label = "Plus intéressé") => o("ST_LOST", label, "negative", "Passe en « Perdu » (tâches restantes annulées)", { status: "LOST", closing: true }, "reason");
-const won = () => o("ST_WON", "Signé 🎉", "positive", "Passe en « Signé » (tâches restantes annulées)", { status: "WON", closing: true });
+const deployed = () => o("ST_DEPLOYED", "Déployé 🎉", "positive", "Passe en « Déployé » (tâches restantes annulées)", { status: "DEPLOYMENT", closing: true });
+const onHold = (T: "CALL" | "EMAIL" | "LINKEDIN", note: string) =>
+  o("ST_LATER_HOLD", "À revoir plus tard", "warning", "Passe en « En attente » + recontact à la date choisie", { status: "ON_HOLD", next: { type: T, days: 14, note } }, "callback");
 
 /**
  * Scénarios de chaque étape, dans l'ordre où ils arrivent : proposer, relancer, préciser, confirmer, décaler ou annuler, conclure.
@@ -188,13 +196,13 @@ function stageList(status: StageStatus, channel: Channel): StageOutcomeDef[] {
           { demo: "cancel", status: "ON_HOLD", next: { type: T, days: 7, note: "Recontacter après l'annulation du call de démo" } },
           "callback"
         ),
-        // Fin de démo : le prospect part (perdu), reste et teste le produit (« En test »), ou on en reparle plus tard (« En attente »).
+        // Fin de démo : le prospect part (perdu), veut tester le produit (« En attente de test »), ou on en reparle plus tard (« En attente »).
         o(
           "ST_DEMO_DONE",
           "Démo réalisée : séduit",
           "positive",
-          "Passe en « En test » + prochain contact à la date choisie",
-          { demo: "done", status: "TESTING", next: { type: T, days: 2, note: "Prendre des nouvelles de l'essai" } },
+          "Passe en « En attente de test » + prochain contact à la date choisie",
+          { demo: "done", status: "AWAITING_TEST", next: { type: T, days: 2, note: "Lancer l'essai" } },
           "callback"
         ),
         o("ST_DEMO_NOT_CONVINCED", "Démo réalisée : pas séduit", "negative", "Passe en « Perdu » (tâches restantes annulées)", { demo: "done", status: "LOST", closing: true }, "reason"),
@@ -208,12 +216,23 @@ function stageList(status: StageStatus, channel: Channel): StageOutcomeDef[] {
         ),
         lost(),
       ];
+    case "AWAITING_TEST":
+      return [
+        reply(call ? "Essai lancé (accès donné)" : "Essai lancé (accès envoyé)", "Passe en « En test » + prochain contact à la date choisie", "positive", "ST_TEST_STARTED", {
+          status: "TESTING",
+          next: { type: T, days: 2, note: "Prendre des nouvelles de l'essai" },
+        }),
+        reply("Relance pour l'essai", "Nouvelle relance dans 3 jours", "warning", "ST_RELANCE", { next: { type: T, days: 3, note: "Relancer pour lancer l'essai", relance: true } }),
+        o("ST_TEST_DATE", "Date de lancement fixée", "neutral", "Rappel à la date choisie", { next: { type: T, days: 7, note: "Lancer l'essai (date convenue)" } }, "callback"),
+        ...(call ? [noAnswer("Rappeler pour lancer l'essai", 2)] : []),
+        onHold(T, "Recontacter pour l'essai"),
+        lost(),
+      ];
     case "TESTING": {
       // Étape flottante : pas de séquence imposée. Chaque action demande le prochain contact (une seule tâche suivante prévue à la fois).
       const label = call ? "Point fait" : channel === "EMAIL" ? "Mail de suivi envoyé" : "Message de suivi envoyé";
       const next = (type: "CALL" | "EMAIL" | "LINKEDIN", days: number, note: string): StageEffect => ({ next: { type, days, note } });
       return [
-        reply(call ? "Essai lancé (accès donné)" : "Essai lancé (accès envoyé)", "Prochain contact à la date choisie", "info", "ST_TEST_STARTED", next(T, 2, "Prendre des nouvelles de l'essai")),
         ...(call
           ? [
               o("ST_TEST_FOLLOWUP", label, "info", "Prochain appel à la date choisie", next("CALL", 4, "Suivi de l'essai"), "callback"),
@@ -225,37 +244,23 @@ function stageList(status: StageStatus, channel: Channel): StageOutcomeDef[] {
               o("ST_TEST_FOLLOWUP_CALL", "Suivi envoyé, rappeler", "info", "Appel à la date choisie", { sent, ...next("CALL", 3, "Faire le point sur l'essai par téléphone") }, "callback"),
             ]),
         ...(call ? [noAnswer("Rappeler pour l'essai", 2)] : []),
-        o(
-          "ST_PROPOSAL_SENT",
-          call ? "Proposition présentée" : "Proposition envoyée",
-          "positive",
-          "Passe en « Call de négo » + rappel dans 3 jours",
-          { sent, status: "NEGOTIATION_CALL", next: { type: "CALL", days: 3, note: "Call de négo : relancer la proposition" } }
-        ),
-        won(),
+        o("ST_PILOT_1", "Pilote 1 lancé", "positive", "Passe en « Pilote 1 » + point à la date choisie", { sent, status: "PILOT_1", next: { type: "CALL", days: 7, note: "Point pilote" } }, "callback"),
+        onHold(T, "Recontacter après l'essai"),
         lost(),
       ];
     }
-    case "NEGOTIATION_CALL":
+    case "PILOT_1":
+    case "PILOT_2":
       return [
-        reply("Call de négo proposé", "Invitation au call de négo envoyée", "info", "ST_NEGO_SENT"),
-        reply("Relance", "Nouvelle relance dans 4 jours", "warning", "ST_RELANCE", {
-          next: { type: T, days: 4, note: "Relancer la proposition", relance: true },
-        }),
-        reply("Proposition modifiée envoyée", "Relance dans 3 jours", "info", "ST_REVISED_SENT", {
-          next: { type: T, days: 3, note: "Relancer la proposition modifiée", relance: true },
-        }),
-        o("ST_NEGO_ONGOING", "Négo en cours : rappel", "neutral", "À la date choisie", { next: { type: T, days: 2, note: "Négociation en cours : point à faire" } }, "callback"),
-        ...(call ? [noAnswer("Rappeler pour la négociation")] : []),
-        won(),
+        reply(call ? "Point fait" : channel === "EMAIL" ? "Suivi envoyé" : "Message envoyé", "Prochain point à la date choisie", "info", "ST_PILOT_FOLLOWUP", { next: { type: T, days: 7, note: "Point pilote" } }),
+        o("ST_BLOCKER", "Blocage signalé", "warning", "Tâche « Traiter le blocage » demain", { next: { type: "CALL", days: 1, note: "Traiter le blocage du pilote" } }),
+        ...(call ? [noAnswer("Rappeler pour le pilote")] : []),
+        ...(status === "PILOT_1"
+          ? [o("ST_PILOT_2", "Pilote 2 lancé", "positive", "Passe en « Pilote 2 » + point à la date choisie", { status: "PILOT_2", next: { type: "CALL", days: 7, note: "Point pilote" } }, "callback")]
+          : []),
+        deployed(),
+        onHold(T, "Recontacter après le pilote"),
         lost(),
-      ];
-    case "WON":
-      return [
-        reply(call ? "Appel de bienvenue fait" : channel === "EMAIL" ? "Mail de bienvenue envoyé" : "Message de remerciement envoyé", "Noté sur la fiche", "info", "ST_WELCOME_SENT"),
-        o("ST_KICKOFF", "Kick-off à planifier", "neutral", "Un appel de kick-off à la date choisie", { next: { type: "CALL", days: 3, note: "Kick-off avec le client" } }, "callback"),
-        ...(call ? [noAnswer("Rappeler le client")] : []),
-        o("ST_DEPLOY", "Passer en déploiement", "positive", "Passe en « Déploiement »", { status: "DEPLOYMENT" }),
       ];
     case "DEPLOYMENT":
       return [
@@ -263,7 +268,7 @@ function stageList(status: StageStatus, channel: Channel): StageOutcomeDef[] {
         o("ST_NEXT", "Prochain point", "neutral", "À la date choisie", { next: { type: T, days: 7, note: "Point de déploiement" } }, "callback"),
         o("ST_BLOCKER", "Blocage signalé", "warning", "Tâche « Traiter le blocage » demain", { next: { type: "CALL", days: 1, note: "Traiter le blocage de déploiement" } }),
         ...(call ? [noAnswer("Rappeler pour le point de déploiement")] : []),
-        o("ST_LIVE", "Déploiement terminé", "positive", "Noté sur la fiche"),
+        o("ST_LIVE", "Tout est en place", "positive", "Noté sur la fiche"),
       ];
     case "LOST":
       return [

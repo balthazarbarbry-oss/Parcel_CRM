@@ -6,9 +6,9 @@ import { IN_PIPELINE } from "@/lib/companyFilters";
 export const STALE_DAYS = 7;
 /** « En test » est une étape flottante (plusieurs appels et mails à la demande) : on laisse plus de temps avant de parler de stagnation. */
 export const TRIAL_STALE_DAYS = 14;
-/** En test depuis ce nombre de jours : il faut trancher (proposition, relance ou perdu). */
+/** En test depuis ce nombre de jours : il faut trancher (Pilote 1, relance ou perdu). */
 export const TRIAL_DECIDE_DAYS = 21;
-const DEAL_STAGES = ["DEMO_SCHEDULED", "NEGOTIATION_CALL"] as const;
+const DEAL_STAGES = ["DEMO_SCHEDULED", "AWAITING_TEST", "PILOT_1", "PILOT_2"] as const;
 
 /** Jours ouvrés sans nouvelle avant l'alerte de stagnation, selon l'étape. */
 export const staleDaysOf = (status: string) => (status === "TESTING" ? TRIAL_STALE_DAYS : STALE_DAYS);

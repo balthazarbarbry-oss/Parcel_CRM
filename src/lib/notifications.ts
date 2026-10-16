@@ -130,7 +130,7 @@ export async function buildNotifications(user: { uid: string; role?: string }, n
         id: `decide:${d.id}:${day}`,
         kind: "stale",
         title: `⏳ ${d.name} : en test depuis ${days} jours`,
-        body: "À trancher : envoie la proposition, relance, ou passe-le en « Perdu ».",
+        body: "À trancher : lance le Pilote 1, relance, ou passe-le en « Perdu ».",
         href: `/companies/${d.id}#taches`,
         at: now.toISOString(),
         urgent: false,

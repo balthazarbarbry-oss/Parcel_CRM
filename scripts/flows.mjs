@@ -192,7 +192,7 @@ async function main() {
     check((await prisma.interaction.count({ where: { companyId: c.id } })) === 0, "historique nettoyé");
   }
 
-  console.log("Fin de démo : séduit → « En test », pas séduit → « Perdu », à revoir plus tard → « En attente »");
+  console.log("Fin de démo : séduit → « En attente de test », pas séduit → « Perdu », à revoir plus tard → « En attente »");
   {
     const c = await company("DemoDone", { status: "DEMO_SCHEDULED" });
     await task(c, "DEMO", { date: day(0, 10) });
@@ -200,10 +200,13 @@ async function main() {
     const next = workday(3);
     const r = await act("recordProspectOutcome", t.id, "ST_DEMO_DONE", form({ date: ymd(next), time: "10:30" }));
     check(r.ok, "résultat enregistré", r.error);
-    check((await prisma.company.findUnique({ where: { id: c.id } })).status === "TESTING", "séduit : statut « En test »");
+    check((await prisma.company.findUnique({ where: { id: c.id } })).status === "AWAITING_TEST", "séduit : statut « En attente de test »");
     check((await planned(c.id, { type: "DEMO" })).length === 0, "démo notée réalisée");
     const follow = (await planned(c.id, { type: "CALL" }))[0];
-    check(!!follow && ymd(follow.date) === ymd(next) && (follow.notes ?? "").includes("essai"), "séduit : prochain contact à la date choisie", JSON.stringify(follow && [follow.date, follow.notes]));
+    check(!!follow && ymd(follow.date) === ymd(next) && (follow.notes ?? "").includes("essai"), "séduit : « Lancer l'essai » à la date choisie", JSON.stringify(follow && [follow.date, follow.notes]));
+    // En attente de test → essai lancé → « En test »
+    const started = await act("recordProspectOutcome", follow.id, "ST_TEST_STARTED", form({ date: ymd(workday(2)), time: "10:00" }));
+    check(started.ok && (await prisma.company.findUnique({ where: { id: c.id } })).status === "TESTING", "essai lancé : passe « En test »", started.error);
 
     const lostCo = await company("DemoNotConvinced", { status: "DEMO_SCHEDULED" });
     await task(lostCo, "DEMO", { date: day(0, 11) });
@@ -220,7 +223,7 @@ async function main() {
     check(rt.ok && (await prisma.company.findUnique({ where: { id: laterCo.id } })).status === "ON_HOLD" && laterPlanned.length === 1 && ymd(laterPlanned[0].date) === ymd(back), "à revoir plus tard : « En attente » + recontact à la date choisie", rt.error);
   }
 
-  console.log("« En test » : étape flottante, prochain contact choisi à chaque action, proposition → Call de négo");
+  console.log("« En test » : étape flottante, prochain contact choisi à chaque action, puis Pilote 1 → Pilote 2 → Déployé");
   {
     const c = await company("EnTest", { status: "TESTING", contacts: [{ name: "Léa Test", email: "lea@entest.test", phone: "06 12 12 12 12", isPrimary: true }] });
     const t = await task(c, "CALL");
@@ -238,16 +241,21 @@ async function main() {
     const r3 = await act("recordStageOutcome", c.id, "CALL", "ST_NO_ANSWER", form());
     check(r3.ok && (await prisma.company.findUnique({ where: { id: c.id } })).status === "TESTING", "pas de réponse : toujours « En test », rappel replanifié", r3.error);
 
-    // Proposition envoyée → Call de négo
-    const proposal = await act("recordStageOutcome", c.id, "EMAIL", "ST_PROPOSAL_SENT", form());
-    check(proposal.ok && (await prisma.company.findUnique({ where: { id: c.id } })).status === "NEGOTIATION_CALL", "proposition envoyée : passe en « Call de négo »", proposal.error);
-    check((await planned(c.id, { type: "CALL", notes: "Call de négo : relancer la proposition" })).length === 1, "rappel du call de négo prévu");
+    // Pilote 1 → Pilote 2 → Déployé
+    const statusOf = async () => (await prisma.company.findUnique({ where: { id: c.id } })).status;
+    const p1 = await act("recordStageOutcome", c.id, "CALL", "ST_PILOT_1", form({ date: ymd(workday(7)), time: "10:00" }));
+    check(p1.ok && (await statusOf()) === "PILOT_1" && (await planned(c.id, { type: "CALL", notes: "Point pilote" })).length >= 1, "« Pilote 1 lancé » : passe en « Pilote 1 », point pilote prévu", p1.error);
+    const p2 = await act("recordStageOutcome", c.id, "EMAIL", "ST_PILOT_2", form({ date: ymd(workday(7)), time: "10:00" }));
+    check(p2.ok && (await statusOf()) === "PILOT_2", "« Pilote 2 lancé » : passe en « Pilote 2 »", p2.error);
+    const dep = await act("recordStageOutcome", c.id, "CALL", "ST_DEPLOYED", form());
+    check(dep.ok && (await statusOf()) === "DEPLOYMENT", "« Déployé » : passe en « Déployé »", dep.error);
+    check(!(await act("recordStageOutcome", c.id, "CALL", "ST_PROPOSAL_SENT", form())).ok, "les anciens résultats (proposition, négo, signé) n'existent plus");
 
-    // Signature directe depuis « En test »
-    const direct = await company("EnTestSigne", { status: "TESTING" });
+    // Déployé directement depuis « Pilote 1 » (sans Pilote 2)
+    const direct = await company("PiloteDirect", { status: "PILOT_1" });
     const dt = await task(direct, "CALL");
-    const rs = await act("recordProspectOutcome", dt.id, "ST_WON", form());
-    check(rs.ok && (await prisma.company.findUnique({ where: { id: direct.id } })).status === "WON", "signé directement depuis « En test »", rs.error);
+    const rs = await act("recordProspectOutcome", dt.id, "ST_DEPLOYED", form());
+    check(rs.ok && (await prisma.company.findUnique({ where: { id: direct.id } })).status === "DEPLOYMENT", "« Déployé » directement depuis « Pilote 1 »", rs.error);
 
     // Pop-up de changement de statut : prochain contact, canal, notes, responsable
     const dlg = await company("EnTestDialog", { status: "DEMO_SCHEDULED" });
@@ -257,8 +265,9 @@ async function main() {
     check(rd.ok && (await prisma.company.findUnique({ where: { id: dlg.id } })).status === "TESTING" && dlgTasks.length === 1 && ymd(dlgTasks[0].date) === ymd(when) && (dlgTasks[0].notes ?? "").includes("Point sur l'essai"), "pop-up « En test » : statut, prochain contact (mail) à la date choisie", rd.error);
     const rd2 = await act("changeStatusWithDetails", dlg.id, "TESTING", form({ date: ymd(workday(4)), time: "10:00", nextType: "CALL", trialNotes: "", assigneeId: owner.id }));
     check(rd2.ok && (await planned(dlg.id)).filter((x) => (x.notes ?? "").startsWith("Point sur l'essai")).length === 1, "un seul « prochain contact » posé par le pop-up à la fois", rd2.error);
-    const old = await act("changeStatusWithDetails", dlg.id, "PROPOSAL_TO_SEND", form());
-    check(!old.ok, "l'ancien statut « Proposition à envoyer » n'existe plus");
+    const pil = await act("changeStatusWithDetails", dlg.id, "PILOT_1", form({ date: ymd(workday(3)), time: "10:00", nextType: "CALL", trialNotes: "", assigneeId: owner.id }));
+    check(pil.ok && (await prisma.company.findUnique({ where: { id: dlg.id } })).status === "PILOT_1" && (await planned(dlg.id)).some((x) => (x.notes ?? "").startsWith("Point pilote")), "pop-up « Pilote 1 » : statut et point pilote", pil.error);
+    for (const gone of ["PROPOSAL_TO_SEND", "NEGOTIATION_CALL", "WON"]) check(!(await act("changeStatusWithDetails", dlg.id, gone, form())).ok, `l'ancien statut ${gone} n'existe plus`);
   }
 
   console.log("Fiche entreprise : résultat sans tâche prévue → même automatisation");
@@ -911,9 +920,9 @@ async function main() {
     const trace = await prisma.interaction.findFirst({ where: { companyId: c.id, subject: "Automatisation" } });
     check(!!created && created.type === "EMAIL" && created.ownerId === owner.id && sameDay(created.date, workday(1)) && !!trace, "règle : la tâche se crée seule à J+1 ouvré, avec une note « 🤖 » sur la fiche", JSON.stringify(created));
     // Deux règles qui se renvoient la balle : l'enchaînement s'arrête (deux niveaux au plus).
-    await act("createRule", form({ name: "Ping", when: "STATUS_CHANGED|WON", action: "SET_STATUS", status: "DEPLOYMENT" }));
-    await act("createRule", form({ name: "Pong", when: "STATUS_CHANGED|DEPLOYMENT", action: "SET_STATUS", status: "WON" }));
-    await act("updateCompanyStatus", c.id, "WON");
+    await act("createRule", form({ name: "Ping", when: "STATUS_CHANGED|PILOT_2", action: "SET_STATUS", status: "DEPLOYMENT" }));
+    await act("createRule", form({ name: "Pong", when: "STATUS_CHANGED|DEPLOYMENT", action: "SET_STATUS", status: "PILOT_2" }));
+    await act("updateCompanyStatus", c.id, "PILOT_2");
     await new Promise((r) => setTimeout(r, 2500));
     const runs = await prisma.rule.findMany({ where: { name: { in: ["Ping", "Pong"] } } });
     check(runs.reduce((n, r) => n + r.runs, 0) <= 2, "règles en boucle : l'enchaînement s'arrête tout seul", JSON.stringify(runs.map((r) => [r.name, r.runs])));
@@ -1303,7 +1312,7 @@ async function main() {
     check(html.includes('data-testid="cycle-strip" data-stage="MAIL_2"'), "fiche : étape « Mail 2 » mise en avant dans le cycle");
     const unrated = await company("Pipe Non classée", { status: "TO_CONTACT", relevance: null, contacts: [{ name: "Una Rated", email: "una@pipe.test", isPrimary: true }] });
     check(card(await page(unrated), "EMAIL").includes('data-state="Pas dans la file"'), "fiche non classée : « Pas dans la file », à classer dans Tri");
-    const client = await company("Pipe Client", { status: "WON", relevance: "VERY", contacts: [{ name: "Cli Ent", email: "cli@pipe.test", isPrimary: true }] });
+    const client = await company("Pipe Client", { status: "DEPLOYMENT", relevance: "VERY", contacts: [{ name: "Cli Ent", email: "cli@pipe.test", isPrimary: true }] });
     check(card(await page(client), "EMAIL").includes('data-state="Prospection terminée"'), "client en suivi : « Prospection terminée »");
     const noPhone = await company("Pipe Sans numéro", { status: "TO_CONTACT", relevance: "VERY", contacts: [{ name: "Sans Tel", email: "st@pipe.test", isPrimary: true }] });
     check(card(await page(noPhone), "CALL").includes('data-state="Indisponible"'), "aucun numéro : appel « Indisponible »");
@@ -1590,7 +1599,7 @@ async function main() {
 
   console.log("Tableau de bord : pipeline / en cours de traitement / « Peu », et suppression groupée des « Peu »");
   {
-    const FOLLOW = ["DEMO_SCHEDULED", "TESTING", "NEGOTIATION_CALL", "WON", "DEPLOYMENT"];
+    const FOLLOW = ["DEMO_SCHEDULED", "AWAITING_TEST", "TESTING", "PILOT_1", "PILOT_2", "DEPLOYMENT"];
     const num = (v) => Number(String(v ?? "").replace(/[\s\u202f\u00a0]/g, ""));
     const read = async () => {
       const html = (await fetch(`${BASE}/tableau-de-bord`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
@@ -1600,7 +1609,7 @@ async function main() {
     const before = await read();
     const lowProspect = await company("PeuProspect", { relevance: "LOW", status: "TO_CONTACT", cms: "SHOPIFY", contacts: [] });
     const lowLost = await company("PeuPerdu", { relevance: "LOW", status: "LOST", cms: null, contacts: [] });
-    const lowClient = await company("PeuClient", { relevance: "LOW", status: "WON", cms: "SHOPIFY", contacts: [] });
+    const lowClient = await company("PeuClient", { relevance: "LOW", status: "DEPLOYMENT", cms: "SHOPIFY", contacts: [] });
     const lowDemo = await company("PeuDemo", { relevance: "LOW", status: "DEMO_SCHEDULED", cms: "SHOPIFY", contacts: [] });
     const readyCo = await company("PretPipeline", { relevance: "VERY", status: "DEMO_SCHEDULED", cms: "SHOPIFY", contacts: [] });
     const progressCo = await company("EnCoursSansCms", { relevance: "VERY", status: "DEMO_SCHEDULED", cms: null, contacts: [] });
@@ -1649,14 +1658,14 @@ async function main() {
 
   console.log("Nettoyage des boutiques PrestaShop : inactives, secteurs (avec exceptions), sans visiteurs");
   {
-    const FOLLOW = ["DEMO_SCHEDULED", "TESTING", "NEGOTIATION_CALL", "WON", "DEPLOYMENT"];
+    const FOLLOW = ["DEMO_SCHEDULED", "AWAITING_TEST", "TESTING", "PILOT_1", "PILOT_2", "DEPLOYMENT"];
     const t0 = new Date();
     const P = { cms: "PRESTASHOP", status: "TO_CONTACT", relevance: null, contacts: [] };
     const fx = {
       inactifRecent: await company("NetInactifRecent", { ...P, revenue: 0, revenueYear: "2024" }),
       inactifAncien: await company("NetInactifAncien", { ...P, revenue: 0, revenueYear: "2019" }),
       caInconnu: await company("NetCaInconnu", { ...P }),
-      inactifClient: await company("NetInactifClient", { ...P, status: "WON", revenue: 0, revenueYear: "2024" }),
+      inactifClient: await company("NetInactifClient", { ...P, status: "DEPLOYMENT", revenue: 0, revenueYear: "2024" }),
       inactifShopify: await company("NetInactifShopify", { ...P, cms: "SHOPIFY", revenue: 0, revenueYear: "2024" }),
       mode: await company("NetRobeJolie", { ...P, sector: "Mode & accessoires" }),
       modeSport: await company("NetTrail Running Wear", { ...P, sector: "Mode & accessoires" }),

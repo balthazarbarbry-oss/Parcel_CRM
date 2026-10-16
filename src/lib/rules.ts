@@ -23,7 +23,7 @@ export type RuleAction = (typeof ACTIONS)[number];
 export type RuleEvent = { trigger: Trigger; value?: string | null; companyId: string; actorId: string | null };
 export type RuleParams = { type?: CalendarEntryType; days?: number; notes?: string; owner?: string; status?: PipelineStatus; tag?: string; userId?: string; text?: string };
 
-const RULE_STATUSES: PipelineStatus[] = ["DEMO_SCHEDULED", "TESTING", "NEGOTIATION_CALL", "WON", "DEPLOYMENT", "ON_HOLD", "LOST"];
+const RULE_STATUSES: PipelineStatus[] = ["DEMO_SCHEDULED", "AWAITING_TEST", "TESTING", "PILOT_1", "PILOT_2", "DEPLOYMENT", "ON_HOLD", "LOST"];
 const RULE_TASKS: CalendarEntryType[] = ["CALL", "EMAIL", "LINKEDIN", "DEMO", "VISIT", "FOLLOW_UP"];
 
 /** Déclencheurs proposés dans le formulaire : « valeur » = précision (statut, type de tâche, catégorie de réponse). */
@@ -51,7 +51,7 @@ export function actionLabel(action: string, params: RuleParams, users: { id: str
     case "CREATE_TASK":
       return `créer une tâche « ${calendarEntryTypeLabels[params.type ?? "CALL"]} » à J+${params.days ?? 0} (jours ouvrés) pour ${who(params.owner)}${params.notes ? ` : ${params.notes}` : ""}`;
     case "SET_STATUS":
-      return `passer le statut à « ${pipelineStatusLabels[params.status ?? "WON"]} »`;
+      return `passer le statut à « ${pipelineStatusLabels[params.status ?? "DEPLOYMENT"]} »`;
     case "ADD_TAG":
       return `ajouter le tag « ${params.tag} »`;
     case "ASSIGN_TO":

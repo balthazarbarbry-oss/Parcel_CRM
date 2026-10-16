@@ -64,7 +64,7 @@ export async function buildWeeklyReport(now = new Date()): Promise<Report> {
     ["EMAILS_SENT", "Mails"],
     ["COMPANIES_ADDED", "Entreprises ajoutées"],
     ["STATUS:DEMO_SCHEDULED", "Démos décrochées"],
-    ["STATUS:WON", "Signés"],
+    ["STATUS:DEPLOYMENT", "Déployés"],
   ];
   const [values, before, weekly, users, done, demos] = await Promise.all([
     Promise.all(KPIS.map(([m]) => metricValue(m, start, end))),

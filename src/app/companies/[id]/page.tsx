@@ -141,7 +141,7 @@ export default async function CompanyDetailPage({
       : [],
     company.sector
       ? prisma.company.findMany({
-          where: { id: { not: company.id }, sector: { equals: company.sector, mode: "insensitive" }, status: { in: ["WON", "DEPLOYMENT"] } },
+          where: { id: { not: company.id }, sector: { equals: company.sector, mode: "insensitive" }, status: { in: ["PILOT_1", "PILOT_2", "DEPLOYMENT"] } },
           select: { id: true, name: true, city: true, status: true },
           orderBy: { updatedAt: "desc" },
           take: 5,

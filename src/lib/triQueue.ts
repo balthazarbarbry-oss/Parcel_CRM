@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { companyCmsLabels } from "@/lib/labels";
+import { FOLLOW_STATUSES } from "@/lib/followUp";
 import { CONTACTS_OK_PREFIX, TRI_EMAILS, TRI_MOBILES, type TriGap, type TriOrder, type TriView } from "@/lib/triQueueShared";
 import { suggestionFor, type ScoreRow } from "@/lib/relevanceScoreRow";
 import { GENERAL_CATEGORY, categoryOf } from "@/lib/shopCategory";
@@ -56,8 +57,9 @@ const STATUS_SQL: Record<string, string> = {
   TO_CALL: `${PROSPECT} AND ${HAS_PHONE}`,
   DEMO_SCHEDULED: `c."status" = 'DEMO_SCHEDULED'`,
   TESTING: `c."status" = 'TESTING'`,
-  NEGOTIATION_CALL: `c."status" = 'NEGOTIATION_CALL'`,
-  WON: `c."status" = 'WON'`,
+  AWAITING_TEST: `c."status" = 'AWAITING_TEST'`,
+  PILOT_1: `c."status" = 'PILOT_1'`,
+  PILOT_2: `c."status" = 'PILOT_2'`,
   DEPLOYMENT: `c."status" = 'DEPLOYMENT'`,
   LOST: `c."status" = 'LOST'`,
 };
@@ -174,7 +176,7 @@ export async function triTotals() {
  */
 export async function triOverview() {
   const n = (where: string) => prisma.$queryRawUnsafe<{ n: number }[]>(`SELECT COUNT(*)::int AS n FROM "Company" c WHERE ${where}`).then((r) => r[0]?.n ?? 0);
-  const stages = `('DEMO_SCHEDULED', 'TESTING', 'NEGOTIATION_CALL', 'WON', 'DEPLOYMENT')`;
+  const stages = `(${FOLLOW_STATUSES.map((s) => `'${s}'`).join(", ")})`;
   const inPipeline = `(c."relevance" IS NULL OR c."relevance" <> 'LOW')`;
   const [any, email, phone, platforms] = await Promise.all([
     n(base("contacts", "any")),

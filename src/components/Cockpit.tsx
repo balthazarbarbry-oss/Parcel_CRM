@@ -124,10 +124,10 @@ type Template = { id: string; name: string; subject: string; body: string };
 function pointsFor(def: OutcomeDef, channel: Channel) {
   let p = channel === "CALL" ? 3 : 1;
   if (def.key === "INTERESTED" || def.key === "ST_REVIVED") p += 10;
-  if (def.key === "ST_WON") p += 20;
+  if (def.key === "ST_DEPLOYED") p += 20;
   return p;
 }
-const CELEBRATE: Record<string, string> = { INTERESTED: "Démo décrochée !", ST_REVIVED: "Il revient : démo planifiée !", ST_WON: "Signé ! 🏆", ST_DEMO_DONE: "Démo faite !" };
+const CELEBRATE: Record<string, string> = { INTERESTED: "Démo décrochée !", ST_REVIVED: "Il revient : démo planifiée !", ST_DEPLOYED: "Déployé ! 🏆", ST_PILOT_1: "Pilote lancé !", ST_DEMO_DONE: "Démo faite !" };
 type Confetto = { left: number; delay: number; emoji: string };
 type Toast = { ok: boolean; text: string; undo?: boolean; meetLink?: string | null };
 type LastAction = { token: UndoToken; restoreId?: string; companyName: string };

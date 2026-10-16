@@ -169,7 +169,7 @@ export function isFixedTime(entry: { date: Date | string; notes?: string | null;
 }
 
 /**
- * Résultats proposés pour une tâche : ceux de l'étape de la pipeline après la prospection (démo, proposition, négo…),
+ * Résultats proposés pour une tâche : ceux de l'étape de la pipeline après la prospection (démo, test, pilotes…),
  * sinon ceux du canal, ou ceux d'une réponse de prospect à traiter.
  */
 export const outcomesForTask = (channel: Channel, notes: string | null | undefined, status?: PipelineStatus | null): OutcomeDef[] => {

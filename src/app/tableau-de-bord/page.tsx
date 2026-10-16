@@ -124,7 +124,7 @@ export default async function DashboardPage() {
                 const prospects = (["TO_CONTACT", "TO_CALL", "ON_HOLD"] as const).reduce((sum, k) => sum + (prep.readyByStatus[k] ?? 0), 0);
                 const rows: [string, string, number][] = [
                   ["PROSPECT", "Prospects prêts", prospects],
-                  ...(["DEMO_SCHEDULED", "TESTING", "NEGOTIATION_CALL", "WON", "DEPLOYMENT", "LOST"] as const).map((k) => [k, pipelineStatusLabels[k], prep.readyByStatus[k] ?? 0] as [string, string, number]),
+                  ...(["DEMO_SCHEDULED", "AWAITING_TEST", "TESTING", "PILOT_1", "PILOT_2", "DEPLOYMENT", "LOST"] as const).map((k) => [k, pipelineStatusLabels[k], prep.readyByStatus[k] ?? 0] as [string, string, number]),
                 ];
                 return rows.map(([k, label, v]) => (
                   <div key={k} className="flex items-center gap-2 text-sm">

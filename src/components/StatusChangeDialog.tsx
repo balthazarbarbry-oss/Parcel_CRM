@@ -6,9 +6,10 @@ import Link from "next/link";
 import { changeStatusWithDetails, statusDialogData } from "@/app/actions";
 import { DateField, TimeInput } from "@/components/DateFields";
 import type { PipelineStatus } from "@/generated/prisma";
+import { pipelineStatusLabels } from "@/lib/labels";
 
 /** Statuts qui ouvrent un pop-up quand on y déplace une entreprise. */
-export const DIALOG_STATUSES: PipelineStatus[] = ["DEMO_SCHEDULED", "TESTING"];
+export const DIALOG_STATUSES: PipelineStatus[] = ["DEMO_SCHEDULED", "AWAITING_TEST", "TESTING", "PILOT_1", "PILOT_2"];
 export const needsStatusDialog = (status: PipelineStatus) => DIALOG_STATUSES.includes(status);
 
 type Data = Awaited<ReturnType<typeof statusDialogData>>;
@@ -83,7 +84,7 @@ export function StatusChangeDialog({
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4 sm:p-8" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div role="dialog" aria-modal="true" aria-label="Changement de statut" className="w-full max-w-xl rounded-xl bg-white shadow-2xl">
         <div className={`rounded-t-xl border-b px-6 py-4 ${isDemo ? "border-blue-200 bg-blue-50" : "border-cyan-200 bg-cyan-50"}`}>
-          <h2 className="text-lg font-bold text-slate-900">{isDemo ? "Call de démo planifié" : "En test"}</h2>
+          <h2 className="text-lg font-bold text-slate-900">{pipelineStatusLabels[status]}</h2>
           <p className="text-sm text-slate-600">
             {companyName} · {isDemo ? "date, notes et actions à planifier pour la démo" : "prochain contact, notes et responsable"}
           </p>
