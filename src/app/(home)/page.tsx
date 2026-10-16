@@ -213,7 +213,7 @@ export default async function Home() {
                   <Link
                     href={hrefFor(status)}
                     title={leftTiles.find((t) => t.status === status)?.title}
-                    className="relative z-10 flex flex-col items-center gap-2 group"
+                    className="relative flex flex-col items-center gap-2 group"
                   >
                     <span
                       className={`h-14 w-14 rounded-full flex items-center justify-center text-lg font-semibold border-2 transition-colors ${
