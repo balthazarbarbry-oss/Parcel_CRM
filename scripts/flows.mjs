@@ -2062,6 +2062,37 @@ async function main() {
     await prisma.company.deleteMany({ where: { id: { in: [call.id, mail.id, free.id] } } });
   }
 
+  console.log("Clients : l'action mise en avant suit l'étape — Pilote 2, Pilote 1, test, avant test, démo, déployés (appels, mails, LinkedIn)");
+  {
+    const stages = ["DEPLOYMENT", "DEMO_SCHEDULED", "AWAITING_TEST", "TESTING", "PILOT_1", "PILOT_2"];
+    const made = [];
+    for (const st of stages) {
+      const c = await company(`Prio ${st}`, { status: st, contacts: [{ name: `Prio ${st}`, phone: "06 44 55 66 77", email: `prio.${st.toLowerCase()}@prio.test`, isPrimary: true }] });
+      await task(c, "CALL", { date: day(0, 9) });
+      await task(c, "EMAIL", { date: day(0, 9) });
+      made.push(c);
+    }
+    const order = async (canal) => {
+      const html = (await fetch(`${BASE}/suivre?canal=${canal}&who=all`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+      // Ordre de la file : celui des fiches dans les données de la page (« "company":{"id":… »).
+      return made.map((c) => [c.name.replace(`${PREFIX}Prio `, ""), html.indexOf(`company\\":{\\"id\\":\\"${c.id}`)]).filter(([, at]) => at > -1).sort((a, b) => a[1] - b[1]).map(([n]) => n);
+    };
+    const want = ["PILOT_2", "PILOT_1", "TESTING", "AWAITING_TEST", "DEMO_SCHEDULED", "DEPLOYMENT"];
+    const calls = await order("CALL");
+    check(JSON.stringify(calls) === JSON.stringify(want), "appels : Pilote 2, Pilote 1, test, avant test, démo, déployé", JSON.stringify(calls));
+    const mails = await order("EMAIL");
+    check(JSON.stringify(mails) === JSON.stringify(want), "mails : même ordre", JSON.stringify(mails));
+    // Un rappel promis dont l'heure approche passe quand même en premier.
+    const soon = new Date(Date.now() + 5 * 60_000);
+    if (soon.getHours() !== 9 || soon.getMinutes() !== 0) {
+      const demo = made[stages.indexOf("DEMO_SCHEDULED")];
+      await task(demo, "CALL", { date: soon, notes: "Rappel demandé" });
+      const withCallback = await order("CALL");
+      check(withCallback[0] === "DEMO_SCHEDULED", "un rappel promis dont l'heure approche passe avant l'ordre des étapes", JSON.stringify(withCallback));
+    }
+    await prisma.company.deleteMany({ where: { id: { in: made.map((c) => c.id) } } });
+  }
+
   if (typeof extraScenarios === "function") await extraScenarios();
 
   console.log("Week-end off : aucune tâche de prospection posée un samedi ou un dimanche");

@@ -17,7 +17,7 @@ import { competitorsOf } from "@/lib/competitors";
 import { MAIL_UNKNOWN, mailRank } from "@/lib/mailKind";
 import { DOCS_TEMPLATE, withBuiltinTemplates } from "@/lib/stageTemplates";
 import { ensureDayPlan } from "@/lib/dayPlan";
-import { priorityRank, skippedRecently } from "@/lib/priority";
+import { priorityRank, skippedRecently, stageRank } from "@/lib/priority";
 import { dayShuffle } from "@/lib/dayShuffle";
 import { stageLabel, stageOfEntry } from "@/lib/salesCycle";
 import { isProspectStatus } from "@/lib/labels";
@@ -228,7 +228,11 @@ export async function CockpitPage({
     .sort(
       (a, b) =>
         Number(b.id === sp.focus) - Number(a.id === sp.focus) ||
-        // Ordre de la journée : rappel promis dont l'heure approche, réponses, échanges en cours, appels à retenter, relances, nouveaux.
+        // Un rendez-vous ou un rappel promis dont l'heure approche passe avant tout.
+        Number(priorityRank(b, nowMs) === 0) - Number(priorityRank(a, nowMs) === 0) ||
+        // Puis l'étape de l'entreprise : Pilote 2, Pilote 1, test, avant test, démo, déployés, prospection.
+        stageRank(a.company.status) - stageRank(b.company.status) ||
+        // Ordre de la journée : réponses, échanges en cours, appels à retenter, relances, nouveaux.
         priorityRank(a, nowMs) - priorityRank(b, nowMs) ||
         Number(skippedIds.has(a.id)) - Number(skippedIds.has(b.id)) ||
         Number(isReplyTask(b.notes)) - Number(isReplyTask(a.notes)) ||
