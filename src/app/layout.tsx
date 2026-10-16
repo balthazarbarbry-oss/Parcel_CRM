@@ -31,7 +31,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <NavProgress />
         </Suspense>
         <NavBar />
-        <main className="flex-1 mx-auto w-full max-w-6xl px-6 pt-8 pb-24">
+        <main className="flex-1 mx-auto w-full max-w-6xl px-6 py-8">
           {children}
         </main>
       </body>

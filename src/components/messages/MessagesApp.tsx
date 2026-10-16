@@ -226,7 +226,7 @@ export function MessagesApp({
   const totalUnread = convs.reduce((s, c) => s + c.unread, 0);
 
   return (
-    <div className="-mx-2 flex h-[calc(100dvh-320px)] min-h-[420px] md:h-[calc(100vh-230px)] md:min-h-[480px] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm sm:mx-0">
+    <div className="-mx-2 flex h-[calc(100dvh-270px)] min-h-[420px] md:h-[calc(100vh-180px)] md:min-h-[480px] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm sm:mx-0">
       {/* Conversations */}
       <aside className={`${mobileThread ? "hidden" : "flex"} w-full flex-col border-r border-slate-200 md:flex md:w-80`}>
         <div className="border-b border-slate-100 px-4 py-4">
