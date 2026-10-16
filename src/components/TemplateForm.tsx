@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { fillTemplateNodes, type TemplateVars } from "@/lib/templateVars";
 import { RichEditor } from "@/components/RichEditor";
+import { TemplateTargetFields } from "@/components/TemplateTargetFields";
 
 const input = "border border-black/15 rounded-md px-3 py-2 text-sm";
 
@@ -40,6 +41,7 @@ export function TemplateForm({
         <textarea name="body" required rows={6} value={body} onChange={(e) => setBody(e.target.value)} placeholder={placeholder} className={input} />
       )}
       {help}
+      <TemplateTargetFields />
       {(body.trim() || subject.trim()) && (
         <div className="rounded-lg border border-black/10 bg-slate-50 p-3 text-sm" aria-live="polite">
           <p className="mb-1 text-[11px] font-bold uppercase tracking-wide text-slate-400">Aperçu avec une fiche d&apos;exemple (Léa Martin, Maison Lumière)</p>

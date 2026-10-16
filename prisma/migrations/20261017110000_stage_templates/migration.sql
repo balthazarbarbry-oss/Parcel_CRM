@@ -1,5 +1,6 @@
 -- Modèles de toutes les étapes du cycle (Gestion › Modèles, volet Sales) : prospection (Cold call, Mail 1, Cold call 2, Mail 2, Mail 3)
--- et clients (confirmation de démo, lancement de l'essai, suivi de l'essai, suivi du pilote, déploiement, réactivation), en mail, LinkedIn et cold call.
+-- et clients (confirmation de démo, lancement de l'essai, suivi de l'essai, suivi du pilote, déploiement, réactivation), en LinkedIn et cold call ;
+-- les mails sont ceux du playbook commercial (migration suivante), sauf déploiement et réactivation.
 -- Les modèles de prospection s'adaptent au poste du contact avec [Accroche poste] et [Questions poste].
 -- Idempotent : un modèle n'est ajouté que si aucun modèle du même nom n'existe déjà pour ce canal (un modèle supprimé ensuite ne revient pas).
 
@@ -24,17 +25,6 @@ SELECT $t$seed-cold-call-linkedin$t$, $t$Cold call$t$, 'LINKEDIN'::"TemplateChan
 WHERE NOT EXISTS (SELECT 1 FROM "EmailTemplate" WHERE "id" = $t$seed-cold-call-linkedin$t$ OR ("name" = $t$Cold call$t$ AND "channel" = 'LINKEDIN' AND "volet" = 'SALES'));
 
 INSERT INTO "EmailTemplate" ("id", "name", "channel", "volet", "subject", "body", "createdAt")
-SELECT $t$seed-mail-1-email$t$, $t$Mail 1$t$, 'EMAIL'::"TemplateChannel", 'SALES'::"Volet", $t$[Entreprise] × Parcel$t$, $t$Bonjour [Prénom],
-
-[Accroche poste]
-
-Je serais ravi de vous montrer Parcel en 20 minutes, directement sur le catalogue de [Entreprise] : [Lien Calendly]
-
-Bien cordialement,
-[Signature]$t$, TIMESTAMP '2026-10-17 00:00:00' + INTERVAL '2 seconds'
-WHERE NOT EXISTS (SELECT 1 FROM "EmailTemplate" WHERE "id" = $t$seed-mail-1-email$t$ OR ("name" = $t$Mail 1$t$ AND "channel" = 'EMAIL' AND "volet" = 'SALES'));
-
-INSERT INTO "EmailTemplate" ("id", "name", "channel", "volet", "subject", "body", "createdAt")
 SELECT $t$seed-mail-1-linkedin$t$, $t$Mail 1$t$, 'LINKEDIN'::"TemplateChannel", 'SALES'::"Volet", $t$$t$, $t$Bonjour [Prénom], je viens de vous écrire par mail au sujet de [Entreprise]. [Accroche poste] Au plaisir d'échanger !$t$, TIMESTAMP '2026-10-17 00:00:00' + INTERVAL '3 seconds'
 WHERE NOT EXISTS (SELECT 1 FROM "EmailTemplate" WHERE "id" = $t$seed-mail-1-linkedin$t$ OR ("name" = $t$Mail 1$t$ AND "channel" = 'LINKEDIN' AND "volet" = 'SALES'));
 
@@ -56,47 +46,12 @@ SELECT $t$seed-cold-call-2-linkedin$t$, $t$Cold call 2$t$, 'LINKEDIN'::"Template
 WHERE NOT EXISTS (SELECT 1 FROM "EmailTemplate" WHERE "id" = $t$seed-cold-call-2-linkedin$t$ OR ("name" = $t$Cold call 2$t$ AND "channel" = 'LINKEDIN' AND "volet" = 'SALES'));
 
 INSERT INTO "EmailTemplate" ("id", "name", "channel", "volet", "subject", "body", "createdAt")
-SELECT $t$seed-mail-2-email$t$, $t$Mail 2$t$, 'EMAIL'::"TemplateChannel", 'SALES'::"Volet", $t$Re : [Entreprise] × Parcel$t$, $t$Bonjour [Prénom],
-
-Je me permets de revenir vers vous suite à mon précédent message.
-
-[Accroche poste]
-
-Auriez-vous 20 minutes cette semaine ou la suivante ? [Lien Calendly]
-
-Bien cordialement,
-[Signature]$t$, TIMESTAMP '2026-10-17 00:00:00' + INTERVAL '6 seconds'
-WHERE NOT EXISTS (SELECT 1 FROM "EmailTemplate" WHERE "id" = $t$seed-mail-2-email$t$ OR ("name" = $t$Mail 2$t$ AND "channel" = 'EMAIL' AND "volet" = 'SALES'));
-
-INSERT INTO "EmailTemplate" ("id", "name", "channel", "volet", "subject", "body", "createdAt")
 SELECT $t$seed-mail-2-linkedin$t$, $t$Mail 2$t$, 'LINKEDIN'::"TemplateChannel", 'SALES'::"Volet", $t$$t$, $t$Bonjour [Prénom], je me permets de revenir vers vous : avez-vous vu mon mail au sujet de [Entreprise] ? Je serais ravi de vous montrer Parcel en 20 minutes.$t$, TIMESTAMP '2026-10-17 00:00:00' + INTERVAL '7 seconds'
 WHERE NOT EXISTS (SELECT 1 FROM "EmailTemplate" WHERE "id" = $t$seed-mail-2-linkedin$t$ OR ("name" = $t$Mail 2$t$ AND "channel" = 'LINKEDIN' AND "volet" = 'SALES'));
 
 INSERT INTO "EmailTemplate" ("id", "name", "channel", "volet", "subject", "body", "createdAt")
-SELECT $t$seed-mail-3-email$t$, $t$Mail 3$t$, 'EMAIL'::"TemplateChannel", 'SALES'::"Volet", $t$Re : [Entreprise] × Parcel$t$, $t$Bonjour [Prénom],
-
-Dernier message de ma part pour ne pas vous importuner : si le sujet n'est pas une priorité pour [Entreprise] aujourd'hui, je le comprends tout à fait.
-
-S'il revient sur la table, je reste disponible pour une démo de 20 minutes : [Lien Calendly]
-
-Belle journée,
-[Signature]$t$, TIMESTAMP '2026-10-17 00:00:00' + INTERVAL '8 seconds'
-WHERE NOT EXISTS (SELECT 1 FROM "EmailTemplate" WHERE "id" = $t$seed-mail-3-email$t$ OR ("name" = $t$Mail 3$t$ AND "channel" = 'EMAIL' AND "volet" = 'SALES'));
-
-INSERT INTO "EmailTemplate" ("id", "name", "channel", "volet", "subject", "body", "createdAt")
 SELECT $t$seed-mail-3-linkedin$t$, $t$Mail 3$t$, 'LINKEDIN'::"TemplateChannel", 'SALES'::"Volet", $t$$t$, $t$Bonjour [Prénom], dernier petit message de ma part : si le sujet revient pour [Entreprise], je reste disponible. Belle journée !$t$, TIMESTAMP '2026-10-17 00:00:00' + INTERVAL '9 seconds'
 WHERE NOT EXISTS (SELECT 1 FROM "EmailTemplate" WHERE "id" = $t$seed-mail-3-linkedin$t$ OR ("name" = $t$Mail 3$t$ AND "channel" = 'LINKEDIN' AND "volet" = 'SALES'));
-
-INSERT INTO "EmailTemplate" ("id", "name", "channel", "volet", "subject", "body", "createdAt")
-SELECT $t$seed-confirmation-de-demo-email$t$, $t$Confirmation de démo$t$, 'EMAIL'::"TemplateChannel", 'SALES'::"Volet", $t$Confirmation de notre démo Parcel$t$, $t$Bonjour [Prénom],
-
-Je vous confirme notre rendez-vous pour la démo de Parcel. L'invitation avec le lien de visio vous a été envoyée.
-
-Si la date ne vous convient plus, dites-le-moi et nous trouverons un autre créneau.
-
-À très vite,
-[Signature]$t$, TIMESTAMP '2026-10-17 00:00:00' + INTERVAL '10 seconds'
-WHERE NOT EXISTS (SELECT 1 FROM "EmailTemplate" WHERE "id" = $t$seed-confirmation-de-demo-email$t$ OR ("name" = $t$Confirmation de démo$t$ AND "channel" = 'EMAIL' AND "volet" = 'SALES'));
 
 INSERT INTO "EmailTemplate" ("id", "name", "channel", "volet", "subject", "body", "createdAt")
 SELECT $t$seed-confirmation-de-demo-linkedin$t$, $t$Confirmation de démo$t$, 'LINKEDIN'::"TemplateChannel", 'SALES'::"Volet", $t$$t$, $t$Bonjour [Prénom], juste un petit message pour confirmer notre démo prévue prochainement. N'hésitez pas si vous avez besoin de changer l'horaire !$t$, TIMESTAMP '2026-10-17 00:00:00' + INTERVAL '11 seconds'
@@ -109,17 +64,6 @@ SELECT $t$seed-confirmation-de-demo-call$t$, $t$Confirmation de démo$t$, 'CALL'
 • Qui sera présent de votre côté ?
 • Des points précis à voir en priorité ?$t$, TIMESTAMP '2026-10-17 00:00:00' + INTERVAL '12 seconds'
 WHERE NOT EXISTS (SELECT 1 FROM "EmailTemplate" WHERE "id" = $t$seed-confirmation-de-demo-call$t$ OR ("name" = $t$Confirmation de démo$t$ AND "channel" = 'CALL' AND "volet" = 'SALES'));
-
-INSERT INTO "EmailTemplate" ("id", "name", "channel", "volet", "subject", "body", "createdAt")
-SELECT $t$seed-lancement-de-l-essai-email$t$, $t$Lancement de l'essai$t$, 'EMAIL'::"TemplateChannel", 'SALES'::"Volet", $t$Lancement de votre essai de Parcel$t$, $t$Bonjour [Prénom],
-
-Suite à notre démo, je vous propose de lancer l'essai de Parcel sur [Entreprise] : l'installation prend quelques minutes, et je vous accompagne pour les premiers réglages.
-
-Quand pouvons-nous le démarrer ensemble ?
-
-Bien cordialement,
-[Signature]$t$, TIMESTAMP '2026-10-17 00:00:00' + INTERVAL '13 seconds'
-WHERE NOT EXISTS (SELECT 1 FROM "EmailTemplate" WHERE "id" = $t$seed-lancement-de-l-essai-email$t$ OR ("name" = $t$Lancement de l'essai$t$ AND "channel" = 'EMAIL' AND "volet" = 'SALES'));
 
 INSERT INTO "EmailTemplate" ("id", "name", "channel", "volet", "subject", "body", "createdAt")
 SELECT $t$seed-lancement-de-l-essai-linkedin$t$, $t$Lancement de l'essai$t$, 'LINKEDIN'::"TemplateChannel", 'SALES'::"Volet", $t$$t$, $t$Bonjour [Prénom], suite à notre démo, on lance l'essai de Parcel sur [Entreprise] ? Dites-moi le moment qui vous arrange, je vous accompagne pour l'installation.$t$, TIMESTAMP '2026-10-17 00:00:00' + INTERVAL '14 seconds'
@@ -135,17 +79,6 @@ SELECT $t$seed-lancement-de-l-essai-call$t$, $t$Lancement de l'essai$t$, 'CALL':
 WHERE NOT EXISTS (SELECT 1 FROM "EmailTemplate" WHERE "id" = $t$seed-lancement-de-l-essai-call$t$ OR ("name" = $t$Lancement de l'essai$t$ AND "channel" = 'CALL' AND "volet" = 'SALES'));
 
 INSERT INTO "EmailTemplate" ("id", "name", "channel", "volet", "subject", "body", "createdAt")
-SELECT $t$seed-suivi-de-l-essai-email$t$, $t$Suivi de l'essai$t$, 'EMAIL'::"TemplateChannel", 'SALES'::"Volet", $t$Où en êtes-vous de votre essai de Parcel ?$t$, $t$Bonjour [Prénom],
-
-Je prends de vos nouvelles pour savoir comment se passe votre essai de Parcel chez [Entreprise] : avez-vous pu le prendre en main ? Y a-t-il des points à éclaircir ou un réglage à faire ensemble ?
-
-Je reste disponible pour un point rapide quand cela vous arrange.
-
-Bien cordialement,
-[Signature]$t$, TIMESTAMP '2026-10-17 00:00:00' + INTERVAL '16 seconds'
-WHERE NOT EXISTS (SELECT 1 FROM "EmailTemplate" WHERE "id" = $t$seed-suivi-de-l-essai-email$t$ OR ("name" = $t$Suivi de l'essai$t$ AND "channel" = 'EMAIL' AND "volet" = 'SALES'));
-
-INSERT INTO "EmailTemplate" ("id", "name", "channel", "volet", "subject", "body", "createdAt")
 SELECT $t$seed-suivi-de-l-essai-linkedin$t$, $t$Suivi de l'essai$t$, 'LINKEDIN'::"TemplateChannel", 'SALES'::"Volet", $t$$t$, $t$Bonjour [Prénom], je prends de vos nouvelles sur votre essai de Parcel : tout se passe bien ? Dites-moi si je peux vous aider sur un point !$t$, TIMESTAMP '2026-10-17 00:00:00' + INTERVAL '17 seconds'
 WHERE NOT EXISTS (SELECT 1 FROM "EmailTemplate" WHERE "id" = $t$seed-suivi-de-l-essai-linkedin$t$ OR ("name" = $t$Suivi de l'essai$t$ AND "channel" = 'LINKEDIN' AND "volet" = 'SALES'));
 
@@ -157,17 +90,6 @@ SELECT $t$seed-suivi-de-l-essai-call$t$, $t$Suivi de l'essai$t$, 'CALL'::"Templa
 • Ce qui reste à voir avant de passer au pilote (équipe, budget, calendrier) ?
 • Prochain point : quand ?$t$, TIMESTAMP '2026-10-17 00:00:00' + INTERVAL '18 seconds'
 WHERE NOT EXISTS (SELECT 1 FROM "EmailTemplate" WHERE "id" = $t$seed-suivi-de-l-essai-call$t$ OR ("name" = $t$Suivi de l'essai$t$ AND "channel" = 'CALL' AND "volet" = 'SALES'));
-
-INSERT INTO "EmailTemplate" ("id", "name", "channel", "volet", "subject", "body", "createdAt")
-SELECT $t$seed-suivi-du-pilote-email$t$, $t$Suivi du pilote$t$, 'EMAIL'::"TemplateChannel", 'SALES'::"Volet", $t$Point sur le pilote Parcel chez [Entreprise]$t$, $t$Bonjour [Prénom],
-
-Je fais un point sur le pilote de Parcel chez [Entreprise] : comment se passent ces premières semaines ? Avez-vous des retours de votre équipe ou des réglages à faire ?
-
-Je vous propose un court point pour regarder les résultats ensemble.
-
-Bien cordialement,
-[Signature]$t$, TIMESTAMP '2026-10-17 00:00:00' + INTERVAL '19 seconds'
-WHERE NOT EXISTS (SELECT 1 FROM "EmailTemplate" WHERE "id" = $t$seed-suivi-du-pilote-email$t$ OR ("name" = $t$Suivi du pilote$t$ AND "channel" = 'EMAIL' AND "volet" = 'SALES'));
 
 INSERT INTO "EmailTemplate" ("id", "name", "channel", "volet", "subject", "body", "createdAt")
 SELECT $t$seed-suivi-du-pilote-linkedin$t$, $t$Suivi du pilote$t$, 'LINKEDIN'::"TemplateChannel", 'SALES'::"Volet", $t$$t$, $t$Bonjour [Prénom], un petit point sur le pilote Parcel : tout se passe bien ? On regarde les premiers résultats ensemble ?$t$, TIMESTAMP '2026-10-17 00:00:00' + INTERVAL '20 seconds'

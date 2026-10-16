@@ -1,6 +1,6 @@
 import { shortUrl } from "@/lib/format";
 import { createElement, type ReactNode } from "react";
-import { rolePitch } from "@/lib/rolePitch";
+import { clientQuestion, rolePitch } from "@/lib/rolePitch";
 
 /** Valeurs disponibles pour personnaliser les modèles (issues de la fiche client et du compte connecté). */
 export type TemplateVars = {
@@ -20,6 +20,10 @@ export type TemplateVars = {
   /** Accroche et questions adaptées au poste du contact (voir rolePitch). */
   accrochePoste?: string | null;
   questionsPoste?: string | null;
+  /** Demande client réaliste selon ce que vend la boutique (accroches métier du playbook). */
+  questionClient?: string | null;
+  /** Outils déjà en place (Ask Dialog, iAdvize…). */
+  concurrent?: string | null;
   /** Variables personnelles de l'utilisateur (« Lien Calendly », « Signature »…), indexées par nom normalisé. */
   custom?: Record<string, string>;
 };
@@ -32,6 +36,7 @@ const ALIASES: Record<string, VarKey> = {
   prenomcontact: "prenom",
   prenomduprospect: "prenom",
   prenomducontact: "prenom",
+  prenom1: "prenom",
   nom: "nom",
   nomprospect: "nom",
   nomcontact: "nom",
@@ -47,6 +52,7 @@ const ALIASES: Record<string, VarKey> = {
   nomdelentreprise: "entreprise",
   societe: "entreprise",
   nomsociete: "entreprise",
+  enseigne: "entreprise",
   boutique: "entreprise",
   marque: "entreprise",
   fonction: "fonction",
@@ -65,6 +71,7 @@ const ALIASES: Record<string, VarKey> = {
   nombredeproduits: "produits",
   nbproduits: "produits",
   cms: "cms",
+  cmsstack: "cms",
   monprenom: "monPrenom",
   signature: "monNom",
   monnom: "monNom",
@@ -74,6 +81,14 @@ const ALIASES: Record<string, VarKey> = {
   argumentposte: "accrochePoste",
   questionsposte: "questionsPoste",
   questionsselonposte: "questionsPoste",
+  questionclient: "questionClient",
+  questionclientrealiste: "questionClient",
+  vraiequestionclient: "questionClient",
+  demandeclient: "questionClient",
+  concurrent: "concurrent",
+  concurrents: "concurrent",
+  solution: "concurrent",
+  outil: "concurrent",
 };
 
 const LEGACY: Record<string, VarKey> = { "{{prenom}}": "prenom", "{{nom}}": "nom", "{{entreprise}}": "entreprise" };
@@ -172,6 +187,8 @@ export function templateVarsFrom(input: {
   website?: string | null;
   productCount?: number | null;
   cms?: string | null;
+  /** Outils concurrents déjà en place sur le site. */
+  competitors?: string[] | null;
   meName?: string | null;
   /** Variables personnelles (nom → valeur), voir Gestion › Mes variables. */
   custom?: Record<string, string>;
@@ -195,6 +212,8 @@ export function templateVarsFrom(input: {
     monNom: input.meName,
     accrochePoste: pitch.accroche,
     questionsPoste: pitch.questions,
+    questionClient: clientQuestion(input.companyName, input.website, input.sector),
+    concurrent: input.competitors?.length ? input.competitors.join(", ") : null,
     custom: Object.fromEntries(Object.entries(input.custom ?? {}).map(([name, value]) => [normalize(name), value])),
   };
 }
@@ -215,6 +234,8 @@ export const TEMPLATE_HELP = [
   "[CMS]",
   "[Accroche poste]",
   "[Questions poste]",
+  "[Question client]",
+  "[Concurrent]",
   "[Mon prénom]",
   "[Signature]",
   "[texte du lien](https://…)",

@@ -34,9 +34,9 @@ const relevanceRank = (r: string | null) => {
   return i === -1 ? companyRelevanceOrder.length : i;
 };
 
-type TemplateRow = { id: string; name: string; subject: string; body: string; channel: string };
+type TemplateRow = { id: string; name: string; subject: string; body: string; channel: string; roles: string[]; cms: string[] };
 const pick = (rows: TemplateRow[], channel: Channel) =>
-  rows.filter((t) => t.channel === channel).map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body }));
+  rows.filter((t) => t.channel === channel).map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body, roles: t.roles, cms: t.cms }));
 
 /**
  * File de travail du cockpit : « Prospecter » (mode prospect : entreprises pas encore en démo) ou « Suivre » (mode follow :

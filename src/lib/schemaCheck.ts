@@ -32,6 +32,8 @@ const REQUIRED: { table: string; column: string; sql: string; after?: string[]; 
   { table: "Company", column: "snoozedUntil", sql: "TIMESTAMP(3)" },
   { table: "Company", column: "monthlyPrice", sql: "DOUBLE PRECISION" },
   { table: "Company", column: "billingStart", sql: "TEXT" },
+  { table: "EmailTemplate", column: "roles", sql: "TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[]" },
+  { table: "EmailTemplate", column: "cms", sql: `"CompanyCms"[] NOT NULL DEFAULT ARRAY[]::"CompanyCms"[]` },
   {
     table: "CalendarEntry",
     column: "assignedTaskId",

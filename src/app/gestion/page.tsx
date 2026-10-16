@@ -58,6 +58,7 @@ import { goalsWithProgress, metricOptions } from "@/lib/goals";
 import { GoalBars } from "@/components/GoalBars";
 import { calendarEntryTypeLabels, pipelineStatusLabels, voletOrder, voletLabels, voletColors, taskPriorityOrder, taskPriorityLabels, taskPriorityColors } from "@/lib/labels";
 import type { TemplateChannel, Volet } from "@/generated/prisma";
+import { targetLabel } from "@/lib/templateTarget";
 
 export const dynamic = "force-dynamic";
 
@@ -764,6 +765,11 @@ export default async function GestionPage({
                             <span className="font-medium">
                               {t.name}
                               {favoriteTemplate === t.id && <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">★ Favori</span>}
+                              {targetLabel(t) && (
+                                <span className="ml-2 rounded-full bg-blue-50 px-2 py-0.5 text-xs font-semibold text-blue-900 ring-1 ring-inset ring-blue-200" title="Proposé d'office pour ces contacts (Modifier pour changer)">
+                                  Pour : {targetLabel(t)}
+                                </span>
+                              )}
                             </span>
                             <div className="flex items-center gap-4">
                               {activeChannel.key === "EMAIL" && (
@@ -776,7 +782,7 @@ export default async function GestionPage({
                                   </button>
                                 </form>
                               )}
-                              <TemplateEditButton template={{ id: t.id, name: t.name, subject: t.subject, body: t.body }} channel={activeChannel.key} previewVars={sampleVars} />
+                              <TemplateEditButton template={{ id: t.id, name: t.name, subject: t.subject, body: t.body, roles: t.roles, cms: t.cms }} channel={activeChannel.key} previewVars={sampleVars} />
                               <form action={deleteEmailTemplate.bind(null, t.id)}>
                                 <button className="text-red-600 text-xs hover:underline">Supprimer</button>
                               </form>

@@ -2127,19 +2127,56 @@ async function main() {
   {
     const seeded = await prisma.emailTemplate.findMany({ where: { id: { startsWith: "seed-" } }, select: { name: true, channel: true } });
     const has = (name, channel) => seeded.some((t) => t.name === name && t.channel === channel);
-    const stagesOk = [["Cold call", "CALL"], ["Cold call 2", "CALL"], ["Mail 1", "EMAIL"], ["Mail 2", "EMAIL"], ["Mail 3", "EMAIL"], ...["Cold call", "Mail 1", "Cold call 2", "Mail 2", "Mail 3"].map((n) => [n, "LINKEDIN"])].every(([n, c]) => has(n, c));
-    const clientsOk = ["Confirmation de démo", "Lancement de l'essai", "Suivi de l'essai", "Suivi du pilote", "Suivi de déploiement", "Réactivation"].every((n) => ["CALL", "EMAIL", "LINKEDIN"].every((c) => has(n, c)));
+    const named = (prefix, channel) => seeded.some((t) => t.name.startsWith(prefix) && t.channel === channel);
+    const stagesOk = [["Cold call", "CALL"], ["Cold call 2", "CALL"], ...["Cold call", "Mail 1", "Cold call 2", "Mail 2", "Mail 3"].map((n) => [n, "LINKEDIN"])].every(([n, c]) => has(n, c)) && ["Mail 1 ·", "Mail 2 ·", "Mail 3 ·"].every((n) => named(n, "EMAIL"));
+    const clientsOk =
+      ["Confirmation de démo", "Lancement de l'essai", "Suivi de l'essai", "Suivi du pilote", "Suivi de déploiement", "Réactivation"].every((n) => ["CALL", "LINKEDIN"].every((c) => has(n, c)) && named(n, "EMAIL"));
     check(stagesOk && clientsOk, "un modèle par étape et par canal (prospection et clients), dans Gestion › Modèles", JSON.stringify(seeded.length));
     const page = async (canal, focus) => (await fetch(`${BASE}/prospecter?canal=${canal}&who=all&focus=${focus}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
     const ecom = await company("Script Ecommerce", { status: "TO_CONTACT", contacts: [{ name: "Inès Web", role: "Responsable e-commerce", phone: "06 33 44 55 66", isPrimary: true }] });
     const t1 = await task(ecom, "CALL", { cycleStage: "COLD_CALL_2" });
     const html = await page("CALL", t1.id);
-    check(html.includes("avez-vous eu l&#x27;occasion de lire mon mail") && html.includes("Adapté au poste : E-commerce / digital") && html.includes("s&#x27;installe sur"), "Cold call 2 d'un responsable e-commerce : script « Cold call 2 », accroche e-commerce", html.includes("Adapté au poste") ? "accroche ?" : "badge absent");
+    check(html.includes("avez-vous eu l&#x27;occasion de lire mon mail") && html.includes("Adapté au poste : E-commerce") && html.includes("a besoin de conseils, pas de filtres en plus"), "Cold call 2 d'un responsable e-commerce : script « Cold call 2 », accroche e-commerce", html.includes("Adapté au poste") ? "accroche ?" : "badge absent");
     const boss = await company("Script Dirigeant", { status: "TO_CONTACT", contacts: [{ name: "Paul Patron", role: "Fondateur & CEO", phone: "06 33 44 55 67", isPrimary: true }] });
     const t2 = await task(boss, "CALL", { cycleStage: "COLD_CALL" });
     const html2 = await page("CALL", t2.id);
-    check(html2.includes("Je souhaiterais parler à") && html2.includes("Adapté au poste : Dirigeant") && html2.includes("plus de ventes sans recruter") && html2.includes("Quel est aujourd&#x27;hui votre taux de conversion"), "Cold call d'un fondateur : script « Cold call », accroche et questions de dirigeant");
+    check(html2.includes("Je souhaiterais parler à") && html2.includes("Adapté au poste : Dirigeant") && html2.includes("met un excellent vendeur IA au cœur de") && html2.includes("Quel est aujourd&#x27;hui votre taux de conversion"), "Cold call d'un fondateur : script « Cold call », accroche et questions de dirigeant");
     await prisma.company.deleteMany({ where: { id: { in: [ecom.id, boss.id] } } });
+  }
+
+  console.log("Playbook commercial : chaque mail proposé selon la fonction du contact et le CMS de la boutique");
+  {
+    // Texte affiché seulement : les données de la page (scripts) contiennent tous les modèles.
+    const page = async (focus) =>
+      (await fetch(`${BASE}/prospecter?canal=EMAIL&who=all&focus=${focus}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "").replace(/<script[\s\S]*?<\/script>/g, "");
+    const mail = async (name, role, cms, opts = {}) => {
+      const c = await company(name, { status: "TO_CONTACT", cms, sector: opts.sector ?? null, contacts: [{ name: "Camille Essai", role, email: `camille@${name.toLowerCase().replace(/\W+/g, "")}.fr`, isPrimary: true }] });
+      const t = await task(c, "EMAIL", { cycleStage: opts.stage ?? "MAIL_1", notes: opts.notes ?? null });
+      return { c, html: await page(t.id) };
+    };
+    const cases = [
+      ["CEO PrestaShop", "Fondateur & CEO", "PRESTASHOP", {}, "votre différence se joue aussi dans le conseil autour de", "Mail 1 · CEO / fondateur"],
+      ["Ecom PrestaShop", "Responsable e-commerce", "PRESTASHOP", {}, "ne connaît pas toujours la référence", "Mail 1 · PrestaShop / WooCommerce"],
+      ["Ecom Shopify", "E-commerce manager", "SHOPIFY", {}, "Comme vous êtes sur Shopify, on peut commencer par un test sur thème brouillon", "Mail 1 · Mid-market Shopify"],
+      ["Inconnu Shopify", null, "SHOPIFY", {}, "vos clients gagneraient probablement à pouvoir demander conseil", "Mail 1 · Petit marchand Shopify (poste inconnu)"],
+      ["CDO", "Chief Digital Officer", null, {}, "Faire entrer l&#x27;IA dans le parcours d&#x27;achat", "Mail 1 · CDO"],
+      ["DSI Relance", "DSI", "MAGENTO", { stage: "MAIL_3" }, "une dernière fois concernant Parcel", "Mail 3 · Relance 2 DSI"],
+      ["Senior Relance", "Président", null, { stage: "MAIL_2" }, "sans passer par un long deck", "Mail 2 · Décideur très senior"],
+      ["Apres Appel", "Responsable e-commerce", "PRESTASHOP", { notes: "Envoyer le mail demandé (à sa demande)" }, "Je vous joins quelques visuels pour que vous puissiez voir", "« Veut un mail » : Après appel · Magento / PrestaShop"],
+    ];
+    const made = [];
+    for (const [name, role, cms, opts, phrase, label] of cases) {
+      const { c, html } = await mail(name, role, cms, opts);
+      made.push(c.id);
+      check(html.includes(phrase), `${label}`, html.includes("Adapté au poste") ? "autre modèle" : "badge absent");
+      if (cms && cms !== "SHOPIFY") check(!html.includes("apps.shopify.com"), `${label} : aucun lien Shopify pour une boutique ${cms}`);
+    }
+    const trail = await mail("Trail Running Shop", "Fondatrice", "PRESTASHOP", { sector: "Sport & outdoor" });
+    made.push(trail.c.id);
+    check(trail.html.includes("Je prépare mon premier marathon") && trail.html.includes("Adapté au poste : Dirigeant"), "accroche métier du playbook remplie selon ce que vend la boutique, badge du poste");
+    const gestion = (await fetch(`${BASE}/gestion?tc=EMAIL&tv=SALES`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    check(gestion.includes("Pour : Dirigeant") && gestion.includes("hors Shopify") && gestion.includes('data-testid="template-targets"'), "Gestion › Modèles : ciblage affiché et modifiable (fonctions, CMS)");
+    await prisma.company.deleteMany({ where: { id: { in: made } } });
   }
 
   if (typeof extraScenarios === "function") await extraScenarios();

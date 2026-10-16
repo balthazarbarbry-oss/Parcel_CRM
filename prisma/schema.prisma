@@ -299,6 +299,10 @@ model EmailTemplate {
   volet     Volet           @default(SALES)
   subject   String
   body      String
+  /// Fonctions visées (familles de rolePitch : DIRIGEANT, ECOMMERCE…) ; vide = toutes. Le cockpit propose le modèle de la fonction du contact.
+  roles     String[]        @default([])
+  /// CMS visés ; vide = tous. Un modèle Shopify n'est jamais proposé pour une boutique PrestaShop.
+  cms       CompanyCms[]    @default([])
   createdAt DateTime        @default(now())
 }
 

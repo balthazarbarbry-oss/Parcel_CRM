@@ -12,6 +12,9 @@ import { fillTemplate, templateVarsFrom, unresolvedTokens } from "@/lib/template
 import { getMyVars } from "@/lib/myVars";
 import { companyCmsLabels } from "@/lib/labels";
 import { DOCS_TEMPLATE_ID, builtinTemplate } from "@/lib/stageTemplates";
+import { bestTemplate } from "@/lib/templateTarget";
+import { roleFamilyOf } from "@/lib/rolePitch";
+import { competitorsOf } from "@/lib/competitors";
 import { AttachmentError, attachmentsFor, crmSignature, getFavoriteTemplate, listDocuments } from "@/lib/mailAssets";
 
 export type DraftResult =
@@ -72,6 +75,8 @@ async function prepareMail(input: MailInput) {
   const templates = await prisma.emailTemplate.findMany({ where: { channel: "EMAIL" }, orderBy: { createdAt: "desc" } });
   const pattern = contactedBefore ? /relance/i : /premier|contact/i;
   const favorite = !contactedBefore && !input.reply ? await getFavoriteTemplate(user.uid) : null;
+  // Sans modèle choisi : celui de l'étape (premier contact ou relance) écrit pour la fonction du contact et le CMS de la boutique.
+  const family = roleFamilyOf(contact.role);
   const found =
     // Mail d'envoi de documentation : ton propre modèle « Documentation… » s'il existe, sinon celui par défaut du CRM.
     (input.templateId === DOCS_TEMPLATE_ID ? templates.find((t) => /documentation|plaquette/i.test(t.name)) : undefined) ??
@@ -79,8 +84,9 @@ async function prepareMail(input: MailInput) {
     builtinTemplate(input.templateId) ??
     // Modèle favori (★) : proposé par défaut pour un nouveau mail ; une relance garde le modèle de relance.
     (favorite ? templates.find((t) => t.id === favorite) : undefined) ??
-    templates.find((t) => pattern.test(t.name)) ??
-    templates.find((t) => /premier|contact/i.test(t.name)) ??
+    bestTemplate(templates.filter((t) => pattern.test(t.name)), family, company.cms) ??
+    bestTemplate(templates.filter((t) => /premier|contact/i.test(t.name)), family, company.cms) ??
+    bestTemplate(templates, family, company.cms) ??
     templates[0];
   const custom = input.custom && input.custom.subject.trim() && input.custom.body.trim()
     ? { subject: input.custom.subject.trim().slice(0, 300), body: input.custom.body.trim().slice(0, 8000) }
@@ -116,6 +122,7 @@ async function prepareMail(input: MailInput) {
     website: company.website,
     productCount: company.productCount,
     cms: company.cms ? companyCmsLabels[company.cms] : null,
+    competitors: competitorsOf(company.tags),
     meName: user.displayName,
     custom: await getMyVars(user.uid),
   });

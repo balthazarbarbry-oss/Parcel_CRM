@@ -321,9 +321,9 @@ export default async function CompanyDetailPage({
           contact={knownContact}
           contacts={quickContacts}
           templates={{
-            EMAIL: withBuiltinTemplates("EMAIL", templates.map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body }))),
-            LINKEDIN: withBuiltinTemplates("LINKEDIN", linkedinTemplates.map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body }))),
-            CALL: withBuiltinTemplates("CALL", callTemplates.map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body }))),
+            EMAIL: withBuiltinTemplates("EMAIL", templates.map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body, roles: t.roles, cms: t.cms }))),
+            LINKEDIN: withBuiltinTemplates("LINKEDIN", linkedinTemplates.map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body, roles: t.roles, cms: t.cms }))),
+            CALL: withBuiltinTemplates("CALL", callTemplates.map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body, roles: t.roles, cms: t.cms }))),
           }}
           status={company.status}
           canEditTemplates={user?.role !== "RESTRICTED"}
@@ -333,6 +333,7 @@ export default async function CompanyDetailPage({
           googleReady={Boolean(calendarAccount)}
           meName={user?.displayName ?? null}
           extraVars={{ productCount: company.productCount, cms: company.cms ? companyCmsLabels[company.cms] : null }}
+          companyCms={company.cms}
           mailDrafts={hasGmailAccess(mailAccount)}
           myVars={await getMyVars(user?.uid)}
         />

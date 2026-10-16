@@ -24,6 +24,7 @@ import {
   CHANNEL_LABELS,
   LINKEDIN_REQUEST_NOTE,
   DOCS_NOTE,
+  WANTS_MAIL_NOTE,
   OUTCOMES,
   isReplyTask,
   outcomesForTask,
@@ -52,6 +53,7 @@ import { TemplateEditDialog } from "@/components/TemplateEditDialog";
 import { localDay } from "@/lib/dates";
 import { mailKindLabel, mailRank } from "@/lib/mailKind";
 import { ROLE_LABELS, roleFamilyOf } from "@/lib/rolePitch";
+import { AFTER_CALL_PATTERN, bestTemplate, targetLabel } from "@/lib/templateTarget";
 import { stageNamePattern } from "@/lib/salesCycle";
 import { DOCS_TEMPLATE_ID } from "@/lib/stageTemplates";
 import { LinkedinIcon, MailIcon, PhoneIcon, SmsIcon, VideoIcon, WhatsappIcon } from "@/components/ChannelIcons";
@@ -120,7 +122,7 @@ export type CockpitItem = {
   history: { id: string; date: string; type: InteractionType; content: string; authorName: string | null }[];
 };
 
-type Template = { id: string; name: string; subject: string; body: string };
+type Template = { id: string; name: string; subject: string; body: string; roles?: string[]; cms?: string[] };
 
 /** Points d'une action (mêmes règles que « Ma journée ») : appel 3, mail ou message 1, démo décrochée +10, affaire signée +20. */
 function pointsFor(def: OutcomeDef, channel: Channel) {
@@ -310,6 +312,7 @@ export function Cockpit({
     website: current?.company.website,
     productCount: current?.company.productCount,
     cms: current?.company.cms ? companyCmsLabels[current.company.cms] : null,
+    competitors: current?.company.competitors,
     meName,
     custom: myVars,
   });
@@ -323,21 +326,41 @@ export function Cockpit({
   const channelTemplates = templates[channel].filter(
     (t) => !t.id.startsWith("builtin:") || stageFamilies.some((f) => t.id.startsWith(`builtin:${f}:`)) || (docsTask && t.id === DOCS_TEMPLATE_ID)
   );
+  // Poste du contact : le modèle proposé est celui écrit pour sa fonction (et le CMS de la boutique), et l'accroche et les questions des modèles
+  // ([Accroche poste], [Questions poste]) s'y adaptent.
+  const roleFamily = roleFamilyOf(current?.contact?.role);
+  const best = (list: Template[], match: (t: Template) => boolean) => bestTemplate(list.filter(match), roleFamily, current?.company.cms)?.id;
+  // Mail demandé au téléphone (« Veut un mail », documentation) : un mail « Après appel », pas un premier contact.
+  const afterCall = channel === "EMAIL" && (docsTask || !!current?.notes?.startsWith(WANTS_MAIL_NOTE));
   const templateId =
     templateChoice ??
     (current
-      ? (docsTask && (channelTemplates.find((t) => !t.id.startsWith("builtin:") && /documentation|plaquette/i.test(t.name))?.id ?? DOCS_TEMPLATE_ID)) ||
+      ? (afterCall && best(channelTemplates, (t) => AFTER_CALL_PATTERN.test(t.name))) ||
+        (docsTask && (channelTemplates.find((t) => !t.id.startsWith("builtin:") && /documentation|plaquette/i.test(t.name))?.id ?? DOCS_TEMPLATE_ID)) ||
         // Étape du cycle de vente (Cold call, Mail 1…) : le modèle qui porte son nom.
-        (current.stage && !replyTask && channelTemplates.find((t) => stageNamePattern(current.stage!).test(t.name))?.id) ||
-        ((stageFamily && channelTemplates.find((t) => FAMILY_PATTERN[stageFamily].test(t.name))?.id) ||
+        (current.stage && !replyTask && best(channelTemplates, (t) => stageNamePattern(current.stage!).test(t.name))) ||
+        ((stageFamily && best(channelTemplates, (t) => FAMILY_PATTERN[stageFamily].test(t.name))) ||
           defaultTemplateId(channelTemplates, current.followUpNumber, current.notes === LINKEDIN_REQUEST_NOTE, channel === "EMAIL" ? favoriteTemplateId : null))
       : "");
   const template = channelTemplates.find((t) => t.id === templateId);
-  // Poste du contact : l'accroche et les questions des modèles ([Accroche poste], [Questions poste]) s'y adaptent.
-  const roleFamily = roleFamilyOf(current?.contact?.role);
+  const templateTarget = template?.roles?.includes(roleFamily) ? targetLabel(template) : null;
+  const roleBadge = template && (templateTarget || (mode === "prospect" && /\[(accroche|questions)[^\]]*poste\]/i.test(template.body))) && (
+    <span
+      className="whitespace-nowrap rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-900 ring-1 ring-inset ring-amber-200"
+      title={templateTarget ? `Modèle écrit pour : ${templateTarget}` : "L'accroche et les questions du script s'adaptent au poste du contact"}
+      data-testid="script-role"
+    >
+      Adapté au poste : {ROLE_LABELS[roleFamily]}
+    </span>
+  );
 
+  // Mail ou message à côté d'un appel : après un échange, le mail « Après appel » de sa fonction, sinon le premier contact.
   const pickTemplate = (c: Channel) =>
-    c === channel ? template : templates[c].find((t) => t.id === defaultTemplateId(templates[c], 0));
+    c === channel
+      ? template
+      : templates[c].find(
+          (t) => t.id === ((c === "EMAIL" && best(templates[c], (t) => AFTER_CALL_PATTERN.test(t.name))) || best(templates[c], (t) => /premier|contact/i.test(t.name)) || defaultTemplateId(templates[c], 0))
+        );
   const mailTemplate = pickTemplate("EMAIL");
   const mailSubject = mailTemplate ? fillTemplate(mailTemplate.subject, vars) : "";
   const mailBody = mailTemplate ? fillTemplate(mailTemplate.body, vars) : "";
@@ -1415,9 +1438,10 @@ export function Cockpit({
                     </p>
                   ) : template ? (
                     <div className="flex flex-col gap-2">
-                      <div className="flex items-center justify-between gap-3">
-                        <span className="flex items-center gap-2">
-                          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">Mail qui sera dans le brouillon</span>
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <span className="flex flex-wrap items-center gap-2">
+                          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wide whitespace-nowrap">Mail qui sera dans le brouillon</span>
+                          {roleBadge}
                           {canSeeAll && (
                             <button
                             type="button"
@@ -1508,11 +1532,7 @@ export function Cockpit({
                 <div className="flex items-center justify-between gap-3">
                   <span className="flex items-center gap-2">
                     <h3 className="text-lg font-bold">{channel === "CALL" ? "Script d'appel" : "Message"}</h3>
-                    {mode === "prospect" && template && /\[(accroche|questions)[^\]]*poste\]/i.test(template.body) && (
-                      <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-900 ring-1 ring-inset ring-amber-200" title="L'accroche et les questions du script s'adaptent au poste du contact" data-testid="script-role">
-                        Adapté au poste : {ROLE_LABELS[roleFamily]}
-                      </span>
-                    )}
+                    {roleBadge}
                     {canSeeAll && template && (
                       <button
                             type="button"

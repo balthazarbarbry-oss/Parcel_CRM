@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { saveTemplate } from "@/app/actions";
 import { TEMPLATE_HELP, fillTemplateNodes, type TemplateVars } from "@/lib/templateVars";
 import { RichEditor, type RichEditorHandle } from "@/components/RichEditor";
+import { TemplateTargetFields } from "@/components/TemplateTargetFields";
 
 type Channel = "CALL" | "EMAIL" | "LINKEDIN";
 
@@ -22,7 +23,7 @@ export function TemplateEditDialog({
   onClose,
   onSaved,
 }: {
-  template: { id: string; name: string; subject: string; body: string };
+  template: { id: string; name: string; subject: string; body: string; roles?: string[]; cms?: string[] };
   channel: Channel;
   /** Fiche en cours : l'aperçu montre le modèle rempli avec ses informations. */
   previewVars?: TemplateVars;
@@ -62,11 +63,14 @@ export function TemplateEditDialog({
     });
   }
 
-  function save() {
+  function save(form: HTMLFormElement) {
     setError(null);
+    const fd = new FormData(form);
+    const roles = fd.getAll("roles").map(String);
+    const cms = fd.getAll("cms").map(String);
     startTransition(async () => {
       try {
-        const r = await saveTemplate({ id: template.id, channel, name, subject, body });
+        const r = await saveTemplate({ id: template.id, channel, name, subject, body, roles, cms });
         onSaved(r.id);
       } catch (e) {
         setError(e instanceof Error ? e.message : "Enregistrement impossible");
@@ -88,7 +92,7 @@ export function TemplateEditDialog({
           className="flex flex-col gap-4 px-6 py-5"
           onSubmit={(e) => {
             e.preventDefault();
-            save();
+            save(e.currentTarget);
           }}
         >
           <label className="flex flex-col gap-1 text-sm">
@@ -119,6 +123,7 @@ export function TemplateEditDialog({
               ))}
             </div>
           </div>
+          <TemplateTargetFields roles={template.roles} cms={template.cms} />
           {previewVars && (
             <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
               <p className="mb-1 text-xs font-bold uppercase tracking-wide text-slate-500">Aperçu avec cette fiche</p>

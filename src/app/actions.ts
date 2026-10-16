@@ -11,6 +11,7 @@ import { getFavoriteTemplate, removeAsset, saveSignature, setAutoAttach, setFavo
 import {
   CHANNEL_ENTRY_TYPES,
   DOCS_NOTE,
+  WANTS_MAIL_NOTE,
   LINKEDIN_MESSAGE_NOTE,
   LINKEDIN_REQUEST_NOTE,
   OUTCOMES,
@@ -29,6 +30,7 @@ import {
   type UndoToken,
 } from "@/lib/outcomes";
 import { readCompanyFile, toNumber } from "@/lib/companyImport";
+import { parseTargets } from "@/lib/templateTarget";
 import { ARCHIVED, calendarEntryTypeLabels, companyCmsLabels, hasTime, isFilterStatus, isProspectStatus, leadSourceOrder, pipelineStatusLabels, statusName } from "@/lib/labels";
 import { TEAM, deleteMessage, dmConv, markRead, sendMessage, type MessageRef } from "@/lib/messages";
 import { createMeetEvent, createMeetInvite, disconnectGoogleAccount, getGoogleAccount, hasGmailAccess, isGoogleConfigured, pushEntry, removeEvent } from "@/lib/google";
@@ -1091,7 +1093,7 @@ export async function createEmailTemplate(formData: FormData) {
   if (!name || !body) throw new Error("Nom et contenu sont obligatoires");
   if (channel === "EMAIL" && !subject) throw new Error("L'objet est obligatoire pour un email");
 
-  await prisma.emailTemplate.create({ data: { name, subject, body, channel, volet } });
+  await prisma.emailTemplate.create({ data: { name, subject, body, channel, volet, ...parseTargets(formData.getAll("roles"), formData.getAll("cms")) } });
   refreshAll();
 }
 
@@ -1099,7 +1101,7 @@ export async function createEmailTemplate(formData: FormData) {
  * Enregistre un modèle depuis l'éditeur (cockpit, fiche ou Gestion) : modifie un de tes modèles, ou en crée un à partir
  * d'un modèle par défaut du CRM (« Personnaliser »). Réservé aux comptes qui gèrent les modèles (pas les profils restreints).
  */
-export async function saveTemplate(input: { id?: string; channel: string; name: string; subject: string; body: string }): Promise<{ id: string }> {
+export async function saveTemplate(input: { id?: string; channel: string; name: string; subject: string; body: string; roles?: string[]; cms?: string[] }): Promise<{ id: string }> {
   await blockIfRestricted();
   const name = String(input.name ?? "").trim();
   const subject = String(input.subject ?? "").trim();
@@ -1107,13 +1109,15 @@ export async function saveTemplate(input: { id?: string; channel: string; name: 
   const channel = (["EMAIL", "LINKEDIN", "CALL"].includes(input.channel) ? input.channel : "EMAIL") as "EMAIL" | "LINKEDIN" | "CALL";
   if (!name || !body) throw new Error("Nom et contenu sont obligatoires");
   if (channel === "EMAIL" && !subject) throw new Error("L'objet est obligatoire pour un email");
+  // Fonctions et CMS visés : gardés tels quels quand l'éditeur ne les envoie pas.
+  const targets = input.roles || input.cms ? parseTargets(input.roles ?? [], input.cms ?? []) : {};
 
   if (input.id && !input.id.startsWith("builtin:")) {
-    await prisma.emailTemplate.update({ where: { id: input.id }, data: { name, subject: channel === "EMAIL" ? subject : "", body } });
+    await prisma.emailTemplate.update({ where: { id: input.id }, data: { name, subject: channel === "EMAIL" ? subject : "", body, ...targets } });
     refreshAll();
     return { id: input.id };
   }
-  const created = await prisma.emailTemplate.create({ data: { name, subject: channel === "EMAIL" ? subject : "", body, channel, volet: "SALES" } });
+  const created = await prisma.emailTemplate.create({ data: { name, subject: channel === "EMAIL" ? subject : "", body, channel, volet: "SALES", ...targets } });
   refreshAll();
   return { id: created.id };
 }
@@ -2115,7 +2119,7 @@ async function processOutcome(
       const target = (stage && nextMailStage(stage)) || "MAIL_1";
       await dropLegacySteps(ctx);
       const contactId = await cycleContact(entry.companyId, ctx.contacts, "EMAIL", { keep: ctx.base.contactId, exclude: [entry.id] });
-      await addCycleTask(ctx.base, target, dayAt(0), { contactId, notes: note ? `Envoyer le mail demandé (à sa demande) — ${note}` : "Envoyer le mail demandé (à sa demande)", undo: ctx.undo });
+      await addCycleTask(ctx.base, target, dayAt(0), { contactId, notes: note ? `${WANTS_MAIL_NOTE} — ${note}` : WANTS_MAIL_NOTE, undo: ctx.undo });
       summary.push(`passe en ${stageLabel(target)} : mail à envoyer aujourd'hui`);
       break;
     }
