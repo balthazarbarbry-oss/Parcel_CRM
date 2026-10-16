@@ -15,3 +15,5 @@ export type TriOrder = "asc" | "desc";
 /** Pour sortir de « À contacter » : au moins 2 adresses email et 1 mobile (06 ou 07). */
 export const TRI_EMAILS = 2;
 export const TRI_MOBILES = 1;
+/** Réglage posé par « Pas de contact supplémentaire » (clé + identifiant de la fiche) : la fiche sort de « À contacter » malgré ses contacts manquants. */
+export const CONTACTS_OK_PREFIX = "contacts-ok:";

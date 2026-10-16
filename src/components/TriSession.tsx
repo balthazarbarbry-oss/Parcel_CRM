@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
-import { triAddContact, triAddNote, triDeleteCompany, triRestoreCompany, triSaveContactDetail, triSetRelevance, type TriContact } from "@/app/actions";
+import { triAddContact, triAddNote, triDeleteCompany, triNoMoreContacts, triRestoreCompany, triSaveContactDetail, triSetRelevance, type TriContact } from "@/app/actions";
 import { CompetitorDialog } from "@/components/CompetitorDialog";
 import { CompanyFacts, type CompanyFactsData } from "@/components/ProspectInfo";
 import { TRI_EMAILS, TRI_MOBILES, type TriMode } from "@/lib/triQueueShared";
@@ -29,7 +29,7 @@ export type TriItem = {
   suggestion?: Suggestion;
 };
 
-type Entry = { item: TriItem; kind: "relevance" | "seen" | "deleted"; /** Pour une fiche supprimée : de quoi la remettre en place. */ snapshot?: string };
+type Entry = { item: TriItem; kind: "relevance" | "seen" | "deleted" | "nomore"; /** Pour une fiche supprimée : de quoi la remettre en place. */ snapshot?: string };
 type Dir = "up" | "right" | "down" | "left";
 
 const THRESHOLD = 110;
@@ -223,6 +223,20 @@ export function TriSession({ mode, items, total, competitorOptions, canDelete = 
     setHistory((h) => [{ item, kind: "seen" as const }, ...h]);
   }
 
+  /** « Pas de contact supplémentaire » : la fiche part en prospection avec ses contacts actuels et sort de « À contacter » pour de bon. */
+  function noMoreContacts() {
+    if (!current || mode !== "contacts") return;
+    const item = current;
+    setError(null);
+    setQueue((q) => q.filter((c) => c.id !== item.id));
+    setHistory((h) => [{ item, kind: "nomore" as const }, ...h]);
+    triNoMoreContacts(item.id).catch((e) => {
+      setError(e instanceof Error ? e.message : "Enregistrement impossible");
+      setQueue((q) => [item, ...q]);
+      setHistory((h) => h.filter((x) => !(x.item.id === item.id && x.kind === "nomore")));
+    });
+  }
+
   function pass() {
     setQueue((q) => (q.length > 1 ? [...q.slice(1), q[0]] : q));
   }
@@ -240,6 +254,7 @@ export function TriSession({ mode, items, total, competitorOptions, canDelete = 
       });
     }
     if (last.kind === "relevance") triSetRelevance(last.item.id, last.item.relevance ?? "").catch((e) => setError(e instanceof Error ? e.message : "Annulation impossible"));
+    if (last.kind === "nomore") triNoMoreContacts(last.item.id, false).catch((e) => setError(e instanceof Error ? e.message : "Annulation impossible"));
   }
 
   // Les raccourcis clavier voient toujours l'état courant sans se réinscrire à chaque geste.
@@ -671,9 +686,18 @@ export function TriSession({ mode, items, total, competitorOptions, canDelete = 
         </div>
         </div>
       ) : (
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-3 gap-2">
           <button type="button" onClick={pass} className="rounded-xl border border-black/15 bg-white px-4 py-3 font-semibold text-slate-700 hover:bg-slate-50">
             ← Passer
+          </button>
+          <button
+            type="button"
+            onClick={noMoreContacts}
+            data-testid="tri-no-more-contacts"
+            title="Moins de contacts que prévu : la fiche part quand même en prospection et ne revient plus dans « À contacter »"
+            className="rounded-xl border-2 border-amber-800 bg-amber-50 px-4 py-3 font-bold text-amber-950 hover:bg-amber-100"
+          >
+            Pas de contact supplémentaire
           </button>
           <button type="button" onClick={markSeen} className="rounded-xl bg-emerald-600 px-4 py-3 font-bold text-white hover:bg-emerald-700">
             Terminé →

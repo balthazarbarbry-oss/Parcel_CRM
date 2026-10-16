@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { companyCmsLabels } from "@/lib/labels";
-import { TRI_EMAILS, TRI_MOBILES, type TriGap, type TriOrder, type TriView } from "@/lib/triQueueShared";
+import { CONTACTS_OK_PREFIX, TRI_EMAILS, TRI_MOBILES, type TriGap, type TriOrder, type TriView } from "@/lib/triQueueShared";
 import { suggestionFor, type ScoreRow } from "@/lib/relevanceScoreRow";
 import { GENERAL_CATEGORY, categoryOf } from "@/lib/shopCategory";
 import { getSectorExtras } from "@/lib/sectorSettings";
@@ -37,7 +37,9 @@ export function base(mode: TriView, gap: TriGap) {
   if (mode === "presta") return `c."relevance" IS NULL AND c."cms" = 'PRESTASHOP'`;
   if (mode === "autres") return `c."relevance" IS NULL AND (c."cms" IS NULL OR c."cms" NOT IN ('SHOPIFY', 'PRESTASHOP'))`;
   const missing = gap === "phone" ? `${MOBILES} < ${TRI_MOBILES}` : gap === "email" ? `${EMAILS} < ${TRI_EMAILS}` : `(${MOBILES} < ${TRI_MOBILES} OR ${EMAILS} < ${TRI_EMAILS})`;
-  return `c."relevance" IS NOT NULL AND c."relevance" <> 'LOW' AND ((${NEVER_CONTACTED}) OR (${AWAITING_ADDRESS})) AND ${missing}`;
+  // « Pas de contact supplémentaire » : poussée dans la pipeline avec les contacts qu'elle a.
+  const pushed = `NOT EXISTS (SELECT 1 FROM "Setting" s WHERE s."key" = '${CONTACTS_OK_PREFIX}' || c."id")`;
+  return `c."relevance" IS NOT NULL AND c."relevance" <> 'LOW' AND ((${NEVER_CONTACTED}) OR (${AWAITING_ADDRESS})) AND ${missing} AND ${pushed}`;
 }
 
 const bySector = (n: number) => `AND ($${n}::text IS NULL OR LOWER(c."sector") = LOWER($${n}))`;

@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { currentUser } from "@/lib/currentUser";
 import { restoreDeletedCompany } from "@/app/actions";
 import { purgeTrash, TRASH_DAYS } from "@/lib/trash";
+import { EmptyTrashButton } from "@/components/EmptyTrashButton";
 import { btn, card, pageTitle } from "@/lib/ui";
 
 export const dynamic = "force-dynamic";
@@ -15,6 +16,8 @@ export default async function TrashPage() {
   const user = await currentUser();
   if (!user || user.role === "RESTRICTED") redirect("/companies");
   await purgeTrash();
+  // « Vider la corbeille » n'efface que ce qui est affiché ici (une fiche supprimée après l'affichage reste).
+  const shownAt = new Date().toISOString();
   const [rows, users] = await Promise.all([
     prisma.deletedCompany.findMany({ orderBy: { deletedAt: "desc" }, select: { id: true, name: true, deletedAt: true, deletedById: true } }),
     prisma.user.findMany({ select: { id: true, displayName: true } }),
@@ -28,6 +31,7 @@ export default async function TrashPage() {
         <h1 className={`${pageTitle} mt-2`}>Corbeille</h1>
         <p className="text-sm text-slate-500">Les fiches supprimées y restent {TRASH_DAYS} jours avec leurs contacts, leur historique et leurs tâches, puis disparaissent.</p>
       </div>
+      <EmptyTrashButton count={rows.length} shownAt={shownAt} />
       <ul className={`${card} divide-y divide-slate-100`}>
         {rows.map((r) => (
           <li key={r.id} className="flex flex-wrap items-center gap-3 px-5 py-3 text-sm">

@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { addDays, endOfDay, format } from "date-fns";
 import { fr } from "date-fns/locale";
 import { logActivity, prisma } from "@/lib/prisma";
+import { CONTACTS_OK_PREFIX } from "@/lib/triQueueShared";
 import { sendProspectMail } from "@/lib/mailDraft";
 import { getFavoriteTemplate, removeAsset, saveSignature, setAutoAttach, setFavoriteTemplate } from "@/lib/mailAssets";
 import {
@@ -385,6 +386,20 @@ export async function deleteLeave(leaveId: string) {
 }
 
 /** Remet en place une fiche de la corbeille. */
+/**
+ * Vide la corbeille : les fiches qui y étaient quand la page a été affichée (`shownAt`) sont effacées pour de bon (pas de retour possible).
+ * Une fiche supprimée entre-temps reste dans la corbeille. Réservé aux administrateurs.
+ */
+export async function emptyTrash(shownAt: string): Promise<{ deleted: number }> {
+  await requireAdmin();
+  const before = new Date(shownAt);
+  if (Number.isNaN(before.getTime())) throw new Error("Date invalide");
+  const { count } = await prisma.deletedCompany.deleteMany({ where: { deletedAt: { lte: before } } });
+  await logActivity({ kind: "history", action: "delete", companyId: null, summary: `Corbeille vidée : ${count} fiche(s) effacée(s) définitivement` });
+  refreshAll();
+  return { deleted: count };
+}
+
 export async function restoreDeletedCompany(trashId: string) {
   await requireAdmin();
   const id = await restoreFromTrash(trashId);
@@ -419,6 +434,23 @@ export async function triSetRelevance(companyId: string, relevance: string) {
   if (!(await currentUser())) throw new Error("Non connecté");
   const value = COMPANY_RELEVANCES.includes(relevance as CompanyRelevance) ? (relevance as CompanyRelevance) : null;
   await prisma.company.update({ where: { id: companyId }, data: { relevance: value } });
+}
+
+/**
+ * Tri › À contacter : « Pas de contact supplémentaire ». Moins de contacts que prévu, mais la fiche part quand même en prospection avec ceux qu'elle a :
+ * elle sort de « À contacter » pour de bon (elle y revient si une adresse mail est plus tard retirée). `on` faux : annulation.
+ */
+export async function triNoMoreContacts(companyId: string, on = true) {
+  const user = await currentUser();
+  if (!user) throw new Error("Non connecté");
+  const key = `${CONTACTS_OK_PREFIX}${companyId}`;
+  if (on) {
+    if (!(await prisma.company.findUnique({ where: { id: companyId }, select: { id: true } }))) throw new Error("Entreprise introuvable");
+    await prisma.setting.upsert({ where: { key }, create: { key, value: JSON.stringify({ at: new Date().toISOString(), by: user.displayName }) }, update: {} });
+    await logActivity({ kind: "company", action: "update", companyId, summary: "Tri : pas de contact supplémentaire, poussée dans la pipeline avec ses contacts actuels" });
+  } else {
+    await prisma.setting.deleteMany({ where: { key } });
+  }
 }
 
 /**
@@ -1768,6 +1800,8 @@ async function removeContactEmail(ctx: CockpitContext) {
   await prisma.contact.update({ where: { id: c.id }, data: { email: null } });
   c.email = null;
   if (gone) {
+    // La fiche repasse dans Tri › À contacter pour trouver une autre adresse, même poussée plus tôt avec « Pas de contact supplémentaire ».
+    await prisma.setting.deleteMany({ where: { key: `${CONTACTS_OK_PREFIX}${ctx.entry.companyId}` } });
     const note = await prisma.interaction.create({
       data: { companyId: ctx.entry.companyId, contactId: c.id, type: "NOTE", subject: "Adresse invalide", content: `Adresse invalide retirée : ${gone}`, authorName: ctx.me?.displayName, authorId: ctx.me?.uid ?? null },
     });

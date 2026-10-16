@@ -2,6 +2,7 @@ import type { Prisma } from "@/generated/prisma";
 import { prisma } from "@/lib/prisma";
 import { CHANNEL_ENTRY_TYPES } from "@/lib/outcomes";
 import { eligibleFor, sortContacts } from "@/lib/contactPlan";
+import { CONTACTS_OK_PREFIX } from "@/lib/triQueueShared";
 
 /**
  * Coordonnées mortes : une adresse mail qualifiée « invalide » (ou rejetée par le serveur de mail) et un profil LinkedIn qualifié
@@ -96,6 +97,8 @@ async function apply(rows: Row[], dead: { EMAIL: Set<string>; LINKEDIN: Set<stri
     if (listChanged) data.stoppedChannels = list;
     if (!Object.keys(data).length) continue;
     await prisma.contact.update({ where: { id: c.id }, data });
+    // Adresse retirée : la fiche repasse dans Tri › À contacter, même poussée plus tôt avec « Pas de contact supplémentaire ».
+    if (gone.length) await prisma.setting.deleteMany({ where: { key: `${CONTACTS_OK_PREFIX}${c.companyId}` } });
     if (gone.length && c.id !== opts.quietFor) {
       await prisma.interaction.create({
         data: { companyId: c.companyId, contactId: c.id, type: "NOTE", subject: "Adresse invalide", content: `Adresse invalide retirée : ${gone.join(", ")}`, authorName: opts.by ?? null },

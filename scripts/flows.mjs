@@ -1974,6 +1974,55 @@ async function main() {
     await prisma.company.deleteMany({ where: { id: { in: [a.id, b.id, v.id, s.id, l.id] } } });
   }
 
+  console.log("Tri › À contacter : « Pas de contact supplémentaire » pousse la fiche dans la pipeline avec ses contacts actuels");
+  {
+    const get = async (path) => (await fetch(`${BASE}${path}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    const c = await company("PeuDeContacts", { status: "TO_CONTACT", relevance: "VERY", sector: "ZZ Peu Contacts", contacts: [{ name: "Seule Adresse", email: "seule@peu.test", isPrimary: true }] });
+    const view = () => get(`/tri?mode=contacts&sector=${encodeURIComponent("ZZ Peu Contacts")}`);
+    const before = await view();
+    check(before.includes(c.name) && before.includes('data-testid="tri-no-more-contacts"'), "fiche avec 1 adresse et sans mobile : dans « À contacter », bouton proposé");
+    const r = await act("triNoMoreContacts", c.id);
+    check(r.ok && !(await view()).includes(c.name), "après le clic : elle sort de « À contacter » pour de bon", r.error);
+    const lists = await get(`/listes?liste=${encodeURIComponent("ZZ Peu Contacts")}`);
+    check(lists.includes(`data-company="${c.id}"`), "elle est dans les Listes de son secteur, prête à être prospectée");
+    check(await prisma.activity.findFirst({ where: { companyId: c.id, summary: { contains: "pas de contact supplémentaire" } } }), "noté dans l'historique de la fiche");
+    await act("triNoMoreContacts", c.id, false);
+    check((await view()).includes(c.name), "« Annuler » : elle revient dans « À contacter »");
+    await act("triNoMoreContacts", c.id);
+    // Son adresse est plus tard qualifiée invalide : retirée de la fiche, elle revient dans « À contacter » pour en trouver une autre.
+    const mail = await task(c, "EMAIL");
+    const bounced = await act("recordProspectOutcome", mail.id, "BOUNCED", form());
+    check(bounced.ok && (await view()).includes(c.name), "adresse invalide retirée plus tard : de retour dans « À contacter »", bounced.error);
+    await prisma.setting.deleteMany({ where: { key: { in: ["dead:EMAIL:seule@peu.test", `contacts-ok:${c.id}`] } } });
+    await prisma.company.deleteMany({ where: { id: c.id } });
+  }
+
+  console.log("Corbeille : « Vider la corbeille » efface pour de bon ce qui était affiché, réservé aux administrateurs");
+  {
+    const get = async (path, ck = cookie) => (await fetch(`${BASE}${path}`, { headers: { cookie: ck } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    const a = await company("Corbeille A");
+    const b = await company("Corbeille B");
+    await prisma.deletedCompany.createMany({ data: [a, b].map((x) => ({ companyId: x.id, name: x.name, snapshot: {}, deletedById: owner.id })) });
+    await prisma.company.deleteMany({ where: { id: { in: [a.id, b.id] } } });
+    const page = await get("/companies/corbeille");
+    const count = await prisma.deletedCompany.count();
+    check(page.includes('data-testid="empty-trash"') && page.includes(`Vider la corbeille (${count})`), "bouton « Vider la corbeille » avec le nombre de fiches", String(count));
+    const shownAt = new Date().toISOString();
+    await new Promise((r) => setTimeout(r, 20));
+    const late = await prisma.deletedCompany.create({ data: { companyId: "flow-late", name: `${PREFIX}Corbeille Tardive`, snapshot: {}, deletedById: owner.id } });
+    const alexis = await sessionCookie("alexis");
+    const saved = cookie;
+    cookie = alexis;
+    const refused = await act("emptyTrash", shownAt);
+    cookie = saved;
+    check(!refused.ok && (await prisma.deletedCompany.count()) === count + 1, "profil restreint : refusé, rien n'est effacé");
+    const r = await act("emptyTrash", shownAt);
+    const left = await prisma.deletedCompany.findMany({ select: { id: true } });
+    check(r.ok && r.result.deleted === count && left.length === 1 && left[0].id === late.id, "corbeille vidée ; une fiche supprimée après l'affichage reste", JSON.stringify([r.result, left.length]));
+    await prisma.deletedCompany.deleteMany({ where: { id: late.id } });
+    check(!(await get("/companies/corbeille")).includes('data-testid="empty-trash"'), "corbeille vide : plus de bouton");
+  }
+
   if (typeof extraScenarios === "function") await extraScenarios();
 
   console.log("Week-end off : aucune tâche de prospection posée un samedi ou un dimanche");
