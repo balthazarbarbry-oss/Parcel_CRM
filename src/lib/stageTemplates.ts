@@ -13,7 +13,9 @@ type Family = Exclude<TemplateFamily, "FIRST">;
 const NAME: Record<Family, string> = {
   FOLLOW_UP: "Relance",
   DEMO_CONFIRM: "Confirmation de démo",
+  TEST_LAUNCH: "Lancement de l'essai",
   TRIAL: "Suivi de l'essai",
+  PILOT: "Suivi du pilote",
   PROPOSAL: "Proposition commerciale",
   PROPOSAL_FOLLOW_UP: "Relance de la proposition",
   WELCOME: "Bienvenue",
@@ -42,6 +44,28 @@ const BUILTIN: Record<Family, Record<Channel, { subject: string; body: string }>
     CALL: {
       subject: "",
       body: "Bonjour [Prénom], [Signature] de Parcel. Je vous appelle pour confirmer notre démo.\n\n• Le créneau vous convient toujours ?\n• Qui sera présent de votre côté ?\n• Des points précis à voir en priorité ?",
+    },
+  },
+  TEST_LAUNCH: {
+    EMAIL: {
+      subject: "Lancement de votre essai de Parcel",
+      body: "Bonjour [Prénom],\n\nSuite à notre démo, je vous propose de lancer l'essai de Parcel sur [Entreprise] : l'installation prend quelques minutes, et je vous accompagne pour les premiers réglages.\n\nQuand pouvons-nous le démarrer ensemble ?\n\nBien cordialement,\n[Signature]",
+    },
+    LINKEDIN: { subject: "", body: "Bonjour [Prénom], suite à notre démo, on lance l'essai de Parcel sur [Entreprise] ? Dites-moi le moment qui vous arrange, je vous accompagne pour l'installation." },
+    CALL: {
+      subject: "",
+      body: "Bonjour [Prénom], [Signature] de Parcel. Je vous appelle pour lancer votre essai.\n\n• Qui installe Parcel de votre côté (accès au site) ?\n• Quelle date de démarrage ?\n• Sur quels produits ou quelles pages commencer ?\n• Comment mesurerons-nous le résultat ?",
+    },
+  },
+  PILOT: {
+    EMAIL: {
+      subject: "Point sur le pilote Parcel chez [Entreprise]",
+      body: "Bonjour [Prénom],\n\nJe fais un point sur le pilote de Parcel chez [Entreprise] : comment se passent ces premières semaines ? Avez-vous des retours de votre équipe ou des réglages à faire ?\n\nJe vous propose un court point pour regarder les résultats ensemble.\n\nBien cordialement,\n[Signature]",
+    },
+    LINKEDIN: { subject: "", body: "Bonjour [Prénom], un petit point sur le pilote Parcel : tout se passe bien ? On regarde les premiers résultats ensemble ?" },
+    CALL: {
+      subject: "",
+      body: "Bonjour [Prénom], [Signature] de Parcel. Je vous appelle pour faire le point sur le pilote.\n\n• Premiers résultats (conversations, ventes, questions posées)\n• Retours de votre équipe\n• Réglages à faire\n• Étape suivante : élargir le pilote ou passer en déploiement ?",
     },
   },
   TRIAL: {

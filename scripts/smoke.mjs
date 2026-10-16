@@ -182,7 +182,10 @@ async function main() {
   const mailPage = await page(`/prospecter?canal=EMAIL&who=all&focus=${outcomeMailTask.id}`, admin);
   await prisma.company.deleteMany({ where: { name: { startsWith: "SmokeLI" } } });
   const order = ["Répondu, intéressé", "Profil introuvable", "Message envoyé", "En attente d&#x27;acceptation", "Pas intéressé"];
-  const positions = order.map((label) => li.indexOf(label.replace("&#x27;", "'")) === -1 ? li.indexOf(label) : li.indexOf(label.replace("&#x27;", "'")));
+  // Les boutons de résultat seulement (les modèles de script citent aussi « Pas intéressé »…).
+  const outcomesOf = (html) => html.slice(Math.max(0, html.indexOf("--cols")));
+  const liGrid = outcomesOf(li);
+  const positions = order.map((label) => liGrid.indexOf(label.replace("&#x27;", "'")) === -1 ? liGrid.indexOf(label) : liGrid.indexOf(label.replace("&#x27;", "'")));
   if (positions.some((x) => x === -1)) fail(`résultats LinkedIn manquants (${positions.join(",")})`);
   else if (positions.some((x, i) => i > 0 && x < positions[i - 1])) fail(`ordre LinkedIn incorrect (${positions.join(",")})`);
   else ok("ordre LinkedIn : répondu, profil introuvable, message envoyé, en attente d'acceptation, pas intéressé");
@@ -193,8 +196,8 @@ async function main() {
     const at = labels.map((l) => html.replace(/&#x27;/g, "'").indexOf(l));
     return at.every((x) => x > -1) && at.every((x, i) => i === 0 || x > at[i - 1]);
   };
-  check(inOrder(callPage, ["Intéressé", "Rappel demandé", "Pas de réponse", "Mauvais numéro", "Pas intéressé"]) && !callPage.includes("Barrage standard") && !callPage.includes(">Messagerie<"), "appels : Intéressé, Rappel demandé, Pas de réponse, Mauvais numéro, Pas intéressé (barrage et messagerie fusionnés)", "appels : ordre ou blocs incorrects");
-  check(inOrder(mailPage, ["Répondu, intéressé", "Adresse invalide", "Mail envoyé", "Pas intéressé"]), "mails : Répondu intéressé, Adresse invalide, Mail envoyé, Pas intéressé", "mails : ordre incorrect");
+  check(inOrder(outcomesOf(callPage), ["Intéressé", "Rappel demandé", "Pas de réponse", "Mauvais numéro", "Pas intéressé"]) && !callPage.includes("Barrage standard") && !callPage.includes(">Messagerie<"), "appels : Intéressé, Rappel demandé, Pas de réponse, Mauvais numéro, Pas intéressé (barrage et messagerie fusionnés)", "appels : ordre ou blocs incorrects");
+  check(inOrder(outcomesOf(mailPage), ["Répondu, intéressé", "Adresse invalide", "Mail envoyé", "Pas intéressé"]), "mails : Répondu intéressé, Adresse invalide, Mail envoyé, Pas intéressé", "mails : ordre incorrect");
   check(callPage.includes("--cols") && callPage.includes("repeat(var(--cols)"), "résultats sur une seule ligne dans Prospecter", "résultats : pas de disposition sur une ligne");
   check(/aria-label="(Appeler|Mail|LinkedIn)"/.test(callPage) && !/>\s*Appeler\s*<kbd/.test(callPage.replace(/<!-- -->/g, "")), "boutons de canaux : des icônes (libellé en infobulle)", "boutons de canaux : verbes encore affichés");
   check(!/SIREN \d/.test(callPage) && callPage.includes('aria-label="Pertinence"'), "Prospecter : plus de SIREN ni d'effectif sous le titre, la pertinence à leur place", "Prospecter : SIREN encore affiché");

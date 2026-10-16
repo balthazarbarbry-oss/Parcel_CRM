@@ -8,13 +8,15 @@ import type { Channel, OutcomeDef } from "@/lib/outcomes";
  */
 
 /** Familles de modèles : le modèle proposé par défaut est celui dont le nom correspond (à défaut, un modèle par défaut du CRM). */
-export type TemplateFamily = "FIRST" | "FOLLOW_UP" | "DEMO_CONFIRM" | "TRIAL" | "PROPOSAL" | "PROPOSAL_FOLLOW_UP" | "WELCOME" | "DEPLOYMENT" | "REACTIVATION";
+export type TemplateFamily = "FIRST" | "FOLLOW_UP" | "DEMO_CONFIRM" | "TEST_LAUNCH" | "TRIAL" | "PILOT" | "PROPOSAL" | "PROPOSAL_FOLLOW_UP" | "WELCOME" | "DEPLOYMENT" | "REACTIVATION";
 
 export const FAMILY_PATTERN: Record<TemplateFamily, RegExp> = {
   FIRST: /premier|contact/i,
   FOLLOW_UP: /^(?!.*(propos|devis|offre|d[ée]mo|r[ée]activ)).*relance/i,
   DEMO_CONFIRM: /d[ée]mo|confirmation/i,
-  TRIAL: /essai|en test|pilote/i,
+  TEST_LAUNCH: /lancement|lancer l.essai/i,
+  TRIAL: /^(?!.*lancement).*(essai|en test)/i,
+  PILOT: /pilote/i,
   PROPOSAL: /^(?!.*relance).*(propos|devis|offre)/i,
   PROPOSAL_FOLLOW_UP: /relance.*(propos|devis|offre)|(propos|devis|offre).*relance/i,
   WELCOME: /bienvenue|onboarding|f[ée]licitation/i,
@@ -74,9 +76,9 @@ const STAGE_PLAYS: Record<StageStatus, Record<Channel, Play>> = {
     LINKEDIN: stage("Message de rappel", "Rappeler la démo par message LinkedIn", "Rappeler la démo sur LinkedIn", "DEMO_CONFIRM"),
   },
   AWAITING_TEST: {
-    CALL: stage("Appel de lancement", "Appeler pour lancer l'essai", "Lancer l'essai par téléphone", "TRIAL"),
-    EMAIL: stage("Mail de lancement", "Envoyer un mail pour lancer l'essai", "Lancer l'essai par mail", "TRIAL", "Envoyer le mail"),
-    LINKEDIN: stage("Message de relance", "Relancer pour l'essai sur LinkedIn", "Relance LinkedIn pour l'essai", "TRIAL"),
+    CALL: stage("Appel de lancement", "Appeler pour lancer l'essai", "Lancer l'essai par téléphone", "TEST_LAUNCH"),
+    EMAIL: stage("Mail de lancement", "Envoyer un mail pour lancer l'essai", "Lancer l'essai par mail", "TEST_LAUNCH", "Envoyer le mail"),
+    LINKEDIN: stage("Message de relance", "Relancer pour l'essai sur LinkedIn", "Relance LinkedIn pour l'essai", "TEST_LAUNCH"),
   },
   TESTING: {
     CALL: stage("Appel de suivi", "Faire le point sur l'essai par téléphone", "Point sur l'essai", "TRIAL"),
@@ -84,14 +86,14 @@ const STAGE_PLAYS: Record<StageStatus, Record<Channel, Play>> = {
     LINKEDIN: stage("Message de suivi", "Envoyer un message LinkedIn de suivi de l'essai", "Message LinkedIn de suivi de l'essai", "TRIAL"),
   },
   PILOT_1: {
-    CALL: stage("Point pilote", "Faire le point sur le pilote par téléphone", "Point sur le pilote 1", "TRIAL"),
-    EMAIL: stage("Suivi du pilote", "Envoyer un mail de suivi du pilote", "Suivi du pilote 1 par mail", "TRIAL", "Envoyer le suivi"),
-    LINKEDIN: stage("Message de suivi", "Envoyer un message LinkedIn de suivi du pilote", "Message LinkedIn de suivi du pilote", "TRIAL"),
+    CALL: stage("Point pilote", "Faire le point sur le pilote par téléphone", "Point sur le pilote 1", "PILOT"),
+    EMAIL: stage("Suivi du pilote", "Envoyer un mail de suivi du pilote", "Suivi du pilote 1 par mail", "PILOT", "Envoyer le suivi"),
+    LINKEDIN: stage("Message de suivi", "Envoyer un message LinkedIn de suivi du pilote", "Message LinkedIn de suivi du pilote", "PILOT"),
   },
   PILOT_2: {
-    CALL: stage("Point pilote", "Faire le point sur le pilote par téléphone", "Point sur le pilote 2", "TRIAL"),
-    EMAIL: stage("Suivi du pilote", "Envoyer un mail de suivi du pilote", "Suivi du pilote 2 par mail", "TRIAL", "Envoyer le suivi"),
-    LINKEDIN: stage("Message de suivi", "Envoyer un message LinkedIn de suivi du pilote", "Message LinkedIn de suivi du pilote", "TRIAL"),
+    CALL: stage("Point pilote", "Faire le point sur le pilote par téléphone", "Point sur le pilote 2", "PILOT"),
+    EMAIL: stage("Suivi du pilote", "Envoyer un mail de suivi du pilote", "Suivi du pilote 2 par mail", "PILOT", "Envoyer le suivi"),
+    LINKEDIN: stage("Message de suivi", "Envoyer un message LinkedIn de suivi du pilote", "Message LinkedIn de suivi du pilote", "PILOT"),
   },
   DEPLOYMENT: {
     CALL: stage("Point de déploiement", "Appeler pour le point de déploiement", "Point de déploiement", "DEPLOYMENT"),

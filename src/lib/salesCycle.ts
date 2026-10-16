@@ -56,5 +56,8 @@ export const nextStage = (stage: CycleStage, can: Reach) => reachableFrom(stageI
 /** Prochaine étape de mail après une étape d'appel (« veut un mail », appels sans réponse). */
 export const nextMailStage = (stage: CycleStage) => CYCLE.slice(stageIndex(stage) + 1).find((s) => s.channel === "EMAIL")?.key ?? null;
 
+/** Un modèle porte le nom d'une étape (« Cold call » mais pas « Cold call 2 ») : c'est lui qui est proposé à cette étape. */
+export const stageNamePattern = (label: string) => new RegExp(`(^|[^\\p{L}\\d])${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?!\\s*\\d)`, "iu");
+
 /** Entreprise en pause (« pas intéressé », fin de cycle) : cachée des listes et du tableau jusqu'à cette date. */
 export const isSnoozed = (snoozedUntil: Date | null | undefined, now = Date.now()) => !!snoozedUntil && snoozedUntil.getTime() > now;

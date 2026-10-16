@@ -51,6 +51,8 @@ import { FAMILY_PATTERN, isStageStatus, playFor, type StageOutcomeDef } from "@/
 import { TemplateEditDialog } from "@/components/TemplateEditDialog";
 import { localDay } from "@/lib/dates";
 import { mailKindLabel, mailRank } from "@/lib/mailKind";
+import { ROLE_LABELS, roleFamilyOf } from "@/lib/rolePitch";
+import { stageNamePattern } from "@/lib/salesCycle";
 import { DOCS_TEMPLATE_ID } from "@/lib/stageTemplates";
 import { LinkedinIcon, MailIcon, PhoneIcon, SmsIcon, VideoIcon, WhatsappIcon } from "@/components/ChannelIcons";
 import { COCKPIT_CMS, COCKPIT_RELEVANCE, cockpitFilterQuery, type CockpitFilters } from "@/lib/cockpitFilters";
@@ -325,10 +327,14 @@ export function Cockpit({
     templateChoice ??
     (current
       ? (docsTask && (channelTemplates.find((t) => !t.id.startsWith("builtin:") && /documentation|plaquette/i.test(t.name))?.id ?? DOCS_TEMPLATE_ID)) ||
+        // Étape du cycle de vente (Cold call, Mail 1…) : le modèle qui porte son nom.
+        (current.stage && !replyTask && channelTemplates.find((t) => stageNamePattern(current.stage!).test(t.name))?.id) ||
         ((stageFamily && channelTemplates.find((t) => FAMILY_PATTERN[stageFamily].test(t.name))?.id) ||
           defaultTemplateId(channelTemplates, current.followUpNumber, current.notes === LINKEDIN_REQUEST_NOTE, channel === "EMAIL" ? favoriteTemplateId : null))
       : "");
   const template = channelTemplates.find((t) => t.id === templateId);
+  // Poste du contact : l'accroche et les questions des modèles ([Accroche poste], [Questions poste]) s'y adaptent.
+  const roleFamily = roleFamilyOf(current?.contact?.role);
 
   const pickTemplate = (c: Channel) =>
     c === channel ? template : templates[c].find((t) => t.id === defaultTemplateId(templates[c], 0));
@@ -1502,6 +1508,11 @@ export function Cockpit({
                 <div className="flex items-center justify-between gap-3">
                   <span className="flex items-center gap-2">
                     <h3 className="text-lg font-bold">{channel === "CALL" ? "Script d'appel" : "Message"}</h3>
+                    {mode === "prospect" && template && /\[(accroche|questions)[^\]]*poste\]/i.test(template.body) && (
+                      <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-900 ring-1 ring-inset ring-amber-200" title="L'accroche et les questions du script s'adaptent au poste du contact" data-testid="script-role">
+                        Adapté au poste : {ROLE_LABELS[roleFamily]}
+                      </span>
+                    )}
                     {canSeeAll && template && (
                       <button
                             type="button"

@@ -2123,6 +2123,25 @@ async function main() {
     await prisma.company.deleteMany({ where: { id: { in: [a.id, b.id, prospect.id] } } });
   }
 
+  console.log("Modèles : toutes les étapes du cycle (mail, LinkedIn, cold call), scripts adaptés au poste du contact");
+  {
+    const seeded = await prisma.emailTemplate.findMany({ where: { id: { startsWith: "seed-" } }, select: { name: true, channel: true } });
+    const has = (name, channel) => seeded.some((t) => t.name === name && t.channel === channel);
+    const stagesOk = [["Cold call", "CALL"], ["Cold call 2", "CALL"], ["Mail 1", "EMAIL"], ["Mail 2", "EMAIL"], ["Mail 3", "EMAIL"], ...["Cold call", "Mail 1", "Cold call 2", "Mail 2", "Mail 3"].map((n) => [n, "LINKEDIN"])].every(([n, c]) => has(n, c));
+    const clientsOk = ["Confirmation de démo", "Lancement de l'essai", "Suivi de l'essai", "Suivi du pilote", "Suivi de déploiement", "Réactivation"].every((n) => ["CALL", "EMAIL", "LINKEDIN"].every((c) => has(n, c)));
+    check(stagesOk && clientsOk, "un modèle par étape et par canal (prospection et clients), dans Gestion › Modèles", JSON.stringify(seeded.length));
+    const page = async (canal, focus) => (await fetch(`${BASE}/prospecter?canal=${canal}&who=all&focus=${focus}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    const ecom = await company("Script Ecommerce", { status: "TO_CONTACT", contacts: [{ name: "Inès Web", role: "Responsable e-commerce", phone: "06 33 44 55 66", isPrimary: true }] });
+    const t1 = await task(ecom, "CALL", { cycleStage: "COLD_CALL_2" });
+    const html = await page("CALL", t1.id);
+    check(html.includes("avez-vous eu l&#x27;occasion de lire mon mail") && html.includes("Adapté au poste : E-commerce / digital") && html.includes("s&#x27;installe sur"), "Cold call 2 d'un responsable e-commerce : script « Cold call 2 », accroche e-commerce", html.includes("Adapté au poste") ? "accroche ?" : "badge absent");
+    const boss = await company("Script Dirigeant", { status: "TO_CONTACT", contacts: [{ name: "Paul Patron", role: "Fondateur & CEO", phone: "06 33 44 55 67", isPrimary: true }] });
+    const t2 = await task(boss, "CALL", { cycleStage: "COLD_CALL" });
+    const html2 = await page("CALL", t2.id);
+    check(html2.includes("Je souhaiterais parler à") && html2.includes("Adapté au poste : Dirigeant") && html2.includes("plus de ventes sans recruter") && html2.includes("Quel est aujourd&#x27;hui votre taux de conversion"), "Cold call d'un fondateur : script « Cold call », accroche et questions de dirigeant");
+    await prisma.company.deleteMany({ where: { id: { in: [ecom.id, boss.id] } } });
+  }
+
   if (typeof extraScenarios === "function") await extraScenarios();
 
   console.log("Week-end off : aucune tâche de prospection posée un samedi ou un dimanche");

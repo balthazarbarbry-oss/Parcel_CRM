@@ -1,5 +1,6 @@
 import { shortUrl } from "@/lib/format";
 import { createElement, type ReactNode } from "react";
+import { rolePitch } from "@/lib/rolePitch";
 
 /** Valeurs disponibles pour personnaliser les modèles (issues de la fiche client et du compte connecté). */
 export type TemplateVars = {
@@ -16,6 +17,9 @@ export type TemplateVars = {
   cms?: string | null;
   monPrenom?: string | null;
   monNom?: string | null;
+  /** Accroche et questions adaptées au poste du contact (voir rolePitch). */
+  accrochePoste?: string | null;
+  questionsPoste?: string | null;
   /** Variables personnelles de l'utilisateur (« Lien Calendly », « Signature »…), indexées par nom normalisé. */
   custom?: Record<string, string>;
 };
@@ -65,6 +69,11 @@ const ALIASES: Record<string, VarKey> = {
   signature: "monNom",
   monnom: "monNom",
   expediteur: "monNom",
+  accrocheposte: "accrochePoste",
+  accrocheselonposte: "accrochePoste",
+  argumentposte: "accrochePoste",
+  questionsposte: "questionsPoste",
+  questionsselonposte: "questionsPoste",
 };
 
 const LEGACY: Record<string, VarKey> = { "{{prenom}}": "prenom", "{{nom}}": "nom", "{{entreprise}}": "entreprise" };
@@ -169,6 +178,7 @@ export function templateVarsFrom(input: {
 }): TemplateVars {
   const contactName = input.contactName && input.contactName !== "Contact" ? input.contactName : "";
   const cap = (s: string | null | undefined) => (s ? s.charAt(0).toUpperCase() + s.slice(1).toLowerCase() : null);
+  const pitch = rolePitch(input.contactRole, input.companyName);
   return {
     prenom: contactName.split(" ")[0] ?? "",
     nom: contactName,
@@ -183,6 +193,8 @@ export function templateVarsFrom(input: {
     cms: input.cms,
     monPrenom: input.meName?.split(" ")[0] ?? null,
     monNom: input.meName,
+    accrochePoste: pitch.accroche,
+    questionsPoste: pitch.questions,
     custom: Object.fromEntries(Object.entries(input.custom ?? {}).map(([name, value]) => [normalize(name), value])),
   };
 }
@@ -201,6 +213,8 @@ export const TEMPLATE_HELP = [
   "[Site]",
   "[Nombre de produits]",
   "[CMS]",
+  "[Accroche poste]",
+  "[Questions poste]",
   "[Mon prénom]",
   "[Signature]",
   "[texte du lien](https://…)",
