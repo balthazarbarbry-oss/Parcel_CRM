@@ -19,7 +19,8 @@ export type OutcomeKey =
   | "REPLIED"
   | "LATER"
   | "FALSE_ALARM"
-  | "TALKED";
+  | "TALKED"
+  | "WANTS_MAIL";
 
 /** Ce que l'écran doit demander avant d'enregistrer le résultat. */
 export type OutcomeInput = "demo" | "callback" | "reason" | "next";
@@ -41,27 +42,28 @@ export type OutcomeDef = {
  */
 export const OUTCOMES: Record<Channel, OutcomeDef[]> = {
   CALL: [
-    { key: "INTERESTED", label: "Intéressé", tone: "positive", input: "demo", hint: "Démo planifiée" },
+    { key: "INTERESTED", label: "Intéressé", tone: "positive", input: "demo", hint: "Meeting booké (démo planifiée)" },
+    { key: "WANTS_MAIL", label: "Veut un mail", tone: "info", hint: "Passe en Mail, à envoyer aujourd'hui" },
     { key: "CALLBACK", label: "Rappel demandé", tone: "neutral", input: "callback", hint: "Rappel à la date choisie" },
-    { key: "NO_ANSWER", label: "Pas de réponse", tone: "warning", hint: "Relance planifiée" },
+    { key: "NO_ANSWER", label: "Pas de réponse", tone: "warning", hint: "Rappel à J+2, Mail après 3 essais" },
     { key: "TALKED", label: "Décroché, à suivre", tone: "info", input: "next", hint: "Tu choisis la suite : rappel, mail, doc…" },
     { key: "WRONG_NUMBER", label: "Mauvais numéro", tone: "dark", hint: "2e numéro ou contact suivant" },
-    { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Plus relancé ; Perdu si décideur" },
+    { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Caché 3 semaines, puis Cold call" },
   ],
   EMAIL: [
     { key: "INTERESTED", label: "Répondu, intéressé", tone: "positive", input: "demo", hint: "Démo planifiée" },
     { key: "BOUNCED", label: "Adresse invalide", tone: "dark", hint: "2e email ou contact suivant" },
-    { key: "SENT", label: "Mail envoyé", tone: "info", hint: "Relances selon la cadence" },
+    { key: "SENT", label: "Mail envoyé", tone: "info", hint: "Étape suivante du cycle" },
     { key: "TALKED", label: "Répondu, à suivre", tone: "neutral", input: "next", hint: "Tu choisis la suite : rappel, mail, doc…" },
-    { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Plus relancé ; Perdu si décideur" },
+    { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Caché 3 semaines, puis Cold call" },
   ],
   LINKEDIN: [
     { key: "INTERESTED", label: "Répondu, intéressé", tone: "positive", input: "demo", hint: "Démo planifiée" },
     { key: "NOT_FOUND", label: "Profil introuvable", tone: "dark", hint: "LinkedIn arrêté pour lui, contact suivant" },
-    { key: "SENT", label: "Message envoyé", tone: "info", hint: "Relances selon la cadence" },
+    { key: "SENT", label: "Message envoyé", tone: "info", hint: "Noté (pas de relance LinkedIn automatique)" },
     { key: "PENDING_ACCEPT", label: "En attente d'acceptation", tone: "waiting", hint: "Revérifier dans quelques jours, arrêt après 2 semaines" },
     { key: "TALKED", label: "Répondu, à suivre", tone: "neutral", input: "next", hint: "Tu choisis la suite : rappel, mail, doc…" },
-    { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Plus relancé ; Perdu si décideur" },
+    { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Caché 3 semaines, puis Cold call" },
   ],
 };
 
@@ -86,7 +88,7 @@ export const REPLY_OUTCOMES: OutcomeDef[] = [
   { key: "REPLIED", label: "J'ai répondu", tone: "info", hint: "Relance dans 3 jours sans nouvelle" },
   { key: "INTERESTED", label: "Intéressé", tone: "positive", input: "demo", hint: "Démo planifiée" },
   { key: "LATER", label: "À recontacter plus tard", tone: "warning", input: "callback", hint: "Mail à la date choisie" },
-  { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Plus relancé ; Perdu si décideur" },
+  { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Caché 3 semaines, puis Cold call" },
   { key: "FALSE_ALARM", label: "Fausse alerte", tone: "waiting", hint: "Reprend la séquence de relances" },
 ];
 
@@ -215,6 +217,8 @@ export type UndoToken = {
   }[];
   /** Coordonnées qualifiées mortes par cette action (adresse invalide, profil introuvable) : remises en service par l'annulation. */
   deadKeys?: string[];
+  /** Pause du cycle de vente avant l'action (« pas intéressé », fin de cycle) : remise telle quelle par l'annulation ; absent = pas touchée. */
+  snoozedUntilBefore?: string | null;
 };
 
 export type ActionResult = { summary: string; undo: UndoToken; meetLink?: string | null };

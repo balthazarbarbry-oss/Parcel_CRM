@@ -1,0 +1,135 @@
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { format, startOfDay } from "date-fns";
+import { fr } from "date-fns/locale";
+import { currentUser } from "@/lib/currentUser";
+import { byCycleOrder, categoryCounts, loadCycleRows, type CycleRow } from "@/lib/cycleData";
+import { CycleListTable, type ListRow } from "@/components/CycleListTable";
+import { companyRelevanceColors, companyRelevanceLabels } from "@/lib/labels";
+import { stageDef, stageLabel } from "@/lib/salesCycle";
+
+export const dynamic = "force-dynamic";
+
+const TODAY = "jour";
+const MAX_ROWS = 150;
+
+const chip = (on: boolean) =>
+  `rounded-full border px-3 py-1 text-sm font-medium ${on ? "border-blue-950 bg-blue-950 text-white" : "border-black/10 bg-white text-slate-600 hover:bg-slate-100"}`;
+
+function toListRow(r: CycleRow): ListRow {
+  const todayStart = startOfDay(new Date()).getTime();
+  const late = !!r.task && r.task.date.getTime() < todayStart;
+  return {
+    id: r.id,
+    name: r.name,
+    website: r.website,
+    city: r.city,
+    category: r.category,
+    relevance: r.relevance ? { label: companyRelevanceLabels[r.relevance], className: `${companyRelevanceColors[r.relevance].bg} ${companyRelevanceColors[r.relevance].text}` } : null,
+    stage: r.stage,
+    stageLabel: stageLabel(r.stage),
+    channel: r.stage ? stageDef(r.stage).channel : null,
+    when: !r.task ? "À démarrer" : late ? `En retard (${format(r.task.date, "EEE d MMM", { locale: fr })})` : "Aujourd'hui",
+    late,
+    tries: r.task?.type === "CALL" ? r.task.followUpNumber : 0,
+    contact: r.contact,
+  };
+}
+
+/**
+ * Page d'accueil des Sales : les listes à prospecter. Une liste par secteur (on garde les mêmes arguments d'un appel à l'autre)
+ * et « Tâches du jour » (les étapes datées d'aujourd'hui et en retard). Toutes les entreprises de la liste sont visibles d'un coup.
+ */
+export default async function ListesPage({ searchParams }: { searchParams: Promise<{ liste?: string; canal?: string; who?: string }> }) {
+  const sp = await searchParams;
+  const user = await currentUser();
+  if (!user) redirect("/login");
+  const restricted = user.role === "RESTRICTED";
+  const scope = !restricted && sp.who === "all" ? "all" : "mine";
+  const rows = await loadCycleRows({ userId: user.uid, scope });
+  const due = rows.filter((r) => r.due);
+  const todays = due.filter((r) => r.task && (scope === "all" || !r.task.ownerId || r.task.ownerId === user.uid));
+  const sectors = categoryCounts(due);
+  const liste = sp.liste === TODAY || sectors.some((s) => s.category === sp.liste) ? sp.liste! : todays.length || !sectors.length ? TODAY : sectors[0].category;
+  const canal = sp.canal === "CALL" || sp.canal === "EMAIL" ? sp.canal : null;
+  const inList = (liste === TODAY ? todays : due.filter((r) => r.category === liste)).sort(byCycleOrder);
+  const shown = inList.filter((r) => !canal || (r.stage && stageDef(r.stage).channel === canal));
+  const waiting = liste === TODAY ? 0 : rows.filter((r) => r.category === liste && !r.due && !r.snoozedUntil && r.stage).length;
+  const paused = liste === TODAY ? 0 : rows.filter((r) => r.category === liste && r.snoozedUntil).length;
+  const href = (p: { liste?: string; canal?: string | null; who?: string }) => {
+    const q = new URLSearchParams();
+    q.set("liste", p.liste ?? liste);
+    const c = p.canal === undefined ? canal : p.canal;
+    if (c) q.set("canal", c);
+    if ((p.who ?? scope) === "all") q.set("who", "all");
+    return `/listes?${q}`;
+  };
+  const count = (c: "CALL" | "EMAIL") => inList.filter((r) => r.stage && stageDef(r.stage).channel === c).length;
+
+  return (
+    <div className="flex flex-col gap-4">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Listes à prospecter</h1>
+          <p className="text-sm text-slate-500">Une liste par secteur : les mêmes arguments d&apos;un appel à l&apos;autre. Le cycle de vente pose l&apos;étape suivante tout seul.</p>
+        </div>
+        <div className="flex items-center gap-2">
+          {!restricted && (
+            <nav className="flex items-center gap-1 rounded-lg border border-black/10 bg-white p-1 text-sm">
+              {(["mine", "all"] as const).map((w) => (
+                <Link key={w} href={href({ who: w })} className={`rounded-md px-3 py-1.5 font-medium ${w === scope ? "bg-slate-800 text-white" : "text-slate-600 hover:bg-slate-100"}`}>
+                  {w === "mine" ? "Mes listes" : "Toute l'équipe"}
+                </Link>
+              ))}
+            </nav>
+          )}
+          <Link href="/cycle" className="rounded-lg border border-black/10 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+            Cycle de vente →
+          </Link>
+        </div>
+      </header>
+
+      <div className="grid gap-4 md:grid-cols-[16rem_minmax(0,1fr)]">
+        <nav aria-label="Listes" className="flex flex-col gap-1 self-start rounded-xl border border-slate-200 bg-white p-2 text-sm" data-testid="lists-nav">
+          <Link
+            href={href({ liste: TODAY, canal: null })}
+            aria-current={liste === TODAY ? "page" : undefined}
+            className={`flex items-center justify-between rounded-lg px-3 py-2 font-semibold ${liste === TODAY ? "bg-blue-950 text-white" : "text-slate-800 hover:bg-slate-100"}`}
+          >
+            📅 Tâches du jour <span className={liste === TODAY ? "text-blue-200" : "text-slate-400"}>{todays.length}</span>
+          </Link>
+          <p className="mt-2 px-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Par secteur</p>
+          {sectors.map((s) => (
+            <Link
+              key={s.category}
+              href={href({ liste: s.category, canal: null })}
+              aria-current={liste === s.category ? "page" : undefined}
+              className={`flex items-center justify-between gap-2 rounded-lg px-3 py-1.5 ${liste === s.category ? "bg-blue-950 font-semibold text-white" : "text-slate-700 hover:bg-slate-100"}`}
+            >
+              <span className="truncate">{s.category}</span>
+              <span className={liste === s.category ? "text-blue-200" : "text-slate-400"}>{s.n}</span>
+            </Link>
+          ))}
+          {!sectors.length && <p className="px-3 py-2 text-slate-500">Aucune entreprise à prospecter.</p>}
+        </nav>
+
+        <section className="flex min-w-0 flex-col gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="mr-2 text-lg font-semibold">{liste === TODAY ? "Tâches du jour" : liste}</h2>
+            <Link href={href({ canal: null })} className={chip(!canal)}>Tout {inList.length}</Link>
+            <Link href={href({ canal: "CALL" })} className={chip(canal === "CALL")}>Appels {count("CALL")}</Link>
+            <Link href={href({ canal: "EMAIL" })} className={chip(canal === "EMAIL")}>Mails {count("EMAIL")}</Link>
+          </div>
+          {(waiting > 0 || paused > 0) && (
+            <p className="text-xs text-slate-500">
+              {waiting > 0 && `${waiting} autre(s) attendent leur prochaine étape. `}
+              {paused > 0 && `${paused} en pause (pas intéressé ou fin de cycle), de retour en Cold call au bout de 3 semaines.`}
+            </p>
+          )}
+          <CycleListTable rows={shown.slice(0, MAX_ROWS).map(toListRow)} showCategory={liste === TODAY} />
+          {shown.length > MAX_ROWS && <p className="text-xs text-slate-500">{MAX_ROWS} premières sur {shown.length} : la suite apparaît au fur et à mesure.</p>}
+        </section>
+      </div>
+    </div>
+  );
+}

@@ -373,7 +373,7 @@ async function main() {
   const s1 = await syncNow();
   check(s1.status === "ok" && s1.sent === 1, "mail envoyé détecté", `envoi non détecté : ${JSON.stringify(s1)}`);
   const e1 = await entriesOf();
-  check(e1.some((e) => e.type === "EMAIL" && e.status === "DONE") && e1.some((e) => e.type === "EMAIL" && e.status === "PLANNED" && e.date > today9), "tâche mail terminée + relance planifiée", "tâche/relance incorrectes après envoi");
+  check(e1.some((e) => e.type === "EMAIL" && e.status === "DONE") && e1.some((e) => (e.type === "EMAIL" || e.type === "CALL") && e.status === "PLANNED" && e.cycleStage && e.date > today9), "tâche mail terminée + étape suivante du cycle planifiée", "tâche/étape suivante incorrectes après envoi");
 
   // 3. Le prospect répond : séquence arrêtée, tâche « Répondre »
   await control("messages", { labelIds: ["INBOX"], snippet: "Oui, intéressée, on en parle ?", headers: { From: '"Léa Test" <lea@smokegmail.test>', To: "balthazar@example.test", Subject: "Re: SmokeGmail Test × Parcel" } });
@@ -716,7 +716,7 @@ async function main() {
   const mMsg = await get("/messages", restricted);
   check(mMsg.status === 200 && mMsg.html.includes("Équipe"), "Messages : accessibles au profil restreint", `Messages Alexis : ${mMsg.status}`);
   check(mCal.status === 200 && mCal.html.includes("SmokeMgmt aujourd&#x27;hui") && mCal.html.includes("SmokeMgmt plus tard"), "Calendrier : les tâches de Management apparaissent chez Alexis", "Calendrier : tâches de Management absentes");
-  const mHome = await get("/", restricted);
+  const mHome = await get("/mon-suivi", restricted);
   check(mHome.status === 200 && mHome.html.includes("SmokeMgmt plus tard") && mHome.html.includes("📅"), "Suivi d'Alexis : la date est affichée sur la tâche", "Suivi d'Alexis : date absente sur la tâche");
   const mAdmin = await get("/calendar?who=all", admin);
   check(mAdmin.status === 200 && mAdmin.html.includes("SmokeMgmt aujourd&#x27;hui"), "Calendrier (tout le monde) : la tâche de Management est visible", "Calendrier admin : tâche absente");
@@ -1180,7 +1180,11 @@ async function main() {
   }
 
   console.log("Profil restreint");
-  await page("/", restricted, ["Suivi", WEEKEND ? WEEKEND_NOTE : "À faire maintenant"]);
+  const landing = await get("/", restricted);
+  check(landing.status === 307 || landing.status === 308, "profil restreint : « / » ouvre les Listes à prospecter", `« / » → ${landing.status}`);
+  await page("/listes", restricted, ["Listes à prospecter", "Tâches du jour"]);
+  await page("/cycle", restricted, ["Cycle de vente", "Meeting booké"]);
+  await page("/mon-suivi", restricted, ["Suivi", WEEKEND ? WEEKEND_NOTE : "À faire maintenant"]);
   await page("/prospecter", restricted, ["Prospecter"]);
   await page(`/companies/${company.id}`, restricted, ["Pertinence", "CMS"]);
   const g = await get("/gestion", restricted);

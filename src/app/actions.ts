@@ -38,7 +38,7 @@ import { RATED, buildWhere, pickFilters, statusWhere, type BulkTarget } from "@/
 import { FOLLOW_STATUSES } from "@/lib/followUp";
 import { cleanEmail, cleanPhone, parseEmail, parsePhone } from "@/lib/contactInput";
 import { currentUser } from "@/lib/currentUser";
-import { addWorkdays, workday, workdaysBetween } from "@/lib/dates";
+import { addWorkdays, workday } from "@/lib/dates";
 import { restoreFromTrash, trashCompanies } from "@/lib/trash";
 import { cleanupKeep, cleanupWhere, CLEANUP_SELECT, isCleanupRule } from "@/lib/prestaCleanup";
 import { classifyReply, companyBrief, replyCategoryLabels } from "@/lib/aiAssist";
@@ -47,13 +47,12 @@ import { awaitsAddress, forgetDead, markDead, sweepDead, unmarkDead } from "@/li
 import { setStatus } from "@/lib/status";
 import { RULE_STATUSES, RULE_TASKS, TRIGGER_OPTIONS, fireRules, isRuleAction, isTrigger, type RuleParams } from "@/lib/rules";
 import { dailyDigestKey } from "@/lib/reports";
-import { FOLLOW_UP_DELAYS } from "@/lib/followUps";
-import { getCadence, relanceDelays, saveCadence, startOffset, type Cadence } from "@/lib/cadence";
+import { NO_ANSWER_TRIES, RETRY_DAYS, SNOOZE_DAYS, STEP_DAYS, firstStage, isCycleStage, isSnoozed, mailFollowUp, nextMailStage, nextStage, stageDef, stageLabel, stageOfEntry, type CycleChannel, type CycleStage, type Reach } from "@/lib/salesCycle";
 import { markTrackerSent, setTrackingEnabled } from "@/lib/mailTracking";
 import { autoMergeAll, mergeInto } from "@/lib/autoMerge";
 import { hashPassword } from "@/lib/auth";
 import { domainOf, normalizeName } from "@/lib/dedupe";
-import { SEQUENCE_CHANNELS, eligibleFor, hasRealName, maxActiveContacts, nextForChannel, pickForChannel, sortContacts } from "@/lib/contactPlan";
+import { eligibleFor, hasRealName, nextForChannel, pickForChannel, sortContacts, type PlanContact } from "@/lib/contactPlan";
 import { lastContactByContact } from "@/lib/contactHistory";
 import { getMyVars, setMyVars } from "@/lib/myVars";
 import { startSubjectTest, stopSubjectTest } from "@/lib/subjectTest";
@@ -872,7 +871,7 @@ export async function addProspectContact(entryId: string, formData: FormData) {
     // Séquence déjà entamée : le nouveau contact peut la rejoindre. Sinon elle démarrera au premier résultat enregistré.
     const started = await prisma.calendarEntry.count({ where: { companyId: entry.companyId, status: "DONE", type: { in: PROSPECTING_TYPES } } });
     if (started > 0) {
-      await advanceSequence(entry.companyId, { ownerId: entry.ownerId ?? me?.uid ?? null, volet: entry.volet, authorName: me?.displayName, authorId: me?.uid });
+      await ensureCycleStep(entry.companyId, { ownerId: entry.ownerId ?? me?.uid ?? null, volet: entry.volet, authorName: me?.displayName, authorId: me?.uid });
     }
   }
   await settle();
@@ -985,7 +984,7 @@ export async function resumeContact(contactId: string) {
   if (before) await forgetDead(before);
   const contact = await prisma.contact.update({ where: { id: contactId }, data: { stoppedChannels: [] }, select: { companyId: true } });
   const company = await prisma.company.findUnique({ where: { id: contact.companyId }, select: { assignedToId: true } });
-  await advanceSequence(contact.companyId, { ownerId: company?.assignedToId ?? (await currentUser())?.uid ?? null, volet: "SALES" });
+  await ensureCycleStep(contact.companyId, { ownerId: company?.assignedToId ?? (await currentUser())?.uid ?? null, volet: "SALES" });
   await settle();
 }
 
@@ -1432,7 +1431,6 @@ const channelOfEntry = (type: CalendarEntryType): Channel =>
 
 const PROSPECTING_TYPES: CalendarEntryType[] = ["CALL", "EMAIL", "LINKEDIN", "FOLLOW_UP"];
 const CHANNEL_TYPES: Record<Channel, CalendarEntryType[]> = { CALL: ["CALL"], EMAIL: ["EMAIL", "FOLLOW_UP"], LINKEDIN: ["LINKEDIN"] };
-const CHANNEL_WORD: Record<Channel, string> = { CALL: "appel", EMAIL: "mail", LINKEDIN: "LinkedIn" };
 
 function dateFromForm(formData: FormData, fallbackDays: number, fallbackHour: number) {
   const dateStr = String(formData.get("date") ?? "");
@@ -1459,111 +1457,158 @@ const SEQUENCE_STATUSES: PipelineStatus[] = ["TO_CONTACT", "TO_CALL", "ON_HOLD"]
 const PENDING_ACCEPT_DAYS = 14;
 const CHANNEL_NAME: Record<Channel, string> = { CALL: "appel", EMAIL: "mail", LINKEDIN: "LinkedIn" };
 
+/** Tâches qui font avancer le cycle de vente (appels et mails ; LinkedIn ne se lance plus tout seul). */
+const CYCLE_TYPES: CalendarEntryType[] = ["CALL", "EMAIL", "FOLLOW_UP"];
+
+/** L'entreprise est-elle joignable par téléphone, par mail (au moins un contact avec la donnée, canal pas arrêté) ? */
+const cycleReach = (contacts: PlanContact[]): Reach => ({ CALL: contacts.some((c) => eligibleFor(c, "CALL")), EMAIL: contacts.some((c) => eligibleFor(c, "EMAIL")) });
+
+type CycleBase = { companyId: string; ownerId: string | null; volet: Volet };
+
 /**
- * Séquence multicanal : chaque entreprise est contactée par mail, LinkedIn et téléphone, contact par contact.
- * - Chaque canal démarre sur le meilleur contact disponible (décideur d'abord, donnée du canal renseignée, canal pas arrêté).
- * - 1 contact actif par canal, 2 pour les entreprises très pertinentes (le second démarre avec un décalage de 2 jours).
- * - Quand un contact a fini ou arrêté un canal, le contact suivant prend le relais.
- * - Sans aucune action restante, l'entreprise passe en « Perdu ».
+ * Contact visé par une étape du cycle. `keep` : la personne à garder si elle est joignable sur ce canal (elle a demandé le mail).
+ * Sinon les contacts alternent : celui à qui on a parlé le moins récemment sur ce canal d'abord (`justContacted` compte pour maintenant),
+ * en écartant ceux qui ont déjà une tâche de ce canal prévue.
  */
-async function advanceSequence(
+async function cycleContact<T extends PlanContact>(companyId: string, contacts: T[], channel: CycleChannel, opts: { keep?: string | null; justContacted?: string | null; exclude?: string[] } = {}) {
+  const keep = opts.keep ? contacts.find((c) => c.id === opts.keep) : null;
+  if (keep && eligibleFor(keep, channel)) return keep.id;
+  const sorted = sortContacts(contacts);
+  const leadId = sorted[0]?.id ?? null;
+  const fallback = pickForChannel(sorted, channel)?.id ?? opts.justContacted ?? leadId;
+  if (sorted.length < 2) return fallback;
+  const [last, planned] = await Promise.all([
+    lastContactByContact(companyId, channel, leadId),
+    prisma.calendarEntry.findMany({
+      where: { companyId, status: "PLANNED", type: { in: [...CHANNEL_ENTRY_TYPES[channel]] }, ...(opts.exclude?.length ? { id: { notIn: opts.exclude } } : {}) },
+      select: { contactId: true },
+    }),
+  ]);
+  if (opts.justContacted) last.set(opts.justContacted, Date.now());
+  const busy = new Set(planned.map((e) => e.contactId ?? leadId));
+  return nextForChannel(sorted.filter((c) => !busy.has(c.id)), channel, last)?.id ?? fallback;
+}
+
+/** Tâche d'une étape du cycle : son type suit l'étape ; un mail porte son numéro de relance (modèles), un appel son nombre d'essais. */
+async function addCycleTask(base: CycleBase, stage: CycleStage, date: Date, opts: { contactId: string | null; attempt?: number; notes?: string | null; undo?: UndoToken }) {
+  const def = stageDef(stage);
+  const created = await prisma.calendarEntry.create({
+    data: {
+      ...base,
+      contactId: opts.contactId,
+      type: def.channel,
+      date,
+      cycleStage: stage,
+      followUpNumber: def.channel === "EMAIL" ? mailFollowUp(stage) : (opts.attempt ?? 0),
+      notes: opts.notes ?? null,
+    },
+  });
+  opts.undo?.createdEntryIds.push(created.id);
+  return created;
+}
+
+/**
+ * Cycle de vente : une entreprise déjà prospectée qui n'a plus de tâche d'appel ou de mail prévue (contact arrêté, adresse retirée, nouveau contact…)
+ * reçoit l'étape qui suit sa dernière étape faite, le lendemain. Fin du cycle : pause de 3 semaines, puis retour en Cold call.
+ * Jamais prospectée : rien à faire (elle attend dans les listes, en Cold call). Plus de passage automatique en « Perdu ».
+ */
+async function ensureCycleStep(
   companyId: string,
   opts: { ownerId: string | null; volet: Volet; authorName?: string | null; authorId?: string | null; undo?: UndoToken }
 ): Promise<string[]> {
   const company = await prisma.company.findUnique({ where: { id: companyId }, include: { contacts: true } });
-  // Jamais d'entreprise « non classifiée » dans la file de prospection : pas de séquence tant qu'elle n'est pas classée (Tri).
-  if (!company || company.relevance === null || !SEQUENCE_STATUSES.includes(company.status)) return [];
-  const contacts = sortContacts(company.contacts);
-  const leadId = contacts[0]?.id ?? null;
-  const [entries, interactions] = await Promise.all([
-    prisma.calendarEntry.findMany({ where: { companyId, type: { in: PROSPECTING_TYPES } }, select: { type: true, status: true, contactId: true } }),
-    prisma.interaction.findMany({ where: { companyId, type: { in: ["CALL", "EMAIL"] } }, select: { type: true, contactId: true } }),
+  // Jamais d'entreprise « non classifiée » dans la file de prospection : pas de cycle tant qu'elle n'est pas classée (Tri).
+  if (!company || company.relevance === null || company.relevance === "LOW" || !SEQUENCE_STATUSES.includes(company.status) || isSnoozed(company.snoozedUntil)) return [];
+  const [planned, last] = await Promise.all([
+    prisma.calendarEntry.count({ where: { companyId, status: "PLANNED", type: { in: CYCLE_TYPES } } }),
+    prisma.calendarEntry.findFirst({ where: { companyId, status: "DONE", type: { in: CYCLE_TYPES } }, orderBy: [{ completedAt: "desc" }, { date: "desc" }] }),
   ]);
-  // Les tâches et échanges sans contact précis sont attribués au contact de tête.
-  const owner = (contactId: string | null) => contactId ?? leadId;
-  const cap = maxActiveContacts(company.relevance);
-  const multi = contacts.length > 1;
-  const labels: Record<Channel, string> = { EMAIL: "mail", CALL: "appel", LINKEDIN: "LinkedIn" };
-  const started: string[] = [];
-  let firstDate: Date | null = null;
+  if (planned || !last) return [];
+  const can = cycleReach(company.contacts);
+  if (!can.CALL && !can.EMAIL) {
+    return [(await awaitsAddress(companyId)) ? "plus d'adresse mail valable : fiche à compléter dans Tri › Contacts" : "plus aucun numéro ni adresse : fiche à compléter dans Tri › Contacts"];
+  }
+  const base = { companyId, ownerId: opts.ownerId, volet: opts.volet };
+  const next = nextStage(stageOfEntry(last) ?? "COLD_CALL", can);
+  if (!next) return [await pauseCycle(company, base, "fin du cycle sans meeting", opts.undo)];
+  const date = dayAt(1);
+  await addCycleTask(base, next, date, { contactId: await cycleContact(companyId, company.contacts, stageDef(next).channel), undo: opts.undo });
+  return [`passe en ${stageLabel(next)} le ${dayLabel(date)}`];
+}
 
-  // Cadence de l'équipe (Gestion › Cadence) : chaque canal démarre à son jour, compté depuis le premier contact de l'entreprise.
-  const cadence = await getCadence();
-  let firstChannel: Channel | null = null;
-  let elapsed = 0;
-  if (cadence.mode === "cadence") {
-    const first = await prisma.calendarEntry.findFirst({
-      where: { companyId, status: "DONE", type: { in: PROSPECTING_TYPES } },
-      orderBy: [{ completedAt: "asc" }, { date: "asc" }],
-      select: { type: true, completedAt: true, date: true },
+/**
+ * Pause du cycle (« pas intéressé », fin du cycle sans meeting) : l'entreprise est cachée des listes et du tableau SNOOZE_DAYS jours,
+ * puis revient en Cold call (tâche posée à cette date ; Mail 1 si elle n'a pas de numéro). Les tâches de prospection prévues sont annulées.
+ */
+async function pauseCycle(
+  company: { id: string; snoozedUntil: Date | null; contacts: PlanContact[] },
+  base: CycleBase,
+  why: string,
+  undo?: UndoToken
+): Promise<string> {
+  const open = await prisma.calendarEntry.findMany({ where: { companyId: company.id, status: "PLANNED", type: { in: PROSPECTING_TYPES } }, select: { id: true } });
+  if (open.length) {
+    await prisma.calendarEntry.updateMany({ where: { id: { in: open.map((o) => o.id) } }, data: { status: "CANCELLED" } });
+    undo?.cancelledIds.push(...open.map((o) => o.id));
+  }
+  const until = workday(addDays(new Date(), SNOOZE_DAYS));
+  until.setHours(9, 0, 0, 0);
+  if (undo && undo.snoozedUntilBefore === undefined) undo.snoozedUntilBefore = company.snoozedUntil?.toISOString() ?? null;
+  await prisma.company.update({ where: { id: company.id }, data: { snoozedUntil: until } });
+  const back = firstStage(cycleReach(company.contacts));
+  if (back) {
+    await addCycleTask(base, back, until, {
+      contactId: await cycleContact(company.id, company.contacts, stageDef(back).channel),
+      notes: `Retour en ${stageLabel(back)} après la pause (${why})`,
+      undo,
     });
-    if (first) {
-      firstChannel = channelOfEntry(first.type);
-      const at = first.completedAt ?? first.date;
-      elapsed = workdaysBetween(startOfDayLocal(at), startOfDayLocal(new Date()));
-    }
   }
+  return `${why} : cachée jusqu'au ${dayLabel(until)}${back ? `, puis retour en ${stageLabel(back)}` : ""}`;
+}
 
-  for (const channel of SEQUENCE_CHANNELS) {
-    const offset = cadence.mode === "cadence" ? startOffset(cadence, channel, firstChannel, elapsed) : 1;
-    // Canal absent de la cadence : il ne démarre pas (les tâches déjà prévues continuent).
-    if (offset === null) continue;
-    const types: CalendarEntryType[] = [...CHANNEL_ENTRY_TYPES[channel]];
-    const ofChannel = entries.filter((e) => types.includes(e.type));
-    const seen = (id: string | null) =>
-      ofChannel.some((e) => owner(e.contactId) === id) ||
-      (channel !== "LINKEDIN" && interactions.some((i) => i.type === channel && owner(i.contactId) === id));
-    let active = new Set(ofChannel.filter((e) => e.status === "PLANNED").map((e) => owner(e.contactId))).size;
-
-    let pool: (typeof contacts[number] | null)[] = contacts.filter((c) => eligibleFor(c, channel));
-    if (channel === "LINKEDIN") {
-      pool.sort((a, b) => Number(!!b?.linkedin) - Number(!!a?.linkedin));
-      // Sans profil ni vrai nom, on lance quand même LinkedIn une fois (recherche sur la société).
-      if (!pool.length) pool = contacts.length ? (contacts[0].stoppedChannels.includes("LINKEDIN") ? [] : [contacts[0]]) : [null];
-    }
-
-    for (const c of pool.filter((c) => !seen(c?.id ?? null))) {
-      if (active >= cap) break;
-      const date = dayAt(active > 0 ? offset + 2 : offset);
-      const created = await prisma.calendarEntry.create({
-        data: {
-          companyId,
-          contactId: c?.id ?? null,
-          ownerId: opts.ownerId,
-          volet: opts.volet,
-          type: channel,
-          date,
-          notes: channel === "LINKEDIN" ? LINKEDIN_REQUEST_NOTE : null,
-        },
-      });
-      opts.undo?.createdEntryIds.push(created.id);
-      firstDate ??= date;
-      started.push(multi && c ? `${labels[channel]} (${c.name.split(" ")[0]})` : labels[channel]);
-      active++;
-    }
-  }
-
-  if (started.length) return [`séquence lancée sur ${started.join(", ")} à partir du ${dayLabel(firstDate!)}`];
-
-  const remaining = await prisma.calendarEntry.count({ where: { companyId, status: "PLANNED", type: { in: PROSPECTING_TYPES } } });
-  if (remaining > 0) return [];
-  // Une adresse mail invalide a été retirée et plus aucun contact n'a d'adresse : la fiche attend une nouvelle adresse (Tri › Contacts), elle n'est pas perdue.
-  if (!company.contacts.some((c) => c.email?.trim() || c.email2?.trim()) && (await awaitsAddress(companyId))) {
-    return ["plus d'adresse mail valable : fiche à compléter dans Tri › Contacts"];
-  }
-  const changeId = await setStatus(companyId, "LOST");
-  if (changeId) opts.undo?.statusChangeIds.push(changeId);
-  const note = await prisma.interaction.create({
-    data: {
-      companyId,
-      type: "NOTE",
-      content: "Séquences de prospection terminées sans réponse pour tous les contacts (mails, LinkedIn, appels) : passage automatique en Perdu",
-      authorName: opts.authorName,
-      authorId: opts.authorId ?? null,
-    },
+/**
+ * Le cycle avance sur un seul fil : les relances automatiques d'appel et de mail laissées par l'ancienne séquence (sans étape ni consigne,
+ * pas à heure fixe) sont annulées quand le cycle pose l'étape suivante. Rappels promis, réponses à traiter, suites choisies et LinkedIn restent.
+ */
+async function dropLegacySteps(ctx: CockpitContext) {
+  const open = await prisma.calendarEntry.findMany({
+    where: { companyId: ctx.entry.companyId, status: "PLANNED", type: { in: CYCLE_TYPES }, cycleStage: null, notes: null },
+    select: { id: true, date: true, type: true, notes: true },
   });
-  opts.undo?.interactionIds.push(note.id);
-  return ["toutes les séquences sont terminées sans réponse : statut « Perdu »"];
+  const ids = open.filter((e) => !isFixedTime(e)).map((e) => e.id);
+  if (!ids.length) return;
+  await prisma.calendarEntry.updateMany({ where: { id: { in: ids } }, data: { status: "CANCELLED" } });
+  ctx.undo.cancelledIds.push(...ids);
+}
+
+/** Suite du cycle après un appel sans réponse (`sent` faux) ou un mail envoyé : nouvel essai, étape suivante, ou pause en fin de cycle. */
+async function advanceCycle(ctx: CockpitContext, from: { id: string; followUpNumber: number }, stage: CycleStage, sent: boolean): Promise<string> {
+  await dropLegacySteps(ctx);
+  const can = cycleReach(ctx.contacts);
+  const channel = stageDef(stage).channel;
+  const current = ctx.base.contactId;
+  const exclude = [ctx.entry.id, from.id];
+  let target: CycleStage | null;
+  let why = "";
+  if (!sent && channel === "CALL") {
+    const tries = from.followUpNumber + 1;
+    if (tries < NO_ANSWER_TRIES && can.CALL) {
+      const date = dayAt(RETRY_DAYS);
+      await addCycleTask(ctx.base, stage, date, { contactId: await cycleContact(ctx.entry.companyId, ctx.contacts, "CALL", { justContacted: current, exclude }), attempt: tries, undo: ctx.undo });
+      return `nouvel essai le ${dayLabel(date)} (appel ${tries + 1}/${NO_ANSWER_TRIES})`;
+    }
+    const mail = nextMailStage(stage);
+    target = mail && can.EMAIL ? mail : nextStage(stage, can);
+    why = `${tries} appels sans réponse : `;
+  } else {
+    target = nextStage(stage, can);
+  }
+  if (!target) return pauseCycle({ ...ctx.entry.company, contacts: ctx.contacts }, ctx.base, "fin du cycle sans meeting", ctx.undo);
+  const targetChannel = stageDef(target).channel;
+  const date = dayAt(STEP_DAYS);
+  const contactId = await cycleContact(ctx.entry.companyId, ctx.contacts, targetChannel, targetChannel === channel ? { justContacted: current, exclude } : { exclude });
+  await addCycleTask(ctx.base, target, date, { contactId, undo: ctx.undo });
+  return `${why}passe en ${stageLabel(target)} le ${dayLabel(date)}`;
 }
 
 /** Charge une tâche du cockpit avec son entreprise et le bon contact (celui de la tâche, sinon le contact principal). */
@@ -1743,46 +1788,6 @@ async function promoteSecondary(ctx: CockpitContext, field: "phone" | "email") {
   return true;
 }
 
-/**
- * Contact visé par la relance : les contacts de l'entreprise alternent (mail, appel), celui à qui on a parlé le moins récemment passe en premier.
- * Pas de changement de personne quand un autre contact a déjà sa propre séquence en cours sur ce canal (entreprises très pertinentes : chacun garde la sienne),
- * ni sur LinkedIn (le message suit la demande de connexion de ce contact-là).
- */
-async function followUpContact(ctx: CockpitContext, channel: Channel, fromId?: string) {
-  const current = ctx.base.contactId;
-  if (channel === "LINKEDIN" || ctx.contacts.length < 2) return current;
-  const leadId = ctx.contacts[0]?.id ?? null;
-  const [last, planned] = await Promise.all([
-    lastContactByContact(ctx.entry.companyId, channel, leadId),
-    prisma.calendarEntry.findMany({
-      where: { companyId: ctx.entry.companyId, status: "PLANNED", type: { in: [...CHANNEL_ENTRY_TYPES[channel]] }, id: { notIn: [ctx.entry.id, ...(fromId ? [fromId] : [])] } },
-      select: { contactId: true },
-    }),
-  ]);
-  // Celui qu'on vient de joindre passe en dernier, même si la trace n'est pas encore écrite.
-  if (current) last.set(current, Date.now());
-  const busy = new Set(planned.map((e) => e.contactId ?? leadId));
-  return nextForChannel(ctx.contacts.filter((c) => !busy.has(c.id)), channel, last)?.id ?? current;
-}
-
-async function scheduleFollowUp(
-  ctx: CockpitContext,
-  from: { id?: string; followUpNumber: number; type: CalendarEntryType },
-  channel: Channel,
-  label: string
-) {
-  const cadence = await getCadence();
-  const delays = cadence.mode === "cadence" ? relanceDelays(cadence, channel) : (FOLLOW_UP_DELAYS[channel] ?? []);
-  if (from.followUpNumber >= delays.length) return `dernière relance ${CHANNEL_WORD[channel]} faite, plus de relance prévue`;
-  const next = from.followUpNumber + 1;
-  const date = dayAt(delays[next - 1]);
-  const created = await prisma.calendarEntry.create({
-    data: { ...ctx.base, contactId: await followUpContact(ctx, channel, from.id), type: from.type, date, followUpNumber: next, parentId: from.id },
-  });
-  ctx.undo.createdEntryIds.push(created.id);
-  return `${label} n°${next} le ${dayLabel(date)}`;
-}
-
 /** Tâche « envoyer le message LinkedIn » à J+2, le temps que la demande de connexion soit acceptée. */
 async function scheduleLinkedinMessage(ctx: CockpitContext) {
   const date = dayAt(2);
@@ -1816,7 +1821,7 @@ async function linkedinRequestDate(ctx: CockpitContext) {
 }
 
 async function continueSequence(ctx: CockpitContext, summary: string[]) {
-  summary.push(...(await advanceSequence(ctx.entry.companyId, { ...ctx.base, authorName: ctx.me?.displayName, authorId: ctx.me?.uid, undo: ctx.undo })));
+  summary.push(...(await ensureCycleStep(ctx.entry.companyId, { ...ctx.base, authorName: ctx.me?.displayName, authorId: ctx.me?.uid, undo: ctx.undo })));
 }
 
 /**
@@ -1950,6 +1955,74 @@ export async function recordProspectOutcome(entryId: string, outcome: string, fo
   return processOutcome(entryId, outcome, formData);
 }
 
+/**
+ * Tâche du cycle à traiter maintenant pour une entreprise des Listes : celle du jour (ou en retard), sinon la première étape (Cold call, Mail 1 sans numéro)
+ * posée tout de suite à mon nom. Une entreprise sans responsable me revient : deux Sales n'appellent pas la même.
+ */
+async function currentCycleTask(companyId: string) {
+  const me = await currentUser();
+  if (!me) throw new Error("Non connecté");
+  const company = await prisma.company.findUnique({ where: { id: companyId }, include: { contacts: true } });
+  if (!company) throw new Error("Entreprise introuvable");
+  if (me.role === "RESTRICTED" && company.assignedToId && company.assignedToId !== me.uid) throw new Error("Cette entreprise n'est pas la tienne");
+  if (!company.assignedToId) await prisma.company.update({ where: { id: companyId }, data: { assignedToId: me.uid } });
+  const due = await prisma.calendarEntry.findFirst({
+    where: { companyId, status: "PLANNED", type: { in: CYCLE_TYPES }, date: { lte: endOfDay(new Date()) } },
+    orderBy: [{ date: "asc" }, { createdAt: "asc" }],
+  });
+  if (due) {
+    if (!due.ownerId) await prisma.calendarEntry.update({ where: { id: due.id }, data: { ownerId: me.uid } });
+    return due;
+  }
+  if (await prisma.calendarEntry.count({ where: { companyId, status: "PLANNED", type: { in: CYCLE_TYPES } } })) throw new Error("La prochaine étape de cette entreprise est prévue plus tard");
+  const stage = firstStage(cycleReach(company.contacts));
+  if (!stage) throw new Error("Ni numéro ni adresse : complète la fiche (Tri › Contacts)");
+  return addCycleTask({ companyId, ownerId: me.uid, volet: "SALES" }, stage, new Date(), { contactId: pickForChannel(company.contacts, stageDef(stage).channel)?.id ?? null });
+}
+
+/** Résultats possibles depuis une ligne des Listes, selon l'étape (appel ou mail). Meeting et rédaction du mail passent par le cockpit (openCycleTask). */
+const LIST_OUTCOMES: Record<"CALL" | "EMAIL", string[]> = { CALL: ["NO_ANSWER", "WANTS_MAIL", "NOT_INTERESTED"], EMAIL: ["SENT", "NOT_INTERESTED"] };
+
+/** Résultat noté depuis une ligne des Listes : même moteur que le cockpit (étape suivante du cycle, pause, annulation possible). */
+export async function recordCycleOutcome(companyId: string, outcome: string, note = ""): Promise<ActionResult> {
+  const task = await currentCycleTask(companyId);
+  const channel = task.type === "CALL" ? "CALL" : "EMAIL";
+  if (!LIST_OUTCOMES[channel].includes(outcome)) throw new Error("Résultat invalide pour cette étape");
+  const fd = new FormData();
+  if (note.trim()) fd.set("note", note.trim().slice(0, 500));
+  return processOutcome(task.id, outcome, fd);
+}
+
+/** Ouvre l'étape en cours d'une entreprise des Listes dans le cockpit (rédiger le mail, réserver le meeting). */
+export async function openCycleTask(companyId: string): Promise<{ id: string; channel: Channel }> {
+  const task = await currentCycleTask(companyId);
+  await settle();
+  return { id: task.id, channel: channelOfEntry(task.type) };
+}
+
+/**
+ * Tâche datée liée à une étape du cycle (« revenir dans un mois » = Cold call dans un mois) : elle remplace l'étape prévue de l'entreprise,
+ * lève une pause en cours, et apparaît dans « Tâches du jour » à sa date.
+ */
+export async function planCycleTask(companyId: string, stage: string, day: string, note = "") {
+  const me = await currentUser();
+  if (!me) throw new Error("Non connecté");
+  if (!isCycleStage(stage)) throw new Error("Étape invalide");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new Error("Date invalide");
+  const company = await prisma.company.findUnique({ where: { id: companyId }, include: { contacts: true } });
+  if (!company) throw new Error("Entreprise introuvable");
+  if (me.role === "RESTRICTED" && company.assignedToId && company.assignedToId !== me.uid) throw new Error("Cette entreprise n'est pas la tienne");
+  const date = new Date(`${day}T09:00`);
+  await prisma.calendarEntry.updateMany({ where: { companyId, status: "PLANNED", type: { in: CYCLE_TYPES } }, data: { status: "CANCELLED" } });
+  await prisma.company.update({ where: { id: companyId }, data: { snoozedUntil: null, ...(company.assignedToId ? {} : { assignedToId: me.uid }) } });
+  await addCycleTask({ companyId, ownerId: me.uid, volet: "SALES" }, stage, date, {
+    contactId: await cycleContact(companyId, company.contacts, stageDef(stage).channel),
+    notes: note.trim().slice(0, 300) || null,
+  });
+  await settle();
+  return { text: `${stageLabel(stage)} prévu le ${dayLabel(date)}` };
+}
+
 /** Cœur de l'enregistrement d'un résultat (cockpit, fiche, ou détection automatique d'un mail envoyé dans Gmail). */
 async function processOutcome(
   entryId: string,
@@ -1967,6 +2040,8 @@ async function processOutcome(
   const channel = channelOfEntry(entry.type);
   const def = [...outcomesForTask(channel, entry.notes), ...OUTCOMES[channel], ...LEGACY_OUTCOMES].find((o) => o.key === outcome);
   if (!def) throw new Error("Résultat invalide");
+  // Étape du cycle de vente de cette tâche (appel ou mail d'un prospect) ; null pour LinkedIn.
+  const stage = isProspectStatus(entry.company.status) ? stageOfEntry(entry) : null;
 
   const note = String(formData.get("note") ?? "").trim();
   const summary: string[] = [];
@@ -1991,9 +2066,19 @@ async function processOutcome(
     case "VOICEMAIL":
     case "GATEKEEPER":
     case "SENT":
-      summary.push(await scheduleFollowUp(ctx, entry, channel, "relance"));
+      // Cycle de vente : nouvel essai d'appel, étape suivante, ou pause en fin de cycle. LinkedIn ne se relance plus tout seul.
+      summary.push(stage ? await advanceCycle(ctx, entry, stage, def.key === "SENT") : "pas de relance LinkedIn automatique");
       await continueSequence(ctx, summary);
       break;
+    case "WANTS_MAIL": {
+      // Intéressé mais veut un mail : on passe au mail suivant du cycle (Mail 1 après le Cold call), à envoyer aujourd'hui à cette personne.
+      const target = (stage && nextMailStage(stage)) || "MAIL_1";
+      await dropLegacySteps(ctx);
+      const contactId = await cycleContact(entry.companyId, ctx.contacts, "EMAIL", { keep: ctx.base.contactId, exclude: [entry.id] });
+      await addCycleTask(ctx.base, target, dayAt(0), { contactId, notes: note ? `Envoyer le mail demandé (à sa demande) — ${note}` : "Envoyer le mail demandé (à sa demande)", undo: ctx.undo });
+      summary.push(`passe en ${stageLabel(target)} : mail à envoyer aujourd'hui`);
+      break;
+    }
     case "INVITE_SENT":
     case "PENDING_ACCEPT": {
       // « En attente d'acceptation » : la demande de connexion vient d'être envoyée (première étape), ou n'est toujours pas acceptée.
@@ -2062,7 +2147,7 @@ async function processOutcome(
         // Aucune suite choisie : on ne laisse pas le prospect sans rien, point à faire dans 3 jours.
         const date = withFixedTime(dayAt(3, 10));
         const created = await prisma.calendarEntry.create({
-          data: { ...ctx.base, ownerId: ctx.me?.uid ?? ctx.base.ownerId, type: "CALL", date, notes: note || "Faire le point suite à l'échange" },
+          data: { ...ctx.base, ownerId: ctx.me?.uid ?? ctx.base.ownerId, type: "CALL", date, notes: note || "Faire le point suite à l'échange", cycleStage: stage && stageDef(stage).channel === "CALL" ? stage : null },
         });
         ctx.undo.createdEntryIds.push(created.id);
         summary.push(`point à faire le ${dayLabel(date)} à 10 h`);
@@ -2074,7 +2159,7 @@ async function processOutcome(
       const date = withFixedTime(dateFromForm(formData, 1, 10));
       // Le rappel va dans la liste de celui qui l'a promis (pas forcément le responsable de la tâche d'origine).
       const created = await prisma.calendarEntry.create({
-        data: { ...ctx.base, ownerId: ctx.me?.uid ?? ctx.base.ownerId, type: "CALL", date, notes: note || "Rappel demandé" },
+        data: { ...ctx.base, ownerId: ctx.me?.uid ?? ctx.base.ownerId, type: "CALL", date, notes: note || "Rappel demandé", cycleStage: stage && stageDef(stage).channel === "CALL" ? stage : null, followUpNumber: stage ? entry.followUpNumber : 0 },
       });
       ctx.undo.createdEntryIds.push(created.id);
       summary.push(`rappel le ${dayLabel(date)} à ${format(date, "HH:mm")}`);
@@ -2100,28 +2185,17 @@ async function processOutcome(
       if (cancelled) summary.push(`${cancelled} relance(s) devenue(s) inutile(s) annulée(s)`);
       break;
     }
-    case "NOT_INTERESTED": {
-      const decisive = !ctx.contact || ctx.contact.isDecisionMaker || ctx.contacts.length <= 1;
-      if (decisive) {
-        if (await trackStatus(ctx, "LOST")) summary.push("statut « Perdu »");
-        // Il a dit non : il n'est plus recontacté automatiquement (LinkedIn, mail, appel), même si l'entreprise repart en prospection.
-        if (ctx.contact) await stopContactChannels(ctx, SEQUENCE_CHANNELS);
-        const cancelled = await cancelProspecting(ctx);
-        if (cancelled) summary.push(`${cancelled} tâche(s) de prospection annulée(s)`);
-      } else {
-        const cancelled = await stopContactChannels(ctx, SEQUENCE_CHANNELS);
-        summary.push(`${ctx.contact!.name} n'est plus contacté${cancelled ? ` (${cancelled} tâche(s) annulée(s))` : ""}, les autres contacts continuent`);
-        await continueSequence(ctx, summary);
-      }
+    case "NOT_INTERESTED":
+      // Pas intéressé / pas le temps : même statut, cachée 3 semaines, puis de retour en Cold call.
+      summary.push(await pauseCycle({ ...entry.company, contacts: ctx.contacts }, ctx.base, "pas intéressé", ctx.undo));
       break;
-    }
     case "WRONG_NUMBER":
     case "BOUNCED": {
       const field = def.key === "WRONG_NUMBER" ? "phone" : "email";
       // Adresse invalide : plus jamais proposée, sur aucune fiche (doublons, contacts ajoutés plus tard).
       const badEmail = def.key === "BOUNCED" ? ctx.contact?.email : null;
       if (await promoteSecondary(ctx, field)) {
-        const created = await prisma.calendarEntry.create({ data: { ...ctx.base, type: entry.type, date: dayAt(1) } });
+        const created = await prisma.calendarEntry.create({ data: { ...ctx.base, type: entry.type, date: dayAt(1), cycleStage: entry.cycleStage, followUpNumber: entry.followUpNumber } });
         ctx.undo.createdEntryIds.push(created.id);
         summary.push(`2e ${field === "phone" ? "numéro" : "email"} utilisé, nouvelle tentative demain`);
       } else if (def.key === "BOUNCED") {
@@ -2131,6 +2205,13 @@ async function processOutcome(
       } else {
         await stopContactChannels(ctx, [channel]);
         summary.push(`appels arrêtés pour ${ctx.contact?.name ?? "ce contact"}`);
+      }
+      // Même étape avec un autre contact joignable sur ce canal ; sinon l'étape suivante (ensureCycleStep plus bas).
+      const others = await prisma.contact.findMany({ where: { companyId: entry.companyId } });
+      if (stage && stageDef(stage).channel === channel && !ctx.undo.createdEntryIds.length && cycleReach(others)[stageDef(stage).channel]) {
+        const contactId = await cycleContact(entry.companyId, others, stageDef(stage).channel, { exclude: [entry.id] });
+        await addCycleTask(ctx.base, stage, dayAt(1), { contactId, attempt: entry.followUpNumber, undo: ctx.undo });
+        summary.push(`${stageLabel(stage)} demain avec ${others.find((c) => c.id === contactId)?.name ?? "un autre contact"}`);
       }
       const deadKey = badEmail ? await markDead("EMAIL", badEmail, { by: ctx.me?.displayName, reason: "Adresse invalide", quietFor: ctx.contact?.id }) : null;
       if (deadKey) {
@@ -2360,7 +2441,7 @@ export async function logWhatsappMessage(companyId: string, contactId: string | 
 
 /**
  * Action express lancée depuis le cockpit, sans quitter le prospect en cours :
- * mail ou message LinkedIn envoyé (journalisé + relance planifiée), WhatsApp/SMS, ou réunion Google Meet immédiate.
+ * mail ou message LinkedIn envoyé (journalisé ; un mail du cycle passe à l'étape suivante), WhatsApp/SMS, ou réunion Google Meet immédiate.
  */
 export async function logExpressAction(entryId: string, kind: string, formData: FormData): Promise<ActionResult> {
   const ctx = await loadCockpitContext(entryId);
@@ -2378,12 +2459,10 @@ export async function logExpressAction(entryId: string, kind: string, formData: 
         where: { companyId: ctx.entry.companyId, status: "PLANNED", type: { in: CHANNEL_TYPES[channel] } },
         orderBy: { date: "asc" },
       });
-      if (planned) {
-        await completeEntry(ctx, planned.id);
-        summary.push(await scheduleFollowUp(ctx, planned, channel, `relance ${CHANNEL_WORD[channel]}`));
-      } else {
-        summary.push(await scheduleFollowUp(ctx, { followUpNumber: 0, type: channel }, channel, `relance ${CHANNEL_WORD[channel]}`));
-      }
+      // La tâche prévue de ce canal est faite : un mail du cycle fait passer à l'étape suivante (LinkedIn ne se relance plus tout seul).
+      const stage = planned && isProspectStatus(ctx.entry.company.status) ? stageOfEntry(planned) : null;
+      if (planned) await completeEntry(ctx, planned.id);
+      summary.push(planned && stage ? await advanceCycle(ctx, planned, stage, true) : "noté sur la fiche");
       await continueSequence(ctx, summary);
       break;
     }
@@ -2713,7 +2792,7 @@ async function applyMailEvent(ev: MailEvent, me: NonNullable<Awaited<ReturnType<
     } else if (wasSecond) {
       result.details.push(`${company.name} : 2e adresse de ${contactName} invalide, retirée`);
     } else if (wasMain) {
-      await advanceSequence(company.id, { ownerId: company.assignedToId ?? me.uid, volet: "SALES", authorName: me.displayName, authorId: me.uid });
+      await ensureCycleStep(company.id, { ownerId: company.assignedToId ?? me.uid, volet: "SALES", authorName: me.displayName, authorId: me.uid });
       result.details.push(`${company.name} : adresse de ${contactName} invalide, retirée de la fiche`);
     }
     return;
@@ -2840,6 +2919,10 @@ export async function undoProspectAction(token: UndoToken) {
   });
   if (token.cancelAgainIds?.length) {
     await prisma.calendarEntry.updateMany({ where: { id: { in: token.cancelAgainIds }, companyId }, data: { status: "CANCELLED" } });
+  }
+  // Pause du cycle posée par l'action : levée (ou remise à sa date d'avant).
+  if (token.snoozedUntilBefore !== undefined) {
+    await prisma.company.update({ where: { id: companyId }, data: { snoozedUntil: token.snoozedUntilBefore ? new Date(token.snoozedUntilBefore) : null } });
   }
   if (STATUSES.includes(token.previousStatus as PipelineStatus)) {
     await prisma.company.update({
@@ -3600,7 +3683,6 @@ export async function startProspectSession(target: BulkTarget, channelRaw: strin
   today9.setHours(9, 0, 0, 0);
   const endToday = endOfDay(new Date());
   const type = channel as CalendarEntryType;
-  const maxFollowUp = FOLLOW_UP_DELAYS[type]?.length ?? 0;
   let pulled = 0;
   const toCreate: Prisma.CalendarEntryCreateManyInput[] = [];
   for (const c of eligible) {
@@ -3624,7 +3706,8 @@ export async function startProspectSession(target: BulkTarget, channelRaw: strin
       date: today9,
       ownerId: user.uid,
       volet: "SALES",
-      followUpNumber: Math.min(already, maxFollowUp),
+      // Déjà contactée sur ce canal : Mail 2, Mail 3 (ou nouvel essai d'appel) plutôt qu'un premier contact.
+      followUpNumber: Math.min(already, 2),
       notes: channel === "LINKEDIN" ? (already > 0 ? LINKEDIN_MESSAGE_NOTE : LINKEDIN_REQUEST_NOTE) : null,
     });
   }
@@ -3895,14 +3978,6 @@ export async function readConversation(conv: string) {
   await markRead(me.uid, String(conv));
 }
 
-// ---------- Cadence de prospection ----------
-
-export async function updateCadence(input: Cadence) {
-  await requireAdmin();
-  await saveCadence(input);
-  await settle();
-}
-
 /** Suivi des ouvertures de mes mails : activé par défaut, désactivable dans Gestion › Ma journée. */
 export async function setMyMailTracking(on: boolean) {
   const me = await currentUser();
@@ -3985,7 +4060,7 @@ export async function applyLinkedinJobChange(input: {
   await prisma.interaction.create({
     data: { companyId, contactId: fresh.id, type: "NOTE", subject: "Changement de poste", authorName: user.displayName, authorId: user.id, content: `🔄 ${old.name} arrive de ${old.company.name}${role ? ` (${role})` : ""} — un contact qui nous connaît déjà.` },
   });
-  await advanceSequence(old.companyId, { ownerId: old.company.assignedToId ?? user.id, volet: "SALES", authorName: user.displayName, authorId: user.id });
+  await ensureCycleStep(old.companyId, { ownerId: old.company.assignedToId ?? user.id, volet: "SALES", authorName: user.displayName, authorId: user.id });
   await settle();
   return { ok: true, companyId, created, newContactId: fresh.id };
 }

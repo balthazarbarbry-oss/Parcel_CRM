@@ -80,6 +80,8 @@ export type CockpitItem = {
   id: string;
   type: CalendarEntryType;
   followUpNumber: number;
+  /** Étape du cycle de vente (« Cold call 2 », « Mail 1 »…) ; null hors cycle (LinkedIn, clients). */
+  stage: string | null;
   overdue: boolean;
   date: string;
   notes: string | null;
@@ -1083,7 +1085,14 @@ export function Cockpit({
                     <h2 className="text-2xl font-bold tracking-tight truncate">{current.company.name}</h2>
                     {replyTask && <span className={`${pill} bg-emerald-600 text-white`}>Réponse reçue</span>}
                     {current.overdue && <span className={`${pill} bg-red-100 text-red-700`}>En retard</span>}
-                    {current.followUpNumber > 0 && <span className={`${pill} bg-blue-100 text-blue-800`}>Relance n°{current.followUpNumber}</span>}
+                    {current.stage ? (
+                      <span className={`${pill} bg-violet-100 text-violet-900`} data-testid="cockpit-stage">
+                        {current.stage}
+                        {current.type === "CALL" && current.followUpNumber > 0 ? ` · essai ${current.followUpNumber + 1}` : ""}
+                      </span>
+                    ) : (
+                      current.followUpNumber > 0 && <span className={`${pill} bg-blue-100 text-blue-800`}>Relance n°{current.followUpNumber}</span>
+                    )}
                     {mode === "prospect" && !replyTask && (
                       <span className={`${pill} text-white ${LANES[laneOf(current)].header}`} title={LANES[laneOf(current)].hint}>
                         {reasonOf(current)}
@@ -1575,7 +1584,7 @@ export function Cockpit({
             {/* Résultats : toujours à l'écran. Ordinateur : sous la colonne de droite ; téléphone et tablette : barre collée en bas. */}
             <section className="sticky bottom-0 z-20 -mx-4 flex max-h-[78dvh] flex-col gap-2 overflow-y-auto rounded-t-2xl border border-black/10 bg-white p-3 sm:p-4 shadow-[0_-10px_30px_rgba(15,23,42,0.12)] sm:-mx-6 lg:static lg:z-auto lg:col-start-2 lg:row-start-2 lg:mx-0 lg:max-h-[26rem] lg:rounded-2xl lg:p-4 lg:shadow-none">
               <h3 className="sr-only">Résultat</h3>
-              <OutcomeGrid outcomes={outcomes} active={active} googleReady={googleReady} columns={3} singleRow={mode === "prospect" && outcomes.length <= 6} compact onChoose={choose} />
+              <OutcomeGrid outcomes={outcomes} active={active} googleReady={googleReady} columns={3} singleRow={mode === "prospect" && outcomes.length <= 7} compact onChoose={choose} />
 
               {active && (
                 <OutcomeForm

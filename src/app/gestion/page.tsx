@@ -39,13 +39,12 @@ import { NO_END } from "@/lib/leaves";
 import { extensionTokenInfo } from "@/lib/extensionAuth";
 import { ExtensionKeyPanel } from "@/components/ExtensionKeyPanel";
 import { AdminSection } from "@/components/admin/AdminSection";
-import { CadenceEditor } from "@/components/CadenceEditor";
 import { DailyDigestToggle, MailTrackingToggle } from "@/components/MailTrackingToggle";
 import { dailyDigestEnabled } from "@/lib/reports";
 import { RuleForm } from "@/components/RuleForm";
 import { ACTION_LABELS, RULE_STATUSES, RULE_TASKS, TRIGGER_OPTIONS, actionLabel, triggerLabel, type RuleParams } from "@/lib/rules";
 import { trackingEnabled } from "@/lib/mailTracking";
-import { RECOMMENDED_STEPS, getCadence } from "@/lib/cadence";
+import { CYCLE, MEETING_LABEL, NO_ANSWER_TRIES, RETRY_DAYS, SNOOZE_DAYS, STEP_DAYS } from "@/lib/salesCycle";
 import { headers } from "next/headers";
 import { getMyVars } from "@/lib/myVars";
 import { currentUser } from "@/lib/currentUser";
@@ -145,12 +144,11 @@ export default async function GestionPage({
     prisma.crmSuggestion.findMany({ orderBy: { createdAt: "desc" } }),
   ]);
   const isBalthazar = me.name === "balthazar";
-  const [myVars, capacity, todayPlan, extKey, cadence, tracking, leaves, digestOn, rules] = await Promise.all([
+  const [myVars, capacity, todayPlan, extKey, tracking, leaves, digestOn, rules] = await Promise.all([
     getMyVars(me.uid),
     getCapacity(me.uid),
     readDayPlan(me.uid),
     extensionTokenInfo(me.uid),
-    getCadence(),
     trackingEnabled(me.uid),
     prisma.leave.findMany({ where: { end: { gte: format(new Date(), "yyyy-MM-dd") } }, orderBy: { start: "asc" }, include: { user: { select: { displayName: true } } } }),
     dailyDigestEnabled(me.uid),
@@ -183,7 +181,7 @@ export default async function GestionPage({
     ...(restrictedUsers.length > 0 ? [{ id: "equipe", label: "Équipe", count: assignedTasks.filter((t) => restrictedUsers.some((u) => u.id === t.ownerId)).length }] : []),
     { id: "objectifs", label: "Objectifs" },
     { id: "journee", label: "Ma journée" },
-    { id: "cadence", label: "Cadence" },
+    { id: "cadence", label: "Cycle de vente" },
     { id: "automatisations", label: "Automatisations", count: rules.length },
     { id: "modeles", label: "Modèles", count: templateCounts.reduce((n, t) => n + t._count, 0) },
     { id: "variables", label: "Mes variables" },
@@ -207,13 +205,27 @@ export default async function GestionPage({
           cadence: (
             <section className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-4 max-w-4xl">
               <div>
-                <h2 className="font-medium text-lg">Cadence de prospection</h2>
+                <h2 className="font-medium text-lg">Cycle de vente</h2>
                 <p className="text-sm text-slate-600 mt-1">
-                  L&apos;ordre et le rythme des étapes de chaque séquence : le CRM pose chaque étape tout seul, au bon jour, et arrête tout dès que le
-                  prospect répond. S&apos;applique à toute l&apos;équipe.
+                  Les étapes de prospection de toute l&apos;équipe : le CRM pose l&apos;étape suivante tout seul d&apos;après le résultat de chaque appel ou mail.
+                  Pages Listes (par secteur) et Cycle (tableau par étape).
                 </p>
               </div>
-              <CadenceEditor initial={cadence} recommended={RECOMMENDED_STEPS} />
+              <ol className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+                {[...CYCLE.map((s) => s.label), MEETING_LABEL].map((label, i) => (
+                  <li key={label} className="flex items-center gap-2">
+                    {i > 0 && <span className="text-slate-400">→</span>}
+                    <span className="rounded-full border border-black/10 bg-slate-50 px-3 py-1">{label}</span>
+                  </li>
+                ))}
+              </ol>
+              <ul className="list-disc pl-5 text-sm text-slate-700 flex flex-col gap-1">
+                <li>Après un cold call : Meeting → « {MEETING_LABEL} » ; veut un mail → mail suivant, à envoyer le jour même ; pas de réponse → nouvel essai à J+{RETRY_DAYS}, puis le mail suivant après {NO_ANSWER_TRIES} appels sans réponse.</li>
+                <li>Après un mail envoyé : l&apos;étape suivante à J+{STEP_DAYS} (jours ouvrés). Les contacts d&apos;une entreprise alternent d&apos;une étape à l&apos;autre.</li>
+                <li>Pas intéressé / pas le temps, ou fin du cycle sans meeting : l&apos;entreprise est cachée {SNOOZE_DAYS / 7} semaines, puis revient en Cold call. Jamais de passage automatique en « Perdu ».</li>
+                <li>Sans numéro, les appels sont sautés ; sans adresse, les mails. LinkedIn ne se lance plus tout seul (toujours possible à la main).</li>
+                <li>Une tâche datée liée à une étape (fiche ou liste) remplace l&apos;étape prévue : « revenir dans un mois » = Cold call dans un mois.</li>
+              </ul>
             </section>
           ),
           extension: (

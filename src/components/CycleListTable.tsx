@@ -1,0 +1,188 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { openCycleTask, recordCycleOutcome, undoProspectAction } from "@/app/actions";
+import { CycleTaskForm } from "@/components/CycleTaskForm";
+import type { UndoToken } from "@/lib/outcomes";
+import type { CycleStage } from "@/lib/salesCycle";
+import { cleanHref, formatPhone, shortUrl } from "@/lib/format";
+
+export type ListRow = {
+  id: string;
+  name: string;
+  website: string | null;
+  city: string | null;
+  category: string;
+  relevance: { label: string; className: string } | null;
+  stage: CycleStage | null;
+  stageLabel: string | null;
+  channel: "CALL" | "EMAIL" | null;
+  /** « Aujourd'hui », « En retard (lun. 13 oct.) », « À démarrer »… */
+  when: string;
+  late: boolean;
+  tries: number;
+  contact: { name: string; role: string | null; phone: string | null; email: string | null } | null;
+};
+
+const action = "inline-flex h-8 items-center rounded-lg px-2.5 text-xs font-semibold ring-1 ring-inset transition-colors disabled:opacity-40";
+const TONES = {
+  meeting: `${action} bg-emerald-600 text-white ring-emerald-600 hover:bg-emerald-700`,
+  mail: `${action} bg-white text-blue-900 ring-blue-200 hover:bg-blue-50`,
+  wait: `${action} bg-white text-amber-900 ring-amber-200 hover:bg-amber-50`,
+  no: `${action} bg-white text-red-800 ring-red-200 hover:bg-red-50`,
+  plain: `${action} bg-white text-slate-700 ring-slate-200 hover:bg-slate-50`,
+};
+
+/** Une liste à prospecter : toutes ses entreprises d'un coup, avec les résultats du cycle à portée de clic (pas de fiche à ouvrir l'une après l'autre). */
+export function CycleListTable({ rows, showCategory }: { rows: ListRow[]; showCategory: boolean }) {
+  const router = useRouter();
+  const [hidden, setHidden] = useState<Set<string>>(new Set());
+  const [planning, setPlanning] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ ok: boolean; text: string; undo?: UndoToken; id?: string } | null>(null);
+  const [pending, start] = useTransition();
+  const visible = rows.filter((r) => !hidden.has(r.id));
+
+  const hide = (id: string, on: boolean) =>
+    setHidden((s) => {
+      const next = new Set(s);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+
+  function outcome(r: ListRow, key: string) {
+    hide(r.id, true);
+    start(async () => {
+      try {
+        const res = await recordCycleOutcome(r.id, key);
+        setToast({ ok: true, text: `${r.name} — ${res.summary}`, undo: res.undo, id: r.id });
+        router.refresh();
+      } catch (e) {
+        hide(r.id, false);
+        setToast({ ok: false, text: e instanceof Error ? e.message : "Enregistrement impossible" });
+      }
+    });
+  }
+
+  function open(r: ListRow) {
+    start(async () => {
+      try {
+        const t = await openCycleTask(r.id);
+        router.push(`/prospecter?canal=${t.channel}&who=all&focus=${t.id}`);
+      } catch (e) {
+        setToast({ ok: false, text: e instanceof Error ? e.message : "Ouverture impossible" });
+      }
+    });
+  }
+
+  function undo() {
+    const t = toast;
+    if (!t?.undo) return;
+    setToast(null);
+    start(async () => {
+      try {
+        await undoProspectAction(t.undo!);
+        if (t.id) hide(t.id, false);
+        router.refresh();
+      } catch (e) {
+        setToast({ ok: false, text: e instanceof Error ? e.message : "Annulation impossible" });
+      }
+    });
+  }
+
+  if (!visible.length) return <p className="rounded-xl border border-dashed border-slate-300 bg-white px-4 py-10 text-center text-sm text-slate-500">Rien à traiter dans cette liste aujourd&apos;hui.</p>;
+
+  return (
+    <>
+      <ul className="flex flex-col divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white" data-testid="cycle-list">
+        {visible.map((r) => (
+          <li key={r.id} className="flex flex-col gap-2 px-4 py-3" data-company={r.id} data-stage={r.stage ?? ""}>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <Link href={`/companies/${r.id}`} className="font-semibold text-slate-900 hover:text-blue-800 hover:underline">
+                {r.name}
+              </Link>
+              {r.relevance && <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${r.relevance.className}`}>{r.relevance.label}</span>}
+              {r.stageLabel && (
+                <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${r.channel === "CALL" ? "bg-violet-100 text-violet-900" : "bg-red-50 text-red-800"}`}>
+                  {r.stageLabel}
+                  {r.channel === "CALL" && r.tries > 0 ? ` · essai ${r.tries + 1}` : ""}
+                </span>
+              )}
+              <span className={`text-xs ${r.late ? "font-semibold text-amber-700" : "text-slate-500"}`}>{r.when}</span>
+              {showCategory && <span className="text-xs text-slate-500">{r.category}</span>}
+              {r.website && (
+                <a href={cleanHref(r.website)} target="_blank" rel="noopener noreferrer" className="text-xs text-blue-800 hover:underline">
+                  {shortUrl(r.website)} ↗
+                </a>
+              )}
+              {r.city && <span className="text-xs text-slate-500">{r.city}</span>}
+            </div>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+              {r.contact ? (
+                <span className="text-slate-700">
+                  <strong className="font-semibold text-slate-900">{r.contact.name}</strong>
+                  {r.contact.role ? ` · ${r.contact.role}` : ""}
+                </span>
+              ) : (
+                <span className="text-slate-500">Aucun contact</span>
+              )}
+              {r.contact?.phone && (
+                <a href={`tel:${r.contact.phone.replace(/\s/g, "")}`} className="font-semibold tabular-nums text-blue-900 hover:underline">
+                  📞 {formatPhone(r.contact.phone)}
+                </a>
+              )}
+              {r.contact?.email && <span className="text-slate-600">✉ {r.contact.email}</span>}
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {r.channel === "CALL" && (
+                <>
+                  <button type="button" disabled={pending} onClick={() => open(r)} className={TONES.meeting} title="Ouvre l'appel dans le cockpit pour réserver le meeting">Meeting</button>
+                  <button type="button" disabled={pending} onClick={() => outcome(r, "WANTS_MAIL")} className={TONES.mail}>Veut un mail</button>
+                  <button type="button" disabled={pending} onClick={() => outcome(r, "NO_ANSWER")} className={TONES.wait}>Pas de réponse</button>
+                  <button type="button" disabled={pending} onClick={() => outcome(r, "NOT_INTERESTED")} className={TONES.no} title="Caché 3 semaines, puis de retour en Cold call">Pas intéressé</button>
+                </>
+              )}
+              {r.channel === "EMAIL" && (
+                <>
+                  <button type="button" disabled={pending} onClick={() => open(r)} className={TONES.mail} title="Ouvre le mail dans le cockpit (modèles, brouillon Gmail)">✉ Écrire</button>
+                  <button type="button" disabled={pending} onClick={() => outcome(r, "SENT")} className={TONES.plain}>Mail envoyé</button>
+                  <button type="button" disabled={pending} onClick={() => open(r)} className={TONES.meeting}>Meeting</button>
+                  <button type="button" disabled={pending} onClick={() => outcome(r, "NOT_INTERESTED")} className={TONES.no} title="Caché 3 semaines, puis de retour en Cold call">Pas intéressé</button>
+                </>
+              )}
+              <button type="button" onClick={() => setPlanning(planning === r.id ? null : r.id)} aria-expanded={planning === r.id} className={TONES.plain}>
+                📅 Tâche datée
+              </button>
+            </div>
+            {planning === r.id && (
+              <CycleTaskForm
+                companyId={r.id}
+                initialStage={r.stage ?? "COLD_CALL"}
+                onDone={(text) => {
+                  hide(r.id, true);
+                  setPlanning(null);
+                  setToast({ ok: true, text: `${r.name} — ${text}` });
+                }}
+              />
+            )}
+          </li>
+        ))}
+      </ul>
+      {toast && (
+        <div role="status" className={`fixed bottom-4 left-1/2 z-50 flex max-w-[90vw] -translate-x-1/2 items-center gap-3 rounded-xl px-4 py-3 text-sm shadow-lg ${toast.ok ? "bg-slate-900 text-white" : "bg-red-700 text-white"}`}>
+          <span>{toast.text}</span>
+          {toast.undo && (
+            <button type="button" onClick={undo} className="font-semibold underline">
+              Annuler
+            </button>
+          )}
+          <button type="button" onClick={() => setToast(null)} aria-label="Fermer" className="px-1 text-white/70 hover:text-white">
+            ✕
+          </button>
+        </div>
+      )}
+    </>
+  );
+}

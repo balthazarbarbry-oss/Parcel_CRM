@@ -10,6 +10,8 @@ export async function proxy(request: NextRequest) {
     const url = new URL("/login", request.url);
     return NextResponse.redirect(url);
   }
+  // Les Sales (profils restreints) arrivent sur leurs listes à prospecter, pas sur « Suivi ».
+  if (session.role === "RESTRICTED" && request.nextUrl.pathname === "/") return NextResponse.redirect(new URL("/listes", request.url));
   return NextResponse.next();
 }
 

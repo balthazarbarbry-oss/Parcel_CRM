@@ -3,6 +3,8 @@ import { format } from "date-fns";
 import { fr } from "date-fns/locale";
 import { CHANNEL_TITLE, type ChannelBlock, type ChannelPipelineResult, type ChannelTone } from "@/lib/channelPipeline";
 import { LinkedinIcon, MailIcon, PhoneIcon, WhatsappIcon } from "@/components/ChannelIcons";
+import { CycleTaskForm } from "@/components/CycleTaskForm";
+import { CYCLE, MEETING_LABEL, stageIndex } from "@/lib/salesCycle";
 
 const TONE: Record<ChannelTone, { card: string; chip: string }> = {
   blue: { card: "border-blue-200 bg-blue-50/60", chip: "bg-blue-100 text-blue-900" },
@@ -59,10 +61,43 @@ function Block({ b }: { b: ChannelBlock }) {
   );
 }
 
-/** État des lieux de la prospection de la fiche, canal par canal : fait, prochaine tâche, et ce que le CRM fera tout seul. */
-export function ChannelPipelineCard({ pipeline }: { pipeline: ChannelPipelineResult }) {
+/** Étape du cycle de vente de la fiche (frise), pause éventuelle, et « Tâche datée » liée à une étape. */
+function CycleStrip({ cycle, companyId }: { cycle: NonNullable<ChannelPipelineResult["cycle"]>; companyId: string }) {
+  const current = cycle.stage ? stageIndex(cycle.stage) : -1;
+  return (
+    <div className="mb-3 flex flex-col gap-2 border-b border-slate-100 pb-3" data-testid="cycle-strip" data-stage={cycle.stage ?? ""}>
+      <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold">
+        <span className="mr-1 uppercase tracking-wide text-slate-500">Cycle de vente</span>
+        {[...CYCLE.map((s) => s.label), MEETING_LABEL].map((label, i) => (
+          <span
+            key={label}
+            aria-current={i === current ? "step" : undefined}
+            className={`rounded-full px-2.5 py-1 ${i === current ? "bg-blue-950 text-white" : i < current ? "bg-slate-200 text-slate-700" : "bg-slate-50 text-slate-500 ring-1 ring-inset ring-slate-200"}`}
+          >
+            {label}
+          </span>
+        ))}
+      </div>
+      <p className="text-xs text-slate-600">
+        {cycle.snoozedUntil
+          ? `En pause (pas intéressé ou fin de cycle) : cachée des listes jusqu'au ${day(cycle.snoozedUntil)}, puis de retour en Cold call`
+          : cycle.at
+            ? `Prochaine étape le ${day(cycle.at)}`
+            : "Pas encore prospectée : elle attend dans les Listes de son secteur."}
+      </p>
+      <div className="flex flex-col gap-1">
+        <p className="text-xs font-semibold text-slate-700">Tâche datée (remplace l&apos;étape prévue)</p>
+        <CycleTaskForm companyId={companyId} initialStage={cycle.stage ?? "COLD_CALL"} />
+      </div>
+    </div>
+  );
+}
+
+/** État des lieux de la prospection de la fiche : étape du cycle, puis canal par canal ce qui est fait, la prochaine tâche, et ce que le CRM fera tout seul. */
+export function ChannelPipelineCard({ pipeline, companyId }: { pipeline: ChannelPipelineResult; companyId: string }) {
   return (
     <div className="mt-3 rounded-xl border border-slate-200 bg-white px-4 py-3" data-testid="channel-pipeline">
+      {pipeline.cycle && <CycleStrip cycle={pipeline.cycle} companyId={companyId} />}
       <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Pipeline par canal</p>
       <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
         {pipeline.channels.map((b) => (

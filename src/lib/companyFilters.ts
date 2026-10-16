@@ -125,11 +125,12 @@ export const NEVER_CONTACTED: Prisma.CompanyWhereInput = {
 
 /**
  * Nouveaux prospects à mettre en file pour un canal : jamais contactés (sur aucun canal), classés, avec de quoi être joints par ce canal.
- * Une entreprise n'entre qu'une fois, sur un seul canal : la séquence prend ensuite le relais sur les autres.
+ * Une entreprise n'entre qu'une fois, sur un seul canal : le cycle de vente prend ensuite le relais. Le cycle commence par un Cold call :
+ * la file de mails ne reçoit que les entreprises sans numéro (elles commencent par Mail 1), LinkedIn ne reçoit plus de nouveaux prospects.
  */
 export function queueWhere(channel: "EMAIL" | "LINKEDIN" | "CALL", userId: string): Prisma.CompanyWhereInput {
   if (channel === "EMAIL") {
-    return { AND: [IN_PIPELINE, RATED, PROSPECT, HAS_EMAIL, NEVER_CONTACTED], assignedToId: userId };
+    return { AND: [IN_PIPELINE, RATED, PROSPECT, HAS_EMAIL, { NOT: HAS_PHONE }, NEVER_CONTACTED], assignedToId: userId };
   }
   if (channel === "LINKEDIN") {
     return {

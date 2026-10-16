@@ -17,8 +17,12 @@ import { ENTRY_IN_PIPELINE } from "@/lib/companyFilters";
 import { ENTRY_FOLLOW, ENTRY_PROSPECTING } from "@/lib/followUp";
 
 // L'Admin est un onglet de Gestion : seul un profil restreint (sans Gestion) garde son lien direct.
+// Les Sales (profils restreints) arrivent sur les Listes (« / » les y envoie) : leur Suivi est sur /mon-suivi.
 const linksFor = (isAdmin: boolean) => [
-  { href: "/", label: "Suivi" },
+  ...(isAdmin ? [{ href: "/", label: "Suivi" }] : []),
+  { href: "/listes", label: "Listes" },
+  { href: "/cycle", label: "Cycle" },
+  ...(isAdmin ? [] : [{ href: "/mon-suivi", label: "Suivi" }]),
   { href: "/tableau-de-bord", label: "Tableau de bord" },
   { href: "/companies", label: "Entreprises" },
   { href: "/produits", label: "Tech" },

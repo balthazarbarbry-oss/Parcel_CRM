@@ -19,6 +19,8 @@ import { DOCS_TEMPLATE, withBuiltinTemplates } from "@/lib/stageTemplates";
 import { ensureDayPlan } from "@/lib/dayPlan";
 import { priorityRank, skippedRecently } from "@/lib/priority";
 import { dayShuffle } from "@/lib/dayShuffle";
+import { stageLabel, stageOfEntry } from "@/lib/salesCycle";
+import { isProspectStatus } from "@/lib/labels";
 import { dayStats } from "@/lib/stats";
 import { contactedChannels } from "@/lib/contactHistory";
 import { cockpitEntryWhere, parseCockpitFilters } from "@/lib/cockpitFilters";
@@ -183,6 +185,7 @@ export async function CockpitPage({
         id: e.id,
         type: e.type,
         followUpNumber: e.followUpNumber,
+        stage: mode === "prospect" && isProspectStatus(e.company.status) ? stageLabel(stageOfEntry(e)) : null,
         overdue: e.date.getTime() < todayStart,
         date: e.date.toISOString(),
         notes: e.notes,

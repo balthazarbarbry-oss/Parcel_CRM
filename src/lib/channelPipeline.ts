@@ -1,14 +1,13 @@
 import type { CalendarEntryType, CompanyRelevance, PipelineStatus } from "@/generated/prisma";
-import { type Cadence, channelDays, relanceDelays } from "@/lib/cadence";
 import { eligibleFor, type PlanContact } from "@/lib/contactPlan";
-import { FOLLOW_UP_DELAYS } from "@/lib/followUps";
+import { CYCLE, NO_ANSWER_TRIES, RETRY_DAYS, SNOOZE_DAYS, STEP_DAYS, firstStage, isSnoozed, nextMailStage, nextStage, stageDef, stageLabel, stageOfEntry, type CycleStage } from "@/lib/salesCycle";
 import { isProspectStatus, pipelineStatusLabels } from "@/lib/labels";
 import { CHANNEL_ENTRY_TYPES, LINKEDIN_MESSAGE_NOTE, LINKEDIN_REQUEST_NOTE, isReplyTask, type Channel } from "@/lib/outcomes";
 
 /**
- * État des lieux de la prospection d'une fiche, canal par canal (mail, appel, LinkedIn) : ce qui est fait, la prochaine tâche, et ce que le CRM
- * fera tout seul ensuite (relances prévues par la cadence, démarrage des canaux pas encore lancés, arrêts automatiques).
- * Fonction pure : elle lit ce que la page de la fiche a déjà chargé et reprend les règles de advanceSequence / scheduleFollowUp (actions.ts).
+ * État des lieux de la prospection d'une fiche : son étape du cycle de vente, puis canal par canal (mail, appel, LinkedIn) ce qui est fait, la prochaine
+ * tâche, et ce que le CRM fera tout seul ensuite d'après le cycle (salesCycle.ts).
+ * Fonction pure : elle lit ce que la page de la fiche a déjà chargé et reprend les règles du cycle (advanceCycle / ensureCycleStep, actions.ts).
  */
 export type PipelineInput = {
   status: PipelineStatus;
@@ -16,7 +15,8 @@ export type PipelineInput = {
   contacts: PlanContact[];
   entries: { type: CalendarEntryType; status: string; date: Date; completedAt: Date | null; followUpNumber: number; notes: string | null; contactId: string | null; id: string }[];
   interactions: { content: string; calendarEntryId: string | null }[];
-  cadence: Cadence;
+  /** Pause du cycle (« pas intéressé », fin de cycle) : cachée jusqu'à cette date. */
+  snoozedUntil: Date | null;
   /** Une adresse mail invalide a été retirée de la fiche : elle attend une nouvelle adresse (voir awaitsAddress). */
   awaitsAddress: boolean;
   /** WhatsApp : canal manuel, ouvert dès qu'un numéro existe ; dates des messages déjà notés sur la fiche. */
@@ -35,7 +35,13 @@ export type ChannelBlock = {
   /** Ce que le CRM fera tout seul ensuite. */
   auto: string[];
 };
-export type ChannelPipelineResult = { prospect: boolean; channels: ChannelBlock[]; notes: string[] };
+export type ChannelPipelineResult = {
+  prospect: boolean;
+  /** Étape du cycle de vente (celle de la prochaine tâche, Cold call pour une fiche jamais prospectée), et pause éventuelle. */
+  cycle: { stage: CycleStage | null; at: Date | null; snoozedUntil: Date | null } | null;
+  channels: ChannelBlock[];
+  notes: string[];
+};
 
 const CHANNELS: Channel[] = ["EMAIL", "LINKEDIN", "CALL"];
 export const CHANNEL_TITLE: Record<Channel | "WHATSAPP", string> = { EMAIL: "Mail", LINKEDIN: "LinkedIn", CALL: "Appel", WHATSAPP: "WhatsApp" };
@@ -52,7 +58,21 @@ export function stepLabel(channel: Channel, e: { followUpNumber: number; notes: 
 }
 
 export function channelPipeline(input: PipelineInput): ChannelPipelineResult {
-  const { status, relevance, contacts, cadence } = input;
+  const { status, relevance, contacts } = input;
+  const can = { CALL: contacts.some((c) => eligibleFor(c, "CALL")), EMAIL: contacts.some((c) => eligibleFor(c, "EMAIL")) };
+  /** Ce que le cycle fera après l'étape d'une tâche prévue. */
+  const afterStage = (stage: CycleStage, tries: number): string[] => {
+    const next = nextStage(stage, can);
+    const end = `fin du cycle : pause de ${SNOOZE_DAYS / 7} semaines, puis retour en Cold call`;
+    if (stageDef(stage).channel === "CALL") {
+      const mail = nextMailStage(stage);
+      return [
+        `Pas de réponse : nouvel essai à J+${RETRY_DAYS} (${Math.max(0, NO_ANSWER_TRIES - tries - 1)} essai(s) restant(s)), puis ${mail && can.EMAIL ? stageLabel(mail) : next ? stageLabel(next) : end}.`,
+        `Veut un mail : ${stageLabel(mail) ?? "Mail 1"} le jour même. Meeting : « Meeting booké ».`,
+      ];
+    }
+    return [`Mail envoyé : ${next ? `${stageLabel(next)} à J+${STEP_DAYS}` : end}.`];
+  };
   const prospect = isProspectStatus(status);
   const inQueue = prospect && relevance !== null && relevance !== "LOW";
   const who = (id: string | null) => contacts.find((c) => c.id === id)?.name ?? null;
@@ -109,11 +129,10 @@ export function channelPipeline(input: PipelineInput): ChannelPipelineResult {
         block.why = "Le prospect a répondu : les relances de ce canal sont arrêtées.";
         return block;
       }
-      const delays = cadence.mode === "cadence" ? relanceDelays(cadence, channel) : (FOLLOW_UP_DELAYS[channel === "EMAIL" ? "EMAIL" : channel === "LINKEDIN" ? "LINKEDIN" : "CALL"] ?? []);
-      if (channel === "LINKEDIN" && next.notes === LINKEDIN_REQUEST_NOTE) block.auto.push("Une fois la demande envoyée : message LinkedIn 2 jours ouvrés plus tard (si elle est acceptée).");
-      const remaining = delays.slice(next.followUpNumber);
-      remaining.forEach((d, i) => block.auto.push(`Relance n°${next.followUpNumber + 1 + i} : ${d} jour${d > 1 ? "s" : ""} ouvré${d > 1 ? "s" : ""} après l'étape précédente.`));
-      block.auto.push(remaining.length ? "Une réponse arrête les relances de tous les canaux." : "Dernière étape de ce canal : aucune relance ensuite.");
+      const stage = channel === "LINKEDIN" ? null : stageOfEntry(next);
+      if (stage) block.next = { ...block.next!, label: `${stageLabel(stage)}${channel === "CALL" && next.followUpNumber > 0 ? ` (essai ${next.followUpNumber + 1})` : ""}` };
+      if (channel === "LINKEDIN") block.auto = next.notes === LINKEDIN_REQUEST_NOTE ? ["Une fois la demande envoyée : message LinkedIn 2 jours ouvrés plus tard (si elle est acceptée)."] : ["Pas de relance LinkedIn automatique."];
+      else if (stage) block.auto = [...afterStage(stage, next.followUpNumber), "Pas intéressé : pause de 3 semaines, puis retour en Cold call."];
       return block;
     }
 
@@ -134,17 +153,25 @@ export function channelPipeline(input: PipelineInput): ChannelPipelineResult {
     }
 
     if (done.length) {
-      block.state = "Terminé, sans réponse";
-      block.why = "Toutes les étapes de ce canal ont été faites.";
+      block.state = "Fait";
+      block.why = channel === "LINKEDIN" ? "LinkedIn se relance à la main." : "La prochaine étape du cycle est sur un autre canal.";
       return block;
     }
 
-    // Disponible mais pas encore lancé : démarre tout seul, d'après la cadence de l'équipe.
+    // Disponible mais pas encore lancé.
     block.state = "Pas démarré";
     block.tone = "amber";
-    const days = channelDays(cadence, channel);
-    if (cadence.mode === "cadence" && !days.length) block.auto = ["Ce canal n'est pas dans la cadence de l'équipe : aucune tâche automatique."];
-    else block.auto = [cadence.mode === "cadence" ? `Démarre automatiquement à ${days[0] === 0 ? "J0" : `J+${days[0]}`} de la cadence (J0 = premier contact de la fiche).` : "Démarre automatiquement dès que la fiche entre dans la file de prospection."];
+    const first = firstStage(can);
+    const started = input.entries.some((e) => e.status !== "CANCELLED" && (e.type === "CALL" || e.type === "EMAIL" || e.type === "FOLLOW_UP"));
+    block.auto = [
+      channel === "LINKEDIN"
+        ? "LinkedIn ne se lance plus tout seul : à la main, depuis la fiche ou le cockpit."
+        : started
+          ? "Pas encore d'étape sur ce canal : le cycle y passera à son tour."
+          : first && stageDef(first).channel === channel
+            ? `Première étape du cycle (${stageLabel(first)}) : la fiche attend dans les Listes de son secteur.`
+            : `Arrive à l'étape ${stageLabel(CYCLE.find((x) => x.channel === channel)!.key)} du cycle.`,
+    ];
     return block;
   });
 
@@ -165,8 +192,15 @@ export function channelPipeline(input: PipelineInput): ChannelPipelineResult {
   const notes: string[] = [];
   if (inQueue) {
     notes.push("Une réponse du prospect arrête toutes les relances et crée une tâche « Répondre ».");
-    if (input.awaitsAddress) notes.push("Tant qu'aucune adresse valable n'est saisie, la fiche reste dans Tri › Contacts et n'est pas passée en « Perdu ».");
-    else notes.push("Sans réponse à la fin des séquences de tous les canaux : passage automatique en « Perdu ».");
+    if (input.awaitsAddress) notes.push("Tant qu'aucune adresse valable n'est saisie, la fiche reste dans Tri › Contacts.");
+    notes.push("Jamais de passage automatique en « Perdu » : fin du cycle sans meeting = pause de 3 semaines, puis retour en Cold call.");
   }
-  return { prospect, channels, notes };
+  // Étape du cycle : celle de la prochaine tâche d'appel ou de mail, Cold call (ou Mail 1 sans numéro) pour une fiche pas encore prospectée.
+  const nextCycle = input.entries
+    .filter((e) => e.status === "PLANNED" && (e.type === "CALL" || e.type === "EMAIL" || e.type === "FOLLOW_UP"))
+    .sort((a, b) => a.date.getTime() - b.date.getTime())[0];
+  const cycle = inQueue
+    ? { stage: nextCycle ? stageOfEntry(nextCycle) : firstStage(can), at: nextCycle?.date ?? null, snoozedUntil: isSnoozed(input.snoozedUntil) ? input.snoozedUntil : null }
+    : null;
+  return { prospect, cycle, channels, notes };
 }

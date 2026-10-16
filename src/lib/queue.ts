@@ -15,7 +15,8 @@ const QUEUE_TYPE: Record<Channel, CalendarEntryType> = { EMAIL: "EMAIL", LINKEDI
  * `only` : conditions en plus (plateforme, pertinence choisies dans la session de prospection).
  */
 export async function enqueueCandidates(channel: Channel, userId: string, count: number, date: Date, only: Prisma.CompanyWhereInput[] = []) {
-  if (count <= 0) return 0;
+  // LinkedIn ne fait plus partie du cycle de vente : pas de nouveaux prospects posés tout seuls (toujours possible à la main).
+  if (count <= 0 || channel === "LINKEDIN") return 0;
   date = workday(date); // jamais de prospection posée un samedi ou un dimanche
   const type = QUEUE_TYPE[channel];
   const where = only.length ? { AND: [queueWhere(channel, userId), ...only] } : queueWhere(channel, userId);
@@ -51,6 +52,8 @@ export async function enqueueCandidates(channel: Channel, userId: string, count:
         date,
         ownerId: userId,
         notes,
+        // Première étape du cycle : Cold call, ou Mail 1 pour une entreprise sans numéro.
+        cycleStage: channel === "CALL" ? "COLD_CALL" : "MAIL_1",
       })),
     });
   }

@@ -44,7 +44,6 @@ import { isMobileNumber, phonesOf, pickForChannel, sortContacts, whatsappUrl } f
 import { CHANNEL_ENTRY_TYPES, type Channel } from "@/lib/outcomes";
 import { channelPipeline } from "@/lib/channelPipeline";
 import { ChannelPipelineCard } from "@/components/ChannelPipelineCard";
-import { getCadence } from "@/lib/cadence";
 import { awaitsAddress } from "@/lib/deadContacts";
 import { withBuiltinTemplates } from "@/lib/stageTemplates";
 import { LinkedText } from "@/components/LinkedText";
@@ -168,7 +167,7 @@ export default async function CompanyDetailPage({
     contacts: company.contacts,
     entries: company.calendarEntries,
     interactions: company.interactions,
-    cadence: await getCadence(),
+    snoozedUntil: company.snoozedUntil,
     awaitsAddress: await awaitsAddress(company.id),
     whatsapp: {
       hasNumber: company.contacts.some((c) => phonesOf(c).some((p) => whatsappUrl(p))),
@@ -398,7 +397,7 @@ export default async function CompanyDetailPage({
           <QuickNote companyId={company.id} />
         </div>
 
-        <ChannelPipelineCard pipeline={pipeline} />
+        <ChannelPipelineCard pipeline={pipeline} companyId={company.id} />
       </div>
 
       <Tabs
