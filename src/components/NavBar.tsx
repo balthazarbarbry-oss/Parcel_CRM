@@ -108,22 +108,6 @@ export async function NavBar() {
           <NavTabs links={linksFor(isAdmin)} />
         </nav>
         <div className="order-2 flex flex-wrap items-center justify-end gap-2 2xl:order-3 2xl:shrink-0">
-          <div className="flex items-center gap-0.5">
-            <PaletteButton />
-            <NotificationCenter />
-            <MessagesLink className={iconLink} />
-            <Link href="/calendar" title="Agenda" aria-label="Agenda" className={iconLink}>
-              <CalendarDays aria-hidden className="h-5 w-5" />
-            </Link>
-            <Link href="/historique" title="Historique de toute l'équipe" aria-label="Historique" className={iconLink}>
-              <History aria-hidden className="h-5 w-5" />
-            </Link>
-            {isAdmin && (
-              <Link href="/gestion" title="Gestion" aria-label="Gestion" className={iconLink}>
-                <Settings aria-hidden className="h-5 w-5" />
-              </Link>
-            )}
-          </div>
           <NavModes modes={modes} />
           <div className="ml-1 flex items-center gap-2 whitespace-nowrap border-l border-white/15 pl-3 text-sm text-blue-100">
             <span className="flex h-7 w-7 items-center justify-center rounded-full bg-white/15 text-xs font-bold text-white" aria-hidden>
@@ -137,6 +121,28 @@ export async function NavBar() {
             </form>
           </div>
         </div>
+      </div>
+      {/* Outils (recherche, notifications, messages, agenda, historique, gestion) : en bas à droite de l'écran, toujours à portée de main. */}
+      <div
+        aria-label="Outils"
+        role="toolbar"
+        data-testid="tools-dock"
+        className="fixed bottom-4 right-4 z-40 flex items-center gap-0.5 rounded-2xl bg-[#0a1029] p-1.5 text-white shadow-xl ring-1 ring-white/10"
+      >
+        <PaletteButton />
+        <NotificationCenter />
+        <MessagesLink className={iconLink} />
+        <Link href="/calendar" title="Agenda" aria-label="Agenda" className={iconLink}>
+          <CalendarDays aria-hidden className="h-5 w-5" />
+        </Link>
+        <Link href="/historique" title="Historique de toute l'équipe" aria-label="Historique" className={iconLink}>
+          <History aria-hidden className="h-5 w-5" />
+        </Link>
+        {isAdmin && (
+          <Link href="/gestion" title="Gestion" aria-label="Gestion" className={iconLink}>
+            <Settings aria-hidden className="h-5 w-5" />
+          </Link>
+        )}
       </div>
       {hasGmailAccess(mailAccount) && <MailboxSyncer />}
       <CommandPalette isAdmin={isAdmin} />

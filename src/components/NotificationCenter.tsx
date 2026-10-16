@@ -39,7 +39,7 @@ export function NotificationCenter() {
   const root = useRef<HTMLDivElement>(null);
   const bell = useRef<HTMLButtonElement>(null);
   // Position de la liste : sous la cloche, toujours entière dans l'écran (la barre du haut change de forme selon la largeur).
-  const [pos, setPos] = useState<{ top: number; left: number; width: number } | null>(null);
+  const [pos, setPos] = useState<{ top?: number; bottom?: number; left: number; width: number } | null>(null);
 
   const tick = useCallback(async () => {
     let data: Notice[];
@@ -114,7 +114,9 @@ export function NotificationCenter() {
       const r = bell.current?.getBoundingClientRect();
       if (r) {
         const width = Math.min(380, window.innerWidth - 32);
-        setPos({ top: r.bottom + 8, left: Math.max(16, Math.min(r.right - width, window.innerWidth - width - 16)), width });
+        const left = Math.max(16, Math.min(r.right - width, window.innerWidth - width - 16));
+        // Cloche en bas de l'écran (barre d'outils en bas à droite) : le panneau s'ouvre au-dessus.
+        setPos(r.top > window.innerHeight / 2 ? { bottom: window.innerHeight - r.top + 8, left, width } : { top: r.bottom + 8, left, width });
       }
       const mem = (memory.current ??= loadMemory());
       for (const n of items) mem[n.id] = { s: "read", t: Date.now() };
@@ -148,7 +150,7 @@ export function NotificationCenter() {
         <div
           role="dialog"
           aria-label="Notifications"
-          style={pos ? { top: pos.top, left: pos.left, width: pos.width } : undefined}
+          style={pos ? { top: pos.top, bottom: pos.bottom, left: pos.left, width: pos.width } : undefined}
           className="fixed z-50 overflow-hidden rounded-xl bg-white text-slate-900 shadow-2xl ring-1 ring-black/10"
         >
           <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
@@ -188,7 +190,7 @@ export function NotificationCenter() {
       )}
 
       {toasts.length > 0 && (
-        <div className="fixed bottom-4 right-4 z-40 flex w-[min(92vw,360px)] flex-col gap-2" aria-live="polite">
+        <div className="fixed bottom-20 right-4 z-40 flex w-[min(92vw,360px)] flex-col gap-2" aria-live="polite">
           {toasts.map((n) => (
             <div key={n.id} className={`rounded-xl px-4 py-3 text-sm shadow-xl ring-1 ${n.urgent ? "bg-blue-950 text-white ring-blue-900" : "bg-white text-slate-900 ring-black/10"}`}>
               <div className="flex items-start justify-between gap-2">
