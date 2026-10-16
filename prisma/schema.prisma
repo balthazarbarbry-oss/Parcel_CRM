@@ -156,6 +156,10 @@ model Company {
   trafficRank      Int?
   /// Pause du cycle de vente (« pas intéressé », fin de cycle) : cachée des listes et du tableau jusqu'à cette date, puis de retour en Cold call.
   snoozedUntil     DateTime?
+  /// P&L : tarif mensuel du client (€ HT par mois) ; vide : pas encore fixé.
+  monthlyPrice     Float?
+  /// P&L : premier mois payé (« 2026-11 ») ; vide : dès le premier mois du P&L.
+  billingStart     String?
   /// Catégorie de boutique déduite de la page d'accueil du site (fiches sans secteur) ; vide : rien de reconnu.
   shopCategory     String?
   /// Dernière lecture de la page d'accueil pour en déduire la catégorie, reconnue ou non (vide : jamais lue).

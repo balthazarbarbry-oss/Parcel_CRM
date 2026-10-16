@@ -2093,6 +2093,36 @@ async function main() {
     await prisma.company.deleteMany({ where: { id: { in: made.map((c) => c.id) } } });
   }
 
+  console.log("P&L : chiffre d'affaires mensuel simulé à partir des clients (tarif, premier mois payé), depuis octobre 2026");
+  {
+    const get = async (path, ck = cookie) => (await fetch(`${BASE}${path}`, { headers: { cookie: ck } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    const total = (html, m) => Number((html.match(new RegExp(`data-total-month="${m}"[^>]*>([^<]*)<`))?.[1] ?? "").replace(/[^0-9]/g, "") || "0");
+    const before = await get("/pnl");
+    const a = await company("PnL Pilote", { status: "PILOT_1" });
+    const b = await company("PnL Deploye", { status: "DEPLOYMENT" });
+    const prospect = await company("PnL Prospect", { status: "TO_CONTACT" });
+    const r1 = await act("setCompanyBilling", a.id, { monthlyPrice: 1000, billingStart: "2026-10" });
+    const r2 = await act("setCompanyBilling", b.id, { monthlyPrice: 500, billingStart: "2026-12" });
+    check(r1.ok && r2.ok, "tarif et premier mois enregistrés", JSON.stringify([r1.error, r2.error]));
+    const after = await get("/pnl");
+    const delta = (m) => total(after, m) - total(before, m);
+    check(delta("2026-10") === 1000 && delta("2026-11") === 1000 && delta("2026-12") === 1500 && delta("2027-09") === 1500, "CA par mois : 1 000 € dès octobre, 1 500 € à partir de décembre", JSON.stringify(["2026-10", "2026-11", "2026-12"].map(delta)));
+    check(after.includes(`data-pnl-row="${a.id}"`) && after.includes(`data-pnl-row="${b.id}"`) && !after.includes(`data-pnl-row="${prospect.id}"`), "seulement les clients de la page Clients (pas les prospects)");
+    check(['data-pnl-group="PILOT_1"', 'data-pnl-group="DEPLOYMENT"', 'aria-label="Tout « Pilote 1 »"'].every((x) => after.includes(x)), "une case par statut, une case par client");
+    check(after.includes('href="/pnl"') && after.indexOf('href="/pnl"') > after.indexOf('href="/companies"'), "onglet « P&L » à droite d'« Entreprises »");
+    const bad = await act("setCompanyBilling", a.id, { monthlyPrice: -5 });
+    const badMonth = await act("setCompanyBilling", a.id, { billingStart: "2026-09" });
+    check(!bad.ok && !badMonth.ok, "tarif négatif ou mois avant octobre 2026 refusés");
+    const sales = await sessionCookie("alexis");
+    const saved = cookie;
+    cookie = sales;
+    const denied = await act("setCompanyBilling", a.id, { monthlyPrice: 1 });
+    cookie = saved;
+    const salesPage = await fetch(`${BASE}/pnl`, { headers: { cookie: sales }, redirect: "manual" });
+    check(!denied.ok && salesPage.status >= 300 && salesPage.status < 400, "réservé aux administrateurs (page et tarifs)", String(salesPage.status));
+    await prisma.company.deleteMany({ where: { id: { in: [a.id, b.id, prospect.id] } } });
+  }
+
   if (typeof extraScenarios === "function") await extraScenarios();
 
   console.log("Week-end off : aucune tâche de prospection posée un samedi ou un dimanche");

@@ -30,6 +30,8 @@ const REQUIRED: { table: string; column: string; sql: string; after?: string[]; 
   { table: "CalendarEntry", column: "skippedAt", sql: "TIMESTAMP(3)" },
   { table: "CalendarEntry", column: "cycleStage", sql: "TEXT" },
   { table: "Company", column: "snoozedUntil", sql: "TIMESTAMP(3)" },
+  { table: "Company", column: "monthlyPrice", sql: "DOUBLE PRECISION" },
+  { table: "Company", column: "billingStart", sql: "TEXT" },
   {
     table: "CalendarEntry",
     column: "assignedTaskId",

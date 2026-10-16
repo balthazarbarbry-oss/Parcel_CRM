@@ -55,6 +55,7 @@ import { hashPassword } from "@/lib/auth";
 import { domainOf, normalizeName } from "@/lib/dedupe";
 import { eligibleFor, hasRealName, nextForChannel, pickForChannel, sortContacts, type PlanContact } from "@/lib/contactPlan";
 import { lastContactByContact } from "@/lib/contactHistory";
+import { PNL_START, isMonthKey } from "@/lib/pnl";
 import { getMyVars, setMyVars } from "@/lib/myVars";
 import { startSubjectTest, stopSubjectTest } from "@/lib/subjectTest";
 import { saveProspectSession } from "@/lib/prospectSession";
@@ -3853,6 +3854,24 @@ export async function cleanupBatch(rule: string, after: string | null): Promise<
   const next = rows.length === LOT ? rows[rows.length - 1].id : null;
   if (!next) refreshAll();
   return { deleted: trashed.length, next };
+}
+
+/** P&L : tarif mensuel d'un client (€, vide = pas fixé) et premier mois payé (« 2026-11 », vide = dès le début du P&L). Réservé aux administrateurs. */
+export async function setCompanyBilling(companyId: string, input: { monthlyPrice?: number | null; billingStart?: string | null }) {
+  await requireAdmin();
+  const data: Prisma.CompanyUpdateInput = {};
+  if ("monthlyPrice" in input) {
+    const v = input.monthlyPrice;
+    if (v != null && (!Number.isFinite(v) || v < 0 || v > 10_000_000)) throw new Error("Tarif invalide");
+    data.monthlyPrice = v == null ? null : Math.round(v * 100) / 100;
+  }
+  if ("billingStart" in input) {
+    const m = input.billingStart;
+    if (m != null && (!isMonthKey(m) || m < PNL_START)) throw new Error("Mois invalide");
+    data.billingStart = m ?? null;
+  }
+  await prisma.company.update({ where: { id: companyId }, data });
+  return { ok: true };
 }
 
 export async function bulkAssignOwner(target: BulkTarget, userId: string | null) {
