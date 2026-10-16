@@ -61,11 +61,11 @@ function Block({ b }: { b: ChannelBlock }) {
   );
 }
 
-/** Étape du cycle de vente de la fiche (frise), pause éventuelle, et « Tâche datée » liée à une étape. */
-function CycleStrip({ cycle, companyId }: { cycle: NonNullable<ChannelPipelineResult["cycle"]>; companyId: string }) {
+/** Étape du cycle de vente de la fiche (frise), pause éventuelle, et « Tâche datée » liée à une étape (repliée). */
+export function CycleStrip({ cycle, companyId }: { cycle: NonNullable<ChannelPipelineResult["cycle"]>; companyId: string }) {
   const current = cycle.stage ? stageIndex(cycle.stage) : -1;
   return (
-    <div className="mb-3 flex flex-col gap-2 border-b border-slate-100 pb-3" data-testid="cycle-strip" data-stage={cycle.stage ?? ""}>
+    <div className="flex flex-col gap-2" data-testid="cycle-strip" data-stage={cycle.stage ?? ""}>
       <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold">
         <span className="mr-1 uppercase tracking-wide text-slate-500">Cycle de vente</span>
         {[...CYCLE.map((s) => s.label), MEETING_LABEL].map((label, i) => (
@@ -78,28 +78,29 @@ function CycleStrip({ cycle, companyId }: { cycle: NonNullable<ChannelPipelineRe
           </span>
         ))}
       </div>
-      <p className="text-xs text-slate-600">
-        {cycle.snoozedUntil
-          ? `En pause (pas intéressé ou fin de cycle) : cachée des listes jusqu'au ${day(cycle.snoozedUntil)}, puis de retour en Cold call`
-          : cycle.at
-            ? `Prochaine étape le ${day(cycle.at)}`
+      {(cycle.snoozedUntil || !cycle.at) && (
+        <p className="text-xs text-slate-600">
+          {cycle.snoozedUntil
+            ? `En pause (pas intéressé ou fin de cycle) : cachée des listes jusqu'au ${day(cycle.snoozedUntil)}, puis de retour en Cold call`
             : "Pas encore prospectée : elle attend dans les Listes de son secteur."}
-      </p>
-      <div className="flex flex-col gap-1">
-        <p className="text-xs font-semibold text-slate-700">Tâche datée (remplace l&apos;étape prévue)</p>
-        <CycleTaskForm companyId={companyId} initialStage={cycle.stage ?? "COLD_CALL"} />
-      </div>
+        </p>
+      )}
+      <details>
+        <summary className="cursor-pointer text-xs font-semibold text-blue-900 hover:underline">📅 Tâche datée (remplace l&apos;étape prévue)</summary>
+        <div className="mt-2">
+          <CycleTaskForm companyId={companyId} initialStage={cycle.stage ?? "COLD_CALL"} />
+        </div>
+      </details>
     </div>
   );
 }
 
-/** État des lieux de la prospection de la fiche : étape du cycle, puis canal par canal ce qui est fait, la prochaine tâche, et ce que le CRM fera tout seul. */
-export function ChannelPipelineCard({ pipeline, companyId }: { pipeline: ChannelPipelineResult; companyId: string }) {
+/** Détail de la prospection canal par canal (fait, prochaine tâche, ce que le CRM fera tout seul) : replié, pour ne pas encombrer la fiche. */
+export function ChannelPipelineCard({ pipeline }: { pipeline: ChannelPipelineResult }) {
   return (
-    <div className="mt-3 rounded-xl border border-slate-200 bg-white px-4 py-3" data-testid="channel-pipeline">
-      {pipeline.cycle && <CycleStrip cycle={pipeline.cycle} companyId={companyId} />}
-      <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Pipeline par canal</p>
-      <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+    <details className="rounded-xl border border-slate-200 bg-white px-4 py-3" data-testid="channel-pipeline">
+      <summary className="cursor-pointer text-sm font-semibold text-slate-700 hover:text-slate-900">Détail par canal (mail, appel, LinkedIn, WhatsApp)</summary>
+      <ul className="mt-3 grid gap-3">
         {pipeline.channels.map((b) => (
           <Block key={b.channel} b={b} />
         ))}
@@ -111,6 +112,6 @@ export function ChannelPipelineCard({ pipeline, companyId }: { pipeline: Channel
           ))}
         </ul>
       )}
-    </div>
+    </details>
   );
 }

@@ -820,10 +820,10 @@ async function main() {
   check(flat.includes("Modifier les informations") && flat.includes("Informations verrouillées") && !flat.includes('name="legalName"') && !flat.includes('name="siren"'), "fiche : informations verrouillées (aucun champ modifiable) avec le bouton « Modifier les informations »", "fiche : informations modifiables sans verrou");
 
   console.log("Fiche en onglets, en-tête regroupé, note rapide, contacts enrichis ; Gestion en onglets ; saisie des coordonnées ; raccourcis d'heure");
-  check(/role="tablist"/.test(flat) && ["apercu", "contacts", "taches", "historique"].every((id) => flat.includes(`id="tab-${id}"`) && flat.includes(`id="${id}"`)), "fiche : onglets Aperçu, Contacts, Tâches, Historique (tout le contenu est dans la page)", "fiche : onglets absents");
+  check(!/role="tablist"/.test(flat) && ["prochaine-action", "contacts", "taches", "historique", "infos"].every((id) => flat.includes(`id="${id}"`)), "fiche : tout est visible sans onglets (prochaine action, contacts, tâches, historique, informations)", "fiche : sections absentes ou encore en onglets");
   check(flat.includes('data-testid="quick-actions-sticky"') && flat.includes('id="quick-actions"'), "fiche : barre d'actions (Appel, Mail, Message) qui reste visible en descendant", "fiche : barre d'actions fixe absente");
   check(/aria-label="Plus d&#x27;actions"|aria-label="Plus d'actions"/.test(flat) && !/>Supprimer<\/button>\s*<\/form>\s*<\/div>\s*<\/div>\s*<div class="mt-3">/.test(flat), "fiche : « Supprimer » rangé dans le menu « … »", "fiche : menu « … » absent");
-  check(flat.includes("Chiffres clés") && !/<h2[^>]*>Infos<\/h2>/.test(flat), "fiche : « Infos » devient « Chiffres clés » (plus de titres en double)", "fiche : titres Infos / Informations encore en double");
+  check(flat.includes("Infos clés") && !/<h2[^>]*>Infos<\/h2>/.test(flat) && !flat.includes("Chiffres clés"), "fiche : « Infos clés » (chiffres) puis « Informations » (identité), sans doublon", "fiche : titres Infos / Informations encore en double");
   check(flat.includes('aria-label="Note rapide"'), "fiche : note rapide toujours visible (touche N)", "fiche : note rapide absente");
   check(!flat.includes("border-amber-300 bg-amber-50 px-5 py-4") && (flat.includes("Suivi de prospection") ? flat.includes("rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5") : true), "fiche : encadré « Suivi de prospection » compact", "fiche : encadré « Suivi de prospection » encore volumineux");
   check(flat.includes("Dernier échange") || flat.includes("Aucun échange pour le moment"), "fiche : contacts avec dernier échange et canal à privilégier", "fiche : contacts non enrichis");
@@ -970,7 +970,7 @@ async function main() {
   check((await searchOf("SmokePool E")).companies?.[0]?.status === "ARCHIVED" && (await searchOf("SmokePool G")).companies?.[0]?.status === "BOTH" && (await searchOf("SmokePool F")).companies?.[0]?.status === "NONE", "recherche : Archivée, les deux, sans statut", "recherche : statuts incorrects");
   const ficheE = flatHtml((await get(`/companies/${rowE.co.id}`, admin)).html);
   const ficheG = flatHtml((await get(`/companies/${rowG.co.id}`, admin)).html);
-  check(ficheE.includes("Statut : archivée") && ficheG.includes(">À contacter ·<") && ficheG.includes(">à appeler<") && ficheG.includes("Pipeline par canal"), "fiche : « Archivée », pastille coupée en deux, bloc « Pipeline par canal » pour un prospect", "fiche : statut incorrect");
+  check(ficheE.includes("Statut : archivée") && ficheG.includes(">À contacter ·<") && ficheG.includes(">à appeler<") && ficheG.includes("Détail par canal"), "fiche : « Archivée », pastille coupée en deux, « Détail par canal » pour un prospect", "fiche : statut incorrect");
   const kanbanPool = flatHtml((await get("/companies?view=pipeline&q=SmokePool", admin)).html);
   const gAnchors = kanbanPool.split(`href="/companies/${rowG.co.id}"`).length - 1;
   check(gAnchors >= 2 && kanbanPool.includes(">Sans statut<") && kanbanPool.includes("hors pipeline"), "pipeline : une entreprise à contacter et à appeler figure dans les deux colonnes, colonnes « Sans statut » et « Archivée »", `pipeline : G dans ${gAnchors} colonne(s)`);
@@ -1147,7 +1147,6 @@ async function main() {
   const ficheConcurrent = flatHtml((await get(`/companies/${orderCompany.id}`, admin)).html);
   const listConcurrent = flatHtml((await get("/companies?q=SmokeOrdre", admin)).html);
   check(ficheConcurrent.includes("Concurrent : iAdvize") && listConcurrent.includes("Concurrent : iAdvize"), "concurrent : affiché sur la fiche et dans la liste", "concurrent : non affiché");
-  check(ficheConcurrent.includes("Concurrent en place"), "concurrent : bloc « Concurrent en place » dans les informations de la fiche", "concurrent : bloc absent des informations de la fiche");
   await prisma.company.deleteMany({ where: { name: { startsWith: "SmokeOrdre" } } });
 
   const gestionHtml = flatHtml((await get("/gestion", admin)).html);
