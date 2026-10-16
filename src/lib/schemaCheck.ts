@@ -27,6 +27,7 @@ const REQUIRED: { table: string; column: string; sql: string; after?: string[]; 
   // Tâches de Management ajoutées au calendrier : une entrée du calendrier n'a plus forcément d'entreprise.
   { table: "CalendarEntry", column: "companyId", sql: "", nullable: true },
   { table: "CalendarEntry", column: "title", sql: "TEXT" },
+  { table: "CalendarEntry", column: "skippedAt", sql: "TIMESTAMP(3)" },
   {
     table: "CalendarEntry",
     column: "assignedTaskId",

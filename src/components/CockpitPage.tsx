@@ -17,7 +17,8 @@ import { competitorsOf } from "@/lib/competitors";
 import { MAIL_UNKNOWN, mailRank } from "@/lib/mailKind";
 import { DOCS_TEMPLATE, withBuiltinTemplates } from "@/lib/stageTemplates";
 import { ensureDayPlan } from "@/lib/dayPlan";
-import { priorityRank } from "@/lib/priority";
+import { priorityRank, skippedRecently } from "@/lib/priority";
+import { dayShuffle } from "@/lib/dayShuffle";
 import { dayStats } from "@/lib/stats";
 import { contactedChannels } from "@/lib/contactHistory";
 import { cockpitEntryWhere, parseCockpitFilters } from "@/lib/cockpitFilters";
@@ -157,6 +158,9 @@ export async function CockpitPage({
   ]);
   const todayStart = startOfDay(new Date()).getTime();
   const nowMs = new Date().getTime();
+  const today = format(new Date(), "yyyy-MM-dd");
+  // Tâches passées il y a peu : derrière les autres de leur catégorie.
+  const skippedIds = new Set(entries.filter((e) => skippedRecently(e.skippedAt, nowMs)).map((e) => e.id));
   // Rang de l'adresse mail visée par chaque tâche (seulement pour la file de mails ; les autres canaux restent à égalité).
   const mailRanks = new Map<string, number>();
   const items: CockpitItem[] = entries
@@ -223,13 +227,15 @@ export async function CockpitPage({
         Number(b.id === sp.focus) - Number(a.id === sp.focus) ||
         // Ordre de la journée : rappel promis dont l'heure approche, réponses, échanges en cours, appels à retenter, relances, nouveaux.
         priorityRank(a, nowMs) - priorityRank(b, nowMs) ||
+        Number(skippedIds.has(a.id)) - Number(skippedIds.has(b.id)) ||
         Number(isReplyTask(b.notes)) - Number(isReplyTask(a.notes)) ||
         // File de mails : les adresses de personnes (prenom.nom@…) avant les boîtes génériques (contact@, info@…).
         (mailRanks.get(b.id) ?? MAIL_UNKNOWN) - (mailRanks.get(a.id) ?? MAIL_UNKNOWN) ||
         // Puis la pertinence de l'entreprise, avant l'ancienneté de la tâche.
         relevanceRank(a.company.relevance) - relevanceRank(b.company.relevance) ||
         Number(b.overdue) - Number(a.overdue) ||
-        (b.company.score ?? 0) - (a.company.score ?? 0)
+        // À égalité : mélange du jour (stable pendant la journée, différent le lendemain) pour ne pas retrouver toujours les mêmes en tête.
+        dayShuffle(a.id, today) - dayShuffle(b.id, today)
     );
 
   return (

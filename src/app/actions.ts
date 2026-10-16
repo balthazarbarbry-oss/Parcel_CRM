@@ -53,7 +53,8 @@ import { markTrackerSent, setTrackingEnabled } from "@/lib/mailTracking";
 import { autoMergeAll, mergeInto } from "@/lib/autoMerge";
 import { hashPassword } from "@/lib/auth";
 import { domainOf, normalizeName } from "@/lib/dedupe";
-import { SEQUENCE_CHANNELS, eligibleFor, hasRealName, maxActiveContacts, pickForChannel, sortContacts } from "@/lib/contactPlan";
+import { SEQUENCE_CHANNELS, eligibleFor, hasRealName, maxActiveContacts, nextForChannel, pickForChannel, sortContacts } from "@/lib/contactPlan";
+import { lastContactByContact } from "@/lib/contactHistory";
 import { getMyVars, setMyVars } from "@/lib/myVars";
 import { startSubjectTest, stopSubjectTest } from "@/lib/subjectTest";
 import { saveProspectSession } from "@/lib/prospectSession";
@@ -1742,6 +1743,28 @@ async function promoteSecondary(ctx: CockpitContext, field: "phone" | "email") {
   return true;
 }
 
+/**
+ * Contact visé par la relance : les contacts de l'entreprise alternent (mail, appel), celui à qui on a parlé le moins récemment passe en premier.
+ * Pas de changement de personne quand un autre contact a déjà sa propre séquence en cours sur ce canal (entreprises très pertinentes : chacun garde la sienne),
+ * ni sur LinkedIn (le message suit la demande de connexion de ce contact-là).
+ */
+async function followUpContact(ctx: CockpitContext, channel: Channel, fromId?: string) {
+  const current = ctx.base.contactId;
+  if (channel === "LINKEDIN" || ctx.contacts.length < 2) return current;
+  const leadId = ctx.contacts[0]?.id ?? null;
+  const [last, planned] = await Promise.all([
+    lastContactByContact(ctx.entry.companyId, channel, leadId),
+    prisma.calendarEntry.findMany({
+      where: { companyId: ctx.entry.companyId, status: "PLANNED", type: { in: [...CHANNEL_ENTRY_TYPES[channel]] }, id: { notIn: [ctx.entry.id, ...(fromId ? [fromId] : [])] } },
+      select: { contactId: true },
+    }),
+  ]);
+  // Celui qu'on vient de joindre passe en dernier, même si la trace n'est pas encore écrite.
+  if (current) last.set(current, Date.now());
+  const busy = new Set(planned.map((e) => e.contactId ?? leadId));
+  return nextForChannel(ctx.contacts.filter((c) => !busy.has(c.id)), channel, last)?.id ?? current;
+}
+
 async function scheduleFollowUp(
   ctx: CockpitContext,
   from: { id?: string; followUpNumber: number; type: CalendarEntryType },
@@ -1754,7 +1777,7 @@ async function scheduleFollowUp(
   const next = from.followUpNumber + 1;
   const date = dayAt(delays[next - 1]);
   const created = await prisma.calendarEntry.create({
-    data: { ...ctx.base, type: from.type, date, followUpNumber: next, parentId: from.id },
+    data: { ...ctx.base, contactId: await followUpContact(ctx, channel, from.id), type: from.type, date, followUpNumber: next, parentId: from.id },
   });
   ctx.undo.createdEntryIds.push(created.id);
   return `${label} n°${next} le ${dayLabel(date)}`;
@@ -2830,12 +2853,17 @@ export async function undoProspectAction(token: UndoToken) {
   await settle();
 }
 
-/** Reporte une tâche du cockpit au lendemain (même heure). */
-export async function postponeEntryToTomorrow(entryId: string, tomorrow?: string) {
-  // « Demain » vu du navigateur (le serveur est en UTC : entre minuit et 2 h à Paris, il croit encore être la veille).
-  const day = tomorrow && /^\d{4}-\d{2}-\d{2}$/.test(tomorrow) ? tomorrow : format(addDays(new Date(), 1), "yyyy-MM-dd");
-  // Reporté un vendredi : lundi, pas samedi.
-  return moveEntries([entryId], format(workday(new Date(`${day}T00:00`)), "yyyy-MM-dd"));
+/** Reporte une tâche du cockpit au surlendemain ouvré, même heure (à demain, elle reviendrait en tête de la file). Jeudi : lundi ; vendredi : mardi. */
+export async function postponeEntry(entryId: string, today?: string) {
+  // « Aujourd'hui » vu du navigateur (le serveur est en UTC : entre minuit et 2 h à Paris, il croit encore être la veille).
+  const day = today && /^\d{4}-\d{2}-\d{2}$/.test(today) ? today : format(new Date(), "yyyy-MM-dd");
+  return moveEntries([entryId], format(addWorkdays(new Date(`${day}T00:00`), 2), "yyyy-MM-dd"));
+}
+
+/** « Passer » dans le cockpit : la tâche est mémorisée et reste derrière les autres de sa catégorie pendant SKIP_DAYS jours (plus de retour en tête au rechargement). */
+export async function skipEntry(entryId: string) {
+  await assertOwnEntries([entryId]);
+  await prisma.calendarEntry.updateMany({ where: { id: entryId, status: "PLANNED" }, data: { skippedAt: new Date() } });
 }
 
 /** Clé personnelle de l'extension Chrome LinkedIn : créée (et affichée) une seule fois, remplace la précédente. */

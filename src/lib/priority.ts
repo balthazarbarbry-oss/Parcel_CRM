@@ -74,6 +74,10 @@ export function reasonOf(e: Classifiable): string {
   }
 }
 
+/** Jours pendant lesquels une tâche « passée » reste derrière les autres de sa catégorie. */
+export const SKIP_DAYS = 3;
+export const skippedRecently = (skippedAt: Date | null | undefined, now = Date.now()) => !!skippedAt && now - skippedAt.getTime() < SKIP_DAYS * 86_400_000;
+
 /** Rang de tri : une tâche à heure fixe arrive en tête quand son heure approche (15 min avant), sinon elle attend son tour. */
 export function priorityRank(e: Classifiable, now = Date.now()): number {
   const lane = laneOf(e);

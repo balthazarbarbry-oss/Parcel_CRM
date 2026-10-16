@@ -13,7 +13,8 @@ import {
   createContact,
   fillProspectQueue,
   logExpressAction,
-  postponeEntryToTomorrow,
+  postponeEntry,
+  skipEntry,
   recordProspectOutcome,
   switchEntryContact,
   undoProspectAction,
@@ -542,6 +543,8 @@ export function Cockpit({
     const id = current.id;
     setCombo(0);
     setSkipped((s) => [...s.filter((x) => x !== id), id]);
+    // Mémorisé : la tâche reste derrière les autres quelques jours, même après un rechargement.
+    skipEntry(id).catch(() => {});
     resetForNext();
   }
 
@@ -554,8 +557,8 @@ export function Cockpit({
     resetForNext();
     startTransition(async () => {
       try {
-        await postponeEntryToTomorrow(id, localDay(1));
-        setToast({ ok: true, text: `${company.name} — reporté à demain` });
+        await postponeEntry(id, localDay(0));
+        setToast({ ok: true, text: `${company.name} — reporté au surlendemain` });
       } catch (e) {
         setDoneIds((s) => {
           const next = new Set(s);
@@ -1616,7 +1619,7 @@ export function Cockpit({
                   Passer <Kbd>S</Kbd>
                 </button>
                 <button type="button" onClick={postpone} className="rounded-md border border-black/15 px-3 py-1.5 hover:bg-slate-50">
-                  Reporter à demain <Kbd>D</Kbd>
+                  Reporter au surlendemain <Kbd>D</Kbd>
                 </button>
               </div>
               </div>

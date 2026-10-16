@@ -4,6 +4,7 @@
 
 // Fonction pure du score de pertinence (aucune dépendance : Node la lit telle quelle).
 import { scoreCompany } from "../src/lib/relevanceScore.ts";
+import { dayShuffle } from "../src/lib/dayShuffle.ts";
 
 const BASE = process.env.SMOKE_BASE ?? "http://localhost:3100";
 const SECRET = process.env.SESSION_SECRET_TEST ?? "local-test-secret-not-for-production";
@@ -1829,6 +1830,105 @@ async function main() {
     const gotIds = new Set(got.map((g) => g.companyId));
     check(before === 1 && queued.ok && gotIds.has(fx.wixTop.id) && !gotIds.has(fx.prestaTop.id) && !gotIds.has(fx.shopifyTop.id), "« Remplir ma file » avec filtres : seulement les prospects de la plateforme (« Autres ») et de la pertinence choisies", JSON.stringify([before, queued, [...gotIds]]));
     await prisma.company.deleteMany({ where: { id: { in: Object.values(fx).map((c) => c.id) } } });
+  }
+
+  console.log("File de prospection : « Passer » durable, mélange du jour, report au surlendemain");
+  {
+    const todayKey = new Date().toLocaleDateString("sv-SE");
+    const mk = async (name, relevance, i) => {
+      const c = await company(name, { status: "TO_CONTACT", relevance, contacts: [{ name: "Fil Test", email: `a1b2${i}@melange.test`, isPrimary: true }] });
+      return { c, t: await task(c, "EMAIL") };
+    };
+    const rows = [];
+    for (let i = 0; i < 6; i++) rows.push(await mk(`Melange${i}`, "VERY", i));
+    const queueOrder = async () => {
+      const html = (await fetch(`${BASE}/prospecter?canal=EMAIL&who=all`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+      // Les fiches sont dans le code de la page, dans l'ordre de la file : on lit la dernière occurrence de chaque nom.
+      return rows.map((r) => [r, html.lastIndexOf(r.c.name)]).filter(([, at]) => at > -1).sort((a, b) => a[1] - b[1]).map(([r]) => r.c.name.replace(PREFIX, ""));
+    };
+    const byShuffle = [...rows].sort((a, b) => dayShuffle(a.t.id, todayKey) - dayShuffle(b.t.id, todayKey)).map((r) => r.c.name.replace(PREFIX, ""));
+    const first = await queueOrder();
+    check(JSON.stringify(first) === JSON.stringify(byShuffle), "pertinence égale : l'ordre suit le mélange du jour", JSON.stringify([first, byShuffle]));
+    check(JSON.stringify(await queueOrder()) === JSON.stringify(first), "recharger la page ne mélange pas de nouveau");
+    const days = ["2026-10-01", "2026-10-02", "2026-10-03"].map((d) => rows.map((r) => dayShuffle(r.t.id, d)).join());
+    check(new Set(days).size === 3 && rows.every((r) => { const v = dayShuffle(r.t.id, todayKey); return v >= 0 && v < 1; }), "le mélange change d'un jour à l'autre");
+
+    // « Passer » : mémorisé, derrière les autres de la catégorie (même plus pertinentes), puis de retour au bout de 3 jours
+    const lead = rows.find((r) => r.c.name.endsWith(byShuffle[0]));
+    const other = await mk("MelangeMoyenne", "MEDIUM", 9);
+    rows.push(other);
+    const skipped = await act("skipEntry", lead.t.id);
+    const afterSkip = await queueOrder();
+    check(skipped.ok && afterSkip.indexOf(byShuffle[0]) > afterSkip.indexOf("MelangeMoyenne"), "« Passer » : la tâche passe derrière les autres de sa catégorie, même moins pertinentes", JSON.stringify(afterSkip));
+    check(afterSkip.indexOf(byShuffle[0]) === afterSkip.length - 1, "« Passer » : elle est tout au bout de la file", JSON.stringify(afterSkip));
+    await prisma.calendarEntry.update({ where: { id: lead.t.id }, data: { skippedAt: day(-4) } });
+    const later = await queueOrder();
+    check(later.indexOf(byShuffle[0]) < later.indexOf("MelangeMoyenne"), "« Passer » : au bout de 3 jours, la tâche reprend sa place", JSON.stringify(later));
+    await prisma.calendarEntry.deleteMany({ where: { companyId: { in: rows.map((r) => r.c.id) } } });
+    await prisma.company.deleteMany({ where: { id: { in: rows.map((r) => r.c.id) } } });
+
+    // « Reporter » : au surlendemain ouvré (jeudi → lundi, vendredi → mardi)
+    const co = await company("Report", { status: "TO_CONTACT", contacts: [{ name: "Rep Test", email: "rep@report.test", isPrimary: true }] });
+    const t = await task(co, "EMAIL");
+    const localDate = async () => (await prisma.calendarEntry.findUniqueOrThrow({ where: { id: t.id } })).date.toLocaleDateString("sv-SE");
+    const cases = [["2027-03-01", "2027-03-03"], ["2027-03-04", "2027-03-08"], ["2027-03-05", "2027-03-09"]];
+    const got = [];
+    for (const [from] of cases) {
+      const r = await act("postponeEntry", t.id, from);
+      got.push([from, r.ok ? await localDate() : r.error]);
+    }
+    check(JSON.stringify(got) === JSON.stringify(cases), "report : surlendemain ouvré (mercredi, lundi puis mardi)", JSON.stringify(got));
+    await prisma.company.deleteMany({ where: { id: co.id } });
+  }
+
+  console.log("Relances : les contacts d'une entreprise alternent");
+  {
+    const mkCo = (name, relevance, contacts) => company(name, { status: "TO_CONTACT", relevance, contacts });
+    const ct = (name, extra) => ({ name, email: `${name.toLowerCase().replace(/\W/g, "")}@alterne.test`, phone: "01 23 45 67 89", ...extra });
+    const planned = (c, type) => prisma.calendarEntry.findMany({ where: { companyId: c.id, type, status: "PLANNED" }, orderBy: { followUpNumber: "asc" } });
+    const nameOf = async (id) => (await prisma.contact.findUniqueOrThrow({ where: { id } })).name;
+
+    // Mail : A (décideur) puis B, puis de nouveau A
+    const a = await mkCo("AltMoyenne", "MEDIUM", [ct("Alice Decideur", { isDecisionMaker: true, isPrimary: true }), ct("Bruno Second")]);
+    const ta = await task(a, "EMAIL");
+    await act("recordProspectOutcome", ta.id, "SENT", form());
+    const r1 = (await planned(a, "EMAIL"))[0];
+    check(r1 && r1.followUpNumber === 1 && (await nameOf(r1.contactId)) === "Bruno Second", "mail : la relance n°1 va au second contact", JSON.stringify([r1?.followUpNumber, r1 && (await nameOf(r1.contactId))]));
+    await act("recordProspectOutcome", r1.id, "SENT", form());
+    const r2 = (await planned(a, "EMAIL"))[0];
+    check(r2 && r2.followUpNumber === 2 && (await nameOf(r2.contactId)) === "Alice Decideur", "mail : la relance n°2 revient au décideur", JSON.stringify([r2?.followUpNumber, r2 && (await nameOf(r2.contactId))]));
+
+    // Appel : pas de réponse → l'autre contact
+    const b = await mkCo("AltAppel", "MEDIUM", [ct("Carla Decideur", { isDecisionMaker: true, isPrimary: true }), ct("David Second")]);
+    const tb = await task(b, "CALL");
+    await act("recordProspectOutcome", tb.id, "NO_ANSWER", form());
+    const rb = (await planned(b, "CALL"))[0];
+    check(rb && (await nameOf(rb.contactId)) === "David Second", "appel sans réponse : le nouvel essai vise l'autre contact", JSON.stringify([rb && (await nameOf(rb.contactId))]));
+
+    // Entreprise très pertinente : chaque contact garde sa séquence
+    const v = await mkCo("AltTresPertinente", "VERY", [ct("Emma Decideur", { isDecisionMaker: true, isPrimary: true }), ct("Farid Second")]);
+    const [first, second] = v.contacts.sort((x, y) => Number(y.isDecisionMaker) - Number(x.isDecisionMaker));
+    const tv = await task(v, "EMAIL", { contact: first });
+    await task(v, "EMAIL", { contact: second, date: day(2) });
+    await act("recordProspectOutcome", tv.id, "SENT", form());
+    const rv = (await planned(v, "EMAIL")).filter((e) => e.followUpNumber === 1);
+    check(rv.length === 1 && rv[0].contactId === first.id, "entreprise très pertinente : l'autre contact a sa propre séquence, la relance reste au même", JSON.stringify(rv.map((e) => e.contactId === first.id)));
+
+    // Un seul contact joignable : pas de changement de personne
+    const s = await mkCo("AltSeul", "MEDIUM", [ct("Gina Decideur", { isDecisionMaker: true, isPrimary: true }), ct("Hugo SansMail", { email: null })]);
+    const ts = await task(s, "EMAIL");
+    await act("recordProspectOutcome", ts.id, "SENT", form());
+    const rs = (await planned(s, "EMAIL"))[0];
+    check(rs && (await nameOf(rs.contactId)) === "Gina Decideur", "un seul contact avec une adresse : la relance reste à lui", JSON.stringify([rs && (await nameOf(rs.contactId))]));
+
+    // LinkedIn : le message suit la demande de connexion de ce contact-là
+    const l = await mkCo("AltLinkedin", "MEDIUM", [ct("Iris Decideur", { isDecisionMaker: true, isPrimary: true, linkedin: "https://www.linkedin.com/in/iris-d" }), ct("Jules Second", { linkedin: "https://www.linkedin.com/in/jules-s" })]);
+    const tl = await task(l, "LINKEDIN", { notes: "Demande de connexion" });
+    await act("recordProspectOutcome", tl.id, "INVITE_SENT", form());
+    const lk = await prisma.calendarEntry.findMany({ where: { companyId: l.id, type: "LINKEDIN", status: "PLANNED" } });
+    check(lk.length > 0 && lk.every((e) => e.contactId === l.contacts.find((c) => c.name === "Iris Decideur").id), "LinkedIn : le message suit la demande, pas d'alternance", JSON.stringify(lk.map((e) => e.contactId)));
+    await prisma.calendarEntry.deleteMany({ where: { companyId: { in: [a.id, b.id, v.id, s.id, l.id] } } });
+    await prisma.company.deleteMany({ where: { id: { in: [a.id, b.id, v.id, s.id, l.id] } } });
   }
 
   if (typeof extraScenarios === "function") await extraScenarios();

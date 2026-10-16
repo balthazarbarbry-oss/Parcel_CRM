@@ -64,6 +64,14 @@ export function eligibleFor(c: PlanContact, channel: Channel): boolean {
 export const maxActiveContacts = (relevance: CompanyRelevance | null | undefined) =>
   relevance === "EXTREMELY" || relevance === "VERY" ? 2 : 1;
 
+/**
+ * Contact à viser à ce tour (relance) sur un canal : parmi ceux qu'on peut joindre, celui à qui on a parlé il y a le plus longtemps
+ * (jamais = d'abord ; à égalité, l'ordre habituel : décideur, principal, plus ancien). `last` : dernier contact par identifiant (ms).
+ */
+export function nextForChannel<T extends PlanContact>(contacts: T[], channel: Channel, last: ReadonlyMap<string, number>): T | null {
+  return sortContacts(contacts).filter((c) => eligibleFor(c, channel)).sort((a, b) => (last.get(a.id) ?? 0) - (last.get(b.id) ?? 0))[0] ?? null;
+}
+
 /** Contact à cibler en premier sur un canal : décideur d'abord ; sur LinkedIn, ceux qui ont un profil personnel d'abord. */
 export function pickForChannel<T extends PlanContact>(contacts: T[], channel: Channel): T | null {
   const pool = sortContacts(contacts).filter((c) => eligibleFor(c, channel));

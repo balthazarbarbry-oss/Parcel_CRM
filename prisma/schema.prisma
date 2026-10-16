@@ -245,6 +245,8 @@ model CalendarEntry {
   completedAt    DateTime?
   followUpNumber Int                 @default(0)
   volet          Volet               @default(SALES)
+  /// Dernier « Passer » dans le cockpit de prospection : la tâche reste derrière les autres de sa catégorie quelques jours (SKIP_DAYS).
+  skippedAt      DateTime?
   parentId       String?
   /// Vide pour une tâche qui ne concerne aucune entreprise (ex. tâche de Management ajoutée au calendrier).
   companyId      String?
