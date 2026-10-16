@@ -249,7 +249,7 @@ export function Cockpit({
   /** ★ Modèle de mail favori de l'utilisateur. */
   favoriteTemplateId?: string | null;
   /** Session lancée depuis la liste des entreprises : seules ces entreprises sont dans la file. */
-  session: { id: string; total: number; skipped: { name: string; reason: string }[] } | null;
+  session: { id: string; total: number; skipped: { name: string; reason: string }[]; fromLists?: boolean } | null;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -897,7 +897,11 @@ export function Cockpit({
               </span>
             )}
             <span className="ml-auto flex items-center gap-4">
-              <LastCompaniesLink className="text-blue-800 hover:underline">← Retour à la liste</LastCompaniesLink>
+              {session.fromLists ? (
+                <Link href="/listes" className="text-blue-800 hover:underline">← Retour aux Listes</Link>
+              ) : (
+                <LastCompaniesLink className="text-blue-800 hover:underline">← Retour à la liste</LastCompaniesLink>
+              )}
               <Link href={`/prospecter?canal=${channel}`} className="text-slate-600 hover:underline">
                 Quitter la session
               </Link>
@@ -1030,11 +1034,16 @@ export function Cockpit({
                   ? "Plus rien à suivre aujourd'hui sur ce canal."
                   : "Plus rien à traiter aujourd'hui sur ce canal. Remplis ta file avec tes meilleurs prospects (score le plus élevé) :"}
             </p>
-            {session && (
-              <LastCompaniesLink className="rounded-md bg-blue-950 text-white text-sm font-semibold px-4 py-2 hover:bg-blue-900">
-                ← Retour à la liste des entreprises
-              </LastCompaniesLink>
-            )}
+            {session &&
+              (session.fromLists ? (
+                <Link href="/listes" className="rounded-md bg-blue-950 text-white text-sm font-semibold px-4 py-2 hover:bg-blue-900">
+                  ← Retour aux Listes
+                </Link>
+              ) : (
+                <LastCompaniesLink className="rounded-md bg-blue-950 text-white text-sm font-semibold px-4 py-2 hover:bg-blue-900">
+                  ← Retour à la liste des entreprises
+                </LastCompaniesLink>
+              ))}
             {canSeeAll && !session && mode === "prospect" && (
               <div className="flex items-center gap-2">
                 <input

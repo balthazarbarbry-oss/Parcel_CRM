@@ -3461,23 +3461,6 @@ export async function deleteCrmSuggestion(suggestionId: string) {
   refreshAll();
 }
 
-export async function createProductTask(formData: FormData) {
-  const title = String(formData.get("title") ?? "").trim();
-  if (!title) throw new Error("Le titre est obligatoire");
-  const assigneeIds = formData.getAll("assigneeIds").map(String).filter(Boolean);
-  await prisma.productTask.create({
-    data: {
-      title,
-      description: emptyToNull(formData.get("description")),
-      priority: parsePriority(formData.get("priority")),
-      category: parseCategory(formData.get("category")),
-      dueDate: parseDueDate(formData.get("dueDate")),
-      assignees: assigneeIds.length ? { connect: assigneeIds.map((id) => ({ id })) } : undefined,
-    },
-  });
-  refreshAll();
-}
-
 export async function updateProductTaskStatus(taskId: string, status: ProductTaskStatus) {
   if (!PRODUCT_TASK_STATUSES.includes(status)) throw new Error("Statut invalide");
   await prisma.productTask.update({ where: { id: taskId }, data: { status } });
@@ -3671,14 +3654,18 @@ export type StartSessionResult =
  * puis le cockpit s'ouvre sur ce lot d'entreprises seulement, les plus pertinentes d'abord.
  * Les entreprises sans email (mails) ou sans numéro (appels), et les clients, sont écartés avec la raison.
  */
-export async function startProspectSession(target: BulkTarget, channelRaw: string): Promise<StartSessionResult> {
+export async function startProspectSession(target: BulkTarget, channelRaw: string, opts: { claim?: boolean } = {}): Promise<StartSessionResult> {
   const user = await currentUser();
   if (!user) return { ok: false, error: "Non connecté" };
-  if (user.role === "RESTRICTED") return { ok: false, error: "Action non autorisée pour ce compte" };
+  // Profil restreint (Sales) : seulement depuis les Listes (`claim`), sur ses entreprises et celles sans responsable.
+  if (user.role === "RESTRICTED" && (!opts.claim || !("ids" in target))) return { ok: false, error: "Action non autorisée pour ce compte" };
   if (!isChannel(channelRaw)) return { ok: false, error: "Canal invalide" };
   const channel: Channel = channelRaw;
 
-  const ids = await resolveTarget(target);
+  let ids = await resolveTarget(target);
+  if (user.role === "RESTRICTED") {
+    ids = (await prisma.company.findMany({ where: { id: { in: ids }, OR: [{ assignedToId: user.uid }, { assignedToId: null }] }, select: { id: true } })).map((c) => c.id);
+  }
   if (!ids.length) return { ok: false, error: "Aucune entreprise sélectionnée" };
   const companies = await prisma.company.findMany({
     where: { id: { in: ids } },
@@ -3705,6 +3692,8 @@ export async function startProspectSession(target: BulkTarget, channelRaw: strin
 
   const types = [...CHANNEL_ENTRY_TYPES[channel]];
   const eligibleIds = eligible.map((c) => c.id);
+  // Lancée depuis les Listes : les entreprises sans responsable reviennent à celui qui les prospecte (deux Sales n'appellent pas la même).
+  if (opts.claim) await prisma.company.updateMany({ where: { id: { in: eligibleIds }, assignedToId: null }, data: { assignedToId: user.uid } });
   const [planned, done] = await Promise.all([
     prisma.calendarEntry.findMany({ where: { companyId: { in: eligibleIds }, status: "PLANNED", type: { in: types } }, orderBy: { date: "asc" } }),
     prisma.calendarEntry.groupBy({ by: ["companyId"], where: { companyId: { in: eligibleIds }, status: "DONE", type: { in: types } }, _count: true }),
@@ -3747,7 +3736,7 @@ export async function startProspectSession(target: BulkTarget, channelRaw: strin
   }
   for (const part of chunk(toCreate)) await prisma.calendarEntry.createMany({ data: part });
 
-  const sessionId = await saveProspectSession({ userId: user.uid, channel, companyIds: eligibleIds, skipped: skipped.slice(0, 40) });
+  const sessionId = await saveProspectSession({ userId: user.uid, channel, companyIds: eligibleIds, skipped: skipped.slice(0, 40), fromLists: !!opts.claim });
   await settle();
   return { ok: true, sessionId, channel, count: eligible.length, created: toCreate.length, pulled, skipped: skipped.length, overflow };
 }

@@ -5,6 +5,7 @@ import { fr } from "date-fns/locale";
 import { currentUser } from "@/lib/currentUser";
 import { byCycleOrder, categoryCounts, loadCycleRows, type CycleRow } from "@/lib/cycleData";
 import { CycleListTable, type ListRow } from "@/components/CycleListTable";
+import { LaunchListSession } from "@/components/LaunchListSession";
 import { companyRelevanceColors, companyRelevanceLabels } from "@/lib/labels";
 import { stageDef, stageLabel } from "@/lib/salesCycle";
 
@@ -65,6 +66,9 @@ export default async function ListesPage({ searchParams }: { searchParams: Promi
     return `/listes?${q}`;
   };
   const count = (c: "CALL" | "EMAIL") => inList.filter((r) => r.stage && stageDef(r.stage).channel === c).length;
+  // Lancer la liste par canal : les entreprises à l'étape d'appel, à l'étape de mail ; LinkedIn (à la main) pour toute la liste.
+  const idsAt = (c: "CALL" | "EMAIL") => inList.filter((r) => r.stage && stageDef(r.stage).channel === c).map((r) => r.id);
+  const launchIds = { CALL: idsAt("CALL"), EMAIL: idsAt("EMAIL"), LINKEDIN: inList.map((r) => r.id) };
 
   return (
     <div className="flex flex-col gap-4">
@@ -120,6 +124,7 @@ export default async function ListesPage({ searchParams }: { searchParams: Promi
             <Link href={href({ canal: "CALL" })} className={chip(canal === "CALL")}>Appels {count("CALL")}</Link>
             <Link href={href({ canal: "EMAIL" })} className={chip(canal === "EMAIL")}>Mails {count("EMAIL")}</Link>
           </div>
+          <LaunchListSession ids={launchIds} />
           {(waiting > 0 || paused > 0) && (
             <p className="text-xs text-slate-500">
               {waiting > 0 && `${waiting} autre(s) attendent leur prochaine étape. `}

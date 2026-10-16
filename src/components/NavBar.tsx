@@ -25,7 +25,6 @@ const linksFor = (isAdmin: boolean) => [
   ...(isAdmin ? [] : [{ href: "/mon-suivi", label: "Suivi" }]),
   { href: "/tableau-de-bord", label: "Tableau de bord" },
   { href: "/companies", label: "Entreprises" },
-  { href: "/produits", label: "Tech" },
   ...(isAdmin ? [] : [{ href: "/admin", label: "Admin" }]),
 ];
 

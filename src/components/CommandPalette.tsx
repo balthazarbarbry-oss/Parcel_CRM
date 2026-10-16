@@ -177,7 +177,6 @@ export function CommandPalette({ isAdmin }: { isAdmin: boolean }) {
       { title: "Messages", keywords: "messagerie discuter équipe collègue chat", href: "/messages" },
       { title: "Historique de toute l'équipe", keywords: "historique activité journal qui a fait quoi modifications suppressions", href: "/historique" },
       { title: "Historique — aujourd'hui", keywords: "historique activité du jour équipe", href: "/historique?period=today" },
-      { title: "Tech", keywords: "tâches produit tech", href: "/produits" },
       { title: "Admin & Compta", keywords: "admin compta finance p&l documents", href: isAdmin ? "/gestion#admin" : "/admin" },
       ...(isAdmin ? [{ title: "Gestion", keywords: "objectifs modèles variables utilisateurs", href: "/gestion" }] : []),
       { title: "Vérifier Gmail maintenant", keywords: "réponses mails envoyés boîte", run: syncGmail },

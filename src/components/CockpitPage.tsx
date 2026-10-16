@@ -273,7 +273,7 @@ export async function CockpitPage({
       mailDrafts={hasGmailAccess(mailAccount)}
       myVars={await getMyVars(user?.uid)}
       favoriteTemplateId={user ? await getFavoriteTemplate(user.uid) : null}
-      session={session ? { id: sp.session!, total: session.companyIds.length, skipped: session.skipped } : null}
+      session={session ? { id: sp.session!, total: session.companyIds.length, skipped: session.skipped, fromLists: !!session.fromLists } : null}
     />
   );
 }

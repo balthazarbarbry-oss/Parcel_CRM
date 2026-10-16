@@ -2023,6 +2023,36 @@ async function main() {
     check(!(await get("/companies/corbeille")).includes('data-testid="empty-trash"'), "corbeille vide : plus de bouton");
   }
 
+  console.log("Listes : lancer la prospection de la liste canal par canal (session dans le cockpit)");
+  {
+    const get = async (path, ck = cookie) => (await fetch(`${BASE}${path}`, { headers: { cookie: ck } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    const S = "ZZ Lancer";
+    const call = await company("Lancer Appel", { status: "TO_CONTACT", sector: S, contacts: [{ name: "Ali Appel", phone: "06 11 22 33 44", email: "ali@lancer.test", isPrimary: true }] });
+    const mail = await company("Lancer Mail", { status: "TO_CONTACT", sector: S, contacts: [{ name: "Mo Mail", email: "mo@lancer.test", isPrimary: true }] });
+    const html = await get(`/listes?liste=${encodeURIComponent(S)}`);
+    const btn = (ch) => html.match(new RegExp(`<button[^>]*data-channel="${ch}"[^>]*>[^<]*\\((\\d+)\\)`))?.[1];
+    check(html.includes('data-testid="launch-list-session"') && btn("CALL") === "1" && btn("EMAIL") === "1" && btn("LINKEDIN") === "2", "boutons « Lancer les appels / les mails / LinkedIn » avec le nombre d'entreprises de chaque canal", JSON.stringify([btn("CALL"), btn("EMAIL"), btn("LINKEDIN")]));
+    const r = await act("startProspectSession", { ids: [call.id] }, "CALL", { claim: true });
+    const cockpit = r.ok ? await get(`/prospecter?canal=CALL&session=${r.result.sessionId}`) : "";
+    check(r.ok && r.result.ok && cockpit.includes(call.name) && !cockpit.includes(mail.name), "appels lancés : le cockpit s'ouvre sur les entreprises de la liste", JSON.stringify(r.result ?? r.error));
+    check(cockpit.includes('href="/listes"') && cockpit.includes("Retour aux Listes"), "le retour ramène aux Listes");
+    const m = await act("startProspectSession", { ids: [mail.id] }, "EMAIL", { claim: true });
+    const task = await prisma.calendarEntry.findFirst({ where: { companyId: mail.id, type: "EMAIL", status: "PLANNED" } });
+    check(m.ok && m.result.ok && task && sameDay(task.date, day(0)), "mails lancés : tâche mail du jour (Mail 1)", JSON.stringify(m.result ?? m.error));
+
+    // Sales (profil restreint) : depuis les Listes, sur ses entreprises et celles sans responsable (qui lui reviennent), jamais celles d'un collègue
+    const alexis = await prisma.user.findUniqueOrThrow({ where: { name: "alexis" } });
+    const free = await company("Lancer Libre", { status: "TO_CONTACT", sector: S, assignedToId: null, contacts: [{ name: "Lia Libre", phone: "06 22 33 44 55", isPrimary: true }] });
+    const saved = cookie;
+    cookie = await sessionCookie("alexis");
+    const denied = await act("startProspectSession", { ids: [free.id] }, "CALL");
+    const own = await act("startProspectSession", { ids: [free.id, call.id] }, "CALL", { claim: true });
+    cookie = saved;
+    const freeAfter = await prisma.company.findUnique({ where: { id: free.id } });
+    check(!denied.result?.ok && own.result?.ok && own.result.count === 1 && freeAfter.assignedToId === alexis.id, "Sales : session lancée sur l'entreprise sans responsable (qui lui revient), pas sur celle d'un collègue", JSON.stringify([denied.result, own.result]));
+    await prisma.company.deleteMany({ where: { id: { in: [call.id, mail.id, free.id] } } });
+  }
+
   if (typeof extraScenarios === "function") await extraScenarios();
 
   console.log("Week-end off : aucune tâche de prospection posée un samedi ou un dimanche");

@@ -10,6 +10,8 @@ export type ProspectSession = {
   companyIds: string[];
   /** Entreprises écartées, avec la raison (pas d'email, pas de numéro, client…). */
   skipped: { name: string; reason: string }[];
+  /** Lancée depuis les Listes à prospecter (le retour ramène aux Listes) ; sinon depuis la liste des entreprises. */
+  fromLists?: boolean;
   createdAt: number;
 };
 

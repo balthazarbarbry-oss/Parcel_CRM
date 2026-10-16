@@ -89,7 +89,7 @@ async function main() {
   await page("/calendar?view=week&we=1", admin, ["Masquer les week-ends"]);
   await page("/messages", admin, ["Messages", "Équipe"]);
   await page(`/companies/${company.id}`, admin, ["Partager"]);
-  await page("/produits", admin, ["Tech"]);
+  check((await get("/produits", admin)).status === 404, "page Tech retirée", "page Tech encore là");
   {
     const r = await get("/admin", admin);
     check([307, 308].includes(r.status) && (await fetch(`${BASE}/admin`, { headers: { cookie: admin }, redirect: "manual" })).headers.get("location")?.includes("/gestion#admin"), "Admin : la page mène à l'onglet « Admin & Compta » de Gestion", `/admin : ${r.status}`);
