@@ -1,4 +1,4 @@
-import type { CalendarEntryType } from "@/generated/prisma";
+import type { CalendarEntryType, Prisma } from "@/generated/prisma";
 import { format } from "date-fns";
 import { logActivity, prisma } from "@/lib/prisma";
 import { calendarEntryTypeLabels } from "@/lib/labels";
@@ -10,12 +10,15 @@ import { workday } from "@/lib/dates";
 
 const QUEUE_TYPE: Record<Channel, CalendarEntryType> = { EMAIL: "EMAIL", LINKEDIN: "LINKEDIN", CALL: "CALL" };
 
-/** Met en file les meilleurs prospects (pertinence puis score) d'un canal pour un utilisateur, à la date donnée. Renvoie le nombre ajouté. */
-export async function enqueueCandidates(channel: Channel, userId: string, count: number, date: Date) {
+/**
+ * Met en file les meilleurs prospects (pertinence puis score) d'un canal pour un utilisateur, à la date donnée. Renvoie le nombre ajouté.
+ * `only` : conditions en plus (plateforme, pertinence choisies dans la session de prospection).
+ */
+export async function enqueueCandidates(channel: Channel, userId: string, count: number, date: Date, only: Prisma.CompanyWhereInput[] = []) {
   if (count <= 0) return 0;
   date = workday(date); // jamais de prospection posée un samedi ou un dimanche
   const type = QUEUE_TYPE[channel];
-  const where = queueWhere(channel, userId);
+  const where = only.length ? { AND: [queueWhere(channel, userId), ...only] } : queueWhere(channel, userId);
   // File de mails : on regarde plus large que le nombre demandé pour y choisir d'abord les adresses de personnes (prenom.nom@…) avant les boîtes
   // génériques (contact@, info@…) ; à égalité, l'ordre habituel (pertinence puis score) est conservé.
   const found = await prisma.company.findMany({

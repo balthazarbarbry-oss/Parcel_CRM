@@ -1795,6 +1795,42 @@ async function main() {
     await prisma.company.deleteMany({ where: { id: { in: [withPage.id, without.id] } } });
   }
 
+  console.log("Session de prospection : filtres par plateforme (CMS) et pertinence");
+  {
+    const mk = (name, cms, relevance) => company(name, { status: "TO_CONTACT", cms, relevance, contacts: [{ name: "Fil Test", email: `${name.toLowerCase().replace(/\W/g, "")}@filtres.test`, isPrimary: true }] });
+    const fx = {
+      prestaTop: await mk("FiltrePrestaTop", "PRESTASHOP", "EXTREMELY"),
+      prestaMid: await mk("FiltrePrestaMid", "PRESTASHOP", "MEDIUM"),
+      shopifyTop: await mk("FiltreShopifyTop", "SHOPIFY", "EXTREMELY"),
+      noCms: await mk("FiltreSansCms", null, "VERY"),
+      wixTop: await mk("FiltreWixTop", "WIX", "EXTREMELY"),
+    };
+    for (const c of Object.values(fx)) await task(c, "EMAIL");
+    const page = async (query) => (await fetch(`${BASE}/prospecter?canal=EMAIL&who=all${query}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    const names = (html) => Object.entries(fx).filter(([, c]) => html.includes(c.name)).map(([k]) => k).sort().join(",");
+    const all = await page("");
+    check(names(all) === Object.keys(fx).sort().join(",") && all.includes('data-testid="cockpit-filters"'), "sans filtre : toutes les entreprises de la file, barre de filtres présente", names(all));
+    check(names(await page("&cms=PRESTASHOP")) === "prestaMid,prestaTop", "filtre PrestaShop : les deux boutiques PrestaShop seulement", names(await page("&cms=PRESTASHOP")));
+    check(names(await page("&rel=EXTREMELY,VERY")) === "noCms,prestaTop,shopifyTop,wixTop", "filtre pertinence « Extrêmement + Très » : « Moyennement » écartée", names(await page("&rel=EXTREMELY,VERY")));
+    check(names(await page("&cms=PRESTASHOP&rel=EXTREMELY")) === "prestaTop", "plateforme et pertinence ensemble : une seule entreprise", names(await page("&cms=PRESTASHOP&rel=EXTREMELY")));
+    const autres = await page("&cms=OTHER");
+    check(names(autres) === "noCms,wixTop", "filtre « Autres » : plateformes hors Shopify, PrestaShop, WooCommerce et non renseignées", names(autres));
+    const bad = await page("&cms=N%27IMPORTE%20QUOI&rel=PEU,LOW");
+    check(names(bad) === Object.keys(fx).sort().join(","), "valeurs de filtre inconnues : ignorées (pas de file vide)", names(bad));
+    const chips = await page("&cms=PRESTASHOP&rel=EXTREMELY");
+    check(/data-filter="cms:PRESTASHOP"[^>]*aria-current="true"|aria-current="true"[^>]*data-filter="cms:PRESTASHOP"/.test(chips), "la plateforme choisie est mise en avant");
+    check(chips.includes("cms=PRESTASHOP&amp;rel=EXTREMELY,VERY") && chips.includes("canal=LINKEDIN&amp;who=all&amp;cms=PRESTASHOP&amp;rel=EXTREMELY"), "ajouter une pertinence et changer de canal gardent les filtres");
+    // La mise en file des meilleurs prospects respecte les filtres.
+    const before = await prisma.calendarEntry.count({ where: { companyId: fx.wixTop.id } });
+    await prisma.calendarEntry.deleteMany({ where: { companyId: { in: [fx.wixTop.id, fx.prestaTop.id, fx.shopifyTop.id] } } });
+    const ctrl = await prisma.company.findMany({ where: { id: { in: Object.values(fx).map((c) => c.id) } }, select: { id: true } });
+    const queued = await act("fillProspectQueue", "EMAIL", 100, { cms: "OTHER", rel: "EXTREMELY" });
+    const got = await prisma.calendarEntry.findMany({ where: { companyId: { in: ctrl.map((c) => c.id) }, type: "EMAIL", status: "PLANNED" }, select: { companyId: true } });
+    const gotIds = new Set(got.map((g) => g.companyId));
+    check(before === 1 && queued.ok && gotIds.has(fx.wixTop.id) && !gotIds.has(fx.prestaTop.id) && !gotIds.has(fx.shopifyTop.id), "« Remplir ma file » avec filtres : seulement les prospects de la plateforme (« Autres ») et de la pertinence choisies", JSON.stringify([before, queued, [...gotIds]]));
+    await prisma.company.deleteMany({ where: { id: { in: Object.values(fx).map((c) => c.id) } } });
+  }
+
   if (typeof extraScenarios === "function") await extraScenarios();
 
   console.log("Week-end off : aucune tâche de prospection posée un samedi ou un dimanche");

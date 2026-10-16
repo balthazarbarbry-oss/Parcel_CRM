@@ -20,6 +20,7 @@ import { ensureDayPlan } from "@/lib/dayPlan";
 import { priorityRank } from "@/lib/priority";
 import { dayStats } from "@/lib/stats";
 import { contactedChannels } from "@/lib/contactHistory";
+import { cockpitEntryWhere, parseCockpitFilters } from "@/lib/cockpitFilters";
 
 /** File LinkedIn : jamais un contact arrêté sur LinkedIn (profil introuvable, pas intéressé, demande non acceptée en 2 semaines). */
 const notStopped = (channel: Channel): Prisma.CalendarEntryWhereInput =>
@@ -43,10 +44,12 @@ export async function CockpitPage({
   searchParams,
 }: {
   mode: "prospect" | "follow";
-  searchParams: Promise<{ canal?: string; who?: string; focus?: string; session?: string; jour?: string; owner?: string }>;
+  searchParams: Promise<{ canal?: string; who?: string; focus?: string; session?: string; jour?: string; owner?: string; cms?: string; rel?: string }>;
 }) {
   const sp = await searchParams;
   const channel: Channel = isChannel(sp.canal) ? sp.canal : "CALL";
+  // Plateforme et pertinence choisies pour cette session : seules ces entreprises sont dans la file (et dans les compteurs).
+  const filters = parseCockpitFilters(sp);
   const user = await currentUser();
   const restricted = user?.role === "RESTRICTED";
   // Session lancée depuis la liste des entreprises : la file se limite à ce lot.
@@ -79,7 +82,7 @@ export async function CockpitPage({
   const due = {
     status: "PLANNED" as const,
     date: { lte: endOfDay(upTo) },
-    AND: queueAnd,
+    AND: [...queueAnd, ...cockpitEntryWhere(filters)],
     ...ownerFilter,
     ...(session ? { companyId: { in: session.companyIds } } : {}),
   };
@@ -126,7 +129,7 @@ export async function CockpitPage({
     // Tâches du jour d'entreprises « non classifiées » : hors file, on le dit pour qu'on aille les classer.
     mode === "prospect"
       ? prisma.calendarEntry.count({
-          where: { ...due, type: { in: [...CHANNEL_ENTRY_TYPES[channel]] }, AND: [ENTRY_IN_PIPELINE, ENTRY_PROSPECTING, { company: { is: { relevance: null } } }, { NOT: { notes: { startsWith: REPLY_NOTE_PREFIX } } }] },
+          where: { ...due, type: { in: [...CHANNEL_ENTRY_TYPES[channel]] }, AND: [ENTRY_IN_PIPELINE, ENTRY_PROSPECTING, { company: { is: { relevance: null } } }, { NOT: { notes: { startsWith: REPLY_NOTE_PREFIX } } }, ...cockpitEntryWhere(filters, { rel: false })] },
         })
       : Promise.resolve(0),
     prisma.emailTemplate.findMany({ orderBy: { createdAt: "desc" } }),
@@ -231,7 +234,8 @@ export async function CockpitPage({
 
   return (
     <Cockpit
-      key={`${mode}-${channel}-${who}-${sp.session ?? ""}`}
+      key={`${mode}-${channel}-${who}-${sp.session ?? ""}-${filters.cms ?? ""}-${filters.rel.join(",")}`}
+      filters={filters}
       mode={mode}
       day={customDay}
       owner={sp.owner ?? null}

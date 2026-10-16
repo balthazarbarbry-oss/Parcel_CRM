@@ -52,8 +52,10 @@ import { localDay } from "@/lib/dates";
 import { mailKindLabel, mailRank } from "@/lib/mailKind";
 import { DOCS_TEMPLATE_ID } from "@/lib/stageTemplates";
 import { LinkedinIcon, MailIcon, PhoneIcon, SmsIcon, VideoIcon, WhatsappIcon } from "@/components/ChannelIcons";
+import { COCKPIT_CMS, COCKPIT_RELEVANCE, cockpitFilterQuery, type CockpitFilters } from "@/lib/cockpitFilters";
 import {
   companyCmsLabels,
+  companyRelevanceLabels,
   interactionTypeLabels,
   type StatusKey,
 } from "@/lib/labels";
@@ -212,7 +214,10 @@ export function Cockpit({
   mode = "prospect",
   day = null,
   owner = null,
+  filters = { cms: null, rel: [] },
 }: {
+  /** Plateforme et pertinence choisies pour la session (vides = tout). */
+  filters?: CockpitFilters;
   /** Jour choisi depuis « Aujourd'hui » (yyyy-MM-dd) quand ce n'est pas aujourd'hui : la file va jusqu'à ce jour. */
   day?: string | null;
   /** File d'un collègue précis (id), quand « Aujourd'hui » était filtré sur lui. */
@@ -716,8 +721,9 @@ export function Cockpit({
 
   const elapsed = Math.floor((now - startedAt) / 1000);
   const timer = `${String(Math.floor(elapsed / 60)).padStart(2, "0")}:${String(elapsed % 60).padStart(2, "0")}`;
-  const tabHref = (c: Channel, w = who) =>
-    `${basePath}?canal=${c}${w === "all" ? "&who=all" : ""}${owner ? `&owner=${owner}` : ""}${day ? `&jour=${day}` : ""}${session ? `&session=${session.id}` : ""}`;
+  const tabHref = (c: Channel, w = who, f = filters) =>
+    `${basePath}?canal=${c}${w === "all" ? "&who=all" : ""}${owner ? `&owner=${owner}` : ""}${day ? `&jour=${day}` : ""}${session ? `&session=${session.id}` : ""}${cockpitFilterQuery(f)}`;
+  const filtered = filters.cms !== null || filters.rel.length > 0;
 
   const channelFirst = channel === "EMAIL" ? "M" : channel === "LINKEDIN" ? "L" : "C";
   const express = (
@@ -829,6 +835,51 @@ export function Cockpit({
             <span className="font-mono text-slate-700" title="Durée de la session">{timer}</span>
           </div>
         </header>
+
+        <nav className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm" aria-label="Filtres de la session" data-testid="cockpit-filters">
+          <span className="flex flex-wrap items-center gap-1.5">
+            <span className="font-semibold text-slate-600">Plateforme</span>
+            {([[null, "Toutes"], ...COCKPIT_CMS] as const).map(([v, label]) => (
+              <Link
+                key={v ?? "all"}
+                href={tabHref(channel, who, { ...filters, cms: v })}
+                data-filter={`cms:${v ?? "all"}`}
+                aria-current={filters.cms === v ? "true" : undefined}
+                className={`rounded-full border px-3 py-1 font-medium ${filters.cms === v ? "border-blue-950 bg-blue-950 text-white" : "border-black/10 bg-white text-slate-600 hover:bg-slate-100"}`}
+              >
+                {label}
+              </Link>
+            ))}
+          </span>
+          <span className="flex flex-wrap items-center gap-1.5">
+            <span className="font-semibold text-slate-600">Pertinence</span>
+            <Link
+              href={tabHref(channel, who, { ...filters, rel: [] })}
+              data-filter="rel:all"
+              aria-current={filters.rel.length === 0 ? "true" : undefined}
+              className={`rounded-full border px-3 py-1 font-medium ${filters.rel.length === 0 ? "border-blue-950 bg-blue-950 text-white" : "border-black/10 bg-white text-slate-600 hover:bg-slate-100"}`}
+            >
+              Toutes
+            </Link>
+            {COCKPIT_RELEVANCE.map((r) => {
+              const on = filters.rel.includes(r);
+              const next = on ? filters.rel.filter((x) => x !== r) : COCKPIT_RELEVANCE.filter((x) => x === r || filters.rel.includes(x));
+              return (
+                <Link
+                  key={r}
+                  href={tabHref(channel, who, { ...filters, rel: next })}
+                  data-filter={`rel:${r}`}
+                  aria-current={on ? "true" : undefined}
+                  title="Plusieurs pertinences possibles"
+                  className={`rounded-full border px-3 py-1 font-medium ${on ? "border-blue-950 bg-blue-950 text-white" : "border-black/10 bg-white text-slate-600 hover:bg-slate-100"}`}
+                >
+                  {companyRelevanceLabels[r]}
+                </Link>
+              );
+            })}
+          </span>
+          {filtered && <span className="text-slate-500">Seules les entreprises filtrées sont dans la file et les compteurs.</span>}
+        </nav>
 
         {session && (
           <div className="rounded-lg border-2 border-violet-200 bg-violet-50 px-4 py-2.5 text-sm flex items-center gap-x-4 gap-y-1 flex-wrap">
@@ -996,7 +1047,7 @@ export function Cockpit({
                   onClick={() =>
                     startTransition(async () => {
                       try {
-                        const r = await fillProspectQueue(channel, fillCount);
+                        const r = await fillProspectQueue(channel, fillCount, { cms: filters.cms ?? undefined, rel: filters.rel.join(",") });
                         setToast({ ok: r.added > 0, text: r.added > 0 ? `${r.added} prospect(s) ajouté(s) à ta file` : "Aucun prospect disponible pour ce canal" });
                         router.refresh();
                       } catch (e) {

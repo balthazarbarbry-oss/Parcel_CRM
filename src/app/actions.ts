@@ -60,6 +60,7 @@ import { saveProspectSession } from "@/lib/prospectSession";
 import { enqueueCandidates } from "@/lib/queue";
 import { ensureDayPlan, LATEST_END, MAX_PROSPECT_HOURS, readDayPlan, saveCapacity } from "@/lib/dayPlan";
 import { formatDuration } from "@/lib/sessions";
+import { cockpitCompanyWhere, parseCockpitFilters } from "@/lib/cockpitFilters";
 import { DECIDER_RE, createExtensionToken, extensionUserFromHeaders, normalizeLinkedinCompany, revokeExtensionToken } from "@/lib/extensionAuth";
 import { MAX_STAGE_RELANCES, stageOutcomesFor } from "@/lib/stagePlaybook";
 import { getSectorExtras, setSectorExtras } from "@/lib/sectorSettings";
@@ -2954,14 +2955,15 @@ export async function saveDayCapacity(formData: FormData): Promise<{ text: strin
 }
 
 /** Remplit la file du cockpit avec les meilleurs prospects (pertinence Parcel puis score) pour le canal choisi. */
-export async function fillProspectQueue(channel: string, count: number) {
+export async function fillProspectQueue(channel: string, count: number, filters: { cms?: string; rel?: string } = {}) {
   const user = await currentUser();
   if (!user) throw new Error("Connecte-toi pour remplir ta file");
   if (user.role === "RESTRICTED") throw new Error("Action non autorisée pour ce compte");
   if (channel !== "CALL" && channel !== "EMAIL" && channel !== "LINKEDIN") throw new Error("Canal invalide");
   const date = new Date();
   date.setHours(9, 0, 0, 0);
-  const added = await enqueueCandidates(channel, user.uid, Math.max(1, Math.min(100, Math.floor(count))), date);
+  // Plateforme et pertinence choisies dans la session : seuls ces prospects sont mis en file.
+  const added = await enqueueCandidates(channel, user.uid, Math.max(1, Math.min(100, Math.floor(count))), date, cockpitCompanyWhere(parseCockpitFilters(filters)));
   refreshAll();
   return { added };
 }
