@@ -157,7 +157,7 @@ export function ProductTaskBoard({
         </div>
 
         <div className="flex gap-4 items-start">
-          <aside className="w-56 shrink-0 rounded-lg border border-black/10 bg-white p-4 flex flex-col gap-4">
+          <aside className="w-56 shrink-0 rounded-xl border border-slate-200 bg-white p-4 flex flex-col gap-4">
             <div className="flex flex-col gap-1.5">
               <span className="text-xs font-medium text-slate-500">Priorité</span>
               <div className="flex flex-wrap gap-1.5">
@@ -279,7 +279,7 @@ export function ProductTaskBoard({
                 })}
               </div>
             ) : (
-              <div className="overflow-x-auto rounded-lg border border-black/10 bg-white">
+              <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b border-black/10 text-left text-xs text-slate-500">

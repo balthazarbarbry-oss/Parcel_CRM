@@ -19,7 +19,7 @@ export function CardsSkeleton({ rows = 3 }: { rows?: number }) {
   return (
     <div className="flex flex-col gap-4">
       {Array.from({ length: rows }, (_, i) => (
-        <div key={i} className="flex flex-col gap-3 rounded-lg border border-black/10 bg-white p-5">
+        <div key={i} className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-5">
           <Bar className="h-5 w-40" />
           <Bar className="h-4 w-full" />
           <Bar className="h-4 w-4/5" />
@@ -31,7 +31,7 @@ export function CardsSkeleton({ rows = 3 }: { rows?: number }) {
 
 export function TableSkeleton({ rows = 8 }: { rows?: number }) {
   return (
-    <div className="overflow-hidden rounded-lg border border-black/10 bg-white">
+    <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
       <div className="flex gap-4 border-b border-black/10 bg-slate-50 px-4 py-3">
         {[28, 12, 16, 10, 12, 14].map((w, i) => (
           <Bar key={i} className="h-4" />

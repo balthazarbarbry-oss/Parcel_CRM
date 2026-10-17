@@ -11,6 +11,8 @@ import { BriefButton } from "@/components/BriefButton";
 import type { CalendarEntryType, Prisma } from "@/generated/prisma";
 import { ENTRY_IN_PIPELINE, ENTRY_RATED } from "@/lib/companyFilters";
 import { ENTRY_FOLLOW, ENTRY_PROSPECTING, isFollowStatus } from "@/lib/followUp";
+import { todayObjective } from "@/lib/weekly";
+import { getCallSlots } from "@/lib/callSlotSettings";
 
 const CHANNELS: { key: "CALL" | "EMAIL" | "LINKEDIN"; label: string; verb: string; types: CalendarEntryType[]; className: string }[] = [
   { key: "CALL", label: "Appels", verb: "Démarrer les appels", types: ["CALL"], className: "bg-violet-600 hover:bg-violet-700" },
@@ -30,7 +32,7 @@ export function OffDayNotice({ day, leave }: { day: Date; leave?: { end: string;
         ? ["C'est un jour férié", "Pas de prospection les jours fériés : aucune tâche aujourd'hui."]
         : ["C'est le week-end", "Pas de prospection le samedi et le dimanche : aucune tâche ces jours-là."];
   return (
-    <section className="rounded-lg border border-black/10 bg-white p-6 flex flex-col gap-2">
+    <section className="rounded-xl border border-slate-200 bg-white p-6 flex flex-col gap-2">
       <h2 className="font-semibold text-lg">{title}</h2>
       <p className="text-sm text-slate-600">{why} Tout reprend {format(back, "EEEE d MMMM", { locale: fr })}.</p>
       <Link href={`/today?date=${format(back, "yyyy-MM-dd")}`} className="self-start text-sm font-semibold text-blue-800 hover:underline">
@@ -65,7 +67,9 @@ export async function NowPanel({ userId, restricted = false }: { userId: string;
     ...scoped(scope),
   });
 
-  const [demosAll, repliesAll, due, dueFollow, timedAll] = await Promise.all([
+  const [goal, slots, demosAll, repliesAll, due, dueFollow, timedAll] = await Promise.all([
+    prisma.user.findUnique({ where: { id: userId }, select: { displayName: true } }).then((u) => (u ? todayObjective({ uid: userId, displayName: u.displayName }).catch(() => null) : null)),
+    getCallSlots(),
     prisma.calendarEntry.findMany({
       where: { status: "PLANNED", type: "DEMO", date: { gte: start, lte: end }, ...mine },
       orderBy: { date: "asc" },
@@ -117,6 +121,25 @@ export async function NowPanel({ userId, restricted = false }: { userId: string;
           </Link>
         </span>
       </div>
+
+      {(goal && goal.calls + goal.mails > 0) || slots.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg bg-white px-4 py-2.5 text-sm ring-1 ring-inset ring-violet-100" data-testid="now-goal">
+          {goal && goal.calls + goal.mails > 0 && (
+            <span>
+              <span aria-hidden>🎯 </span>
+              <strong>Objectif du jour :</strong> {goal.callsDone} / {goal.calls} appels · {goal.mailsDone} / {goal.mails} mails
+            </span>
+          )}
+          {slots.length > 0 && (
+            <span className="text-slate-600">
+              📞 Créneaux d&apos;appels : {slots.map((s) => `${s.start}–${s.end}`).join(", ")}
+            </span>
+          )}
+          <Link href="/semaine" className="ml-auto text-sm font-semibold text-blue-800 hover:underline">
+            Ma semaine →
+          </Link>
+        </div>
+      ) : null}
 
       {demos.length > 0 && (
         <div className="flex flex-col gap-2">

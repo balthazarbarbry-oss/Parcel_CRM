@@ -37,7 +37,7 @@ export async function AdminSection({ showTitle = false }: { showTitle?: boolean 
         />
       ))}
 
-      <section className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-3">
+      <section className="rounded-xl border border-slate-200 bg-white p-5 flex flex-col gap-3">
         <h2 className="font-medium text-lg">Compta &amp; Finance</h2>
         {pnlUrl && (
           <a href={pnlUrl} target="_blank" rel="noopener noreferrer" className="self-start text-sm rounded-md bg-blue-950 text-white px-4 py-2 hover:bg-blue-900">
@@ -88,7 +88,7 @@ function AdminCategorySection({
   }));
 
   return (
-    <section className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-4">
+    <section className="rounded-xl border border-slate-200 bg-white p-5 flex flex-col gap-4">
       <h2 className="font-medium text-lg">{adminTaskCategoryLabels[category]}</h2>
 
       <AdminTaskBoard

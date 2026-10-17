@@ -96,7 +96,7 @@ function ObjectivesPanel({ volet, goals, freeObjectives }: { volet: Volet; goals
 
 function SuggestionBox() {
   return (
-    <section className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-3">
+    <section className="rounded-xl border border-slate-200 bg-white p-5 flex flex-col gap-3">
       <h2 className="font-medium">Idées CRM</h2>
       <p className="text-xs text-slate-500">
         Une idée, un bug, une amélioration à proposer ? Note-la ici, elle part directement à Balthazar.
@@ -187,7 +187,7 @@ export default async function Home() {
 
       {user && <NowPanel userId={user.uid} />}
 
-      <section className="rounded-lg border border-black/10 bg-white p-5">
+      <section className="rounded-xl border border-slate-200 bg-white p-5">
         <h2 className="font-medium">Parcours de prospection</h2>
         <p className="mb-4 mt-1 text-xs text-slate-500">
           Un prospect d&apos;avant le call de démo est <strong>à contacter</strong> dès qu&apos;il a un email et <strong>à appeler</strong> dès qu&apos;il a un numéro : il peut être
@@ -236,7 +236,7 @@ export default async function Home() {
         </div>
       </section>
 
-      <section className="rounded-lg border border-black/10 bg-white p-5">
+      <section className="rounded-xl border border-slate-200 bg-white p-5">
         <div className="flex items-center justify-between mb-4">
           <div>
             <h2 className="font-medium">Objectifs de la semaine</h2>
@@ -263,7 +263,7 @@ export default async function Home() {
 
       <SuggestionBox />
 
-      <section className="rounded-lg border border-black/10 bg-white">
+      <section className="rounded-xl border border-slate-200 bg-white">
         <div className="px-5 py-4 border-b border-black/10 flex items-center justify-between">
           <h2 className="font-medium">Prochaines actions de prospection</h2>
           <Link href="/calendar" className="text-sm text-slate-600 hover:text-slate-900">
@@ -352,7 +352,7 @@ async function RestrictedDashboard({ userId, now }: { userId: string; now: Date 
 
       <NowPanel userId={userId} restricted />
 
-      <section className="rounded-lg border border-black/10 bg-white">
+      <section className="rounded-xl border border-slate-200 bg-white">
         <div className="px-5 py-4 border-b border-black/10 flex items-center justify-between">
           <h2 className="font-medium">Prochaines actions</h2>
           <Link href="/calendar" className="text-sm text-slate-600 hover:text-slate-900">
@@ -407,7 +407,7 @@ async function RestrictedDashboard({ userId, now }: { userId: string; now: Date 
         </div>
       </section>
 
-      <section className="rounded-lg border border-black/10 bg-white p-5">
+      <section className="rounded-xl border border-slate-200 bg-white p-5">
         <div className="mb-4">
           <h2 className="font-medium">Objectifs de la semaine</h2>
           <p className="text-xs text-slate-500">

@@ -125,7 +125,7 @@ export default async function TodayPage({
     return (
       <TodayShell viewDay={viewDay} now={now} isToday={isToday} who={who} volet={volet} user={user} restricted={restricted}>
         {adminTaskCategoryOrder.map((category) => (
-          <section key={category} className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-4">
+          <section key={category} className="rounded-xl border border-slate-200 bg-white p-5 flex flex-col gap-4">
             <h2 className="font-medium text-lg">{adminTaskCategoryLabels[category]}</h2>
             <AdminTaskBoard
               tasks={adminTasks

@@ -216,7 +216,7 @@ export default async function GestionPage({
         panels={{
           admin: <AdminSection />,
           cadence: (
-            <section className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-4 max-w-4xl">
+            <section className="rounded-xl border border-slate-200 bg-white p-5 flex flex-col gap-4 max-w-4xl">
               <div>
                 <h2 className="font-medium text-lg">Cycle de vente</h2>
                 <p className="text-sm text-slate-600 mt-1">
@@ -291,7 +291,7 @@ export default async function GestionPage({
             </section>
           ),
           extension: (
-            <section className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-4 max-w-3xl">
+            <section className="rounded-xl border border-slate-200 bg-white p-5 flex flex-col gap-4 max-w-3xl">
               <div>
                 <h2 className="font-medium text-lg">Extension Chrome : ajouter un contact depuis LinkedIn</h2>
                 <p className="text-sm text-slate-600 mt-1">
@@ -315,7 +315,7 @@ export default async function GestionPage({
             </section>
           ),
           journee: (
-            <section className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-4 max-w-3xl">
+            <section className="rounded-xl border border-slate-200 bg-white p-5 flex flex-col gap-4 max-w-3xl">
               <div>
                 <h2 className="font-medium text-lg">Ma journée de prospection</h2>
                 <p className="text-sm text-slate-600 mt-1">
@@ -419,7 +419,7 @@ export default async function GestionPage({
           equipe: (
             <div className="flex flex-col gap-8">
                     {restrictedUsers.map((ru) => (
-                      <section key={ru.id} className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-4">
+                      <section key={ru.id} className="rounded-xl border border-slate-200 bg-white p-5 flex flex-col gap-4">
                         <h2 className="font-medium text-lg">Management {ru.displayName}</h2>
 
                         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -473,7 +473,7 @@ export default async function GestionPage({
             </div>
           ),
           objectifs: (
-                  <section className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-4">
+                  <section className="rounded-xl border border-slate-200 bg-white p-5 flex flex-col gap-4">
                     <h2 className="font-medium text-lg">Objectifs</h2>
 
                     <div className="flex gap-2 flex-wrap">
@@ -622,7 +622,7 @@ export default async function GestionPage({
                   </section>
           ),
           automatisations: (
-            <section className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-4 max-w-3xl">
+            <section className="rounded-xl border border-slate-200 bg-white p-5 flex flex-col gap-4 max-w-3xl">
               <div>
                 <h2 className="font-medium text-lg">Automatisations</h2>
                 <p className="text-sm text-slate-600 mt-1">
@@ -663,7 +663,7 @@ export default async function GestionPage({
           ),
           idees: (
                   isBalthazar ? (
-                    <section className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-3">
+                    <section className="rounded-xl border border-slate-200 bg-white p-5 flex flex-col gap-3">
                       <h2 className="font-medium text-lg">Idées CRM</h2>
                       {suggestions.length === 0 ? (
                         <p className="text-sm text-slate-500">Rien pour l&apos;instant.</p>
@@ -688,7 +688,7 @@ export default async function GestionPage({
                   ) : null
           ),
           modeles: (
-                  <section className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-4">
+                  <section className="rounded-xl border border-slate-200 bg-white p-5 flex flex-col gap-4">
                     <h2 className="font-medium text-lg">Modèles</h2>
 
                     <div className="flex gap-2 flex-wrap">
@@ -867,7 +867,7 @@ export default async function GestionPage({
             />
           ),
           variables: (
-                  <section className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-4">
+                  <section className="rounded-xl border border-slate-200 bg-white p-5 flex flex-col gap-4">
                     <h2 className="font-medium text-lg">Mes variables</h2>
                     <p className="text-sm text-slate-500">
                       Tes propres informations à insérer dans les modèles, pour que les brouillons de mail arrivent complets : un modèle qui contient{" "}
@@ -897,7 +897,7 @@ export default async function GestionPage({
                   </section>
           ),
           repartition: (
-                  <section className="rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-4">
+                  <section className="rounded-xl border border-slate-200 bg-white p-5 flex flex-col gap-4">
                     <h2 className="font-medium text-lg">Répartition des utilisateurs</h2>
                     <ul className="flex flex-col gap-2">
                       {users.map((u) => (

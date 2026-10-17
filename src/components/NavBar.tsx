@@ -17,6 +17,7 @@ import { ENTRY_IN_PIPELINE } from "@/lib/companyFilters";
 import { ENTRY_FOLLOW, ENTRY_PROSPECTING } from "@/lib/followUp";
 import { startOfDay } from "date-fns";
 import { CallSlotPill } from "@/components/CallSlotPill";
+import { ShortcutsHelp } from "@/components/ShortcutsHelp";
 import { getCallSlots } from "@/lib/callSlotSettings";
 import type { Slot } from "@/lib/callSlots";
 
@@ -26,7 +27,6 @@ const linksFor = (isAdmin: boolean) => [
   ...(isAdmin ? [{ href: "/", label: "Suivi" }] : []),
   { href: "/listes", label: "Listes" },
   { href: "/semaine", label: "Semaine" },
-  { href: "/cycle", label: "Cycle" },
   ...(isAdmin ? [] : [{ href: "/mon-suivi", label: "Suivi" }]),
   { href: "/tableau-de-bord", label: "Tableau de bord" },
   { href: "/companies", label: "Entreprises" },
@@ -114,15 +114,17 @@ export async function NavBar() {
     <header className="sticky top-0 z-10 bg-[#0a1029] text-white shadow-sm">
       <HeaderHeight />
       {/* Grand écran : la marque, les onglets des pages, puis les outils et les modes de travail à droite. Écran plus étroit : les onglets passent sur une seconde ligne. */}
-      <div className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-x-4 gap-y-2 px-6 py-3 2xl:flex-nowrap">
+      <div className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2 sm:px-6 sm:py-3 2xl:flex-nowrap">
         <Link href="/" className="order-1 flex shrink-0 items-center gap-2.5" aria-label="Parcel CRM, tableau de bord">
           <Brand />
         </Link>
-        <nav aria-label="Pages" className="order-3 flex w-full flex-wrap items-center gap-1 2xl:order-2 2xl:w-auto 2xl:flex-1">
+        {/* Téléphone : onglets et outils sur une seule ligne qui défile, pour laisser la place à la page. */}
+        <nav aria-label="Pages" className="order-3 flex w-full items-center gap-1 max-md:-mx-4 max-md:w-[calc(100%+2rem)] max-md:flex-nowrap max-md:overflow-x-auto max-md:px-4 md:flex-wrap 2xl:order-2 2xl:w-auto 2xl:flex-1">
           <NavTabs links={linksFor(isAdmin)} />
           {/* Outils (recherche, notifications, messages, agenda, historique, gestion) : à droite de la barre d'onglets. */}
           <div aria-label="Outils" role="toolbar" data-testid="tools-bar" className="ml-auto flex items-center gap-0.5">
             <PaletteButton />
+            <ShortcutsHelp />
             <NotificationCenter />
             <MessagesLink className={iconLink} />
             <Link href="/calendar" title="Agenda" aria-label="Agenda" className={iconLink}>

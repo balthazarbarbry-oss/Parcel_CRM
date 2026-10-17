@@ -121,7 +121,7 @@ export function SignatureSettings({
   }
 
   const preview = signatureHtml({ text, layout, bigName, imageSrc: image ? `/api/mail/assets/${image.id}` : null, imageWidth: width });
-  const card = "rounded-lg border border-black/10 bg-white p-5 flex flex-col gap-4";
+  const card = "rounded-xl border border-slate-200 bg-white p-5 flex flex-col gap-4";
   const btn = "inline-flex items-center gap-1.5 rounded-md border border-black/15 bg-white px-3 py-1.5 text-sm font-medium hover:bg-slate-50 disabled:opacity-50";
   const choice = (on: boolean) => `flex-1 rounded-lg border px-3 py-2 text-left text-sm ${on ? "border-blue-600 bg-blue-50 ring-1 ring-blue-600" : "border-slate-200 bg-white hover:bg-slate-50"}`;
 

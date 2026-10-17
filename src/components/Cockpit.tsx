@@ -808,7 +808,7 @@ export function Cockpit({
               </Link>
             )}
             {mode !== "follow" && (
-            <nav className="flex items-center gap-1 rounded-lg border border-black/10 bg-white p-1">
+            <nav className="flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1">
               {(Object.keys(CHANNEL_LABELS) as Channel[]).map((c) => (
                 <Link
                   key={c}
@@ -823,7 +823,7 @@ export function Cockpit({
             </nav>
             )}
             {mode !== "follow" && canSeeAll && !session && (
-              <nav className="flex items-center gap-1 rounded-lg border border-black/10 bg-white p-1 text-sm">
+              <nav className="flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1 text-sm">
                 {(["me", "all"] as const).map((w) => (
                   <Link
                     key={w}

@@ -1,7 +1,8 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
+  /* Fond de l'application gris très clair : les cartes blanches ressortent. */
+  --background: #f1f5f9;
   --foreground: #0f172a;
   color-scheme: light;
 }

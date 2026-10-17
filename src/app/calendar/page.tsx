@@ -370,7 +370,7 @@ export default async function CalendarPage({
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <details className="rounded-lg border border-black/10 bg-white p-5" open={!account}>
+        <details className="rounded-xl border border-slate-200 bg-white p-5" open={!account}>
           <summary className="font-medium cursor-pointer flex items-center gap-2">
             Google Agenda — {user?.displayName ?? "toi"}
             {account ? (
@@ -427,7 +427,7 @@ export default async function CalendarPage({
           )}
         </details>
 
-        <details className="rounded-lg border border-black/10 bg-white p-5" open={!hasGmailAccess(mailAccount)}>
+        <details className="rounded-xl border border-slate-200 bg-white p-5" open={!hasGmailAccess(mailAccount)}>
           <summary className="font-medium cursor-pointer flex items-center gap-2">
             Gmail (brouillons et réponses) — {user?.displayName ?? "toi"}
             {mailAccount && hasGmailAccess(mailAccount) ? (
@@ -513,7 +513,7 @@ export default async function CalendarPage({
           )}
         </details>
 
-        <details className="rounded-lg border border-black/10 bg-white p-5">
+        <details className="rounded-xl border border-slate-200 bg-white p-5">
           <summary className="font-medium cursor-pointer">Flux iCal (Apple Calendrier, Outlook, Google)</summary>
           <div className="mt-3 flex flex-col gap-2 text-sm">
             <p className="text-slate-600">
@@ -530,7 +530,7 @@ export default async function CalendarPage({
       </div>
 
       {!restricted && (
-      <details className="rounded-lg border border-black/10 bg-white p-5">
+      <details className="rounded-xl border border-slate-200 bg-white p-5">
         <summary className="font-medium cursor-pointer">Planifier toute la semaine d&apos;un coup</summary>
         <p className="text-sm text-slate-500 mt-2">
           Choisis un statut et un nombre d&apos;entreprises : les mieux scorées (sans action déjà planifiée de ce type) sont

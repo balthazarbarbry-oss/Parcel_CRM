@@ -26,12 +26,12 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       lang="fr"
       className={`${inter.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col bg-white text-slate-900">
+      <body className="min-h-full flex flex-col bg-slate-100 text-slate-900">
         <Suspense fallback={null}>
           <NavProgress />
         </Suspense>
         <NavBar />
-        <main className="flex-1 mx-auto w-full max-w-6xl px-6 py-8">
+        <main className="flex-1 mx-auto w-full max-w-6xl px-4 py-5 sm:px-6 sm:py-8">
           {children}
         </main>
       </body>

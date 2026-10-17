@@ -94,7 +94,7 @@ export default async function CyclePage({ searchParams }: { searchParams: Promis
         </div>
         <div className="flex items-center gap-2">
           {!restricted && (
-            <nav className="flex items-center gap-1 rounded-lg border border-black/10 bg-white p-1 text-sm">
+            <nav className="flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1 text-sm">
               {(["mine", "all"] as const).map((w) => (
                 <Link key={w} href={href({ who: w })} className={`rounded-md px-3 py-1.5 font-medium ${w === scope ? "bg-slate-800 text-white" : "text-slate-600 hover:bg-slate-100"}`}>
                   {w === "mine" ? "Mes entreprises" : "Toute l'équipe"}
@@ -102,7 +102,7 @@ export default async function CyclePage({ searchParams }: { searchParams: Promis
               ))}
             </nav>
           )}
-          <Link href="/listes" className="rounded-lg border border-black/10 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+          <Link href="/listes" className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
             ← Listes
           </Link>
         </div>

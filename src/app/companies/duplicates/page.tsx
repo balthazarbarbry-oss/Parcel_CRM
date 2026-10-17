@@ -100,7 +100,7 @@ export default async function DuplicatesPage({
       )}
 
       {shown.map((g) => (
-        <form key={g.items[0].id} action={mergeCompanies} className="rounded-lg border border-black/10 bg-white overflow-hidden">
+        <form key={g.items[0].id} action={mergeCompanies} className="rounded-xl border border-slate-200 bg-white overflow-hidden">
           <div className="px-4 py-2 bg-slate-50 border-b border-black/10 text-xs text-slate-600 flex flex-wrap gap-2">
             {g.why.map((w) => (
               <span key={w} className="rounded-full bg-white border border-black/10 px-2 py-0.5">{w}</span>

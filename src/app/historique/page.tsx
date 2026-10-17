@@ -95,7 +95,7 @@ export default async function HistoriquePage({ searchParams }: { searchParams: P
         )}
       </header>
 
-      <form method="get" className="flex flex-col gap-3 rounded-lg border border-black/10 bg-white p-4">
+      <form method="get" className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4">
         {company && <input type="hidden" name="company" value={company.id} />}
         <div className="flex flex-wrap items-end gap-3">
           {!restricted && (
@@ -165,7 +165,7 @@ export default async function HistoriquePage({ searchParams }: { searchParams: P
         </section>
       )}
 
-      <section className="rounded-lg border border-black/10 bg-white p-5">
+      <section className="rounded-xl border border-slate-200 bg-white p-5">
         <HistoryTimeline items={items} showCompany={!company} personHref={restricted ? undefined : (id) => params({ who: id, before: null })} />
         {next && (
           <div className="mt-5 flex justify-center">

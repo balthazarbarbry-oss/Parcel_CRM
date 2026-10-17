@@ -61,7 +61,7 @@ export function NavModes({ modes }: { modes: Mode[] }) {
             href={m.href}
             title={m.title}
             aria-current={active ? "page" : undefined}
-            className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold transition-colors ${m.className} ${
+            className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors sm:h-9 sm:px-3 sm:text-sm ${m.className} ${
               active ? "ring-2 ring-white ring-offset-2 ring-offset-[#0a1029]" : ""
             }`}
           >
