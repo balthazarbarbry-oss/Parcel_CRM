@@ -115,7 +115,7 @@ const hit = (tokens: string[], padded: string, word: string) => (word.includes("
  * Ordre de grandeur prudent : les paliers de 5 millions et plus tombent sous les seuils de trafic (5 000 puis 1 000) qui plafonnent le score.
  */
 const RANK_VISITS: [number, number][] = [[5_000, 3_000_000], [10_000, 1_500_000], [50_000, 400_000], [100_000, 200_000], [500_000, 40_000], [1_000_000, 20_000], [5_000_000, 6_000], [10_000_000, 2_500], [Infinity, 500]];
-const visitsFromRank = (rank: number) => RANK_VISITS.find(([max]) => rank <= max)![1];
+export const visitsFromRank = (rank: number) => RANK_VISITS.find(([max]) => rank <= max)![1];
 
 const tailleCatalogue = (n: number) => (n < 20 ? 0 : n < 50 ? 2 : n < 200 ? 5 : n < 1000 ? 9 : n < 5000 ? 12 : 15);
 const prixMoyen = (p: number) => (p < 15 ? 0 : p < 40 ? 3 : p < 100 ? 6 : p < 300 ? 9 : 10);

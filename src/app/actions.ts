@@ -12,6 +12,7 @@ import {
   CHANNEL_ENTRY_TYPES,
   DOCS_NOTE,
   WANTS_MAIL_NOTE,
+  refusalReason,
   LINKEDIN_MESSAGE_NOTE,
   LINKEDIN_REQUEST_NOTE,
   OUTCOMES,
@@ -31,6 +32,13 @@ import {
 } from "@/lib/outcomes";
 import { readCompanyFile, toNumber } from "@/lib/companyImport";
 import { parseTargets } from "@/lib/templateTarget";
+import { isTier, personalMail, tierFor, type TierInput } from "@/lib/tierRules";
+import { setTier } from "@/lib/tier";
+import { findDecider } from "@/lib/decider";
+import { personalizeCompany } from "@/lib/pitchVars";
+import { demoTargetKey } from "@/lib/weekly";
+import { CALL_SLOTS_KEY, formatSlots, parseSlots } from "@/lib/callSlots";
+import { AUTO_SENDER_KEY, AUTO_SEQUENCE_KEY } from "@/lib/autoSequence";
 import { ARCHIVED, calendarEntryTypeLabels, companyCmsLabels, hasTime, isFilterStatus, isProspectStatus, leadSourceOrder, pipelineStatusLabels, statusName } from "@/lib/labels";
 import { TEAM, deleteMessage, dmConv, markRead, sendMessage, type MessageRef } from "@/lib/messages";
 import { createMeetEvent, createMeetInvite, disconnectGoogleAccount, getGoogleAccount, hasGmailAccess, isGoogleConfigured, pushEntry, removeEvent } from "@/lib/google";
@@ -209,6 +217,7 @@ function companyFieldsFromForm(formData: FormData) {
     linkedin: emptyToNull(formData.get("linkedin")),
     instagram: emptyToNull(formData.get("instagram")),
     facebook: emptyToNull(formData.get("facebook")),
+    demoUrl: emptyToNull(formData.get("demoUrl")),
     notes: emptyToNull(formData.get("notes")),
   };
 }
@@ -736,6 +745,66 @@ const COMPANY_RELEVANCES: CompanyRelevance[] = ["EXTREMELY", "VERY", "MEDIUM", "
 export async function updateCompanyRelevance(companyId: string, relevance: string) {
   const value = COMPANY_RELEVANCES.includes(relevance as CompanyRelevance) ? (relevance as CompanyRelevance) : null;
   await prisma.company.update({ where: { id: companyId }, data: { relevance: value } });
+  refreshAll();
+}
+
+/** Fiche A sans décideur nommé : cherche le dirigeant dans l'annuaire des entreprises et l'ajoute aux contacts. */
+export async function findCompanyDecider(companyId: string): Promise<{ name: string | null }> {
+  if (!(await currentUser())) throw new Error("Non connecté");
+  const name = await findDecider(companyId);
+  refreshAll();
+  return { name };
+}
+
+/** Créneaux d'appels de l'équipe (Gestion › Cycle de vente) : « 10:00 » à « 11:30 », deux au plus. */
+export async function saveCallSlots(formData: FormData) {
+  await requireAdmin();
+  const parts = [0, 1]
+    .map((i) => [String(formData.get(`start${i}`) ?? "").trim(), String(formData.get(`end${i}`) ?? "").trim()])
+    .filter(([a, b]) => a && b)
+    .map(([a, b]) => `${a}-${b}`);
+  const value = formatSlots(parseSlots(parts.join(",")));
+  await prisma.setting.upsert({ where: { key: CALL_SLOTS_KEY }, create: { key: CALL_SLOTS_KEY, value }, update: { value } });
+  refreshAll();
+}
+
+/** Séquence automatique des petits Shopify : activée ou non, et la boîte qui écrit aux fiches sans responsable. */
+export async function setAutoSequence(formData: FormData) {
+  await requireAdmin();
+  const on = formData.get("on") === "on" ? "on" : "off";
+  const sender = String(formData.get("sender") ?? "");
+  await prisma.setting.upsert({ where: { key: AUTO_SEQUENCE_KEY }, create: { key: AUTO_SEQUENCE_KEY, value: on }, update: { value: on } });
+  if (sender && (await prisma.user.findUnique({ where: { id: sender }, select: { id: true } })))
+    await prisma.setting.upsert({ where: { key: AUTO_SENDER_KEY }, create: { key: AUTO_SENDER_KEY, value: sender }, update: { value: sender } });
+  else await prisma.setting.deleteMany({ where: { key: AUTO_SENDER_KEY } });
+  refreshAll();
+}
+
+/** Objectif de démos par semaine d'un commercial (page Semaine) ; vide : calcul automatique (moyenne des 4 semaines + 10 %). */
+export async function setDemoTarget(userId: string, formData: FormData) {
+  await requireAdmin();
+  const raw = String(formData.get("target") ?? "").trim();
+  const value = Number(raw);
+  if (!raw || !Number.isFinite(value) || value < 1) await prisma.setting.deleteMany({ where: { key: demoTargetKey(userId) } });
+  else {
+    const v = String(Math.min(100, Math.round(value)));
+    await prisma.setting.upsert({ where: { key: demoTargetKey(userId) }, create: { key: demoTargetKey(userId), value: v }, update: { value: v } });
+  }
+  refreshAll();
+}
+
+/** Personnalisation des mails par l'IA d'après le site de la fiche ([Univers], [Catégorie], [Cas d'usage]…), relancée à la demande. */
+export async function personalizeCompanyMails(companyId: string): Promise<{ ok: boolean; filled: number }> {
+  if (!(await currentUser())) throw new Error("Non connecté");
+  const vars = await personalizeCompany(companyId);
+  refreshAll();
+  return { ok: !!vars, filled: vars ? Object.keys(vars).length : 0 };
+}
+
+/** Niveau de prospection choisi à la main sur la fiche ("" : retour au calcul automatique). */
+export async function setCompanyTier(companyId: string, tier: string) {
+  if (!(await currentUser())) throw new Error("Non connecté");
+  await setTier(companyId, isTier(tier) ? tier : null);
   refreshAll();
 }
 
@@ -1502,8 +1571,24 @@ const CHANNEL_NAME: Record<Channel, string> = { CALL: "appel", EMAIL: "mail", LI
 /** Tâches qui font avancer le cycle de vente (appels et mails ; LinkedIn ne se lance plus tout seul). */
 const CYCLE_TYPES: CalendarEntryType[] = ["CALL", "EMAIL", "FOLLOW_UP"];
 
-/** L'entreprise est-elle joignable par téléphone, par mail (au moins un contact avec la donnée, canal pas arrêté) ? */
-const cycleReach = (contacts: PlanContact[]): Reach => ({ CALL: contacts.some((c) => eligibleFor(c, "CALL")), EMAIL: contacts.some((c) => eligibleFor(c, "EMAIL")) });
+/** Entreprise vue par le cycle : son niveau (A, B, C) décide des canaux, son nom aide à reconnaître une boîte générique. */
+type CycleCompany = TierInput & { id: string; name: string; tier: string | null };
+
+/** Contacts que le cycle peut viser sur ce canal : pour un A, un mail ne part qu'à une personne (jamais à contact@, info@…). */
+const cyclePool = <T extends PlanContact>(company: CycleCompany, contacts: T[], channel: CycleChannel) =>
+  tierFor(company) === "A" && channel === "EMAIL" ? contacts.filter((c) => personalMail(c, company.name)) : contacts;
+
+/**
+ * L'entreprise est-elle joignable par téléphone, par mail (au moins un contact avec la donnée, canal pas arrêté) ? Selon son niveau :
+ * B sans appels, C hors cycle, A en mail seulement vers une personne nommée.
+ */
+const cycleReach = (company: CycleCompany, contacts: PlanContact[]): Reach => {
+  const tier = tierFor(company);
+  return {
+    CALL: tier !== "B" && tier !== "C" && contacts.some((c) => eligibleFor(c, "CALL")),
+    EMAIL: tier !== "C" && cyclePool(company, contacts, "EMAIL").some((c) => eligibleFor(c, "EMAIL")),
+  };
+};
 
 type CycleBase = { companyId: string; ownerId: string | null; volet: Volet };
 
@@ -1512,10 +1597,13 @@ type CycleBase = { companyId: string; ownerId: string | null; volet: Volet };
  * Sinon les contacts alternent : celui à qui on a parlé le moins récemment sur ce canal d'abord (`justContacted` compte pour maintenant),
  * en écartant ceux qui ont déjà une tâche de ce canal prévue.
  */
-async function cycleContact<T extends PlanContact>(companyId: string, contacts: T[], channel: CycleChannel, opts: { keep?: string | null; justContacted?: string | null; exclude?: string[] } = {}) {
-  const keep = opts.keep ? contacts.find((c) => c.id === opts.keep) : null;
+async function cycleContact<T extends PlanContact>(company: CycleCompany, all: T[], channel: CycleChannel, opts: { keep?: string | null; justContacted?: string | null; exclude?: string[] } = {}) {
+  const companyId = company.id;
+  // La personne qui a demandé le mail le reçoit, même sur une boîte générique.
+  const keep = opts.keep ? all.find((c) => c.id === opts.keep) : null;
   if (keep && eligibleFor(keep, channel)) return keep.id;
-  const sorted = sortContacts(contacts);
+  const contacts = cyclePool(company, all, channel);
+  const sorted = sortContacts(contacts.length ? contacts : all);
   const leadId = sorted[0]?.id ?? null;
   const fallback = pickForChannel(sorted, channel)?.id ?? opts.justContacted ?? leadId;
   if (sorted.length < 2) return fallback;
@@ -1560,13 +1648,14 @@ async function ensureCycleStep(
 ): Promise<string[]> {
   const company = await prisma.company.findUnique({ where: { id: companyId }, include: { contacts: true } });
   // Jamais d'entreprise « non classifiée » dans la file de prospection : pas de cycle tant qu'elle n'est pas classée (Tri).
-  if (!company || company.relevance === null || company.relevance === "LOW" || !SEQUENCE_STATUSES.includes(company.status) || isSnoozed(company.snoozedUntil)) return [];
+  // Niveau C : pas de temps commercial, le cycle ne pose rien.
+  if (!company || company.relevance === null || company.relevance === "LOW" || tierFor(company) === "C" || !SEQUENCE_STATUSES.includes(company.status) || isSnoozed(company.snoozedUntil)) return [];
   const [planned, last] = await Promise.all([
     prisma.calendarEntry.count({ where: { companyId, status: "PLANNED", type: { in: CYCLE_TYPES } } }),
     prisma.calendarEntry.findFirst({ where: { companyId, status: "DONE", type: { in: CYCLE_TYPES } }, orderBy: [{ completedAt: "desc" }, { date: "desc" }] }),
   ]);
   if (planned || !last) return [];
-  const can = cycleReach(company.contacts);
+  const can = cycleReach(company, company.contacts);
   if (!can.CALL && !can.EMAIL) {
     return [(await awaitsAddress(companyId)) ? "plus d'adresse mail valable : fiche à compléter dans Tri › Contacts" : "plus aucun numéro ni adresse : fiche à compléter dans Tri › Contacts"];
   }
@@ -1574,7 +1663,7 @@ async function ensureCycleStep(
   const next = nextStage(stageOfEntry(last) ?? "COLD_CALL", can);
   if (!next) return [await pauseCycle(company, base, "fin du cycle sans meeting", opts.undo)];
   const date = dayAt(1);
-  await addCycleTask(base, next, date, { contactId: await cycleContact(companyId, company.contacts, stageDef(next).channel), undo: opts.undo });
+  await addCycleTask(base, next, date, { contactId: await cycleContact(company, company.contacts, stageDef(next).channel), undo: opts.undo });
   return [`passe en ${stageLabel(next)} le ${dayLabel(date)}`];
 }
 
@@ -1583,24 +1672,25 @@ async function ensureCycleStep(
  * puis revient en Cold call (tâche posée à cette date ; Mail 1 si elle n'a pas de numéro). Les tâches de prospection prévues sont annulées.
  */
 async function pauseCycle(
-  company: { id: string; snoozedUntil: Date | null; contacts: PlanContact[] },
+  company: CycleCompany & { snoozedUntil: Date | null; contacts: PlanContact[] },
   base: CycleBase,
   why: string,
-  undo?: UndoToken
+  undo?: UndoToken,
+  days: number = SNOOZE_DAYS
 ): Promise<string> {
   const open = await prisma.calendarEntry.findMany({ where: { companyId: company.id, status: "PLANNED", type: { in: PROSPECTING_TYPES } }, select: { id: true } });
   if (open.length) {
     await prisma.calendarEntry.updateMany({ where: { id: { in: open.map((o) => o.id) } }, data: { status: "CANCELLED" } });
     undo?.cancelledIds.push(...open.map((o) => o.id));
   }
-  const until = workday(addDays(new Date(), SNOOZE_DAYS));
+  const until = workday(addDays(new Date(), days));
   until.setHours(9, 0, 0, 0);
   if (undo && undo.snoozedUntilBefore === undefined) undo.snoozedUntilBefore = company.snoozedUntil?.toISOString() ?? null;
   await prisma.company.update({ where: { id: company.id }, data: { snoozedUntil: until } });
-  const back = firstStage(cycleReach(company.contacts));
+  const back = firstStage(cycleReach(company, company.contacts));
   if (back) {
     await addCycleTask(base, back, until, {
-      contactId: await cycleContact(company.id, company.contacts, stageDef(back).channel),
+      contactId: await cycleContact(company, company.contacts, stageDef(back).channel),
       notes: `Retour en ${stageLabel(back)} après la pause (${why})`,
       undo,
     });
@@ -1626,7 +1716,7 @@ async function dropLegacySteps(ctx: CockpitContext) {
 /** Suite du cycle après un appel sans réponse (`sent` faux) ou un mail envoyé : nouvel essai, étape suivante, ou pause en fin de cycle. */
 async function advanceCycle(ctx: CockpitContext, from: { id: string; followUpNumber: number }, stage: CycleStage, sent: boolean): Promise<string> {
   await dropLegacySteps(ctx);
-  const can = cycleReach(ctx.contacts);
+  const can = cycleReach(ctx.entry.company, ctx.contacts);
   const channel = stageDef(stage).channel;
   const current = ctx.base.contactId;
   const exclude = [ctx.entry.id, from.id];
@@ -1636,7 +1726,7 @@ async function advanceCycle(ctx: CockpitContext, from: { id: string; followUpNum
     const tries = from.followUpNumber + 1;
     if (tries < NO_ANSWER_TRIES && can.CALL) {
       const date = dayAt(RETRY_DAYS);
-      await addCycleTask(ctx.base, stage, date, { contactId: await cycleContact(ctx.entry.companyId, ctx.contacts, "CALL", { justContacted: current, exclude }), attempt: tries, undo: ctx.undo });
+      await addCycleTask(ctx.base, stage, date, { contactId: await cycleContact(ctx.entry.company, ctx.contacts, "CALL", { justContacted: current, exclude }), attempt: tries, undo: ctx.undo });
       return `nouvel essai le ${dayLabel(date)} (appel ${tries + 1}/${NO_ANSWER_TRIES})`;
     }
     const mail = nextMailStage(stage);
@@ -1648,7 +1738,7 @@ async function advanceCycle(ctx: CockpitContext, from: { id: string; followUpNum
   if (!target) return pauseCycle({ ...ctx.entry.company, contacts: ctx.contacts }, ctx.base, "fin du cycle sans meeting", ctx.undo);
   const targetChannel = stageDef(target).channel;
   const date = dayAt(STEP_DAYS);
-  const contactId = await cycleContact(ctx.entry.companyId, ctx.contacts, targetChannel, targetChannel === channel ? { justContacted: current, exclude } : { exclude });
+  const contactId = await cycleContact(ctx.entry.company, ctx.contacts, targetChannel, targetChannel === channel ? { justContacted: current, exclude } : { exclude });
   await addCycleTask(ctx.base, target, date, { contactId, undo: ctx.undo });
   return `${why}passe en ${stageLabel(target)} le ${dayLabel(date)}`;
 }
@@ -1687,8 +1777,8 @@ async function trackStatus(ctx: CockpitContext, status: PipelineStatus) {
   return Boolean(id);
 }
 
-async function completeEntry(ctx: CockpitContext, entryId: string) {
-  const done = await prisma.calendarEntry.update({ where: { id: entryId }, data: { status: "DONE", completedAt: new Date() } });
+async function completeEntry(ctx: CockpitContext, entryId: string, outcome?: string, reason?: string | null) {
+  const done = await prisma.calendarEntry.update({ where: { id: entryId }, data: { status: "DONE", completedAt: new Date(), outcome: outcome ?? null, reason: reason ?? null } });
   ctx.undo.reopenIds.push(entryId);
   if (done.companyId) fireRules({ trigger: "TASK_DONE", value: done.type, companyId: done.companyId, actorId: ctx.me?.uid ?? null });
 }
@@ -2019,21 +2109,23 @@ async function currentCycleTask(companyId: string) {
     return due;
   }
   if (await prisma.calendarEntry.count({ where: { companyId, status: "PLANNED", type: { in: CYCLE_TYPES } } })) throw new Error("La prochaine étape de cette entreprise est prévue plus tard");
-  const stage = firstStage(cycleReach(company.contacts));
-  if (!stage) throw new Error("Ni numéro ni adresse : complète la fiche (Tri › Contacts)");
-  return addCycleTask({ companyId, ownerId: me.uid, volet: "SALES" }, stage, new Date(), { contactId: pickForChannel(company.contacts, stageDef(stage).channel)?.id ?? null });
+  if (tierFor(company) === "C") throw new Error("Entreprise hors prospection (niveau C) : change son niveau sur la fiche pour la prospecter");
+  const stage = firstStage(cycleReach(company, company.contacts));
+  if (!stage) throw new Error(tierFor(company) === "A" ? "Ni numéro ni adresse d'une personne nommée : trouve le décideur (fiche › Contacts)" : "Ni numéro ni adresse : complète la fiche (Tri › Contacts)");
+  return addCycleTask({ companyId, ownerId: me.uid, volet: "SALES" }, stage, new Date(), { contactId: await cycleContact(company, company.contacts, stageDef(stage).channel) });
 }
 
 /** Résultats possibles depuis une ligne des Listes, selon l'étape (appel ou mail). Meeting et rédaction du mail passent par le cockpit (openCycleTask). */
 const LIST_OUTCOMES: Record<"CALL" | "EMAIL", string[]> = { CALL: ["NO_ANSWER", "WANTS_MAIL", "NOT_INTERESTED"], EMAIL: ["SENT", "NOT_INTERESTED"] };
 
 /** Résultat noté depuis une ligne des Listes : même moteur que le cockpit (étape suivante du cycle, pause, annulation possible). */
-export async function recordCycleOutcome(companyId: string, outcome: string, note = ""): Promise<ActionResult> {
+export async function recordCycleOutcome(companyId: string, outcome: string, note = "", reason = ""): Promise<ActionResult> {
   const task = await currentCycleTask(companyId);
   const channel = task.type === "CALL" ? "CALL" : "EMAIL";
   if (!LIST_OUTCOMES[channel].includes(outcome)) throw new Error("Résultat invalide pour cette étape");
   const fd = new FormData();
   if (note.trim()) fd.set("note", note.trim().slice(0, 500));
+  if (reason) fd.set("reason", reason);
   return processOutcome(task.id, outcome, fd);
 }
 
@@ -2060,7 +2152,7 @@ export async function planCycleTask(companyId: string, stage: string, day: strin
   await prisma.calendarEntry.updateMany({ where: { companyId, status: "PLANNED", type: { in: CYCLE_TYPES } }, data: { status: "CANCELLED" } });
   await prisma.company.update({ where: { id: companyId }, data: { snoozedUntil: null, ...(company.assignedToId ? {} : { assignedToId: me.uid }) } });
   await addCycleTask({ companyId, ownerId: me.uid, volet: "SALES" }, stage, date, {
-    contactId: await cycleContact(companyId, company.contacts, stageDef(stage).channel),
+    contactId: await cycleContact(company, company.contacts, stageDef(stage).channel),
     notes: note.trim().slice(0, 300) || null,
   });
   await settle();
@@ -2090,15 +2182,18 @@ async function processOutcome(
   const note = String(formData.get("note") ?? "").trim();
   const summary: string[] = [];
   let meetLink: string | null = null;
+  // « Pas intéressé » : le motif choisi en un clic (déjà équipé, pas de budget…), noté avec le résultat.
+  const reason = def.key === "NOT_INTERESTED" ? refusalReason(formData.get("reason")) : null;
 
-  await completeEntry(ctx, entry.id);
+  await completeEntry(ctx, entry.id, def.key, reason?.key ?? null);
   // Seul un mail réellement envoyé compte dans « Emails envoyés » : les autres résultats d'une réponse à traiter sont de simples notes.
   const interactionType: InteractionType =
     channel === "CALL" ? "CALL" : channel === "EMAIL" ? (isReplyTask(entry.notes) && def.key !== "REPLIED" ? "NOTE" : "EMAIL") : "NOTE";
+  const label = reason ? `${def.label} · ${reason.label}` : def.label;
   await logInteraction(
     ctx,
     interactionType,
-    note ? `${def.label} — ${note}` : def.label,
+    note ? `${label} — ${note}` : label,
     channel === "LINKEDIN" ? "LinkedIn" : null
   );
 
@@ -2118,7 +2213,7 @@ async function processOutcome(
       // Intéressé mais veut un mail : on passe au mail suivant du cycle (Mail 1 après le Cold call), à envoyer aujourd'hui à cette personne.
       const target = (stage && nextMailStage(stage)) || "MAIL_1";
       await dropLegacySteps(ctx);
-      const contactId = await cycleContact(entry.companyId, ctx.contacts, "EMAIL", { keep: ctx.base.contactId, exclude: [entry.id] });
+      const contactId = await cycleContact(entry.company, ctx.contacts, "EMAIL", { keep: ctx.base.contactId, exclude: [entry.id] });
       await addCycleTask(ctx.base, target, dayAt(0), { contactId, notes: note ? `${WANTS_MAIL_NOTE} — ${note}` : WANTS_MAIL_NOTE, undo: ctx.undo });
       summary.push(`passe en ${stageLabel(target)} : mail à envoyer aujourd'hui`);
       break;
@@ -2229,10 +2324,24 @@ async function processOutcome(
       if (cancelled) summary.push(`${cancelled} relance(s) devenue(s) inutile(s) annulée(s)`);
       break;
     }
-    case "NOT_INTERESTED":
-      // Pas intéressé / pas le temps : même statut, cachée 3 semaines, puis de retour en Cold call.
-      summary.push(await pauseCycle({ ...entry.company, contacts: ctx.contacts }, ctx.base, "pas intéressé", ctx.undo));
+    case "NOT_INTERESTED": {
+      // Mauvaise personne : ce contact sort de la prospection, la même étape repart avec un autre contact (sinon : décideur à trouver).
+      if (reason?.key === "WRONG_PERSON") {
+        if (ctx.contact) await stopContactChannels(ctx, ["CALL", "EMAIL", "LINKEDIN"]);
+        const others = await prisma.contact.findMany({ where: { companyId: entry.companyId } });
+        const can = cycleReach(entry.company, others);
+        if (stage && can[stageDef(stage).channel]) {
+          const contactId = await cycleContact(entry.company, others, stageDef(stage).channel, { exclude: [entry.id] });
+          await addCycleTask(ctx.base, stage, dayAt(1), { contactId, undo: ctx.undo });
+          summary.push(`pas la bonne personne : ${stageLabel(stage)} demain avec ${others.find((o) => o.id === contactId)?.name ?? "un autre contact"}`);
+        } else summary.push("pas la bonne personne : trouve le bon interlocuteur (fiche › Contacts)");
+        break;
+      }
+      // Déjà équipé, pas de budget, pas le moment : même statut, cachée quelques semaines ou mois selon le motif, puis de retour en prospection.
+      const why = reason && reason.key !== "OTHER" ? `pas intéressé : ${reason.label.toLowerCase()}` : "pas intéressé";
+      summary.push(await pauseCycle({ ...entry.company, contacts: ctx.contacts }, ctx.base, why, ctx.undo, reason?.days ?? SNOOZE_DAYS));
       break;
+    }
     case "WRONG_NUMBER":
     case "BOUNCED": {
       const field = def.key === "WRONG_NUMBER" ? "phone" : "email";
@@ -2252,8 +2361,8 @@ async function processOutcome(
       }
       // Même étape avec un autre contact joignable sur ce canal ; sinon l'étape suivante (ensureCycleStep plus bas).
       const others = await prisma.contact.findMany({ where: { companyId: entry.companyId } });
-      if (stage && stageDef(stage).channel === channel && !ctx.undo.createdEntryIds.length && cycleReach(others)[stageDef(stage).channel]) {
-        const contactId = await cycleContact(entry.companyId, others, stageDef(stage).channel, { exclude: [entry.id] });
+      if (stage && stageDef(stage).channel === channel && !ctx.undo.createdEntryIds.length && cycleReach(entry.company, others)[stageDef(stage).channel]) {
+        const contactId = await cycleContact(entry.company, others, stageDef(stage).channel, { exclude: [entry.id] });
         await addCycleTask(ctx.base, stage, dayAt(1), { contactId, attempt: entry.followUpNumber, undo: ctx.undo });
         summary.push(`${stageLabel(stage)} demain avec ${others.find((c) => c.id === contactId)?.name ?? "un autre contact"}`);
       }
@@ -2308,7 +2417,7 @@ async function processStageOutcome(
   const summary: string[] = [];
   let meetLink: string | null = null;
 
-  await completeEntry(ctx, entry.id);
+  await completeEntry(ctx, entry.id, outcome);
   const interactionType: InteractionType = channel === "CALL" ? "CALL" : channel === "EMAIL" && effect.sent ? "EMAIL" : "NOTE";
   // L'historique garde l'étape de la pipeline : « Relance » seul ne dirait pas de quoi il s'agit.
   const logged = `${def.label} [${statusName(entry.company.status)}]`;
@@ -2959,7 +3068,7 @@ export async function undoProspectAction(token: UndoToken) {
   }
   await prisma.calendarEntry.updateMany({
     where: { id: { in: [...token.reopenIds, ...token.cancelledIds] }, companyId },
-    data: { status: "PLANNED", completedAt: null },
+    data: { status: "PLANNED", completedAt: null, outcome: null, reason: null },
   });
   if (token.cancelAgainIds?.length) {
     await prisma.calendarEntry.updateMany({ where: { id: { in: token.cancelAgainIds }, companyId }, data: { status: "CANCELLED" } });
@@ -3690,8 +3799,12 @@ export async function startProspectSession(target: BulkTarget, channelRaw: strin
     if (c.relevance === "LOW") skipped.push({ name: c.name, reason: "archivée (pertinence « Peu »)" });
     else if (c.relevance === null) skipped.push({ name: c.name, reason: "pertinence non classifiée (à classer dans Tri)" });
     else if (CLIENT_STATUSES.includes(c.status)) skipped.push({ name: c.name, reason: "déjà client" });
+    // Niveaux : C hors prospection, B en mails seulement, A en mail seulement vers une personne nommée.
+    else if (tierFor(c) === "C") skipped.push({ name: c.name, reason: "niveau C (hors prospection)" });
+    else if (channel === "CALL" && tierFor(c) === "B") skipped.push({ name: c.name, reason: "niveau B (mails seulement)" });
     else if (channel === "CALL" && !pickForChannel(c.contacts, "CALL")) skipped.push({ name: c.name, reason: "aucun numéro" });
-    else if (channel === "EMAIL" && !pickForChannel(c.contacts, "EMAIL")) skipped.push({ name: c.name, reason: "aucun email" });
+    else if (channel === "EMAIL" && !pickForChannel(cyclePool(c, c.contacts, "EMAIL"), "EMAIL"))
+      skipped.push({ name: c.name, reason: tierFor(c) === "A" ? "niveau A sans adresse d'une personne nommée" : "aucun email" });
     else if (eligible.length >= SESSION_MAX) overflow++;
     else eligible.push(c);
   }
@@ -3734,7 +3847,7 @@ export async function startProspectSession(target: BulkTarget, channelRaw: strin
     const already = doneCount.get(c.id) ?? 0;
     toCreate.push({
       companyId: c.id,
-      contactId: (pickForChannel(c.contacts, channel) ?? sortContacts(c.contacts)[0])?.id ?? null,
+      contactId: (pickForChannel(channel === "EMAIL" ? cyclePool(c, c.contacts, "EMAIL") : c.contacts, channel) ?? sortContacts(c.contacts)[0])?.id ?? null,
       type,
       date: today9,
       ownerId: user.uid,

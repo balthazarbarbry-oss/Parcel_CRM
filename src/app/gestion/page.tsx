@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Tabs } from "@/components/Tabs";
 import { TemplateForm } from "@/components/TemplateForm";
 import { redirect } from "next/navigation";
-import { addMonths, addWeeks, format, subMonths, subWeeks } from "date-fns";
+import { addMonths, addWeeks, format, startOfWeek, subMonths, subWeeks } from "date-fns";
 import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
 import {
@@ -14,6 +14,8 @@ import {
   createGoal,
   deleteGoal,
   createEmailTemplate,
+  saveCallSlots,
+  setAutoSequence,
   deleteEmailTemplate,
   updateUserVolet,
   updateUserEmail,
@@ -59,6 +61,9 @@ import { GoalBars } from "@/components/GoalBars";
 import { calendarEntryTypeLabels, pipelineStatusLabels, voletOrder, voletLabels, voletColors, taskPriorityOrder, taskPriorityLabels, taskPriorityColors } from "@/lib/labels";
 import type { TemplateChannel, Volet } from "@/generated/prisma";
 import { targetLabel } from "@/lib/templateTarget";
+import { getCallSlots } from "@/lib/callSlotSettings";
+import { AUTO_SENDER_KEY, DAILY_CAP, autoSequenceEnabled, autoSequenceStats } from "@/lib/autoSequence";
+import { A_SCORE, C_SCORE, SMALL_VISITS } from "@/lib/tierRules";
 
 export const dynamic = "force-dynamic";
 
@@ -158,6 +163,13 @@ export default async function GestionPage({
   // Signature du CRM, documents à joindre et modèle favori (propres à chacun).
   const [mySignature, myDocuments, favoriteTemplate] = await Promise.all([getSignature(me.uid), listDocuments(me.uid), getFavoriteTemplate(me.uid)]);
   const sigImage = await assetInfo(mySignature.imageId);
+  const [slots, autoOn, autoSender, autoStats, gmailUsers] = await Promise.all([
+    getCallSlots(),
+    autoSequenceEnabled(),
+    prisma.setting.findUnique({ where: { key: AUTO_SENDER_KEY } }).then((r) => r?.value ?? ""),
+    autoSequenceStats(startOfWeek(new Date(), { weekStartsOn: 1 })),
+    prisma.googleAccount.findMany({ where: { purpose: "MAIL" }, select: { userId: true, email: true, user: { select: { displayName: true } } } }),
+  ]);
   const subjectTest = await getSubjectTest();
   const subjectStats = subjectTest.running ? await subjectTestStats(subjectTest.running) : null;
   const reqHeaders = await headers();
@@ -221,12 +233,61 @@ export default async function GestionPage({
                 ))}
               </ol>
               <ul className="list-disc pl-5 text-sm text-slate-700 flex flex-col gap-1">
-                <li>Après un cold call : Meeting → « {MEETING_LABEL} » ; veut un mail → mail suivant, à envoyer le jour même ; pas de réponse → nouvel essai à J+{RETRY_DAYS}, puis le mail suivant après {NO_ANSWER_TRIES} appels sans réponse.</li>
+                <li>Après un cold call : Meeting → « {MEETING_LABEL} » ; veut un mail → mail « Après appel », à envoyer le jour même ; pas de réponse → nouvel essai à J+{RETRY_DAYS}, puis le mail suivant après {NO_ANSWER_TRIES} appels sans réponse.</li>
                 <li>Après un mail envoyé : l&apos;étape suivante à J+{STEP_DAYS} (jours ouvrés). Les contacts d&apos;une entreprise alternent d&apos;une étape à l&apos;autre.</li>
-                <li>Pas intéressé / pas le temps, ou fin du cycle sans meeting : l&apos;entreprise est cachée {SNOOZE_DAYS / 7} semaines, puis revient en Cold call. Jamais de passage automatique en « Perdu ».</li>
-                <li>Sans numéro, les appels sont sautés ; sans adresse, les mails. LinkedIn ne se lance plus tout seul (toujours possible à la main).</li>
+                <li>
+                  Pas intéressé : motif en un clic. Déjà équipé → pause 3 mois ; pas de budget → 2 mois ; pas le moment ou autre → {SNOOZE_DAYS / 7} semaines ; mauvaise personne → même étape avec le contact suivant.
+                  Fin du cycle sans meeting : pause de {SNOOZE_DAYS / 7} semaines, puis retour en Cold call. Jamais de passage automatique en « Perdu ».
+                </li>
+                <li>
+                  Niveaux : <strong>A</strong> (Tri « Extrêmement » ou « Très », ou score ≥ {A_SCORE}) appels et mails, mails seulement à une personne nommée (le dirigeant est cherché tout seul) ;{" "}
+                  <strong>B</strong> (« Moyennement ») mails seulement ; <strong>C</strong> (moins de {SMALL_VISITS.toLocaleString("fr-FR")} visites par mois, ou « Moyennement » sous {C_SCORE}) hors prospection.
+                </li>
                 <li>Une tâche datée liée à une étape (fiche ou liste) remplace l&apos;étape prévue : « revenir dans un mois » = Cold call dans un mois.</li>
               </ul>
+
+              <form action={saveCallSlots} className="flex flex-col gap-2 border-t border-slate-200 pt-4" data-testid="call-slots-form">
+                <h3 className="font-medium">Créneaux d&apos;appels</h3>
+                <p className="text-sm text-slate-600">Pendant ces créneaux, la barre du haut mène droit à la file d&apos;appels (niveau A, mobiles et lignes directes d&apos;abord). Vide : pas de créneau.</p>
+                {[0, 1].map((i) => (
+                  <div key={i} className="flex items-center gap-2 text-sm">
+                    <span className="w-20 text-slate-600">Créneau {i + 1}</span>
+                    <input type="time" name={`start${i}`} defaultValue={slots[i]?.start ?? ""} className="rounded-md border border-black/15 px-2 py-1" aria-label={`Début du créneau ${i + 1}`} />
+                    <span className="text-slate-400">→</span>
+                    <input type="time" name={`end${i}`} defaultValue={slots[i]?.end ?? ""} className="rounded-md border border-black/15 px-2 py-1" aria-label={`Fin du créneau ${i + 1}`} />
+                  </div>
+                ))}
+                <button className="self-start rounded-md bg-blue-950 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-900">Enregistrer les créneaux</button>
+              </form>
+
+              <form action={setAutoSequence} className="flex flex-col gap-2 border-t border-slate-200 pt-4" data-testid="auto-sequence-form">
+                <h3 className="font-medium">Séquence automatique des petits Shopify (niveau C)</h3>
+                <p className="text-sm text-slate-600">
+                  Chaque matin de semaine, trois mails du playbook partent tout seuls depuis le Gmail du responsable de la fiche : premier contact avec le lien de
+                  l&apos;application Shopify, relance 5 jours ouvrés après, clôture 10 jours ouvrés après. Arrêt dès que le prospect répond (sa réponse arrive dans
+                  le cockpit). {DAILY_CAP} mails par boîte et par jour au plus ; un mail qui garderait un crochet à compléter n&apos;est pas envoyé.
+                </p>
+                <label className="flex items-center gap-2 text-sm font-semibold">
+                  <input type="checkbox" name="on" defaultChecked={autoOn} />
+                  Activer la séquence automatique
+                </label>
+                <label className="flex flex-wrap items-center gap-2 text-sm">
+                  <span className="text-slate-600">Boîte qui écrit aux fiches sans responsable</span>
+                  <select name="sender" defaultValue={autoSender} className="rounded-md border border-black/15 bg-white px-2 py-1">
+                    <option value="">Aucune (ces fiches attendent un responsable)</option>
+                    {gmailUsers.map((g) => (
+                      <option key={g.userId} value={g.userId}>
+                        {g.user.displayName} ({g.email})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <p className="text-xs text-slate-500">
+                  {autoOn ? "Activée" : "Désactivée"} · {autoStats.eligible.toLocaleString("fr-FR")} fiche(s) à démarrer · {autoStats.running} en cours · {autoStats.done} terminée(s) · cette semaine :{" "}
+                  {autoStats.sent} mail(s) envoyé(s), {autoStats.replies} réponse(s)
+                </p>
+                <button className="self-start rounded-md bg-blue-950 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-900">Enregistrer</button>
+              </form>
             </section>
           ),
           extension: (

@@ -27,6 +27,11 @@ import { treatHref } from "@/lib/treat";
 import { FollowUpBadge } from "@/components/FollowUpBadge";
 import { StatusSelect } from "@/components/StatusSelect";
 import { RelevanceSelect } from "@/components/RelevanceSelect";
+import { TierSelect } from "@/components/TierSelect";
+import { hasNamedDecider, tierFor, tierOf } from "@/lib/tierRules";
+import { FindDeciderButton } from "@/components/FindDeciderButton";
+import { pitchOf } from "@/lib/pitchTypes";
+import { AUTO_STEPS } from "@/lib/autoSequence";
 import { CmsSelect, SourceSelect } from "@/components/CmsSelect";
 import { AssigneeSelect } from "@/components/AssigneeSelect";
 import { CompanyInfoSection } from "@/components/CompanyInfoSection";
@@ -295,6 +300,15 @@ export default async function CompanyDetailPage({
             />
           )}
           <StatusSelect companyId={company.id} status={company.status} companyName={company.name} archived={company.relevance === "LOW"} contact={reach.contact} call={reach.call} />
+          {company.relevance && company.relevance !== "LOW" && (
+            <TierSelect companyId={company.id} tier={company.tier} locked={company.tierLocked} auto={tierOf(company).tier} />
+          )}
+          {company.autoStep > 0 && (
+            <span className="inline-flex h-9 items-center rounded-full bg-slate-100 px-3 text-sm font-semibold text-slate-700" data-testid="auto-sequence-state">
+              Séquence auto : mail {company.autoStep}/{AUTO_STEPS}
+              {company.autoNextAt ? `, suivant le ${format(company.autoNextAt, "d MMM", { locale: fr })}` : company.autoStep >= AUTO_STEPS ? ", terminée" : ", arrêtée"}
+            </span>
+          )}
           <RelevanceSelect companyId={company.id} relevance={company.relevance} />
           <CmsSelect companyId={company.id} cms={company.cms} />
           <SourceSelect companyId={company.id} source={company.source} />
@@ -334,6 +348,8 @@ export default async function CompanyDetailPage({
           meName={user?.displayName ?? null}
           extraVars={{ productCount: company.productCount, cms: company.cms ? companyCmsLabels[company.cms] : null }}
           companyCms={company.cms}
+          demoUrl={company.demoUrl}
+          pitch={pitchOf(company.pitch)}
           mailDrafts={hasGmailAccess(mailAccount)}
           myVars={await getMyVars(user?.uid)}
         />
@@ -343,6 +359,7 @@ export default async function CompanyDetailPage({
         {/* Colonne de droite (en premier sur téléphone) : les personnes à joindre et la carte d'identité de l'entreprise. */}
         <aside className="flex min-w-0 flex-col gap-4 lg:order-2">
           <Section title={`Contacts (${company.contacts.length})`} id="contacts">
+            {company.relevance && company.relevance !== "LOW" && tierFor(company) === "A" && !hasNamedDecider(company.contacts) && <FindDeciderButton companyId={company.id} />}
             <ul className="flex flex-col gap-2">
               {sortedContacts.map((contact) => {
                 const pref = preferredChannel(contact, company.name);
@@ -511,6 +528,7 @@ export default async function CompanyDetailPage({
                 website: company.website ?? "",
                 linkedin: company.linkedin ?? "",
                 instagram: company.instagram ?? "",
+                demoUrl: company.demoUrl ?? "",
                 facebook: company.facebook ?? "",
                 address: company.address ?? "",
                 postalCode: company.postalCode ?? "",
@@ -542,6 +560,7 @@ export default async function CompanyDetailPage({
                     <Info label="LinkedIn" value={company.linkedin && <a className={link} href={company.linkedin} target="_blank" rel="noopener noreferrer">{company.linkedin.replace(/^https?:\/\/(www\.)?/, "")}</a>} />
                     <Info label="Instagram" value={company.instagram && <a className={link} href={company.instagram} target="_blank" rel="noopener noreferrer">{company.instagram.replace(/^https?:\/\/(www\.)?/, "")}</a>} />
                     <Info label="Facebook" value={company.facebook && <a className={link} href={company.facebook} target="_blank" rel="noopener noreferrer">{company.facebook.replace(/^https?:\/\/(www\.)?/, "")}</a>} />
+                    <Info label="Lien démo" value={company.demoUrl && <a className={link} href={company.demoUrl} target="_blank" rel="noopener noreferrer">{company.demoUrl.replace(/^https?:\/\/(www\.)?/, "")}</a>} />
                   </dl>
                   {company.notes && <p className="text-sm text-slate-700 whitespace-pre-wrap pt-4 border-t border-slate-200">{company.notes}</p>}
                 </>

@@ -48,14 +48,14 @@ export const OUTCOMES: Record<Channel, OutcomeDef[]> = {
     { key: "NO_ANSWER", label: "Pas de réponse", tone: "warning", hint: "Rappel à J+2, Mail après 3 essais" },
     { key: "TALKED", label: "Décroché, à suivre", tone: "info", input: "next", hint: "Tu choisis la suite : rappel, mail, doc…" },
     { key: "WRONG_NUMBER", label: "Mauvais numéro", tone: "dark", hint: "2e numéro ou contact suivant" },
-    { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Caché 3 semaines, puis Cold call" },
+    { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Motif en un clic : pause ou contact suivant" },
   ],
   EMAIL: [
     { key: "INTERESTED", label: "Répondu, intéressé", tone: "positive", input: "demo", hint: "Démo planifiée" },
     { key: "BOUNCED", label: "Adresse invalide", tone: "dark", hint: "2e email ou contact suivant" },
     { key: "SENT", label: "Mail envoyé", tone: "info", hint: "Étape suivante du cycle" },
     { key: "TALKED", label: "Répondu, à suivre", tone: "neutral", input: "next", hint: "Tu choisis la suite : rappel, mail, doc…" },
-    { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Caché 3 semaines, puis Cold call" },
+    { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Motif en un clic : pause ou contact suivant" },
   ],
   LINKEDIN: [
     { key: "INTERESTED", label: "Répondu, intéressé", tone: "positive", input: "demo", hint: "Démo planifiée" },
@@ -63,7 +63,7 @@ export const OUTCOMES: Record<Channel, OutcomeDef[]> = {
     { key: "SENT", label: "Message envoyé", tone: "info", hint: "Noté (pas de relance LinkedIn automatique)" },
     { key: "PENDING_ACCEPT", label: "En attente d'acceptation", tone: "waiting", hint: "Revérifier dans quelques jours, arrêt après 2 semaines" },
     { key: "TALKED", label: "Répondu, à suivre", tone: "neutral", input: "next", hint: "Tu choisis la suite : rappel, mail, doc…" },
-    { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Caché 3 semaines, puis Cold call" },
+    { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Motif en un clic : pause ou contact suivant" },
   ],
 };
 
@@ -76,6 +76,20 @@ export const LEGACY_OUTCOMES: OutcomeDef[] = [
   { key: "GATEKEEPER", label: "Barrage standard", tone: "warning", hint: "Relance planifiée" },
   { key: "INVITE_SENT", label: "En attente d'acceptation", tone: "waiting", hint: "Demande envoyée : message à J+2" },
 ];
+
+/**
+ * Motifs de « Pas intéressé », choisis en un clic : on voit les vraies objections (suivi hebdomadaire) et la suite s'adapte.
+ * `days` : durée de la pause avant le retour en prospection ; null : on passe au contact suivant au lieu de mettre l'entreprise en pause.
+ */
+export const REFUSAL_REASONS = [
+  { key: "EQUIPPED", label: "Déjà équipé", hint: "Pause 3 mois", days: 90 },
+  { key: "BUDGET", label: "Pas de budget", hint: "Pause 2 mois", days: 60 },
+  { key: "TIMING", label: "Pas le moment", hint: "Pause 3 semaines", days: 21 },
+  { key: "WRONG_PERSON", label: "Mauvaise personne", hint: "Contact suivant", days: null },
+  { key: "OTHER", label: "Autre", hint: "Pause 3 semaines", days: 21 },
+] as const;
+export type RefusalReason = (typeof REFUSAL_REASONS)[number]["key"];
+export const refusalReason = (key: unknown) => REFUSAL_REASONS.find((r) => r.key === key) ?? REFUSAL_REASONS[REFUSAL_REASONS.length - 1];
 
 /** Consigne de la tâche « envoyer la documentation » créée quand un prospect appelé est intéressé sans vouloir de démo tout de suite. */
 export const DOCS_NOTE = "Envoyer la documentation (suite à l'appel)";
@@ -90,7 +104,7 @@ export const REPLY_OUTCOMES: OutcomeDef[] = [
   { key: "REPLIED", label: "J'ai répondu", tone: "info", hint: "Relance dans 3 jours sans nouvelle" },
   { key: "INTERESTED", label: "Intéressé", tone: "positive", input: "demo", hint: "Démo planifiée" },
   { key: "LATER", label: "À recontacter plus tard", tone: "warning", input: "callback", hint: "Mail à la date choisie" },
-  { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Caché 3 semaines, puis Cold call" },
+  { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Motif en un clic : pause ou contact suivant" },
   { key: "FALSE_ALARM", label: "Fausse alerte", tone: "waiting", hint: "Reprend la séquence de relances" },
 ];
 

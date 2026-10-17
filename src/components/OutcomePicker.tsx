@@ -8,7 +8,7 @@ import { fr } from "date-fns/locale";
 import { DateField, DatePresetChips, TimeInput } from "@/components/DateFields";
 import { localDay, localWorkday } from "@/lib/dates";
 import { recordCompanyOutcome, recordStageOutcome, undoProspectAction } from "@/app/actions";
-import { OUTCOMES, type Channel, type NextStep, type OutcomeDef, type UndoToken } from "@/lib/outcomes";
+import { OUTCOMES, REFUSAL_REASONS, type Channel, type NextStep, type OutcomeDef, type UndoToken } from "@/lib/outcomes";
 import { NextStepsBar, defaultStep, serializeSteps } from "@/components/NextSteps";
 import { stageOutcomesFor } from "@/lib/stagePlaybook";
 import { DOCS_TEMPLATE_ID } from "@/lib/stageTemplates";
@@ -563,7 +563,8 @@ export function OutcomeForm({
       ref={formRef}
       onSubmit={(e) => {
         e.preventDefault();
-        onSubmit(new FormData(e.currentTarget));
+        // Bouton de motif cliqué (« Déjà équipé »…) : sa valeur part avec le formulaire.
+        onSubmit(new FormData(e.currentTarget, (e.nativeEvent as SubmitEvent).submitter));
       }}
       className="rounded-xl border-2 border-blue-200 bg-blue-50 p-4 flex flex-col gap-3"
     >
@@ -571,20 +572,39 @@ export function OutcomeForm({
         {def.input === "demo" ? "Planifier la démo" : def.key.startsWith("ST_") ? "Pourquoi ?" : "Pourquoi pas intéressé ?"}
       </p>
       {def.input === "demo" && <DemoFields email={email} googleReady={googleReady} onMeetNow={onMeetNow} />}
+      {def.key === "NOT_INTERESTED" && (
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Motif" data-testid="refusal-reasons">
+          {REFUSAL_REASONS.map((r) => (
+            <button
+              key={r.key}
+              type="submit"
+              name="reason"
+              value={r.key}
+              title={r.hint}
+              className="flex flex-col items-start rounded-lg bg-white px-3 py-2 text-left text-sm font-semibold text-slate-900 ring-1 ring-inset ring-slate-300 hover:bg-red-50 hover:ring-red-300"
+            >
+              {r.label}
+              <span className="text-xs font-normal text-slate-500">{r.hint}</span>
+            </button>
+          ))}
+        </div>
+      )}
       {def.input === "reason" && (
         <textarea
-          autoFocus
+          autoFocus={def.key !== "NOT_INTERESTED"}
           value={note}
           onChange={(e) => onNoteChange(e.target.value)}
-          rows={2}
-          placeholder="Raison (optionnel) : déjà équipé, pas le budget…"
+          rows={def.key === "NOT_INTERESTED" ? 1 : 2}
+          placeholder={def.key === "NOT_INTERESTED" ? "Précision (optionnel), à écrire avant de cliquer le motif" : "Raison (optionnel) : déjà équipé, pas le budget…"}
           className={field}
         />
       )}
       <div className="flex items-center gap-3">
-        <button type="submit" className="rounded-lg bg-blue-950 text-white text-sm font-semibold px-4 py-2 hover:bg-blue-900">
-          Valider {withKeys && <span className="opacity-60 font-normal">⌘↵</span>}
-        </button>
+        {def.key !== "NOT_INTERESTED" && (
+          <button type="submit" className="rounded-lg bg-blue-950 text-white text-sm font-semibold px-4 py-2 hover:bg-blue-900">
+            Valider {withKeys && <span className="opacity-60 font-normal">⌘↵</span>}
+          </button>
+        )}
         <button type="button" onClick={onCancel} className="text-sm text-slate-600 hover:underline">
           Annuler {withKeys && <span className="opacity-60">Échap</span>}
         </button>

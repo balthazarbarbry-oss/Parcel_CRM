@@ -1006,7 +1006,8 @@ async function main() {
   // La boîte générique est « Extrêmement » pertinente et en retard : sans la règle des adresses personnelles, elle passerait en premier.
   await mkMail("SmokeMail Generique", "EXTREMELY", "Marie Martin", "contact@smokemail.test", 3);
   await mkMail("SmokeMail Neutre", "VERY", "Paul Test", "abc123@smokemail.test", 2);
-  await mkMail("SmokeMail Perso", "MEDIUM", "Jean Dupont", "jean.dupont@smokemail.test", 0);
+  // Même niveau (A) pour les trois : un niveau B passerait après les A, quelle que soit son adresse.
+  await mkMail("SmokeMail Perso", "VERY", "Jean Dupont", "jean.dupont@smokemail.test", 0);
   const mailQueue = flatHtml((await get("/prospecter?canal=EMAIL&who=all", admin)).html);
   const at = (n) => mailQueue.indexOf(`SmokeMail ${n}`);
   check(at("Perso") > -1 && at("Perso") < at("Neutre") && at("Neutre") < at("Generique"), "file de mails : adresse personnelle, puis indéterminée, puis boîte générique (même si celle-ci est plus pertinente et en retard)", `file de mails : ordre ${at("Perso")} / ${at("Neutre")} / ${at("Generique")}`);

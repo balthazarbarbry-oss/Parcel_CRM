@@ -1938,8 +1938,8 @@ async function main() {
     const r1 = (await planned(a, "EMAIL"))[0];
     check(r1 && r1.cycleStage === "MAIL_3" && (await nameOf(r1.contactId)) === "Bruno Second", "Mail 3 : va au second contact", JSON.stringify([r1?.cycleStage, r1 && (await nameOf(r1.contactId))]));
 
-    // Appel : pas de réponse → l'autre contact
-    const b = await mkCo("AltAppel", "MEDIUM", [ct("Carla Decideur", { isDecisionMaker: true, isPrimary: true }), ct("David Second")]);
+    // Appel : pas de réponse → l'autre contact (fiche A : les B ne reçoivent plus d'appels)
+    const b = await mkCo("AltAppel", "VERY", [ct("Carla Decideur", { isDecisionMaker: true, isPrimary: true }), ct("David Second")]);
     const tb = await task(b, "CALL", { contact: byName(b, "Carla Decideur") });
     await act("recordProspectOutcome", tb.id, "NO_ANSWER", form());
     const rb = (await planned(b, "CALL"))[0];
@@ -2177,6 +2177,139 @@ async function main() {
     const gestion = (await fetch(`${BASE}/gestion?tc=EMAIL&tv=SALES`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
     check(gestion.includes("Pour : Dirigeant") && gestion.includes("hors Shopify") && gestion.includes('data-testid="template-targets"'), "Gestion › Modèles : ciblage affiché et modifiable (fonctions, CMS)");
     await prisma.company.deleteMany({ where: { id: { in: made } } });
+  }
+
+  console.log("Niveaux A/B/C : A appels + mails, B mails seulement, C hors prospection");
+  {
+    const visible = (h) => h.replace(/<!-- -->/g, "").replace(/<script[\s\S]*?<\/script>/g, "");
+    const a = await company("Niveau A", { relevance: "VERY", status: "TO_CALL" });
+    const b = await company("Niveau B", { relevance: "MEDIUM", sector: "Sport & outdoor", productCount: 500, monthlyVisits: 30000, contacts: [{ name: "Bruno Bee", phone: "06 21 21 21 21", email: "bruno@niveaub.fr", isPrimary: true }] });
+    const c = await company("Niveau C", { relevance: "VERY", cms: "SHOPIFY", monthlyVisits: 2000, contacts: [{ name: "Contact", email: "contact@niveauc.fr", isPrimary: true }] });
+    const bCall = await task(b, "CALL", { cycleStage: "COLD_CALL" });
+    const cMail = await task(c, "EMAIL", { cycleStage: "MAIL_1" });
+    const html = visible(await fetch(`${BASE}/listes?who=all&liste=jour`, { headers: { cookie } }).then((r) => r.text()));
+    const tiers = Object.fromEntries((await prisma.company.findMany({ where: { id: { in: [a.id, b.id, c.id] } }, select: { id: true, tier: true } })).map((x) => [x.id, x.tier]));
+    check(tiers[a.id] === "A" && tiers[b.id] === "B" && tiers[c.id] === "C", "niveaux calculés : « Très » → A, « Moyennement » → B, petite boutique (2 000 visites) → C", JSON.stringify(Object.values(tiers)));
+    const after = await prisma.calendarEntry.findMany({ where: { id: { in: [bCall.id, cMail.id] } }, select: { id: true, status: true } });
+    check(after.every((e) => e.status === "CANCELLED"), "B : son Cold call prévu est annulé (mails seulement) ; C : ses étapes prévues sont annulées", JSON.stringify(after));
+    check(html.includes('data-testid="tier-counts"') && !html.includes(c.name), "Listes : effectifs A/B/C, aucune fiche C dans les listes");
+    const s1 = await act("startProspectSession", { ids: [b.id] }, "CALL");
+    check(!s1.result?.ok && /niveau B/.test(s1.result?.error ?? ""), "session d'appels : une fiche B est écartée (« niveau B (mails seulement) »)", JSON.stringify(s1.result ?? s1.error));
+    const locked = await act("setCompanyTier", c.id, "A");
+    await prisma.company.update({ where: { id: c.id }, data: { notes: "modifiée" } });
+    await act("refreshTiers");
+    const c2 = await prisma.company.findUnique({ where: { id: c.id }, select: { tier: true, tierLocked: true } });
+    check(locked.ok && c2.tier === "A" && c2.tierLocked, "niveau choisi à la main sur la fiche : gardé au recalcul", JSON.stringify(c2));
+    const generic = await company("Niveau A generique", { relevance: "VERY", contacts: [{ name: "Contact", email: "contact@agenerique.fr", isPrimary: true }] });
+    const g = await act("openCycleTask", generic.id);
+    check(!g.ok && /personne nommée/.test(g.error ?? ""), "A : pas de mail à contact@ (ni appel possible) : « trouve le décideur »", JSON.stringify(g));
+    const fiche = visible(await fetch(`${BASE}/companies/${generic.id}`, { headers: { cookie } }).then((r) => r.text()));
+    check(fiche.includes('data-testid="tier-select"') && fiche.includes('data-testid="find-decider"'), "fiche A sans décideur nommé : niveau affiché et « Trouver le dirigeant »");
+    await prisma.company.update({ where: { id: generic.id }, data: { siren: "900315151" } });
+    const d = await act("findCompanyDecider", generic.id);
+    const boss = await prisma.contact.findFirst({ where: { companyId: generic.id, isDecisionMaker: true } });
+    check(d.ok && d.result?.name === "Oriana Peel" && boss?.role === "Gérant", "dirigeant trouvé dans l'annuaire et ajouté comme décideur", JSON.stringify([d.result, boss?.name]));
+    await prisma.company.deleteMany({ where: { id: { in: [a.id, b.id, c.id, generic.id] } } });
+  }
+
+  console.log("Pas intéressé : motif en un clic (pause selon le motif, contact suivant si mauvaise personne)");
+  {
+    const p1 = await company("Refus budget", { relevance: "VERY" });
+    const t1 = await task(p1, "CALL", { cycleStage: "COLD_CALL" });
+    const r1 = await act("recordProspectOutcome", t1.id, "NOT_INTERESTED", form({ reason: "BUDGET" }));
+    const [e1, c1, i1] = await Promise.all([
+      prisma.calendarEntry.findUnique({ where: { id: t1.id } }),
+      prisma.company.findUnique({ where: { id: p1.id } }),
+      prisma.interaction.findFirst({ where: { companyId: p1.id }, orderBy: { createdAt: "desc" } }),
+    ]);
+    const days = c1.snoozedUntil ? Math.round((new Date(c1.snoozedUntil) - day(0)) / 86_400_000) : 0;
+    check(r1.ok && e1.outcome === "NOT_INTERESTED" && e1.reason === "BUDGET" && days >= 59 && days <= 63 && i1.content.startsWith("Pas intéressé · Pas de budget"), "« Pas de budget » : motif noté, pause de 2 mois", JSON.stringify([e1.outcome, e1.reason, days, i1?.content]));
+    const p2 = await company("Refus personne", { relevance: "VERY", contacts: [{ name: "Mauvais Contact", phone: "06 31 31 31 31", isPrimary: true }, { name: "Bon Contact", phone: "06 32 32 32 32", isDecisionMaker: true }] });
+    const wrong = p2.contacts.find((x) => x.name === "Mauvais Contact");
+    const t2 = await task(p2, "CALL", { cycleStage: "COLD_CALL", contact: wrong });
+    const r2 = await act("recordProspectOutcome", t2.id, "NOT_INTERESTED", form({ reason: "WRONG_PERSON" }));
+    const [next, w, c2] = await Promise.all([
+      prisma.calendarEntry.findFirst({ where: { companyId: p2.id, status: "PLANNED" }, include: { contact: true } }),
+      prisma.contact.findUnique({ where: { id: wrong.id } }),
+      prisma.company.findUnique({ where: { id: p2.id } }),
+    ]);
+    check(r2.ok && next?.contact?.name === "Bon Contact" && next.cycleStage === "COLD_CALL" && w.stoppedChannels.includes("CALL") && !c2.snoozedUntil, "« Mauvaise personne » : contact arrêté, Cold call demain avec le contact suivant, pas de pause", JSON.stringify([next?.contact?.name, w.stoppedChannels, c2.snoozedUntil]));
+    const page = (await fetch(`${BASE}/prospecter?canal=CALL&who=all`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    check(page.includes("Motif en un clic"), "cockpit : « Pas intéressé » annonce le choix du motif");
+    await prisma.company.deleteMany({ where: { id: { in: [p1.id, p2.id] } } });
+  }
+
+  console.log("Mails : lien démo, personnalisation par l'IA, « Bonjour, » sans prénom");
+  {
+    const visible = (h) => h.replace(/<!-- -->/g, "").replace(/<script[\s\S]*?<\/script>/g, "");
+    const page = async (focus) => visible(await fetch(`${BASE}/prospecter?canal=EMAIL&who=all&focus=${focus}`, { headers: { cookie } }).then((r) => r.text()));
+    const demo = await company("Demo Catalogue", { relevance: "VERY", demoUrl: "https://demo.parcel.test/catalogue", contacts: [{ name: "Dora Demo", role: "Fondatrice", email: "dora@democatalogue.fr", isPrimary: true }] });
+    const td = await task(demo, "EMAIL", { cycleStage: "MAIL_1" });
+    const hd = await page(td.id);
+    check(hd.includes("J&#x27;ai fait le test sur") && hd.includes("demo.parcel.test/catalogue"), "fiche avec lien démo : le Mail 1 « Démo sur votre catalogue » passe avant celui du poste");
+    const ia = await company("Trail IA", { relevance: "VERY", website: "http://localhost:54331", contacts: [{ name: "Ivan Ia", role: "CEO", email: "ivan@trailia.fr", isPrimary: true }] });
+    const ti = await task(ia, "EMAIL", { cycleStage: "MAIL_1" });
+    const before = await page(ti.id);
+    const p = await act("personalizeCompanyMails", ia.id);
+    const after = await page(ti.id);
+    const saved = await prisma.company.findUnique({ where: { id: ia.id }, select: { pitch: true } });
+    check(before.includes('data-testid="personalize"') && p.ok && p.result?.ok && saved.pitch?.univers && after.includes(`l&#x27;univers de ${ia.name}`) && !after.includes("[UNIVERS]"), "« Personnaliser avec l'IA » : le site est lu, [UNIVERS] est rempli", JSON.stringify([p.result, saved.pitch?.univers]));
+    const anon = await company("Sans Prenom", { relevance: "MEDIUM", sector: "Sport & outdoor", productCount: 500, monthlyVisits: 30000, contacts: [{ name: "Contact", email: "contact@sansprenom.fr", isPrimary: true }] });
+    const ta = await task(anon, "EMAIL", { cycleStage: "MAIL_1" });
+    const ha = await page(ta.id);
+    check(ha.includes("Bonjour,") && !ha.includes("Bonjour [Prénom]"), "contact sans prénom (contact@) : « Bonjour, » au lieu d'un crochet");
+    await prisma.company.deleteMany({ where: { id: { in: [demo.id, ia.id, anon.id] } } });
+  }
+
+  console.log("Semaine : objectifs organiques, taux réels, objectif du jour, créneaux d'appels");
+  {
+    const visible = (h) => h.replace(/<!-- -->/g, "").replace(/<script[\s\S]*?<\/script>/g, "");
+    const html = visible(await fetch(`${BASE}/semaine`, { headers: { cookie } }).then((r) => r.text()));
+    check(html.includes('data-testid="week-person"') && html.includes("Démos") && html.includes("Taux des 4 semaines précédentes"), "page Semaine : carte par commercial, démos, taux");
+    const set = await act("setDemoTarget", owner.id, form({ target: "7" }));
+    const html2 = visible(await fetch(`${BASE}/semaine`, { headers: { cookie } }).then((r) => r.text()));
+    check(set.ok && html2.includes(" / 7") && html2.includes("fixé par un administrateur"), "objectif de démos fixé à la main : repris et annoncé");
+    await act("setDemoTarget", owner.id, form({ target: "" }));
+    const g = await company("Objectif Jour", { relevance: "VERY" });
+    await task(g, "CALL", { cycleStage: "COLD_CALL" });
+    const cockpit = visible(await fetch(`${BASE}/prospecter?canal=CALL`, { headers: { cookie } }).then((r) => r.text()));
+    // Le week-end, pas d'objectif du jour.
+    const weekendNow = weekend(new Date());
+    check(weekendNow ? !cockpit.includes('data-testid="day-goal"') : cockpit.includes('data-testid="day-goal"') && /appels aujourd/.test(cockpit), weekendNow ? "cockpit : pas d'objectif du jour le week-end" : "cockpit : objectif du jour affiché (appels)");
+    const slots = await act("saveCallSlots", form({ start0: "09:30", end0: "11:00", start1: "", end1: "" }));
+    const row = await prisma.setting.findUnique({ where: { key: "call-slots" } });
+    check(slots.ok && row?.value === "09:30-11:00", "créneaux d'appels enregistrés dans Gestion", row?.value);
+    await prisma.setting.deleteMany({ where: { key: "call-slots" } });
+    await prisma.company.delete({ where: { id: g.id } });
+  }
+
+  console.log("Séquence automatique des petits Shopify : désactivée par défaut, envoi depuis le Gmail du responsable, arrêt à la réponse");
+  {
+    const off = await act("runAutoSequence");
+    check(off.ok && off.result === "désactivée", "désactivée tant qu'un administrateur ne l'active pas");
+    const savedVars = await prisma.setting.findUnique({ where: { key: `myVars:${owner.id}` } });
+    await prisma.setting.upsert({ where: { key: `myVars:${owner.id}` }, create: { key: `myVars:${owner.id}`, value: JSON.stringify({ "Lien Calendly": "https://calendly.test/demo" }) }, update: { value: JSON.stringify({ ...(savedVars ? JSON.parse(savedVars.value) : {}), "Lien Calendly": "https://calendly.test/demo" }) } });
+    await act("setAutoSequence", form({ on: "on", sender: "" }));
+    const shop = await company("Petit Shopify", { relevance: "VERY", cms: "SHOPIFY", monthlyVisits: 1500, website: "http://localhost:54331", contacts: [{ name: "Contact", email: "contact@petitshopify.fr", isPrimary: true }] });
+    await act("refreshTiers");
+    await fetch("http://localhost:54330/__control/reset", { method: "POST" }).catch(() => {});
+    const run1 = await act("runAutoSequence");
+    const c1 = await prisma.company.findUnique({ where: { id: shop.id } });
+    const sent = await fetch("http://localhost:54330/__control/sent").then((r) => r.json()).catch(() => []);
+    const mine = sent.filter((m) => JSON.stringify(m.decoded?.headers ?? {}).includes("contact@petitshopify.fr"));
+    const body = mine[0]?.decoded?.body ?? "";
+    check(run1.ok && c1.tier === "C" && c1.autoStep === 1 && c1.autoNextAt && mine.length === 1 && body.includes("apps.shopify.com/parcel") && body.startsWith("Bonjour,") && !/\[[^\]]+\]/.test(body), "mail 1 envoyé tout seul depuis le Gmail du responsable (lien Shopify, aucun crochet, « Bonjour, »)", JSON.stringify([run1.result, c1.autoStep, mine.length, body.slice(0, 120)]));
+    const log = await prisma.calendarEntry.findFirst({ where: { companyId: shop.id, notes: "Séquence automatique (petits Shopify)" } });
+    check(log?.status === "DONE" && log.outcome === "SENT" && log.ownerId === null, "trace : tâche terminée « Séquence automatique », hors des chiffres des commerciaux");
+    await prisma.interaction.create({ data: { companyId: shop.id, type: "EMAIL", subject: "Réponse reçue", content: "Réponse reçue de contact@petitshopify.fr", date: new Date() } });
+    await prisma.company.update({ where: { id: shop.id }, data: { autoNextAt: day(-1) } });
+    const run2 = await act("runAutoSequence");
+    const c2 = await prisma.company.findUnique({ where: { id: shop.id } });
+    check(run2.ok && c2.autoStep === 1 && c2.autoNextAt === null && run2.result?.stopped >= 1, "le prospect a répondu : séquence arrêtée, plus d'envoi", JSON.stringify([run2.result, c2.autoStep]));
+    await act("setAutoSequence", form({ sender: "" }));
+    if (savedVars) await prisma.setting.update({ where: { key: savedVars.key }, data: { value: savedVars.value } });
+    else await prisma.setting.deleteMany({ where: { key: `myVars:${owner.id}` } });
+    await prisma.company.delete({ where: { id: shop.id } });
   }
 
   if (typeof extraScenarios === "function") await extraScenarios();

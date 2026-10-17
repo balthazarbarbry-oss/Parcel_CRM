@@ -206,6 +206,11 @@ export function createFakeGmail() {
         const referralName = category === "WRONG_PERSON" ? (msg.match(/plutôt ([A-ZÉ][\wé]+ [A-ZÉ][\wé]+)/)?.[1] ?? null) : null;
         return reply(JSON.stringify({ category, returnDate: date, referralName, referralEmail: category === "WRONG_PERSON" ? email : null, summary: `Résumé : ${msg.slice(0, 60)}` }));
       }
+      // Personnalisation des mails (lib/pitchVars) : champs prévisibles, tirés du nom de l'entreprise.
+      if (/personnalisation d'un mail/.test(String(body.system))) {
+        const name = prompt.match(/Entreprise : ([^\n]+)/)?.[1]?.trim() ?? "?";
+        return reply(JSON.stringify({ univers: `l'univers de ${name}`, categorie: "les chaussures de trail", casUsage: "le choix d'une chaussure selon le terrain", questionClient: "Je débute le trail, quelle chaussure pour des sentiers caillouteux ?", typeProduits: "chaussures et sacs", produit: "chaussure de trail", besoin: "une paire pour un premier trail", produitA: "", produitB: "" }));
+      }
       if (/brief/i.test(String(body.system))) {
         const name = prompt.match(/Entreprise : ([^\n(]+)/)?.[1]?.trim() ?? "?";
         return reply(`Brief de ${name}\n- Où en est-on : premier échange à faire\n- À creuser : leur catalogue`);

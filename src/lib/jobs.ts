@@ -1,3 +1,7 @@
+import { findMissingDeciders } from "@/lib/decider";
+import { personalizeDueMails } from "@/lib/pitchVars";
+import { runAutoSequence } from "@/lib/autoSequence";
+import { refreshTiers } from "@/lib/tier";
 import { prisma } from "@/lib/prisma";
 import { runAs } from "@/lib/currentUser";
 import { syncMailbox } from "@/app/actions";
@@ -48,6 +52,14 @@ export async function morningRoutine() {
   const dead = await sweepDead();
   const rolled = await rollOverdue();
   const leaves = await sweepLeaves();
+  // Niveaux A/B/C des fiches modifiées la veille (enrichissement de la nuit, classements du Tri) avant de préparer les journées.
+  const tiers = await refreshTiers();
+  // Fiches A sans décideur nommé : le dirigeant de l'annuaire devient un contact (le mail d'un A ne part qu'à une personne).
+  const deciders = await findMissingDeciders();
+  // Mails du cycle du jour (fiches A et B) : personnalisés par l'IA d'après le site avant l'arrivée des commerciaux.
+  const personalized = await personalizeDueMails().catch((e) => ({ error: (e as Error).message }));
+  // Petits Shopify (niveau C) : séquence automatique de mails depuis le Gmail du responsable, si elle est activée (Gestion › Cycle de vente).
+  const autoSequence = isOffDay(new Date()) ? "week-end" : await runAutoSequence().catch((e) => ({ error: (e as Error).message }));
   const users = await prisma.user.findMany({ where: { role: "ADMIN" }, select: { id: true, name: true, displayName: true, role: true } });
   const plans = await forEachUser(users, "Préparation de la journée", async (u) => {
     const plan = await ensureDayPlan({ uid: u.id, role: u.role });
@@ -70,7 +82,7 @@ export async function morningRoutine() {
       }
     }
   }
-  return { dead, rolled, leaves, plans, merged: merged?.removed ?? 0, digests };
+  return { dead, rolled, leaves, tiers: tiers.changed, deciders, personalized, autoSequence, plans, merged: merged?.removed ?? 0, digests };
 }
 
 /** Chaque nuit (vercel.json). */
@@ -78,3 +90,7 @@ export async function frequentJobs() {
   // Fiches importées pas encore complétées : la nuit, jusqu'à ~3 minutes, 12 à la fois.
   return { mail: await syncAllMailboxes(), enriched: await enrichPending({ batch: 12, untilMs: Date.now() + 180_000 }) };
 }
+
+// Tâches lancées aussi une à une (harnais de test, diagnostic).
+export { refreshTiers } from "@/lib/tier";
+export { runAutoSequence } from "@/lib/autoSequence";

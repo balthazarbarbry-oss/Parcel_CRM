@@ -8,6 +8,8 @@ import { CycleListTable, type ListRow } from "@/components/CycleListTable";
 import { LaunchListSession } from "@/components/LaunchListSession";
 import { companyRelevanceColors, companyRelevanceLabels } from "@/lib/labels";
 import { stageDef, stageLabel } from "@/lib/salesCycle";
+import { refreshTiers } from "@/lib/tier";
+import { TIER_COLORS, TIER_HINTS, TIER_LABELS, TIERS } from "@/lib/tierRules";
 
 export const dynamic = "force-dynamic";
 
@@ -26,6 +28,8 @@ function toListRow(r: CycleRow): ListRow {
     website: r.website,
     city: r.city,
     category: r.category,
+    tier: r.tier,
+    namedDecider: r.namedDecider,
     relevance: r.relevance ? { label: companyRelevanceLabels[r.relevance], className: `${companyRelevanceColors[r.relevance].bg} ${companyRelevanceColors[r.relevance].text}` } : null,
     stage: r.stage,
     stageLabel: stageLabel(r.stage),
@@ -47,7 +51,9 @@ export default async function ListesPage({ searchParams }: { searchParams: Promi
   if (!user) redirect("/login");
   const restricted = user.role === "RESTRICTED";
   const scope = !restricted && sp.who === "all" ? "all" : "mine";
+  await refreshTiers();
   const rows = await loadCycleRows({ userId: user.uid, scope });
+  const tierCount = (t: string) => rows.filter((r) => r.tier === t && !r.snoozedUntil).length;
   const due = rows.filter((r) => r.due);
   const todays = due.filter((r) => r.task && (scope === "all" || !r.task.ownerId || r.task.ownerId === user.uid));
   const sectors = categoryCounts(due);
@@ -55,7 +61,7 @@ export default async function ListesPage({ searchParams }: { searchParams: Promi
   const canal = sp.canal === "CALL" || sp.canal === "EMAIL" ? sp.canal : null;
   const inList = (liste === TODAY ? todays : due.filter((r) => r.category === liste)).sort(byCycleOrder);
   const shown = inList.filter((r) => !canal || (r.stage && stageDef(r.stage).channel === canal));
-  const waiting = liste === TODAY ? 0 : rows.filter((r) => r.category === liste && !r.due && !r.snoozedUntil && r.stage).length;
+  const waiting = liste === TODAY ? 0 : rows.filter((r) => r.category === liste && !r.due && !r.snoozedUntil && r.stage && r.tier !== "C").length;
   const paused = liste === TODAY ? 0 : rows.filter((r) => r.category === liste && r.snoozedUntil).length;
   const href = (p: { liste?: string; canal?: string | null; who?: string }) => {
     const q = new URLSearchParams();
@@ -76,6 +82,15 @@ export default async function ListesPage({ searchParams }: { searchParams: Promi
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Listes à prospecter</h1>
           <p className="text-sm text-slate-500">Une liste par secteur : les mêmes arguments d&apos;un appel à l&apos;autre. Le cycle de vente pose l&apos;étape suivante tout seul.</p>
+          <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-600" data-testid="tier-counts">
+            {TIERS.map((t) => (
+              <span key={t} title={TIER_HINTS[t]} className="inline-flex items-center gap-1">
+                <span className={`rounded px-1.5 py-0.5 font-bold ${TIER_COLORS[t]}`}>{t}</span>
+                {tierCount(t).toLocaleString("fr-FR")} {TIER_LABELS[t].toLowerCase()}
+                {t !== "C" && <span className="text-slate-300">·</span>}
+              </span>
+            ))}
+          </p>
         </div>
         <div className="flex items-center gap-2">
           {!restricted && (

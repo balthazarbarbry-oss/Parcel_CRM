@@ -1,6 +1,7 @@
 import { shortUrl } from "@/lib/format";
 import { createElement, type ReactNode } from "react";
 import { clientQuestion, rolePitch } from "@/lib/rolePitch";
+import type { PitchVars } from "@/lib/pitchTypes";
 
 /** Valeurs disponibles pour personnaliser les modèles (issues de la fiche client et du compte connecté). */
 export type TemplateVars = {
@@ -24,6 +25,17 @@ export type TemplateVars = {
   questionClient?: string | null;
   /** Outils déjà en place (Ask Dialog, iAdvize…). */
   concurrent?: string | null;
+  /** Démo de Parcel sur le catalogue de la boutique (fiche › Lien démo). */
+  lienDemo?: string | null;
+  /** Observations du playbook remplies par l'IA d'après le site (lib/pitchVars) : univers, catégorie, cas d'usage… */
+  univers?: string | null;
+  categorie?: string | null;
+  casUsage?: string | null;
+  typeProduits?: string | null;
+  produit?: string | null;
+  besoin?: string | null;
+  produitA?: string | null;
+  produitB?: string | null;
   /** Variables personnelles de l'utilisateur (« Lien Calendly », « Signature »…), indexées par nom normalisé. */
   custom?: Record<string, string>;
 };
@@ -89,6 +101,24 @@ const ALIASES: Record<string, VarKey> = {
   concurrents: "concurrent",
   solution: "concurrent",
   outil: "concurrent",
+  liendemo: "lienDemo",
+  demo: "lienDemo",
+  liendedemo: "lienDemo",
+  univers: "univers",
+  enjeuouunivers: "univers",
+  categorie: "categorie",
+  casdusage: "casUsage",
+  casdusagecx: "casUsage",
+  casdusageprecis: "casUsage",
+  casclient: "casUsage",
+  casclienttresprecis: "casUsage",
+  typedeproduits: "typeProduits",
+  produitsgammes: "typeProduits",
+  produit: "produit",
+  exempledebesoin: "besoin",
+  besoin: "besoin",
+  produita: "produitA",
+  produitb: "produitB",
 };
 
 const LEGACY: Record<string, VarKey> = { "{{prenom}}": "prenom", "{{nom}}": "nom", "{{entreprise}}": "entreprise" };
@@ -115,8 +145,12 @@ function resolve(token: string, vars: TemplateVars): { value: string | null; kno
 }
 
 /** Remplace les marqueurs {{prenom}} et [Nom prospect]-like ; un marqueur sans valeur est laissé tel quel. */
+/** Sans prénom connu (boîte contact@, standard) : « Bonjour [Prénom], » devient « Bonjour, » plutôt qu'un crochet à compléter. */
+const GREETING = /\b(Bonjour|Bonsoir|Salut|Hello)\s+\[(?:pr[ée]nom|PR[ÉE]NOM)[^\]\n]{0,20}\]\s*,/gi;
+const greet = (text: string, vars: TemplateVars) => (vars.prenom ? text : text.replace(GREETING, "$1,"));
+
 export function fillTemplate(text: string, vars: TemplateVars) {
-  return text.replace(TOKEN, (token) => resolve(token, vars).value ?? token);
+  return greet(text, vars).replace(TOKEN, (token) => resolve(token, vars).value ?? token);
 }
 
 /** Comme fillTemplate, en mettant en valeur les données personnalisées et en signalant les marqueurs à compléter. */
@@ -157,7 +191,8 @@ function formattedNodes(text: string, vars: TemplateVars, keyBase: string): Reac
 }
 
 /** Aperçu d'un modèle : variables remplies et mises en valeur, liens, gras et italique affichés comme dans le mail. */
-export function fillTemplateNodes(text: string, vars: TemplateVars): ReactNode[] {
+export function fillTemplateNodes(raw: string, vars: TemplateVars): ReactNode[] {
+  const text = greet(raw, vars);
   const out: ReactNode[] = [];
   let last = 0;
   for (const m of text.matchAll(LINK)) {
@@ -189,6 +224,9 @@ export function templateVarsFrom(input: {
   cms?: string | null;
   /** Outils concurrents déjà en place sur le site. */
   competitors?: string[] | null;
+  demoUrl?: string | null;
+  /** Personnalisation écrite par l'IA (Company.pitch). */
+  pitch?: PitchVars | null;
   meName?: string | null;
   /** Variables personnelles (nom → valeur), voir Gestion › Mes variables. */
   custom?: Record<string, string>;
@@ -212,8 +250,18 @@ export function templateVarsFrom(input: {
     monNom: input.meName,
     accrochePoste: pitch.accroche,
     questionsPoste: pitch.questions,
-    questionClient: clientQuestion(input.companyName, input.website, input.sector),
+    // La question écrite par l'IA d'après le site passe avant l'accroche métier générique du secteur.
+    questionClient: input.pitch?.questionClient || clientQuestion(input.companyName, input.website, input.sector),
     concurrent: input.competitors?.length ? input.competitors.join(", ") : null,
+    lienDemo: input.demoUrl,
+    univers: input.pitch?.univers,
+    categorie: input.pitch?.categorie,
+    casUsage: input.pitch?.casUsage,
+    typeProduits: input.pitch?.typeProduits,
+    produit: input.pitch?.produit,
+    besoin: input.pitch?.besoin,
+    produitA: input.pitch?.produitA,
+    produitB: input.pitch?.produitB,
     custom: Object.fromEntries(Object.entries(input.custom ?? {}).map(([name, value]) => [normalize(name), value])),
   };
 }
@@ -236,6 +284,7 @@ export const TEMPLATE_HELP = [
   "[Questions poste]",
   "[Question client]",
   "[Concurrent]",
+  "[Lien démo]",
   "[Mon prénom]",
   "[Signature]",
   "[texte du lien](https://…)",

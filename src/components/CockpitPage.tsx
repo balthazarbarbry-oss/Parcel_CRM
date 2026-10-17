@@ -24,6 +24,12 @@ import { isProspectStatus } from "@/lib/labels";
 import { dayStats } from "@/lib/stats";
 import { contactedChannels } from "@/lib/contactHistory";
 import { cockpitEntryWhere, parseCockpitFilters } from "@/lib/cockpitFilters";
+import { refreshTiers } from "@/lib/tier";
+import { tierRank } from "@/lib/tierRules";
+import { pitchOf } from "@/lib/pitchTypes";
+import { todayObjective } from "@/lib/weekly";
+import { getCallSlots } from "@/lib/callSlotSettings";
+import { hasRealName, isMobileNumber, phonesOf } from "@/lib/contactPlan";
 
 /** File LinkedIn : jamais un contact arrêté sur LinkedIn (profil introuvable, pas intéressé, demande non acceptée en 2 semaines). */
 const notStopped = (channel: Channel): Prisma.CalendarEntryWhereInput =>
@@ -80,7 +86,8 @@ export async function CockpitPage({
     mode === "follow" ? ENTRY_FOLLOW : ENTRY_PROSPECTING,
     ...(mode === "prospect" ? [{ OR: [ENTRY_RATED, ...(sp.focus ? [{ id: sp.focus }] : [])] }] : []),
   ];
-  // Journée préparée toute seule au premier passage (une fois par jour) : la file est déjà remplie quand on arrive.
+  // Niveaux A/B/C à jour (fiches modifiées depuis le dernier calcul), puis journée préparée toute seule au premier passage (une fois par jour).
+  if (mode === "prospect") await refreshTiers();
   if (mode === "prospect" && !session && !customDay && who === "me" && !restricted) await ensureDayPlan(user);
   const due = {
     status: "PLANNED" as const,
@@ -154,9 +161,11 @@ export async function CockpitPage({
     })
   );
   // Le compte de points de « Ma journée » continue dans le cockpit (sa propre file uniquement).
-  const [stats, contacted] = await Promise.all([
+  const [stats, contacted, dayGoal, slots] = await Promise.all([
     mode === "prospect" && user && !restricted ? dayStats(user.uid) : null,
     contactedChannels(entries.map((e) => e.company.id)),
+    mode === "prospect" && user ? todayObjective(user).catch(() => null) : null,
+    mode === "prospect" ? getCallSlots() : [],
   ]);
   const todayStart = startOfDay(new Date()).getTime();
   const nowMs = new Date().getTime();
@@ -165,11 +174,14 @@ export async function CockpitPage({
   const skippedIds = new Set(entries.filter((e) => skippedRecently(e.skippedAt, nowMs)).map((e) => e.id));
   // Rang de l'adresse mail visée par chaque tâche (seulement pour la file de mails ; les autres canaux restent à égalité).
   const mailRanks = new Map<string, number>();
+  // File d'appels : mobile d'abord, puis la ligne d'une personne nommée, puis le standard.
+  const phoneRanks = new Map<string, number>();
   const items: CockpitItem[] = entries
     .map((e) => {
       const all = sortContacts(e.company.contacts);
       const contact = e.contact ?? pickForChannel(all, channel) ?? all[0] ?? null;
       if (channel === "EMAIL") mailRanks.set(e.id, mailRank(contact?.email ?? contact?.email2, { contactName: contact?.name, companyName: e.company.name }));
+      if (channel === "CALL" && contact) phoneRanks.set(e.id, phonesOf(contact).some(isMobileNumber) ? 0 : hasRealName(contact.name) ? 1 : 2);
       const summarize = (c: (typeof all)[number]) => ({
         id: c.id,
         name: c.name,
@@ -210,7 +222,10 @@ export async function CockpitPage({
           status: e.company.status,
           statusKey: statusKey(e.company, reachOf(all)),
           relevance: e.company.relevance,
+          tier: e.company.tier,
           cms: e.company.cms,
+          demoUrl: e.company.demoUrl,
+          pitch: pitchOf(e.company.pitch),
           competitors: competitorsOf(e.company.tags),
           notes: e.company.notes,
         },
@@ -235,6 +250,9 @@ export async function CockpitPage({
         // Ordre de la journée : réponses, échanges en cours, appels à retenter, relances, nouveaux.
         priorityRank(a, nowMs) - priorityRank(b, nowMs) ||
         Number(skippedIds.has(a.id)) - Number(skippedIds.has(b.id)) ||
+        // Niveau A (gros potentiel) avant B ; appels : mobiles et lignes directes avant les standards.
+        tierRank(a.company.tier) - tierRank(b.company.tier) ||
+        (phoneRanks.get(a.id) ?? 2) - (phoneRanks.get(b.id) ?? 2) ||
         Number(isReplyTask(b.notes)) - Number(isReplyTask(a.notes)) ||
         // File de mails : les adresses de personnes (prenom.nom@…) avant les boîtes génériques (contact@, info@…).
         (mailRanks.get(b.id) ?? MAIL_UNKNOWN) - (mailRanks.get(a.id) ?? MAIL_UNKNOWN) ||
@@ -259,6 +277,8 @@ export async function CockpitPage({
       counts={{ CALL: counts[0], EMAIL: counts[1], LINKEDIN: counts[2] }}
       unratedHidden={unratedHidden}
       dayPoints={stats?.points ?? null}
+      dayGoal={dayGoal}
+      slots={slots}
       streak={stats?.streak ?? 0}
       items={items}
       templates={

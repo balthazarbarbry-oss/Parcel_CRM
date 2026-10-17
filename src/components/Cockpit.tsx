@@ -54,6 +54,10 @@ import { localDay } from "@/lib/dates";
 import { mailKindLabel, mailRank } from "@/lib/mailKind";
 import { ROLE_LABELS, roleFamilyOf } from "@/lib/rolePitch";
 import { AFTER_CALL_PATTERN, bestTemplate, targetLabel } from "@/lib/templateTarget";
+import { TIER_COLORS, TIER_HINTS, isTier } from "@/lib/tierRules";
+import type { PitchVars } from "@/lib/pitchTypes";
+import { PersonalizeButton } from "@/components/PersonalizeButton";
+import { nextSlot, slotAt, type Slot } from "@/lib/callSlots";
 import { stageNamePattern } from "@/lib/salesCycle";
 import { DOCS_TEMPLATE_ID } from "@/lib/stageTemplates";
 import { LinkedinIcon, MailIcon, PhoneIcon, SmsIcon, VideoIcon, WhatsappIcon } from "@/components/ChannelIcons";
@@ -112,7 +116,13 @@ export type CockpitItem = {
     /** Statut affiché : calculé pour un prospect (à contacter, à appeler, les deux, sans statut). */
     statusKey: StatusKey;
     relevance: CompanyRelevance | null;
+    /** Niveau de prospection (A, B, C ; null : pas encore calculé). */
+    tier: string | null;
     cms: CompanyCms | null;
+    /** Démo de Parcel sur leur catalogue (variable [Lien démo]). */
+    demoUrl: string | null;
+    /** Personnalisation écrite par l'IA d'après le site ([Univers], [Catégorie], [Cas d'usage]…). */
+    pitch: PitchVars;
     /** Concurrents déjà en place (Ask Dialog, iAdvize…). */
     competitors: string[];
     notes: string | null;
@@ -177,6 +187,7 @@ async function postMailSync(force: boolean): Promise<MailSync> {
   return (await res.json()) as MailSync;
 }
 
+const noSubscribe = () => () => {};
 const AUTODIAL_KEY = "cockpit.autodial";
 function subscribeAutoDial(cb: () => void) {
   window.addEventListener("storage", cb);
@@ -222,7 +233,13 @@ export function Cockpit({
   day = null,
   owner = null,
   filters = { cms: null, rel: [] },
+  dayGoal = null,
+  slots = [],
 }: {
+  /** Objectif du jour (page Semaine) : appels et mails à faire aujourd'hui, et déjà faits ce matin. */
+  dayGoal?: { calls: number; mails: number; callsDone: number; mailsDone: number } | null;
+  /** Créneaux d'appels de l'équipe (Gestion › Cycle de vente). */
+  slots?: Slot[];
   /** Plateforme et pertinence choisies pour la session (vides = tout). */
   filters?: CockpitFilters;
   /** Jour choisi depuis « Aujourd'hui » (yyyy-MM-dd) quand ce n'est pas aujourd'hui : la file va jusqu'à ce jour. */
@@ -285,6 +302,8 @@ export function Cockpit({
   const [fillCount, setFillCount] = useState(channel === "CALL" ? 15 : 20);
   const [startedAt] = useState(() => Date.now());
   const [now, setNow] = useState(() => Date.now());
+  // Heure du navigateur seulement après l'affichage (le créneau en cours ne se calcule pas côté serveur).
+  const mounted = useSyncExternalStore(noSubscribe, () => true, () => false);
   const autoDial = useSyncExternalStore(subscribeAutoDial, readAutoDial, () => false);
   const formRef = useRef<HTMLFormElement>(null);
   const dialArmed = useRef(false);
@@ -313,6 +332,8 @@ export function Cockpit({
     productCount: current?.company.productCount,
     cms: current?.company.cms ? companyCmsLabels[current.company.cms] : null,
     competitors: current?.company.competitors,
+    demoUrl: current?.company.demoUrl,
+    pitch: current?.company.pitch,
     meName,
     custom: myVars,
   });
@@ -329,7 +350,7 @@ export function Cockpit({
   // Poste du contact : le modèle proposé est celui écrit pour sa fonction (et le CMS de la boutique), et l'accroche et les questions des modèles
   // ([Accroche poste], [Questions poste]) s'y adaptent.
   const roleFamily = roleFamilyOf(current?.contact?.role);
-  const best = (list: Template[], match: (t: Template) => boolean) => bestTemplate(list.filter(match), roleFamily, current?.company.cms)?.id;
+  const best = (list: Template[], match: (t: Template) => boolean) => bestTemplate(list.filter(match), roleFamily, current?.company.cms, !!current?.company.demoUrl)?.id;
   // Mail demandé au téléphone (« Veut un mail », documentation) : un mail « Après appel », pas un premier contact.
   const afterCall = channel === "EMAIL" && (docsTask || !!current?.notes?.startsWith(WANTS_MAIL_NOTE));
   const templateId =
@@ -833,6 +854,25 @@ export function Cockpit({
             <span>
               <strong className="text-slate-900">{queue.length}</strong> à traiter · <strong className="text-slate-900">{processed}</strong> traité(s)
             </span>
+            {mode === "prospect" && dayGoal && channel !== "LINKEDIN" && (channel === "CALL" ? dayGoal.calls : dayGoal.mails) > 0 && (
+              <span
+                className="rounded-full bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-950 ring-1 ring-inset ring-blue-200 tabular-nums"
+                title="Objectif du jour, calculé d'après tes taux réels pour tenir ton objectif de démos de la semaine (page Semaine)"
+                data-testid="day-goal"
+              >
+                🎯 {(channel === "CALL" ? dayGoal.callsDone : dayGoal.mailsDone) + processed} / {channel === "CALL" ? dayGoal.calls : dayGoal.mails} {channel === "CALL" ? "appels" : "mails"} aujourd&apos;hui
+              </span>
+            )}
+            {mode === "prospect" && channel === "CALL" && mounted && slots.length > 0 && (
+              <span className="text-xs text-slate-500" data-testid="cockpit-slot">
+                {(() => {
+                  const d = new Date(now);
+                  const cur = slotAt(slots, d);
+                  const next = cur ? null : nextSlot(slots, d);
+                  return cur ? `📞 Créneau d'appels jusqu'à ${cur.end}` : next ? `Prochain créneau d'appels à ${next.start}` : "Créneaux d'appels terminés pour aujourd'hui";
+                })()}
+              </span>
+            )}
             {mode === "prospect" && dayPoints !== null && (
               <span className="relative flex items-center gap-1.5">
                 <span key={`pts-${points}`} className="anim-pulse-once rounded-full bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-900 tabular-nums" title="Points du jour : appel 3, mail ou message 1, démo décrochée +10">
@@ -1120,6 +1160,11 @@ export function Cockpit({
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
+                    {mode === "prospect" && isTier(current.company.tier) && (
+                      <span className={`${pill} ${TIER_COLORS[current.company.tier]}`} title={TIER_HINTS[current.company.tier]} data-testid="cockpit-tier">
+                        {current.company.tier}
+                      </span>
+                    )}
                     <h2 className="text-2xl font-bold tracking-tight truncate">{current.company.name}</h2>
                     {replyTask && <span className={`${pill} bg-emerald-600 text-white`}>Réponse reçue</span>}
                     {current.overdue && <span className={`${pill} bg-red-100 text-red-700`}>En retard</span>}
@@ -1474,13 +1519,16 @@ export function Cockpit({
                       <div className="rounded-xl bg-white border border-black/10 p-4 text-[15px] leading-relaxed whitespace-pre-wrap text-slate-800">
                         {fillTemplateNodes(template.body, vars)}
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => flash("body", fillTemplate(template.body, vars))}
-                        className="self-start rounded-md border border-black/15 bg-white px-3 py-1.5 text-sm hover:bg-slate-50"
-                      >
-                        {copied === "body" ? "Message copié" : "Copier le message"}
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => flash("body", fillTemplate(template.body, vars))}
+                          className="rounded-md border border-black/15 bg-white px-3 py-1.5 text-sm hover:bg-slate-50"
+                        >
+                          {copied === "body" ? "Message copié" : "Copier le message"}
+                        </button>
+                        {current.company.website && <PersonalizeButton key={current.company.id} companyId={current.company.id} done={Object.keys(current.company.pitch).length > 0} />}
+                      </div>
                     </div>
                   ) : (
                     <p className="text-sm text-slate-500">

@@ -19,6 +19,8 @@ import { FavoriteStar } from "@/components/FavoriteStar";
 import type { CompanyCms, PipelineStatus } from "@/generated/prisma";
 import { bestTemplate } from "@/lib/templateTarget";
 import { roleFamilyOf, type RoleFamily } from "@/lib/rolePitch";
+import type { PitchVars } from "@/lib/pitchTypes";
+import { PersonalizeButton } from "@/components/PersonalizeButton";
 
 type TemplateData = { id: string; name: string; subject: string; body: string; roles?: string[]; cms?: string[] };
 type Channel = "CALL" | "EMAIL" | "LINKEDIN";
@@ -27,10 +29,10 @@ type Channel = "CALL" | "EMAIL" | "LINKEDIN";
  * Modèle proposé par défaut : celui de la famille de l'action (relance, confirmation de démo…) écrit pour la fonction du contact et le CMS
  * de la boutique, sinon le premier contact.
  */
-function pickDefault(templates: TemplateData[], family: keyof typeof FAMILY_PATTERN, favorite: string | null, role: RoleFamily, cms: CompanyCms | null) {
+function pickDefault(templates: TemplateData[], family: keyof typeof FAMILY_PATTERN, favorite: string | null, role: RoleFamily, cms: CompanyCms | null, demo: boolean) {
   // ★ Modèle favori : par défaut pour un nouveau mail (les autres actions gardent le modèle de leur famille).
   if (family === "FIRST" && favorite && templates.some((t) => t.id === favorite)) return favorite;
-  const own = bestTemplate(templates.filter((t) => FAMILY_PATTERN[family].test(t.name)), role, cms);
+  const own = bestTemplate(templates.filter((t) => FAMILY_PATTERN[family].test(t.name)), role, cms, demo);
   if (own) return own.id;
   if (family === "FIRST") return templates[0]?.id ?? "";
   return templates.find((t) => FAMILY_PATTERN.FIRST.test(t.name) && !t.id.startsWith("builtin:"))?.id ?? templates.find((t) => !t.id.startsWith("builtin:"))?.id ?? "";
@@ -59,6 +61,8 @@ export function QuickLaunch({
   meName = null,
   extraVars,
   companyCms = null,
+  demoUrl = null,
+  pitch = {},
   mailDrafts = false,
   myVars,
   status,
@@ -80,6 +84,10 @@ export function QuickLaunch({
   extraVars?: { productCount?: number | null; cms?: string | null };
   /** CMS de la boutique : un modèle écrit pour un autre CMS n'est pas proposé. */
   companyCms?: CompanyCms | null;
+  /** Démo de Parcel sur leur catalogue (variable [Lien démo] ; le mail « démo » passe alors en premier). */
+  demoUrl?: string | null;
+  /** Personnalisation écrite par l'IA d'après le site. */
+  pitch?: PitchVars;
   /** Gmail connecté avec les droits nécessaires : « Créer le brouillon » enregistre un vrai brouillon pré-rempli dans Gmail. */
   mailDrafts?: boolean;
   myVars?: Record<string, string>;
@@ -175,7 +183,7 @@ export function QuickLaunch({
   // Ses modèles, plus les modèles par défaut de l'action en cours (jamais ceux des autres étapes).
   const list = open && play ? templates[open].filter((t) => !t.id.startsWith("builtin:") || [play.family, ...(play.also ?? [])].some((f) => t.id.startsWith(`builtin:${f}:`))) : [];
   const pickKey = open && play ? `${open}:${play.family}` : "";
-  const templateId = open && play ? (picked[pickKey] && list.some((t) => t.id === picked[pickKey]) ? picked[pickKey] : pickDefault(list, play.family, open === "EMAIL" ? favoriteTemplateId : null, roleFamilyOf(contact?.role), companyCms)) : "";
+  const templateId = open && play ? (picked[pickKey] && list.some((t) => t.id === picked[pickKey]) ? picked[pickKey] : pickDefault(list, play.family, open === "EMAIL" ? favoriteTemplateId : null, roleFamilyOf(contact?.role), companyCms, !!demoUrl)) : "";
   const template = list.find((t) => t.id === templateId);
   const vars = templateVarsFrom({
     contactName: contact?.name,
@@ -189,6 +197,8 @@ export function QuickLaunch({
     productCount: extraVars?.productCount,
     cms: extraVars?.cms,
     competitors: company.companyCompetitors,
+    demoUrl,
+    pitch,
     meName,
     custom: myVars,
   });
@@ -216,6 +226,7 @@ export function QuickLaunch({
       </select>
     </label>
     {open === "EMAIL" && template && <FavoriteStar key={`${template.id}:${favoriteTemplateId}`} templateId={template.id} favorite={template.id === favoriteTemplateId} />}
+    {open === "EMAIL" && template && company.companyWebsite && <PersonalizeButton companyId={companyId} done={Object.keys(pitch).length > 0} />}
     </span>
   );
 

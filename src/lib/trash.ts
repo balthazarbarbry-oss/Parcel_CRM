@@ -21,7 +21,8 @@ export async function trashCompanies(ids: string[], deletedById: string | null):
   const companies = await prisma.company.findMany({ where: { id: { in: ids } }, include: full });
   const trashIds: string[] = [];
   for (const { contacts, interactions, calendarEntries, statusChanges, ...company } of companies) {
-    const snapshot: Snapshot = { company, contacts, interactions, entries: calendarEntries, statusChanges };
+    // Champ JSON vide : absent de l'instantané (Prisma refuse null pour un champ JSON à la restauration).
+    const snapshot: Snapshot = { company: { ...company, pitch: company.pitch ?? undefined }, contacts, interactions, entries: calendarEntries, statusChanges };
     const [row] = await prisma.$transaction([
       prisma.deletedCompany.create({ data: { companyId: company.id, name: company.name, snapshot: JSON.parse(JSON.stringify(snapshot)), deletedById } }),
       prisma.company.delete({ where: { id: company.id } }),
@@ -34,6 +35,7 @@ export async function trashCompanies(ids: string[], deletedById: string | null):
 /** Remet une fiche en place depuis un instantané : même identifiant, contacts, historique, tâches (et leur chaînage) et statuts. */
 export async function restoreSnapshot(raw: unknown) {
   const data = JSON.parse(typeof raw === "string" ? raw : JSON.stringify(raw), (k, v) => (DATES.has(k) && typeof v === "string" ? new Date(v) : v)) as Snapshot;
+  if (data.company.pitch === null) delete data.company.pitch;
   const id = String(data.company.id ?? "");
   if (!id) throw new Error("Sauvegarde illisible");
   if (await prisma.company.findUnique({ where: { id }, select: { id: true } })) return id;

@@ -15,12 +15,17 @@ import { REPLY_NOTE_PREFIX } from "@/lib/outcomes";
 import type { Prisma } from "@/generated/prisma";
 import { ENTRY_IN_PIPELINE } from "@/lib/companyFilters";
 import { ENTRY_FOLLOW, ENTRY_PROSPECTING } from "@/lib/followUp";
+import { startOfDay } from "date-fns";
+import { CallSlotPill } from "@/components/CallSlotPill";
+import { getCallSlots } from "@/lib/callSlotSettings";
+import type { Slot } from "@/lib/callSlots";
 
 // L'Admin est un onglet de Gestion : seul un profil restreint (sans Gestion) garde son lien direct.
 // Les Sales (profils restreints) arrivent sur les Listes (« / » les y envoie) : leur Suivi est sur /mon-suivi.
 const linksFor = (isAdmin: boolean) => [
   ...(isAdmin ? [{ href: "/", label: "Suivi" }] : []),
   { href: "/listes", label: "Listes" },
+  { href: "/semaine", label: "Semaine" },
   { href: "/cycle", label: "Cycle" },
   ...(isAdmin ? [] : [{ href: "/mon-suivi", label: "Suivi" }]),
   { href: "/tableau-de-bord", label: "Tableau de bord" },
@@ -62,13 +67,21 @@ export async function NavBar() {
   let mailAccount: Awaited<ReturnType<typeof getGoogleAccount>> = null;
   let replyCount = 0;
   let followReplyCount = 0;
+  let slots: Slot[] = [];
+  let callsToday = 0;
   try {
     // Réponses de prospects détectées dans Gmail et pas encore traitées : celles des prospects vont à « Prospecter », celles des clients en suivi à « Suivre ».
     const replies = (scope: Prisma.CalendarEntryWhereInput) =>
       prisma.calendarEntry.count({
         where: { status: "PLANNED", type: "EMAIL", notes: { startsWith: REPLY_NOTE_PREFIX }, OR: [{ ownerId: session.uid }, { ownerId: null }], AND: [ENTRY_IN_PIPELINE, scope] },
       });
-    [mailAccount, replyCount, followReplyCount] = await Promise.all([getGoogleAccount(session.uid, "MAIL"), replies(ENTRY_PROSPECTING), replies(ENTRY_FOLLOW)]);
+    [mailAccount, replyCount, followReplyCount, slots, callsToday] = await Promise.all([
+      getGoogleAccount(session.uid, "MAIL"),
+      replies(ENTRY_PROSPECTING),
+      replies(ENTRY_FOLLOW),
+      getCallSlots(),
+      prisma.calendarEntry.count({ where: { ownerId: session.uid, status: "DONE", type: "CALL", completedAt: { gte: startOfDay(new Date()) } } }),
+    ]);
   } catch (e) {
     console.error("Barre de navigation : données facultatives indisponibles", e);
   }
@@ -126,6 +139,7 @@ export async function NavBar() {
           </div>
         </nav>
         <div className="order-2 flex flex-wrap items-center justify-end gap-2 2xl:order-3 2xl:shrink-0">
+          <CallSlotPill slots={slots} callsToday={callsToday} />
           <NavModes modes={modes} />
           <div className="ml-1 flex items-center gap-2 whitespace-nowrap border-l border-white/15 pl-3 text-sm text-blue-100">
             <span className="flex h-7 w-7 items-center justify-center rounded-full bg-white/15 text-xs font-bold text-white" aria-hidden>

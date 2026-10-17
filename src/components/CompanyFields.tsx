@@ -3,7 +3,7 @@
 /** Tous les champs d'une fiche entreprise, avec libellés : utilisés par la modification (fiche) et la création. */
 export const COMPANY_TEXT_FIELDS = [
   "name", "legalName", "siren", "naf", "sector", "size",
-  "website", "linkedin", "instagram", "facebook",
+  "website", "linkedin", "instagram", "facebook", "demoUrl",
   "address", "postalCode", "city",
   "revenue", "revenueYear", "productCount", "avgPrice", "monthlyVisits", "score",
   "notes",
@@ -135,6 +135,7 @@ export function CompanyFields({
         <Field label="LinkedIn" name="linkedin" placeholder="https://www.linkedin.com/company/…" {...f} />
         <Field label="Instagram" name="instagram" placeholder="https://www.instagram.com/…" {...f} />
         <Field label="Facebook" name="facebook" placeholder="https://www.facebook.com/…" {...f} />
+        <Field label="Lien démo (Parcel sur leur catalogue)" name="demoUrl" inputMode="url" placeholder="https://… (variable [Lien démo] des mails)" span {...f} />
       </Group>
       <Group title="Adresse">
         <Field label="Adresse" name="address" span {...f} />

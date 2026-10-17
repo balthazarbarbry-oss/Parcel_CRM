@@ -5,6 +5,7 @@ import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
 import { currentUser } from "@/lib/currentUser";
 import { byCycleOrder, categoryCounts, loadCycleRows } from "@/lib/cycleData";
+import { refreshTiers } from "@/lib/tier";
 import { CYCLE, MEETING_LABEL, stageDef } from "@/lib/salesCycle";
 import { IN_PIPELINE } from "@/lib/companyFilters";
 import { categoryOf } from "@/lib/shopCategory";
@@ -26,6 +27,7 @@ export default async function CyclePage({ searchParams }: { searchParams: Promis
   if (!user) redirect("/login");
   const restricted = user.role === "RESTRICTED";
   const scope = !restricted && sp.who === "all" ? "all" : "mine";
+  await refreshTiers();
   const [rows, meetings, extras] = await Promise.all([
     loadCycleRows({ userId: user.uid, scope }),
     prisma.company.findMany({
@@ -38,7 +40,7 @@ export default async function CyclePage({ searchParams }: { searchParams: Promis
     getSectorExtras(),
   ]);
   const names = sectorNames(extras);
-  const active = rows.filter((r) => !r.snoozedUntil && r.stage);
+  const active = rows.filter((r) => !r.snoozedUntil && r.stage && r.tier !== "C");
   const paused = rows.filter((r) => r.snoozedUntil);
   const meetingCards: Card[] = meetings.map((m) => ({
     id: m.id,

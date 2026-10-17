@@ -15,6 +15,7 @@ import { DOCS_TEMPLATE_ID, builtinTemplate } from "@/lib/stageTemplates";
 import { bestTemplate } from "@/lib/templateTarget";
 import { roleFamilyOf } from "@/lib/rolePitch";
 import { competitorsOf } from "@/lib/competitors";
+import { pitchOf } from "@/lib/pitchTypes";
 import { AttachmentError, attachmentsFor, crmSignature, getFavoriteTemplate, listDocuments } from "@/lib/mailAssets";
 
 export type DraftResult =
@@ -84,9 +85,9 @@ async function prepareMail(input: MailInput) {
     builtinTemplate(input.templateId) ??
     // Modèle favori (★) : proposé par défaut pour un nouveau mail ; une relance garde le modèle de relance.
     (favorite ? templates.find((t) => t.id === favorite) : undefined) ??
-    bestTemplate(templates.filter((t) => pattern.test(t.name)), family, company.cms) ??
-    bestTemplate(templates.filter((t) => /premier|contact/i.test(t.name)), family, company.cms) ??
-    bestTemplate(templates, family, company.cms) ??
+    bestTemplate(templates.filter((t) => pattern.test(t.name)), family, company.cms, !!company.demoUrl) ??
+    bestTemplate(templates.filter((t) => /premier|contact/i.test(t.name)), family, company.cms, !!company.demoUrl) ??
+    bestTemplate(templates, family, company.cms, !!company.demoUrl) ??
     templates[0];
   const custom = input.custom && input.custom.subject.trim() && input.custom.body.trim()
     ? { subject: input.custom.subject.trim().slice(0, 300), body: input.custom.body.trim().slice(0, 8000) }
@@ -123,6 +124,8 @@ async function prepareMail(input: MailInput) {
     productCount: company.productCount,
     cms: company.cms ? companyCmsLabels[company.cms] : null,
     competitors: competitorsOf(company.tags),
+    demoUrl: company.demoUrl,
+    pitch: pitchOf(company.pitch),
     meName: user.displayName,
     custom: await getMyVars(user.uid),
   });
@@ -251,7 +254,7 @@ export type SendResult = { ok: true; to: string; subject: string; messageId: str
  * Envoie le mail tout de suite depuis le Gmail de l'utilisateur (il apparaît dans ses « Envoyés »). Refusé s'il reste un marqueur
  * [à compléter] : jamais de « Bonjour [Prénom] » chez un prospect.
  */
-export async function sendProspectMail(input: MailInput & { custom: { subject: string; body: string } }): Promise<SendResult> {
+export async function sendProspectMail(input: MailInput): Promise<SendResult> {
   try {
     const p = await prepareMail(input);
     if (!p.ok) return p;

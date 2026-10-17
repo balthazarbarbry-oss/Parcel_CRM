@@ -29,7 +29,7 @@ function pageToText(html: string) {
 }
 
 /** Texte de la page d'accueil du site (gardé 14 jours) : de quoi parler de leurs produits, sans inventer. */
-async function siteText(companyId: string, website: string | null): Promise<string | null> {
+export async function siteText(companyId: string, website: string | null): Promise<string | null> {
   if (!website) return null;
   const key = `siteText:${companyId}`;
   const cached = await prisma.setting.findUnique({ where: { key } });

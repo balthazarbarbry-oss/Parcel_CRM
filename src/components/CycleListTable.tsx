@@ -5,9 +5,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { openCycleTask, recordCycleOutcome, undoProspectAction } from "@/app/actions";
 import { CycleTaskForm } from "@/components/CycleTaskForm";
-import type { UndoToken } from "@/lib/outcomes";
+import { REFUSAL_REASONS, type UndoToken } from "@/lib/outcomes";
 import type { CycleStage } from "@/lib/salesCycle";
 import { cleanHref, formatPhone, shortUrl } from "@/lib/format";
+import { TIER_COLORS, TIER_HINTS, type Tier } from "@/lib/tierRules";
 
 export type ListRow = {
   id: string;
@@ -15,6 +16,8 @@ export type ListRow = {
   website: string | null;
   city: string | null;
   category: string;
+  tier: Tier | null;
+  namedDecider: boolean;
   relevance: { label: string; className: string } | null;
   stage: CycleStage | null;
   stageLabel: string | null;
@@ -40,6 +43,7 @@ export function CycleListTable({ rows, showCategory }: { rows: ListRow[]; showCa
   const router = useRouter();
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [planning, setPlanning] = useState<string | null>(null);
+  const [refusing, setRefusing] = useState<string | null>(null);
   const [toast, setToast] = useState<{ ok: boolean; text: string; undo?: UndoToken; id?: string } | null>(null);
   const [pending, start] = useTransition();
   const visible = rows.filter((r) => !hidden.has(r.id));
@@ -52,11 +56,12 @@ export function CycleListTable({ rows, showCategory }: { rows: ListRow[]; showCa
       return next;
     });
 
-  function outcome(r: ListRow, key: string) {
+  function outcome(r: ListRow, key: string, reason = "") {
     hide(r.id, true);
+    setRefusing(null);
     start(async () => {
       try {
-        const res = await recordCycleOutcome(r.id, key);
+        const res = await recordCycleOutcome(r.id, key, "", reason);
         setToast({ ok: true, text: `${r.name} — ${res.summary}`, undo: res.undo, id: r.id });
         router.refresh();
       } catch (e) {
@@ -100,9 +105,19 @@ export function CycleListTable({ rows, showCategory }: { rows: ListRow[]; showCa
         {visible.map((r) => (
           <li key={r.id} className="flex flex-col gap-2 px-4 py-3" data-company={r.id} data-stage={r.stage ?? ""}>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              {r.tier && (
+                <span className={`rounded px-1.5 py-0.5 text-xs font-bold ${TIER_COLORS[r.tier]}`} title={TIER_HINTS[r.tier]} data-tier={r.tier}>
+                  {r.tier}
+                </span>
+              )}
               <Link href={`/companies/${r.id}`} className="font-semibold text-slate-900 hover:text-blue-800 hover:underline">
                 {r.name}
               </Link>
+              {r.tier === "A" && !r.namedDecider && (
+                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900" title="Gros potentiel : trouve le dirigeant ou le responsable e-commerce avant d'écrire">
+                  Décideur à trouver
+                </span>
+              )}
               {r.relevance && <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${r.relevance.className}`}>{r.relevance.label}</span>}
               {r.stageLabel && (
                 <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${r.channel === "CALL" ? "bg-violet-100 text-violet-900" : "bg-red-50 text-red-800"}`}>
@@ -141,7 +156,7 @@ export function CycleListTable({ rows, showCategory }: { rows: ListRow[]; showCa
                   <button type="button" disabled={pending} onClick={() => open(r)} className={TONES.meeting} title="Ouvre l'appel dans le cockpit pour réserver le meeting">Meeting</button>
                   <button type="button" disabled={pending} onClick={() => outcome(r, "WANTS_MAIL")} className={TONES.mail}>Veut un mail</button>
                   <button type="button" disabled={pending} onClick={() => outcome(r, "NO_ANSWER")} className={TONES.wait}>Pas de réponse</button>
-                  <button type="button" disabled={pending} onClick={() => outcome(r, "NOT_INTERESTED")} className={TONES.no} title="Caché 3 semaines, puis de retour en Cold call">Pas intéressé</button>
+                  <button type="button" disabled={pending} onClick={() => setRefusing(refusing === r.id ? null : r.id)} aria-expanded={refusing === r.id} className={TONES.no} title="Choisis le motif : pause ou contact suivant">Pas intéressé</button>
                 </>
               )}
               {r.channel === "EMAIL" && (
@@ -149,13 +164,23 @@ export function CycleListTable({ rows, showCategory }: { rows: ListRow[]; showCa
                   <button type="button" disabled={pending} onClick={() => open(r)} className={TONES.mail} title="Ouvre le mail dans le cockpit (modèles, brouillon Gmail)">✉ Écrire</button>
                   <button type="button" disabled={pending} onClick={() => outcome(r, "SENT")} className={TONES.plain}>Mail envoyé</button>
                   <button type="button" disabled={pending} onClick={() => open(r)} className={TONES.meeting}>Meeting</button>
-                  <button type="button" disabled={pending} onClick={() => outcome(r, "NOT_INTERESTED")} className={TONES.no} title="Caché 3 semaines, puis de retour en Cold call">Pas intéressé</button>
+                  <button type="button" disabled={pending} onClick={() => setRefusing(refusing === r.id ? null : r.id)} aria-expanded={refusing === r.id} className={TONES.no} title="Choisis le motif : pause ou contact suivant">Pas intéressé</button>
                 </>
               )}
               <button type="button" onClick={() => setPlanning(planning === r.id ? null : r.id)} aria-expanded={planning === r.id} className={TONES.plain}>
                 📅 Tâche datée
               </button>
             </div>
+            {refusing === r.id && (
+              <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Motif du refus" data-testid="list-reasons">
+                <span className="text-xs font-semibold text-slate-500">Motif :</span>
+                {REFUSAL_REASONS.map((x) => (
+                  <button key={x.key} type="button" disabled={pending} onClick={() => outcome(r, "NOT_INTERESTED", x.key)} className={TONES.no} title={x.hint}>
+                    {x.label}
+                  </button>
+                ))}
+              </div>
+            )}
             {planning === r.id && (
               <CycleTaskForm
                 companyId={r.id}

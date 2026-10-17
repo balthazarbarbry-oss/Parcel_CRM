@@ -160,6 +160,24 @@ model Company {
   monthlyPrice     Float?
   /// P&L : premier mois payé (« 2026-11 ») ; vide : dès le premier mois du P&L.
   billingStart     String?
+  /// Niveau de prospection (lib/tierRules) : A appels + mails, B mails, C hors prospection ; vide : pas encore calculé.
+  tier             String?
+  /// Dernier calcul du niveau (recalculé quand la fiche change après cette date).
+  tierAt           DateTime?
+  /// Niveau choisi à la main sur la fiche : plus recalculé.
+  tierLocked       Boolean           @default(false)
+  /// Séquence automatique des petits Shopify (niveau C, lib/autoSequence) : mails envoyés (0 à 3), premier envoi, prochain envoi (vide : rien de prévu).
+  autoStep         Int               @default(0)
+  autoStartedAt    DateTime?
+  autoNextAt       DateTime?
+  /// Personnalisation des mails écrite par l'IA d'après le site (univers, catégorie, cas d'usage, question client…), voir lib/pitchVars.
+  pitch            Json?
+  /// Dernière lecture du site pour la personnalisation (vide : jamais faite).
+  pitchAt          DateTime?
+  /// Démo de Parcel sur le catalogue de la boutique (lien de test, vidéo, capture) : variable [Lien démo] ; le Mail 1 « démo » est alors proposé.
+  demoUrl          String?
+  /// Dernière recherche automatique du dirigeant (annuaire des entreprises) pour une fiche A sans décideur nommé ; vide : jamais cherché.
+  deciderCheckedAt DateTime?
   /// Catégorie de boutique déduite de la page d'accueil du site (fiches sans secteur) ; vide : rien de reconnu.
   shopCategory     String?
   /// Dernière lecture de la page d'accueil pour en déduire la catégorie, reconnue ou non (vide : jamais lue).
@@ -185,6 +203,7 @@ model Company {
   @@index([assignedToId])
   @@index([source])
   @@index([enrichedAt])
+  @@index([tier])
 }
 
 model Contact {
@@ -254,6 +273,10 @@ model CalendarEntry {
   volet          Volet               @default(SALES)
   /// Dernier « Passer » dans le cockpit de prospection : la tâche reste derrière les autres de sa catégorie quelques jours (SKIP_DAYS).
   skippedAt      DateTime?
+  /// Résultat noté en terminant la tâche (clé : NO_ANSWER, INTERESTED, NOT_INTERESTED…) : sert au suivi hebdomadaire et aux taux de conversion.
+  outcome        String?
+  /// « Pas intéressé » : motif choisi (EQUIPPED, BUDGET, TIMING, WRONG_PERSON, OTHER).
+  reason         String?
   /// Étape du cycle de vente de cette tâche (COLD_CALL, MAIL_1…, voir salesCycle.ts) ; vide : déduite du type (tâches d'avant le cycle).
   cycleStage     String?
   parentId       String?
