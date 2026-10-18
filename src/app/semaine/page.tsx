@@ -12,6 +12,7 @@ import { PRE_DEMO_STATUSES } from "@/lib/labels";
 import { setDemoTarget } from "@/app/actions";
 import { autoSequenceStats } from "@/lib/autoSequence";
 import { btn, card, field, pageTitle } from "@/lib/ui";
+import { SpaceNav } from "@/components/SpaceNav";
 
 export const dynamic = "force-dynamic";
 
@@ -182,6 +183,7 @@ export default async function SemainePage({ searchParams }: { searchParams: Prom
 
   return (
     <div className="flex flex-col gap-5">
+      <SpaceNav space="pilotage" admin={isAdmin} />
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className={pageTitle}>Semaine</h1>

@@ -38,6 +38,10 @@ export function ImportCompaniesForm({ action, buttonClass }: { action: (formData
         </select>
         <button className={buttonClass}>Importer</button>
       </div>
+      <label className="flex items-center gap-2 text-sm text-slate-700" title="Lit les colonnes « visites », « produits », « prix moyen » ou « classement » du fichier">
+        <input type="checkbox" name="skipSmall" defaultChecked />
+        Ne pas importer les petites boutiques (moins de 5 000 visites par mois ou tout petit catalogue : niveau C)
+      </label>
       {error && <p className="text-sm text-red-700">{error}</p>}
     </form>
   );

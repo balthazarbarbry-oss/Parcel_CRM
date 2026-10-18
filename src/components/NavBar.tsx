@@ -21,16 +21,21 @@ import { ShortcutsHelp } from "@/components/ShortcutsHelp";
 import { getCallSlots } from "@/lib/callSlotSettings";
 import type { Slot } from "@/lib/callSlots";
 
+// Quatre espaces (Ma journée, Listes, Clients, Pilotage) plus les Entreprises ; chaque espace a sa sous-navigation (SpaceNav).
 // L'Admin est un onglet de Gestion : seul un profil restreint (sans Gestion) garde son lien direct.
-// Les Sales (profils restreints) arrivent sur les Listes (« / » les y envoie) : leur Suivi est sur /mon-suivi.
-const linksFor = (isAdmin: boolean) => [
-  ...(isAdmin ? [{ href: "/", label: "Suivi" }] : []),
+// Les Sales (profils restreints) arrivent sur les Listes (« / » les y envoie) : leur journée est sur /mon-suivi.
+const linksFor = (isAdmin: boolean, followReplies: number) => [
+  { href: isAdmin ? "/" : "/mon-suivi", label: "Ma journée", match: isAdmin ? ["/", "/today"] : ["/mon-suivi", "/today"] },
   { href: "/listes", label: "Listes" },
-  { href: "/semaine", label: "Semaine" },
-  ...(isAdmin ? [] : [{ href: "/mon-suivi", label: "Suivi" }]),
-  { href: "/tableau-de-bord", label: "Tableau de bord" },
+  {
+    href: followReplies > 0 ? "/suivre?canal=EMAIL" : "/suivre",
+    label: "Clients",
+    match: ["/suivre"],
+    badge: followReplies,
+    title: followReplies > 0 ? `${followReplies} réponse(s) de clients à traiter` : "Clients : démo planifiée et étapes d'après",
+  },
+  { href: "/semaine", label: "Pilotage", match: ["/semaine", "/tableau-de-bord", "/cycle", "/pnl"] },
   { href: "/companies", label: "Entreprises" },
-  ...(isAdmin ? [{ href: "/pnl", label: "P&L" }] : []),
   ...(isAdmin ? [] : [{ href: "/admin", label: "Admin" }]),
 ];
 
@@ -97,17 +102,6 @@ export async function NavBar() {
       badge: replyCount,
       className: "bg-violet-500 text-white hover:bg-violet-400",
     },
-    {
-      key: "clients",
-      href: followReplyCount > 0 ? "/suivre?canal=EMAIL" : "/suivre",
-      match: "/suivre",
-      label: "Clients",
-      title: followReplyCount > 0 ? `${followReplyCount} réponse(s) de clients à traiter` : "Clients : démo planifiée et étapes d'après",
-      badge: followReplyCount,
-      className: "bg-sky-300 text-sky-950 hover:bg-sky-200",
-      badgeClass: "bg-emerald-600 text-white",
-    },
-    { key: "today", href: "/today", match: "/today", label: "Aujourd'hui", className: "bg-white text-blue-950 hover:bg-blue-50" },
   ];
 
   return (
@@ -120,7 +114,7 @@ export async function NavBar() {
         </Link>
         {/* Téléphone : onglets et outils sur une seule ligne qui défile, pour laisser la place à la page. */}
         <nav aria-label="Pages" className="order-3 flex w-full items-center gap-1 max-md:-mx-4 max-md:w-[calc(100%+2rem)] max-md:flex-nowrap max-md:overflow-x-auto max-md:px-4 md:flex-wrap 2xl:order-2 2xl:w-auto 2xl:flex-1">
-          <NavTabs links={linksFor(isAdmin)} />
+          <NavTabs links={linksFor(isAdmin, followReplyCount)} />
           {/* Outils (recherche, notifications, messages, agenda, historique, gestion) : à droite de la barre d'onglets. */}
           <div aria-label="Outils" role="toolbar" data-testid="tools-bar" className="ml-auto flex items-center gap-0.5">
             <PaletteButton />

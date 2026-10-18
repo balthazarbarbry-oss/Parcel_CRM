@@ -14,7 +14,7 @@ const norm = (s: string) =>
 const ALIASES: Record<string, string[]> = {
   name: ["entreprise", "nom", "nom entreprise", "nom de l entreprise", "societe", "company", "company name", "marque", "boutique", "enseigne"],
   legal_name: ["raison sociale", "denomination", "legal name"],
-  sector: ["secteur", "secteur d activite", "activite", "industrie", "industry"],
+  sector: ["secteur", "secteur d activite", "activite", "industrie", "industry", "categorie", "category", "categories"],
   website: ["site", "site web", "site internet", "url", "web", "domaine", "website"],
   size: ["effectif", "effectifs", "taille", "salaries", "employes", "employees"],
   city: ["ville", "commune", "city"],
@@ -35,6 +35,12 @@ const ALIASES: Record<string, string[]> = {
   contact_email: ["email", "e mail", "mail", "email contact", "adresse email", "adresse mail", "contact email"],
   contact_phone: ["telephone", "tel", "phone", "telephone contact", "portable", "mobile", "contact phone"],
   contact_role: ["fonction", "poste", "fonction contact", "role", "titre", "contact role"],
+  // Exports de listes de boutiques (StoreLeads, BuiltWith…) : volume et plateforme, pour cibler les gros potentiels dès l'import.
+  product_count: ["produits", "nombre de produits", "nb produits", "product count", "products", "products count", "number of products"],
+  avg_price: ["prix moyen", "panier moyen produit", "average price", "avg price", "average product price"],
+  monthly_visits: ["visites", "visites par mois", "visites mois", "trafic", "trafic mensuel", "monthly visits", "estimated monthly visits", "estimated visits", "visits", "traffic"],
+  traffic_rank: ["classement", "rang", "rank", "global rank", "tranco rank"],
+  platform: ["plateforme", "platform", "cms", "solution e commerce", "ecommerce platform"],
 };
 
 const HEADER_TO_KEY = new Map<string, string>();

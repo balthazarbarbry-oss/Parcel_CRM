@@ -962,8 +962,11 @@ async function main() {
     await prisma.leave.deleteMany({ where: { userId: owner.id } });
 
     // Rapports par mail : contenu HTML.
-    const weekly = await act("buildWeeklyReport");
-    check(weekly.ok && weekly.result.html.includes("Par personne") && weekly.result.html.includes("Objectifs") && weekly.result.text.includes("Récap de la semaine"), "rapport de la semaine en HTML (chiffres, par personne, objectifs, deals qui stagnent)");
+    // Rapport du lundi : un par personne avec une adresse ; les administrateurs ont aussi le tableau de l'équipe.
+    await prisma.user.update({ where: { id: owner.id }, data: { email: owner.email ?? "balthazar@example.test" } });
+    const monday = await act("buildMondayReports");
+    const mine = monday.ok ? monday.result.find((r) => r.to === (owner.email ?? "balthazar@example.test")) : null;
+    check(!!mine && mine.report.html.includes("Cette semaine") && mine.report.html.includes("L'équipe la semaine dernière") && mine.report.text.includes("Ta semaine"), "rapport du lundi : objectifs de la semaine, taux, tableau de l'équipe pour un administrateur", JSON.stringify(monday.result?.map((r) => r.to)));
     const digest = await act("buildDailyDigest", { id: owner.id, displayName: owner.displayName });
     check(digest.ok && (digest.result === null || digest.result.html.includes("Ta journée")), "récap du matin : construit (ou rien à signaler)");
   }
@@ -2328,6 +2331,68 @@ async function main() {
     check(/data-launch="CALL"[^>]*data-primary="1"/.test(html) && html.includes('data-testid="next-step"') && html.includes("Cold call · Fanny Fiche"), "prochaine étape : Cold call de Fanny, l'appel est le bouton principal");
     check(html.includes('data-testid="tier-reason"') && html.includes("classée « Très » dans le Tri") && html.includes("Chercher sur LinkedIn") && html.includes("À privilégier"), "qualification : raison du niveau ; contact : recherche LinkedIn et canal à privilégier");
     await prisma.company.delete({ where: { id: f.id } });
+  }
+
+  console.log("Calendly : une réservation crée la démo (statut, prospection arrêtée, mail d'origine), une annulation pose un appel pour reprogrammer");
+  {
+    const { createHmac } = await import("node:crypto");
+    const KEY = "test-calendly-signing-key";
+    await prisma.setting.upsert({ where: { key: "calendly-signing-key" }, create: { key: "calendly-signing-key", value: KEY }, update: { value: KEY } });
+    const post = async (body, sign = true) => {
+      const raw = JSON.stringify(body);
+      const t = Math.floor(Date.now() / 1000);
+      const sig = `t=${t},v1=${createHmac("sha256", sign ? KEY : "mauvaise-cle").update(`${t}.${raw}`).digest("hex")}`;
+      const r = await fetch(`${BASE}/api/calendly/webhook`, { method: "POST", headers: { "content-type": "application/json", "calendly-webhook-signature": sig }, body: raw });
+      return { status: r.status, json: await r.json().catch(() => ({})) };
+    };
+    const c = await company("Calendly Prospect", { status: "TO_CALL", contacts: [{ name: "Carla Calendly", email: "carla@calendlyprospect.fr", phone: "06 51 51 51 51", isPrimary: true }] });
+    const callTask = await task(c, "CALL", { cycleStage: "COLD_CALL", date: day(2) });
+    await prisma.interaction.create({ data: { companyId: c.id, contactId: c.contacts[0].id, type: "EMAIL", subject: "Parcel pour Calendly Prospect", content: "Mail 1 envoyé", date: day(-2) } });
+    const start = day(3, 14, 0);
+    const booking = (uri, email, name, kind = "invitee.created", extra = {}) => ({
+      event: kind,
+      payload: { uri, email, name, scheduled_event: { name: "Démo Parcel", start_time: start.toISOString(), end_time: new Date(start.getTime() + 30 * 60_000).toISOString(), location: { join_url: "https://meet.test/abc" }, event_memberships: [{ user_email: "inconnu@parcel.test" }] }, ...extra },
+    });
+    const bad = await post(booking("https://api.calendly.test/invitees/X1", "carla@calendlyprospect.fr", "Carla Calendly"), false);
+    check(bad.status === 401, "signature invalide : refusée", String(bad.status));
+    const r1 = await post(booking("https://api.calendly.test/invitees/X1", "carla@calendlyprospect.fr", "Carla Calendly"));
+    const [demo, fresh, call, note, change] = await Promise.all([
+      prisma.calendarEntry.findFirst({ where: { companyId: c.id, type: "DEMO" } }),
+      prisma.company.findUnique({ where: { id: c.id } }),
+      prisma.calendarEntry.findUnique({ where: { id: callTask.id } }),
+      prisma.interaction.findFirst({ where: { companyId: c.id, subject: "Calendly" } }),
+      prisma.statusChange.findFirst({ where: { companyId: c.id, status: "DEMO_SCHEDULED" } }),
+    ]);
+    check(r1.status === 200 && demo && sameDay(demo.date, start) && demo.date.getHours() === 14 && demo.ownerId === owner.id && fresh.status === "DEMO_SCHEDULED" && change?.userId === owner.id, "réservation : démo à l'heure réservée, au nom du responsable, statut « Call de démo planifié » à son nom", JSON.stringify([r1, demo?.date, fresh.status, change?.userId]));
+    check(call.status === "CANCELLED" && note?.content.includes("après le mail « Parcel pour Calendly Prospect »") && demo.notes.includes("https://meet.test/abc"), "prospection prévue arrêtée ; historique : le mail qui a précédé, lien de la visio", note?.content);
+    const again = await post(booking("https://api.calendly.test/invitees/X1", "carla@calendlyprospect.fr", "Carla Calendly"));
+    check(again.json.action === "déjà traité" && (await prisma.calendarEntry.count({ where: { companyId: c.id, type: "DEMO" } })) === 1, "même réservation reçue deux fois : une seule démo");
+    const r2 = await post(booking("https://api.calendly.test/invitees/X2", "nina@nouvelleboutique-cal.fr", "Nina Nouvelle"));
+    const created = await prisma.company.findFirst({ where: { website: "https://nouvelleboutique-cal.fr" }, include: { contacts: true, calendarEntries: true } });
+    check(r2.status === 200 && created?.source === "WEBSITE" && created.contacts[0]?.email === "nina@nouvelleboutique-cal.fr" && created.calendarEntries.some((e) => e.type === "DEMO"), "prospect inconnu : nouvelle fiche (site d'après son adresse pro) avec sa démo", JSON.stringify(r2.json));
+    const r3 = await post(booking("https://api.calendly.test/invitees/X1", "carla@calendlyprospect.fr", "Carla Calendly", "invitee.canceled", { rescheduled: false }));
+    const [demo2, recall] = await Promise.all([
+      prisma.calendarEntry.findUnique({ where: { id: demo.id } }),
+      prisma.calendarEntry.findFirst({ where: { companyId: c.id, type: "CALL", status: "PLANNED" } }),
+    ]);
+    check(r3.status === 200 && demo2.status === "CANCELLED" && recall?.notes?.includes("reprogrammer"), "annulation : démo annulée, appel pour la reprogrammer", JSON.stringify(r3.json));
+    await prisma.company.deleteMany({ where: { id: { in: [c.id, created?.id].filter(Boolean) } } });
+    await prisma.setting.deleteMany({ where: { key: "calendly-signing-key" } });
+  }
+
+  console.log("Meilleures fiches : import ciblé (trafic, catalogue et plateforme lus, petites boutiques écartées) et liste « Comme nos clients »");
+  {
+    const visible = (h) => h.replace(/<!-- -->/g, "").replace(/<script[\s\S]*?<\/script>/g, "");
+    const csv = "Boutique,Site,Plateforme,Visites par mois,Produits,Catégorie\nFlow Gros Trail,https://flow-gros-trail.test,Shopify,40000,800,Sport\nFlow Petit Trail,https://flow-petit-trail.test,Shopify,1200,40,Sport\n";
+    const imp = await act("importCompaniesCsv", form({ skipSmall: "on", file: { __file: { name: "boutiques.csv", content: csv } } }));
+    const big = await prisma.company.findFirst({ where: { website: "https://flow-gros-trail.test" } });
+    const small = await prisma.company.findFirst({ where: { website: "https://flow-petit-trail.test" } });
+    check(imp.ok && /imported=1/.test(imp.redirect ?? "") && /small=1/.test(imp.redirect ?? "") && big?.cms === "SHOPIFY" && big.monthlyVisits === 40000 && big.productCount === 800 && !small, "import ciblé : plateforme, visites et produits lus ; la petite boutique est écartée", JSON.stringify([imp.redirect, big && [big.cms, big.monthlyVisits, big.productCount, big.sector], !!small]));
+    const client = await company("Client Trail", { status: "PILOT_1", sector: big?.sector ?? "Sport & outdoor", cms: "SHOPIFY", monthlyVisits: 30000, productCount: 600 });
+    await prisma.company.update({ where: { id: big.id }, data: { relevance: "VERY", contacts: { create: [{ name: "Gaspard Gros", role: "Fondateur", phone: "06 61 61 61 61", isDecisionMaker: true, isPrimary: true }] } } });
+    const listes = visible(await fetch(`${BASE}/listes?who=all&liste=comme-nos-clients`, { headers: { cookie } }).then((r) => r.text()));
+    check(listes.includes('data-testid="list-lookalikes"') && listes.includes(big.name) && listes.includes(`comme ${client.name}`), "Listes : « Comme nos clients » propose la boutique qui ressemble à un client en pilote (même secteur, plateforme, taille)");
+    await prisma.company.deleteMany({ where: { id: { in: [big.id, client.id] } } });
   }
 
   if (typeof extraScenarios === "function") await extraScenarios();

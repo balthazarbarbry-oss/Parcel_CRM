@@ -117,7 +117,7 @@ export async function NowPanel({ userId, restricted = false }: { userId: string;
         <span className="flex items-baseline gap-3">
           <span className="text-sm text-slate-500 capitalize">{day}</span>
           <Link href="/today" className="text-sm font-semibold text-blue-800 hover:underline">
-            Ma journée →
+            Toutes les tâches du jour →
           </Link>
         </span>
       </div>

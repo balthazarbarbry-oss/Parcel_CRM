@@ -5,6 +5,7 @@ import { IN_PIPELINE } from "@/lib/companyFilters";
 import { FOLLOW_STATUSES } from "@/lib/followUp";
 import { pipelineStatusLabels, pipelineStatusSolid } from "@/lib/labels";
 import { PnlSimulator } from "@/components/PnlSimulator";
+import { SpaceNav } from "@/components/SpaceNav";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +24,7 @@ export default async function PnlPage() {
   return (
     <div className="mx-[calc(50%-50vw)] px-4 sm:px-6">
       <div className="mx-auto flex max-w-[1400px] flex-col gap-5">
+        <SpaceNav space="pilotage" />
         <header>
           <h1 className="text-2xl font-semibold tracking-tight">P&amp;L</h1>
           <p className="text-sm text-slate-500">

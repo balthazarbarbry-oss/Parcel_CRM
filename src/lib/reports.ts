@@ -5,7 +5,8 @@ import { goalsWithProgress, metricLabel, metricValue, periodRange } from "@/lib/
 import { calendarEntryTypeLabels, statusName, voletLabels, voletOrder } from "@/lib/labels";
 import { dueByChannel } from "@/lib/dayPlan";
 import { staleDeals, STALE_DAYS, TRIAL_STALE_DAYS } from "@/lib/staleDeals";
-import { REPLY_NOTE_PREFIX } from "@/lib/outcomes";
+import { REFUSAL_REASONS, REPLY_NOTE_PREFIX } from "@/lib/outcomes";
+import { weeklyReview, type PersonWeek } from "@/lib/weekly";
 import { MIN_SENT_TO_DECIDE, bestIndex, getSubjectTest, pct, subjectTestStats, type SubjectStat } from "@/lib/subjectTest";
 
 const APP_URL = process.env.APP_URL || "https://crm.parcel-ia.com";
@@ -31,7 +32,7 @@ const bar = (label: string, value: number, target: number) => {
 const layout = (title: string, body: string) =>
   `<div style="font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;max-width:640px;margin:0 auto;padding:16px;color:#0f172a"><h1 style="font-size:18px;margin:0 0 4px">${esc(title)}</h1>${body}<p style="margin:24px 0 0;font-size:12px;color:#64748b">${link("/", "Ouvrir le CRM")}</p></div>`;
 
-// ---------- Rapport de la semaine (toute l'équipe, le vendredi) ----------
+// ---------- Rapport du lundi (chaque commercial, plus l'équipe pour les administrateurs) ----------
 
 /** Résultat du test d'objets pour le rapport : gagnant gardé cette semaine, ou test en cours. */
 async function subjectTestReport(weekStart: Date) {
@@ -56,68 +57,93 @@ const subjectTable = (stats: SubjectStat[]) => {
     .join("")}</table>`;
 };
 
-export async function buildWeeklyReport(now = new Date()): Promise<Report> {
-  const { start, end } = periodRange("WEEK", now);
-  const prev = periodRange("WEEK", subWeeks(now, 1));
-  const KPIS: [string, string][] = [
-    ["CALLS_DONE", "Appels"],
-    ["EMAILS_SENT", "Mails"],
-    ["COMPANIES_ADDED", "Entreprises ajoutées"],
-    ["STATUS:DEMO_SCHEDULED", "Démos décrochées"],
-    ["STATUS:DEPLOYMENT", "Déployés"],
-  ];
-  const [values, before, weekly, users, done, demos] = await Promise.all([
-    Promise.all(KPIS.map(([m]) => metricValue(m, start, end))),
-    Promise.all(KPIS.map(([m]) => metricValue(m, prev.start, prev.end))),
-    goalsWithProgress("WEEK", now),
-    prisma.user.findMany({ orderBy: { createdAt: "asc" }, select: { id: true, displayName: true } }),
-    prisma.calendarEntry.groupBy({ by: ["ownerId", "type"], where: { status: "DONE", completedAt: { gte: start, lte: end } }, _count: true }),
-    prisma.statusChange.groupBy({ by: ["userId"], where: { status: "DEMO_SCHEDULED", createdAt: { gte: start, lte: end } }, _count: true }),
-  ]);
-  const perUser = users.map((u) => {
-    const n = (types: string[]) => done.filter((d) => d.ownerId === u.id && types.includes(d.type)).reduce((s, d) => s + d._count, 0);
-    return { name: u.displayName, calls: n(["CALL"]), messages: n(["EMAIL", "FOLLOW_UP", "LINKEDIN"]), demos: demos.find((d) => d.userId === u.id)?._count ?? 0 };
-  });
-  const stale = (await Promise.all(users.map(async (u) => (await staleDeals(u.id)).map((d) => ({ ...d, owner: u.displayName }))))).flat();
-  const range = `du ${format(start, "d MMM", { locale: fr })} au ${format(end, "d MMM yyyy", { locale: fr })}`;
-  const subjects = await subjectTestReport(start);
+const pctOf = (n: number) => `${Math.round(n * 100)} %`;
 
-  const html = layout(`Récap de la semaine ${range}`, [
-    tiles(KPIS.map(([, label], i) => ({ label, value: values[i], before: before[i] }))),
-    p(`<span style="font-size:12px;color:#64748b">▲▼ : écart avec la semaine précédente.</span>`),
-    h2("Par personne"),
-    `<table style="width:100%;border-collapse:collapse;font-size:13px"><tr style="color:#64748b;text-align:left"><th style="padding:4px">Qui</th><th>Appels</th><th>Mails &amp; LinkedIn</th><th>Démos</th></tr>${perUser
-      .map((r) => `<tr style="border-top:1px solid #e2e8f0"><td style="padding:4px">${esc(r.name)}</td><td>${r.calls}</td><td>${r.messages}</td><td>${r.demos}</td></tr>`)
+/** Partie personnelle du rapport du lundi : la semaine passée face aux objectifs, les taux, l'objection n°1, les conseils, et les objectifs de la semaine. */
+function personalPart(last: PersonWeek, current: PersonWeek) {
+  const o = last.objectives;
+  const refusals = Object.entries(last.week.refusals).sort((a, b) => b[1] - a[1]);
+  const totalRefusals = refusals.reduce((n, [, v]) => n + v, 0);
+  const top = refusals[0] ? REFUSAL_REASONS.find((r) => r.key === refusals[0][0])?.label ?? "Autre" : null;
+  const c = current.objectives;
+  const html = [
+    h2("La semaine dernière"),
+    bar("Démos", last.week.demos, o.demos),
+    bar("Appels", last.week.calls, o.calls),
+    bar("Décrochés", last.week.reached, o.reached),
+    bar("Mails", last.week.mails, o.mails),
+    bar("Réponses", last.week.replies, o.replies),
+    h2("Tes taux (4 semaines)"),
+    p(`Appels décrochés <b>${pctOf(current.rates.reach)}</b> · démo par conversation <b>${pctOf(current.rates.callDemo)}</b> · réponses aux mails <b>${pctOf(current.rates.reply)}</b> · démo par réponse <b>${pctOf(current.rates.mailDemo)}</b>`),
+    ...(top ? [p(`Objection n°1 : <b>${esc(top)}</b> (${refusals[0][1]} sur ${totalRefusals} refus)`)] : []),
+    ...(last.insights.length ? [h2("À travailler"), ...last.insights.map((t) => p(`• ${esc(t)}`))] : []),
+    h2("Cette semaine"),
+    p(`Objectif : <b>${c.demos} démo${c.demos > 1 ? "s" : ""}</b>, soit environ <b>${c.calls} appels</b> et <b>${c.mails} mails</b> d'après tes taux${current.today.calls + current.today.mails > 0 ? ` (aujourd'hui : ${current.today.calls} appels, ${current.today.mails} mails)` : ""}.`),
+    p(link("/semaine", "Voir ma semaine dans le CRM")),
+  ].join("");
+  const text = [
+    "La semaine dernière",
+    `- Démos : ${last.week.demos}/${o.demos}`,
+    `- Appels : ${last.week.calls}/${o.calls} · décrochés : ${last.week.reached}/${o.reached}`,
+    `- Mails : ${last.week.mails}/${o.mails} · réponses : ${last.week.replies}/${o.replies}`,
+    `Tes taux (4 semaines) : décroché ${pctOf(current.rates.reach)}, démo par conversation ${pctOf(current.rates.callDemo)}, réponses ${pctOf(current.rates.reply)}, démo par réponse ${pctOf(current.rates.mailDemo)}`,
+    ...(top ? [`Objection n°1 : ${top} (${refusals[0][1]} sur ${totalRefusals} refus)`] : []),
+    ...(last.insights.length ? ["", "À travailler", ...last.insights.map((t) => `- ${t}`)] : []),
+    "",
+    `Cette semaine : ${c.demos} démo(s), environ ${c.calls} appels et ${c.mails} mails.`,
+    `${APP_URL}/semaine`,
+  ].join("\n");
+  return { html, text };
+}
+
+/**
+ * Rapport du lundi matin (vercel.json) : chaque commercial reçoit sa semaine passée et ses objectifs de la semaine (page Semaine) ;
+ * les administrateurs reçoivent en plus le tableau de l'équipe, les deals qui stagnent et le test d'objets. Remplace le récap du vendredi.
+ */
+export async function buildMondayReports(now = new Date()): Promise<{ to: string; report: Report }[]> {
+  const users = await prisma.user.findMany({ where: { email: { not: null } }, orderBy: { createdAt: "asc" }, select: { id: true, displayName: true, email: true, role: true } });
+  if (!users.length) return [];
+  const people = users.map((u) => ({ id: u.id, displayName: u.displayName }));
+  const [last, current] = await Promise.all([weeklyReview(people, subWeeks(now, 1)), weeklyReview(people, now)]);
+  const lastWeek = periodRange("WEEK", subWeeks(now, 1));
+  const range = `du ${format(lastWeek.start, "d MMM", { locale: fr })} au ${format(lastWeek.end, "d MMM yyyy", { locale: fr })}`;
+  // A prospecté ces 5 dernières semaines (ou déjà cette semaine) : il reçoit sa partie personnelle.
+  const active = (i: number) =>
+    last[i].history.calls + last[i].history.mails + last[i].week.calls + last[i].week.mails + last[i].week.demos + current[i].week.calls + current[i].week.mails > 0;
+
+  // Partie équipe (administrateurs) : une ligne par commercial actif, deals qui stagnent, test d'objets.
+  const teamRows = users.map((u, i) => ({ u, i })).filter(({ i }) => active(i));
+  const stale = (await Promise.all(users.map(async (u) => (await staleDeals(u.id)).map((d) => ({ ...d, owner: u.displayName }))))).flat();
+  const subjects = await subjectTestReport(lastWeek.start);
+  const teamHtml = [
+    h2("L'équipe la semaine dernière"),
+    `<table style="width:100%;border-collapse:collapse;font-size:13px"><tr style="color:#64748b;text-align:left"><th style="padding:4px">Qui</th><th>Démos</th><th>Appels</th><th>Décrochés</th><th>Mails</th><th>Réponses</th></tr>${teamRows
+      .map(({ u, i }) => {
+        const w = last[i].week;
+        const o = last[i].objectives;
+        return `<tr style="border-top:1px solid #e2e8f0"><td style="padding:4px">${esc(u.displayName)}</td><td>${w.demos}/${o.demos}</td><td>${w.calls}/${o.calls}</td><td>${w.reached}</td><td>${w.mails}/${o.mails}</td><td>${w.replies}</td></tr>`;
+      })
       .join("")}</table>`,
-    h2("Objectifs"),
-    ...voletOrder.map((v) => {
-      const goals = weekly.goals.filter((g) => g.volet === v);
-      return `<div style="margin-bottom:8px"><b style="font-size:13px">${esc(voletLabels[v])}</b>${goals.length ? goals.map((g) => bar(metricLabel(g.metric), g.value, g.target)).join("") : p("Aucun objectif.")}</div>`;
-    }),
     h2(`Deals qui stagnent (rien depuis ${STALE_DAYS} jours ouvrés, ${TRIAL_STALE_DAYS} en test)`),
     stale.length ? stale.map((d) => p(`${link(`/companies/${d.id}`, d.name)} · ${esc(statusName(d.status))} · ${esc(d.owner)}`)).join("") : p("Aucun, bravo."),
     ...(subjects ? [h2("Test d’objets de mail"), p(esc(subjects.headline)), subjectTable(subjects.stats)] : []),
-  ].join(""));
-
-  const text = [
-    `Récap de la semaine ${range}`,
-    "",
-    ...KPIS.map(([, label], i) => `- ${label} : ${values[i]} (semaine précédente : ${before[i]})`),
-    "",
-    "Par personne",
-    ...perUser.map((r) => `- ${r.name} : ${r.calls} appel(s), ${r.messages} mail(s)/LinkedIn, ${r.demos} démo(s)`),
-    "",
-    "Objectifs",
-    ...weekly.goals.map((g) => `- ${metricLabel(g.metric)} : ${g.value}/${g.target}${g.value >= g.target ? " ✓" : ""}`),
-    "",
+  ].join("");
+  const teamText = [
+    "L'équipe la semaine dernière",
+    ...teamRows.map(({ u, i }) => `- ${u.displayName} : ${last[i].week.demos}/${last[i].objectives.demos} démo(s), ${last[i].week.calls} appels, ${last[i].week.mails} mails`),
     `Deals qui stagnent : ${stale.length ? stale.map((d) => `${d.name} (${d.owner})`).join(", ") : "aucun"}`,
-    "",
-    ...(subjects
-      ? ["Test d'objets de mail", subjects.headline, ...subjects.stats.map((s) => `- « ${s.subject} » : ${s.replies}/${s.sent} réponse(s), ${pct(s.rate)}`), ""]
-      : []),
-    APP_URL,
   ].join("\n");
-  return { subject: `Récap de la semaine — ${range}`, text, html };
+
+  const out: { to: string; report: Report }[] = [];
+  users.forEach((u, i) => {
+    const admin = u.role !== "RESTRICTED";
+    const mine = active(i) ? personalPart(last[i], current[i]) : null;
+    if (!mine && !admin) return;
+    const html = layout(`Ta semaine, ${u.displayName} — ${range}`, [mine?.html ?? "", admin ? teamHtml : ""].join(""));
+    const text = [`Ta semaine, ${u.displayName} — ${range}`, "", mine?.text ?? "", admin ? `\n${teamText}` : "", "", APP_URL].join("\n");
+    out.push({ to: u.email!, report: { subject: `Ta semaine de prospection — ${range}`, text, html } });
+  });
+  return out;
 }
 
 // ---------- Récap du matin (chaque personne, chaque jour ouvré) ----------

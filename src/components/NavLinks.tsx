@@ -7,19 +7,21 @@ import { LastCompaniesLink } from "@/components/CompaniesListMemory";
 
 const isActive = (pathname: string, href: string) => (href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`));
 
-/** Onglets des pages (Suivi, Entreprises…) : la page en cours est soulignée. */
-export function NavTabs({ links }: { links: { href: string; label: string }[] }) {
+/** Onglets des espaces (Ma journée, Listes, Clients, Pilotage, Entreprises) : l'espace en cours est souligné ; `match` : ses pages. */
+type Tab = { href: string; label: string; match?: string[]; badge?: number; title?: string };
+export function NavTabs({ links }: { links: Tab[] }) {
   const pathname = usePathname();
   return (
     <>
       {links.map((link) => {
-        const active = isActive(pathname, link.href);
-        const className = `relative flex h-9 items-center whitespace-nowrap rounded-lg px-3 text-sm font-semibold transition-colors ${
+        const active = (link.match ?? [link.href.split("?")[0]]).some((m) => isActive(pathname, m));
+        const className = `relative flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-sm font-semibold transition-colors ${
           active ? "bg-white/10 text-white" : "text-blue-100/80 hover:bg-white/10 hover:text-white"
         }`;
         const content = (
           <>
             {link.label}
+            {!!link.badge && <span className="rounded-full bg-emerald-500 px-1.5 text-xs font-bold text-white">{link.badge}</span>}
             {active && <span aria-hidden className="absolute inset-x-3 -bottom-[13px] h-0.5 rounded-full bg-white" />}
           </>
         );
@@ -28,7 +30,7 @@ export function NavTabs({ links }: { links: { href: string; label: string }[] })
             {content}
           </LastCompaniesLink>
         ) : (
-          <Link key={link.href} href={link.href} className={className} aria-current={active ? "page" : undefined}>
+          <Link key={link.label} href={link.href} title={link.title} className={className} aria-current={active ? "page" : undefined}>
             {content}
           </Link>
         );

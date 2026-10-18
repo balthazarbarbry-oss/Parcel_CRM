@@ -1,5 +1,6 @@
 "use server";
 
+import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { addDays, endOfDay, format } from "date-fns";
@@ -32,13 +33,14 @@ import {
 } from "@/lib/outcomes";
 import { readCompanyFile, toNumber } from "@/lib/companyImport";
 import { parseTargets } from "@/lib/templateTarget";
-import { isTier, personalMail, tierFor, type TierInput } from "@/lib/tierRules";
+import { isSmallShop, isTier, personalMail, tierFor, type TierInput } from "@/lib/tierRules";
 import { setTier } from "@/lib/tier";
 import { findDecider } from "@/lib/decider";
 import { personalizeCompany } from "@/lib/pitchVars";
 import { demoTargetKey } from "@/lib/weekly";
 import { CALL_SLOTS_KEY, formatSlots, parseSlots } from "@/lib/callSlots";
 import { AUTO_SENDER_KEY, AUTO_SEQUENCE_KEY } from "@/lib/autoSequence";
+import { connectCalendly, disconnectCalendly } from "@/lib/calendly";
 import { ARCHIVED, calendarEntryTypeLabels, companyCmsLabels, hasTime, isFilterStatus, isProspectStatus, leadSourceOrder, pipelineStatusLabels, statusName } from "@/lib/labels";
 import { TEAM, deleteMessage, dmConv, markRead, sendMessage, type MessageRef } from "@/lib/messages";
 import { createMeetEvent, createMeetInvite, disconnectGoogleAccount, getGoogleAccount, hasGmailAccess, isGoogleConfigured, pushEntry, removeEvent } from "@/lib/google";
@@ -765,6 +767,26 @@ export async function saveCallSlots(formData: FormData) {
     .map(([a, b]) => `${a}-${b}`);
   const value = formatSlots(parseSlots(parts.join(",")));
   await prisma.setting.upsert({ where: { key: CALL_SLOTS_KEY }, create: { key: CALL_SLOTS_KEY, value }, update: { value } });
+  refreshAll();
+}
+
+/** Branche Calendly (jeton d'accès personnel) : les réservations créent les démos toutes seules. Le jeton n'est jamais réaffiché. */
+export async function connectCalendlyAction(formData: FormData): Promise<{ ok: boolean; message: string }> {
+  await requireAdmin();
+  const token = String(formData.get("token") ?? "").trim();
+  if (token.length < 20) return { ok: false, message: "Colle le jeton d'accès personnel Calendly (Intégrations › API et webhooks)." };
+  const h = await headers();
+  const host = h.get("x-forwarded-host") ?? h.get("host");
+  const base = process.env.APP_URL || (host ? `${h.get("x-forwarded-proto") ?? "https"}://${host}` : null);
+  if (!base) return { ok: false, message: "Adresse du CRM inconnue (APP_URL)." };
+  const r = await connectCalendly(token, `${base.replace(/\/$/, "")}/api/calendly/webhook`);
+  refreshAll();
+  return r.ok ? { ok: true, message: "Calendly est branché : les prochaines réservations créeront les démos." } : { ok: false, message: r.error };
+}
+
+export async function disconnectCalendlyAction() {
+  await requireAdmin();
+  await disconnectCalendly();
   refreshAll();
 }
 
@@ -3286,6 +3308,21 @@ export async function importCompaniesCsv(formData: FormData) {
   // Plateforme choisie à l'import (ex. une liste de boutiques PrestaShop) : appliquée à toutes les fiches du fichier.
   const pickedCms = String(formData.get("cms") ?? "");
   const cms = Object.hasOwn(companyCmsLabels, pickedCms) ? (pickedCms as CompanyCms) : null;
+  // Import ciblé : les petites boutiques (niveau C : peu de visites ou tout petit catalogue) ne sont pas importées.
+  const skipSmall = formData.get("skipSmall") === "on";
+  const platformOf = (v: string | undefined): CompanyCms | null => {
+    const t = (v ?? "").toLowerCase();
+    if (!t) return null;
+    if (t.includes("shopify")) return "SHOPIFY";
+    if (t.includes("presta")) return "PRESTASHOP";
+    if (t.includes("woo")) return "WOOCOMMERCE";
+    if (t.includes("magento") || t.includes("adobe commerce")) return "MAGENTO";
+    if (t.includes("bigcommerce")) return "BIGCOMMERCE";
+    if (t.includes("wix")) return "WIX";
+    if (t.includes("squarespace")) return "SQUARESPACE";
+    return "OTHER";
+  };
+  let small = 0;
 
   const existing = await prisma.company.findMany({ select: { siren: true, website: true, name: true } });
   const sirenSet = new Set(existing.map((c) => c.siren?.replace(/\s/g, "")).filter((s): s is string => Boolean(s)));
@@ -3314,6 +3351,14 @@ export async function importCompaniesCsv(formData: FormData) {
       skipped++;
       continue;
     }
+    const productCount = toNumber(row.product_count);
+    const avgPrice = toNumber(row.avg_price);
+    const monthlyVisits = toNumber(row.monthly_visits);
+    const trafficRank = toNumber(row.traffic_rank);
+    if (skipSmall && isSmallShop({ productCount, avgPrice, monthlyVisits, trafficRank })) {
+      small++;
+      continue;
+    }
 
     const id = crypto.randomUUID();
     const postalCode = row.postal_code?.trim() || null;
@@ -3322,7 +3367,11 @@ export async function importCompaniesCsv(formData: FormData) {
       name,
       sector: standardizeSector(row.sector, sectorExtras),
       website,
-      cms,
+      cms: cms ?? platformOf(row.platform),
+      productCount: productCount != null ? Math.round(productCount) : null,
+      avgPrice,
+      monthlyVisits: monthlyVisits != null ? Math.round(monthlyVisits) : null,
+      trafficRank: trafficRank != null ? Math.round(trafficRank) : null,
       size: row.size?.trim() || null,
       city: row.city?.trim() || null,
       legalName: row.legal_name?.trim() || null,
@@ -3374,7 +3423,7 @@ export async function importCompaniesCsv(formData: FormData) {
   }
 
   await settle();
-  redirect(`/companies?imported=${companies.length}&skipped=${skipped}`);
+  redirect(`/companies?imported=${companies.length}&skipped=${skipped}${small ? `&small=${small}` : ""}`);
 }
 
 // ---------- Objectifs ----------

@@ -18,6 +18,7 @@ import { ProductTaskBoard } from "@/components/ProductTaskBoard";
 import { AdminTaskBoard } from "@/components/AdminTaskBoard";
 import { DayHero } from "@/components/DayHero";
 import { OffDayNotice } from "@/components/NowPanel";
+import { SpaceNav } from "@/components/SpaceNav";
 import { isStorageConfigured } from "@/lib/supabaseStorage";
 import { adminTaskCategoryLabels, adminTaskCategoryOrder } from "@/lib/labels";
 import type { CalendarEntryType, Prisma, Volet } from "@/generated/prisma";
@@ -455,6 +456,7 @@ function TodayShell({
 }) {
   return (
     <div className="flex flex-col gap-8">
+      <SpaceNav space="journee" admin={!restricted} />
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">

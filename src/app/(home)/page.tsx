@@ -24,6 +24,7 @@ import type { GoalRow } from "@/components/GoalBars";
 import { ENTRY_IN_PIPELINE, IN_PIPELINE, POOLS } from "@/lib/companyFilters";
 import { ensureDayPlan } from "@/lib/dayPlan";
 import { dailyAutoMerge } from "@/lib/autoMerge";
+import { SpaceNav } from "@/components/SpaceNav";
 
 export const dynamic = "force-dynamic";
 
@@ -175,8 +176,9 @@ export default async function Home() {
 
   return (
     <div className="flex flex-col gap-8">
+      <SpaceNav space="journee" />
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-semibold tracking-tight">Suivi</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Ma journée</h1>
         <Link
           href="/companies/new"
           className="rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900 transition-colors"
@@ -348,7 +350,8 @@ async function RestrictedDashboard({ userId, now }: { userId: string; now: Date 
 
   return (
     <div className="flex flex-col gap-8">
-      <h1 className="text-2xl font-semibold tracking-tight">Suivi</h1>
+      <SpaceNav space="journee" admin={false} />
+      <h1 className="text-2xl font-semibold tracking-tight">Ma journée</h1>
 
       <NowPanel userId={userId} restricted />
 

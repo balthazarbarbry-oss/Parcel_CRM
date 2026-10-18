@@ -62,6 +62,8 @@ import { calendarEntryTypeLabels, pipelineStatusLabels, voletOrder, voletLabels,
 import type { TemplateChannel, Volet } from "@/generated/prisma";
 import { targetLabel } from "@/lib/templateTarget";
 import { getCallSlots } from "@/lib/callSlotSettings";
+import { calendlyConnected } from "@/lib/calendly";
+import { CalendlyConnect } from "@/components/CalendlyConnect";
 import { AUTO_SENDER_KEY, DAILY_CAP, autoSequenceEnabled, autoSequenceStats } from "@/lib/autoSequence";
 import { A_SCORE, C_SCORE, SMALL_VISITS } from "@/lib/tierRules";
 
@@ -163,12 +165,13 @@ export default async function GestionPage({
   // Signature du CRM, documents à joindre et modèle favori (propres à chacun).
   const [mySignature, myDocuments, favoriteTemplate] = await Promise.all([getSignature(me.uid), listDocuments(me.uid), getFavoriteTemplate(me.uid)]);
   const sigImage = await assetInfo(mySignature.imageId);
-  const [slots, autoOn, autoSender, autoStats, gmailUsers] = await Promise.all([
+  const [slots, autoOn, autoSender, autoStats, gmailUsers, calendlyOn] = await Promise.all([
     getCallSlots(),
     autoSequenceEnabled(),
     prisma.setting.findUnique({ where: { key: AUTO_SENDER_KEY } }).then((r) => r?.value ?? ""),
     autoSequenceStats(startOfWeek(new Date(), { weekStartsOn: 1 })),
     prisma.googleAccount.findMany({ where: { purpose: "MAIL" }, select: { userId: true, email: true, user: { select: { displayName: true } } } }),
+    calendlyConnected(),
   ]);
   const subjectTest = await getSubjectTest();
   const subjectStats = subjectTest.running ? await subjectTestStats(subjectTest.running) : null;
@@ -259,6 +262,8 @@ export default async function GestionPage({
                 ))}
                 <button className="self-start rounded-md bg-blue-950 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-900">Enregistrer les créneaux</button>
               </form>
+
+              <CalendlyConnect connected={calendlyOn} />
 
               <form action={setAutoSequence} className="flex flex-col gap-2 border-t border-slate-200 pt-4" data-testid="auto-sequence-form">
                 <h3 className="font-medium">Séquence automatique des petits Shopify (niveau C)</h3>

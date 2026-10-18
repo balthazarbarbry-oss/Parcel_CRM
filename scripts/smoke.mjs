@@ -1132,8 +1132,11 @@ async function main() {
   check(overview.includes("SmokeSuivi Client") && !overview.includes("SmokeSuivi Prospect") && overview.includes("Call de démo planifié"), "Suivre : affiche directement tous les clients par étape", "Suivre : vue d'ensemble incorrecte");
   check(!/Appels\s*<span/.test(overview) && !overview.includes("Ma file") && !overview.includes("Toute l&#x27;équipe") && !overview.includes("Mes clients"), "Suivre : ni files Appels / Mails / LinkedIn, ni « ma file / équipe »", "Suivre : files ou choix ma file / équipe encore affichés");
   check(!/Appels\s*<span/.test(inSuivre) && !inSuivre.includes("Ma file") && inSuivre.includes("Tous les clients"), "Clients (cockpit d'une action) : sans onglets ni choix d'équipe, avec retour aux clients", "Suivre : cockpit avec onglets");
-  const navSuivre = flatHtml((await get("/", admin)).html).match(/<a[^>]*href="\/suivre[^"]*"[^>]*>(?:<svg[\s\S]*?<\/svg>)?Clients/)?.[0] ?? "";
-  check(navSuivre.includes("bg-sky-300"), "barre du haut : bouton bleu clair « Clients » entre Prospecter et Aujourd'hui", "barre du haut : bouton « Clients » absent");
+  // Barre du haut en espaces : Ma journée, Listes, Clients, Pilotage, Entreprises (Prospecter et Tri en boutons d'action).
+  const navHtml = flatHtml((await get("/", admin)).html);
+  const tabs = [...navHtml.matchAll(/<nav aria-label="Pages"[\s\S]*?<\/nav>/g)][0]?.[0] ?? "";
+  const tabOrder = ["Ma journée", "Listes", "Clients", "Pilotage", "Entreprises"].map((t) => tabs.indexOf(`>${t}`));
+  check(tabOrder.every((at, i) => at > -1 && (i === 0 || at > tabOrder[i - 1])) && /href="\/suivre[^"]*"/.test(tabs), "barre du haut : espaces Ma journée, Listes, Clients, Pilotage, Entreprises", "barre du haut : bouton « Clients » absent");
   await page("/suivre", restricted, ["Clients"]);
 
   // Aujourd'hui : « Démarrer » ouvre le cockpit de prospection ; les clients en suivi ont leur propre carte (un jour de semaine)
@@ -1206,7 +1209,7 @@ async function main() {
   check(landing.status === 307 || landing.status === 308, "profil restreint : « / » ouvre les Listes à prospecter", `« / » → ${landing.status}`);
   await page("/listes", restricted, ["Listes à prospecter", "Tâches du jour"]);
   await page("/cycle", restricted, ["Cycle de vente", "Meeting booké"]);
-  await page("/mon-suivi", restricted, ["Suivi", WEEKEND ? WEEKEND_NOTE : "À faire maintenant"]);
+  await page("/mon-suivi", restricted, ["Ma journée", WEEKEND ? WEEKEND_NOTE : "À faire maintenant"]);
   await page("/prospecter", restricted, ["Prospecter"]);
   await page(`/companies/${company.id}`, restricted, ["Pertinence", "CMS"]);
   const g = await get("/gestion", restricted);

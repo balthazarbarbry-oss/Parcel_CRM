@@ -5,6 +5,7 @@ import { LowCleanup } from "@/components/LowCleanup";
 import { TRI_EMAILS, TRI_MOBILES } from "@/lib/triQueueShared";
 import { RELEVANCE_UNSET, companyCmsLabels, companyRelevanceColors, companyRelevanceLabels, filterStatusChip, filterStatusLabel, pipelineStatusLabels, type FilterStatus } from "@/lib/labels";
 import { card, fieldLabel, pageTitle, pill, sectionTitle, toolPageInner, toolPageOuter } from "@/lib/ui";
+import { SpaceNav } from "@/components/SpaceNav";
 
 export const dynamic = "force-dynamic";
 // La suppression groupée des « Peu » appelle une action serveur par lots : on laisse chaque lot finir tranquillement.
@@ -51,6 +52,7 @@ export default async function DashboardPage() {
   return (
     <div className={toolPageOuter}>
       <div className={`${toolPageInner} flex flex-col gap-6 pb-10`}>
+        <SpaceNav space="pilotage" admin={canDelete} />
         <div className="flex flex-col gap-1">
           <h1 className={pageTitle}>Tableau de bord</h1>
           <p className="text-sm text-slate-500">

@@ -312,7 +312,7 @@ export default async function CompaniesPage({
   const activeFilters = FILTER_KEYS.filter((k) => filters[k]).map((k) => ({ key: k, label: (filterLabels[k] ?? ((v: string) => `${k} : ${v}`))(filters[k]!) }));
 
   const currentQuery = new URLSearchParams(
-    Object.entries(sp).filter((e): e is [string, string] => typeof e[1] === "string" && e[1] !== "" && !["imported", "skipped", "importError", "linkedinAdded", "supprime"].includes(e[0]))
+    Object.entries(sp).filter((e): e is [string, string] => typeof e[1] === "string" && e[1] !== "" && !["imported", "skipped", "small", "importError", "linkedinAdded", "supprime"].includes(e[0]))
   ).toString();
 
   return (
@@ -394,7 +394,8 @@ export default async function CompaniesPage({
       {pendingEnrich > 0 && !restricted && <EnrichProgress initialRemaining={pendingEnrich} />}
       {sp.imported !== undefined && (
         <p className="text-sm text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-4 py-2">
-          {sp.imported} entreprise(s) importée(s){Number(sp.skipped) > 0 ? `, ${sp.skipped} doublon(s) ignoré(s) (SIREN, site web ou nom déjà présents)` : ""}.
+          {sp.imported} entreprise(s) importée(s){Number(sp.skipped) > 0 ? `, ${sp.skipped} doublon(s) ignoré(s) (SIREN, site web ou nom déjà présents)` : ""}
+          {Number(sp.small) > 0 ? `, ${sp.small} petite(s) boutique(s) écartée(s) (niveau C)` : ""}.
         </p>
       )}
       {sp.importError && (

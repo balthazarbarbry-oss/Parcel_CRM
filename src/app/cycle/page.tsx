@@ -11,6 +11,7 @@ import { IN_PIPELINE } from "@/lib/companyFilters";
 import { categoryOf } from "@/lib/shopCategory";
 import { sectorNames } from "@/lib/sectors";
 import { getSectorExtras } from "@/lib/sectorSettings";
+import { SpaceNav } from "@/components/SpaceNav";
 
 export const dynamic = "force-dynamic";
 
@@ -85,6 +86,7 @@ export default async function CyclePage({ searchParams }: { searchParams: Promis
 
   return (
     <div className="mx-[calc(50%-50vw)] flex flex-col gap-4 px-4 sm:px-6">
+      <SpaceNav space="pilotage" admin={!restricted} />
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Cycle de vente</h1>

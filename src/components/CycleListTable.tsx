@@ -18,6 +18,8 @@ export type ListRow = {
   category: string;
   tier: Tier | null;
   namedDecider: boolean;
+  /** Le client auquel elle ressemble (liste « Comme nos clients »). */
+  lookalike?: string | null;
   relevance: { label: string; className: string } | null;
   stage: CycleStage | null;
   stageLabel: string | null;
@@ -113,6 +115,11 @@ export function CycleListTable({ rows, showCategory }: { rows: ListRow[]; showCa
               <Link href={`/companies/${r.id}`} className="font-semibold text-slate-900 hover:text-blue-800 hover:underline">
                 {r.name}
               </Link>
+              {r.lookalike && (
+                <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-900 ring-1 ring-inset ring-amber-200" title="Même secteur, plateforme et taille comparable">
+                  ⭐ comme {r.lookalike}
+                </span>
+              )}
               {r.tier === "A" && !r.namedDecider && (
                 <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900" title="Gros potentiel : trouve le dirigeant ou le responsable e-commerce avant d'écrire">
                   Décideur à trouver
