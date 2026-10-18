@@ -182,7 +182,7 @@ export function EventDrawer({
             <div className="flex flex-wrap gap-2">
               {event.treat ? (
                 <Link href={event.treat} className="inline-flex items-center gap-1.5 rounded-lg bg-blue-950 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-900">
-                  Traiter →
+                  {event.session ? "Démarrer la session →" : "Traiter →"}
                 </Link>
               ) : (
                 <button type="button" disabled={pending} onClick={() => setStatus("DONE")} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">

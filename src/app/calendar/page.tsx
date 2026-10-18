@@ -140,6 +140,8 @@ export default async function CalendarPage({
       const key = format(target, "yyyy-MM-dd");
       const isToday = key === todayKey;
       const [cap, due] = await Promise.all([getCapacity(user.uid), dueByChannel(user.uid, target)]);
+      // Un canal qui a déjà sa session posée ce jour-là n'a pas besoin de créneau conseillé.
+      for (const e of events) if (e.session && e.dayKey === key && e.status === "PLANNED") due[e.session] = 0;
       const at = (hm: string) => {
         const d = new Date(`${key}T00:00`);
         d.setHours(Number(hm.slice(0, 2)), Number(hm.slice(3)), 0, 0);
@@ -162,6 +164,7 @@ export default async function CalendarPage({
     where: {
       status: "PLANNED",
       type: { in: ["DEMO", "VISIT", "OTHER"] },
+      session: null,
       date: { gte: new Date(), lte: addDays(new Date(), 7) },
       ...(ownerIds ? { OR: [{ ownerId: { in: ownerIds } }, { participants: { some: { id: { in: ownerIds } } } }] } : {}),
     },
@@ -325,7 +328,9 @@ export default async function CalendarPage({
                     </li>
                   ))}
                 </ul>
-                <p className="mt-2 text-xs text-violet-900/60">Placés dans ton temps libre, entre démos, rappels promis et événements Google.</p>
+                <p className="mt-2 text-xs text-violet-900/60">
+                  Placés dans ton temps libre, entre démos, rappels promis et événements Google. Pour fixer les tiens : glisse sur la grille, puis « Prospection ».
+                </p>
               </section>
             )}
 

@@ -3,7 +3,7 @@
 import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { addDays, endOfDay, format } from "date-fns";
+import { addDays, endOfDay, format, isToday } from "date-fns";
 import { fr } from "date-fns/locale";
 import { logActivity, prisma } from "@/lib/prisma";
 import { CONTACTS_OK_PREFIX } from "@/lib/triQueueShared";
@@ -72,7 +72,8 @@ import { getMyVars, setMyVars } from "@/lib/myVars";
 import { startSubjectTest, stopSubjectTest } from "@/lib/subjectTest";
 import { saveProspectSession } from "@/lib/prospectSession";
 import { enqueueCandidates } from "@/lib/queue";
-import { ensureDayPlan, LATEST_END, MAX_PROSPECT_HOURS, readDayPlan, saveCapacity } from "@/lib/dayPlan";
+import { ensureDayPlan, fillSessions, LATEST_END, MAX_PROSPECT_HOURS, readDayPlan, saveCapacity } from "@/lib/dayPlan";
+import { isSessionChannel, SESSION_DEFAULT_MIN, SESSION_LABELS } from "@/lib/dayRules";
 import { formatDuration } from "@/lib/sessions";
 import { cockpitCompanyWhere, parseCockpitFilters } from "@/lib/cockpitFilters";
 import { DECIDER_RE, createExtensionToken, extensionUserFromHeaders, normalizeLinkedinCompany, revokeExtensionToken } from "@/lib/extensionAuth";
@@ -1456,6 +1457,7 @@ export async function scheduleEntry(entryId: string, dayKey: string, time?: stri
   }
   await prisma.calendarEntry.update({ where: { id: entry.id }, data: { date: next } });
   if (hasTime(entry.type)) await pushEntry(entry.id);
+  if (entry.session && entry.ownerId && isToday(next)) await fillSessions(entry.ownerId);
   await settle();
   return { date: next.toISOString() };
 }
@@ -1468,6 +1470,7 @@ export async function resizeEntry(entryId: string, durationMin: number) {
   const entry = await agendaEntryFor(entryId);
   await prisma.calendarEntry.update({ where: { id: entry.id }, data: { durationMin: minutes } });
   if (hasTime(entry.type)) await pushEntry(entry.id);
+  if (entry.session && entry.ownerId && isToday(entry.date)) await fillSessions(entry.ownerId);
   await settle();
   return { durationMin: minutes };
 }
@@ -1549,11 +1552,14 @@ export async function saveEntryNotes(entryId: string, notes: string) {
 export async function quickAddEntry(formData: FormData) {
   await blockIfRestricted();
   const user = await currentUser();
-  const companyId = emptyToNull(formData.get("companyId"));
-  const title = String(formData.get("title") ?? "").trim().slice(0, 200) || null;
+  // Session de prospection (cold call, mailing, LinkedIn) : un événement « autre » de son responsable, rempli à sa capacité.
+  const rawSession = formData.get("session");
+  const session = isSessionChannel(rawSession) ? rawSession : null;
+  const companyId = session ? null : emptyToNull(formData.get("companyId"));
+  const title = session ? SESSION_LABELS[session].label : String(formData.get("title") ?? "").trim().slice(0, 200) || null;
   const dateStr = String(formData.get("date") ?? "");
   const timeStr = String(formData.get("time") ?? "");
-  const rawType = String(formData.get("type") ?? "DEMO") as CalendarEntryType;
+  const rawType = (session ? "OTHER" : String(formData.get("type") ?? "DEMO")) as CalendarEntryType;
   const type: CalendarEntryType = ["DEMO", "VISIT", "OTHER", ...PROSPECT_ENTRY_TYPES].includes(rawType) ? rawType : "OTHER";
   if (!companyId && !title) throw new Error("Choisis une entreprise ou donne un titre");
   if (!DAY_RE.test(dateStr) || (timeStr && !TIME_RE.test(timeStr))) throw new Error("Date invalide");
@@ -1562,11 +1568,12 @@ export async function quickAddEntry(formData: FormData) {
   const contactId = emptyToNull(formData.get("contactId"));
   let date = combineDateTime(dateStr, timeStr || "09:00");
   if (timeStr && PROSPECT_ENTRY_TYPES.includes(type)) date = withFixedTime(date);
-  const duration = Math.round(Number(formData.get("duration")));
+  const duration = Math.round(Number(formData.get("duration")) || (session ? SESSION_DEFAULT_MIN : 0));
   const ownerId = emptyToNull(formData.get("ownerId")) ?? user?.uid ?? null;
   const created = await prisma.calendarEntry.create({
     data: {
       ...(duration >= 15 && duration <= 720 ? { durationMin: duration } : {}),
+      session,
       companyId,
       title: companyId ? null : title,
       contactId: companyId ? (contactId ?? undefined) : undefined,
@@ -1575,12 +1582,13 @@ export async function quickAddEntry(formData: FormData) {
       volet: parseVolet(formData.get("volet")),
       notes: emptyToNull(formData.get("notes")) ?? (companyId && title ? title : null),
       ownerId,
-      participants: { connect: await participantsFrom(formData, ownerId) },
+      participants: { connect: session ? [] : await participantsFrom(formData, ownerId) },
     },
   });
   if (hasTime(type)) await pushEntry(created.id);
+  const added = session && ownerId && isToday(date) ? await fillSessions(ownerId) : 0;
   await settle();
-  return { id: created.id };
+  return { id: created.id, added };
 }
 
 // ---------- Cockpit Prospecter ----------

@@ -18,6 +18,7 @@ import { sweepDead } from "@/lib/deadContacts";
 
 // Accessibles au harnais de test (/api/test/action) : aperçus des mails, enrichissement d'un lot.
 export { buildDailyDigest, buildMondayReport, sendMondayReport } from "@/lib/reports";
+export { fillSessions } from "@/lib/dayPlan";
 export { enrichPending } from "@/lib/enrich";
 
 /**

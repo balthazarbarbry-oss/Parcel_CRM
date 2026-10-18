@@ -2418,6 +2418,24 @@ async function main() {
     await prisma.company.deleteMany({ where: { id: { in: [big.id, client.id] } } });
   }
 
+  console.log("Sessions de prospection : posées dans l'agenda, capacité selon le temps par canal, remplies le jour venu");
+  {
+    const alexis = await prisma.user.findFirst({ where: { name: "alexis" } });
+    const d = workday(2);
+    const at = new Date(d);
+    at.setHours(10, 0, 0, 0);
+    const res = await act("quickAddEntry", form({ session: "CALL", date: ymd(d), time: "10:00", duration: "60", ownerId: alexis.id }));
+    const s = res.ok ? await prisma.calendarEntry.findUnique({ where: { id: res.result.id } }) : null;
+    check(s?.type === "OTHER" && s.session === "CALL" && s.durationMin === 60 && s.title === "Session cold call" && s.ownerId === alexis.id && res.result.added === 0, "session : créée depuis l'agenda (cold call d'1 h pour Alexis, remplie le jour venu)", JSON.stringify(res));
+    const page = (await fetch(`${BASE}/calendar?view=day&date=${ymd(d)}&who=${alexis.id}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    check(page.includes("Session cold call") && page.includes("12 appels en 1 h"), "session : dans l'agenda avec sa capacité (12 appels en 1 h, 5 min par appel)");
+    const fill = await act("fillSessions", alexis.id, at.toISOString());
+    const again = await act("fillSessions", alexis.id, at.toISOString());
+    const calls = await prisma.calendarEntry.count({ where: { ownerId: alexis.id, status: "PLANNED", type: "CALL", date: { gte: day(0, 0, 0), lte: new Date(at.getTime() + 14 * 3600_000) } } });
+    check(fill.ok && fill.result > 0 && again.result === 0 && calls >= 1 && calls <= 12, "session : remplie jusqu'à sa capacité (nouveaux prospects), sans doublon au second passage", JSON.stringify({ fill: fill.result, again: again.result, calls }));
+    await prisma.calendarEntry.delete({ where: { id: s.id } });
+  }
+
   if (typeof extraScenarios === "function") await extraScenarios();
 
   console.log("Week-end off : aucune tâche de prospection posée un samedi ou un dimanche");

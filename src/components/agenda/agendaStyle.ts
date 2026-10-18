@@ -11,9 +11,17 @@ const TONES = {
   external: { card: "border-slate-400 bg-slate-100 text-slate-700 hover:bg-slate-200", dot: "bg-slate-400", chip: "bg-slate-200 text-slate-700", label: "Google Agenda" },
 } satisfies Record<string, Tone>;
 
-export const LEGEND: Tone[] = [TONES.DEMO, TONES.VISIT, TONES.OTHER, TONES.callback, TONES.external];
+/** Sessions de prospection posées dans l'agenda : la couleur de leur canal (comme les sessions d'Aujourd'hui et de Prospecter). */
+const SESSION_CARD: Record<string, Tone> = {
+  CALL: { card: "border-violet-500 bg-violet-50 text-violet-950 hover:bg-violet-100", dot: "bg-violet-500", chip: "bg-violet-100 text-violet-900", label: "Session de prospection" },
+  EMAIL: { card: "border-rose-500 bg-rose-50 text-rose-950 hover:bg-rose-100", dot: "bg-rose-500", chip: "bg-rose-100 text-rose-900", label: "Session mailing" },
+  LINKEDIN: { card: "border-orange-500 bg-orange-50 text-orange-950 hover:bg-orange-100", dot: "bg-orange-500", chip: "bg-orange-100 text-orange-900", label: "Session LinkedIn" },
+};
 
-export function toneOf(e: Pick<AgendaEvent, "kind" | "type">): Tone {
+export const LEGEND: Tone[] = [TONES.DEMO, TONES.VISIT, TONES.OTHER, SESSION_CARD.CALL, TONES.callback, TONES.external];
+
+export function toneOf(e: Pick<AgendaEvent, "kind" | "type"> & { session?: string | null }): Tone {
+  if (e.session && SESSION_CARD[e.session]) return SESSION_CARD[e.session];
   if (e.kind === "external") return TONES.external;
   if (e.kind === "callback") return TONES.callback;
   if (e.type === "DEMO") return TONES.DEMO;

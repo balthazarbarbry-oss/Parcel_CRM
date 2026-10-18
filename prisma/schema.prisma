@@ -279,6 +279,8 @@ model CalendarEntry {
   reason         String?
   /// Étape du cycle de vente de cette tâche (COLD_CALL, MAIL_1…, voir salesCycle.ts) ; vide : déduite du type (tâches d'avant le cycle).
   cycleStage     String?
+  /// Session de prospection posée dans l'agenda (événement « autre ») : canal CALL, EMAIL ou LINKEDIN ; ce jour-là, elle fixe le volume du canal.
+  session        String?
   parentId       String?
   /// Vide pour une tâche qui ne concerne aucune entreprise (ex. tâche de Management ajoutée au calendrier).
   companyId      String?

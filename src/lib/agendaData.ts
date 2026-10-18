@@ -4,6 +4,8 @@ import { calendarEntryTypeLabels, entrySubject, hasTime } from "@/lib/labels";
 import { googleCalendarUrl } from "@/lib/gcal";
 import { isFixedTime } from "@/lib/outcomes";
 import { treatHref } from "@/lib/treat";
+import { durationText, isSessionChannel, SESSION_LABELS, sessionCountLabel } from "@/lib/dayRules";
+import type { Channel } from "@/lib/outcomes";
 import type { ExternalEvent } from "@/lib/google";
 import type { CalendarEntryStatus, CalendarEntryType, PipelineStatus, Volet } from "@/generated/prisma";
 
@@ -40,6 +42,8 @@ export type AgendaEvent = {
   gcalUrl: string | null;
   treat: string | null;
   volet: Volet | null;
+  /** Session de prospection posée dans l'agenda : son canal (la carte prend sa couleur, « Démarrer » ouvre Prospecter sur ce canal). */
+  session: Channel | null;
 };
 
 /** Bandeau « toute la journée » : événement Google sans heure, jour férié ou congé d'une personne. */
@@ -61,6 +65,7 @@ type EntryInput = {
   owner: { displayName: string } | null;
   participants?: { id: string; displayName: string }[];
   volet: Volet;
+  session?: string | null;
 };
 
 /** Durée par défaut (quand l'événement n'a pas la sienne) : démo 45 min, visite 1 h, rappel promis 15 min, le reste 30 min. */
@@ -80,18 +85,25 @@ export function agendaEvents(entries: EntryInput[], external: ExternalEvent[]): 
     if (!hasTime(e.type) && !fixed) continue;
     const startMin = minutesOf(e.date);
     const endMin = Math.min(24 * 60, startMin + (e.durationMin ?? entryMinutes(e.type, fixed)));
+    const session = isSessionChannel(e.session) ? e.session : null;
     events.push({
       id: e.id,
       source: "crm",
       kind: fixed ? "callback" : "meeting",
       type: e.type,
-      typeLabel: fixed ? (e.type === "CALL" ? "Rappel promis" : `${calendarEntryTypeLabels[e.type]} à heure fixe`) : calendarEntryTypeLabels[e.type],
+      typeLabel: session
+        ? `${sessionCountLabel(session, endMin - startMin)} en ${durationText(endMin - startMin)}`
+        : fixed
+          ? e.type === "CALL"
+            ? "Rappel promis"
+            : `${calendarEntryTypeLabels[e.type]} à heure fixe`
+          : calendarEntryTypeLabels[e.type],
       dayKey: format(e.date, "yyyy-MM-dd"),
       startMin,
       endMin,
       time: hhmm(startMin),
       endTime: hhmm(endMin),
-      title: e.company?.name ?? entrySubject(e),
+      title: session ? `${SESSION_LABELS[session].emoji} ${SESSION_LABELS[session].label}` : (e.company?.name ?? entrySubject(e)),
       companyId: e.companyId,
       contact: e.contact?.name ?? null,
       phone: e.contact?.phone ?? null,
@@ -104,8 +116,9 @@ export function agendaEvents(entries: EntryInput[], external: ExternalEvent[]): 
       status: e.status,
       synced: hasGoogleEvent(e.googleEventId),
       gcalUrl: hasTime(e.type) ? googleCalendarUrl(e) : null,
-      treat: e.status === "PLANNED" ? treatHref(e) : null,
+      treat: e.status !== "PLANNED" ? null : session ? `/prospecter?canal=${session}` : treatHref(e),
       volet: e.volet,
+      session,
     });
   }
   const allDay: AgendaAllDay[] = [];
@@ -145,6 +158,7 @@ export function agendaEvents(entries: EntryInput[], external: ExternalEvent[]): 
       gcalUrl: null,
       treat: null,
       volet: null,
+      session: null,
     });
   }
   events.sort((a, b) => a.dayKey.localeCompare(b.dayKey) || a.startMin - b.startMin);

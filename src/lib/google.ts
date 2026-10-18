@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { isSealed, seal, unseal } from "@/lib/secretBox";
 import { entryMinutes } from "@/lib/agendaData";
 import { isFixedTime } from "@/lib/outcomes";
+import { isSessionChannel, sessionCountLabel } from "@/lib/dayRules";
 import { calendarEntryTypeLabels, entrySummary, hasTime } from "@/lib/labels";
 import type { GoogleAccountPurpose } from "@/generated/prisma";
 
@@ -171,6 +172,7 @@ type EntryForGoogle = {
   id: string;
   date: Date;
   durationMin: number | null;
+  session?: string | null;
   type: keyof typeof calendarEntryTypeLabels;
   notes: string | null;
   googleEventId: string | null;
@@ -185,6 +187,9 @@ const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 function eventBody(e: EntryForGoogle) {
   const description = [
+    // Session de prospection : ce qu'elle contient et le lien pour la démarrer.
+    isSessionChannel(e.session) &&
+      `${sessionCountLabel(e.session, e.durationMin ?? 30)} à traiter · Démarrer : ${process.env.APP_URL || "https://crm.parcel-ia.com"}/prospecter?canal=${e.session}`,
     e.notes,
     e.contact && `Contact : ${e.contact.name}`,
     e.contact?.email && `Email : ${e.contact.email}`,

@@ -6,16 +6,22 @@ import { fr } from "date-fns/locale";
 import { X } from "lucide-react";
 import { quickAddEntry } from "@/app/actions";
 import { PeoplePicker } from "./PeoplePicker";
+import { MINUTES_PER_TASK } from "@/lib/agendaPlan";
+import { CHANNELS, durationText, SESSION_DEFAULT_MIN, SESSION_LABELS, sessionCountLabel } from "@/lib/dayRules";
+import type { Channel } from "@/lib/outcomes";
 
 type Company = { id: string; name: string; city: string | null; contacts: { id: string; name: string }[] };
-type Kind = "DEMO" | "VISIT" | "CALL" | "OTHER";
+type Kind = "DEMO" | "VISIT" | "CALL" | "OTHER" | "SESSION";
 
 const KINDS: { key: Kind; label: string; emoji: string; on: string }[] = [
   { key: "DEMO", label: "Démo", emoji: "🎥", on: "bg-emerald-600 text-white ring-emerald-600" },
   { key: "CALL", label: "Rappel", emoji: "📞", on: "bg-amber-500 text-white ring-amber-500" },
   { key: "VISIT", label: "Visite", emoji: "📍", on: "bg-teal-600 text-white ring-teal-600" },
   { key: "OTHER", label: "Partenaire / autre", emoji: "🤝", on: "bg-indigo-600 text-white ring-indigo-600" },
+  { key: "SESSION", label: "Prospection", emoji: "🎯", on: "bg-violet-600 text-white ring-violet-600" },
 ];
+const CHANNEL_ON: Record<Channel, string> = { CALL: "bg-violet-600 text-white ring-violet-600", EMAIL: "bg-rose-600 text-white ring-rose-600", LINKEDIN: "bg-orange-500 text-white ring-orange-500" };
+const CHANNEL_SHORT: Record<Channel, string> = { CALL: "Cold call", EMAIL: "Mailing", LINKEDIN: "LinkedIn" };
 
 const field = "w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-100";
 
@@ -42,6 +48,7 @@ export function QuickCreate({
   onCreated: (text: string) => void;
 }) {
   const [kind, setKind] = useState<Kind>("DEMO");
+  const [channel, setChannel] = useState<Channel>("CALL");
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Company[]>([]);
   const [company, setCompany] = useState<Company | null>(null);
@@ -81,21 +88,24 @@ export function QuickCreate({
     };
   }, [query, company]);
 
-  const needsCompany = kind !== "OTHER";
+  const isSession = kind === "SESSION";
+  const needsCompany = kind !== "OTHER" && !isSession;
+  const sessionMin = Number(dur) || SESSION_DEFAULT_MIN;
 
   // Un partenaire n'a pas d'entreprise à chercher : on écrit directement avec qui.
   useEffect(() => {
     if (kind === "OTHER") titleRef.current?.focus();
-    else search.current?.focus();
+    else if (kind !== "SESSION") search.current?.focus();
   }, [kind]);
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     if (needsCompany && !company) return setError("Choisis l'entreprise concernée.");
-    if (!company && !title.trim()) return setError(kind === "OTHER" ? "Indique avec qui (un nom suffit)." : "Donne un titre, ou choisis une entreprise.");
+    if (!isSession && !company && !title.trim()) return setError(kind === "OTHER" ? "Indique avec qui (un nom suffit)." : "Donne un titre, ou choisis une entreprise.");
     const fd = new FormData();
-    fd.set("type", kind);
+    fd.set("type", isSession ? "OTHER" : kind);
+    if (isSession) fd.set("session", channel);
     fd.set("date", day);
     fd.set("time", at);
     if (dur) fd.set("duration", dur);
@@ -107,9 +117,14 @@ export function QuickCreate({
     fd.set("participantIds", others.join(","));
     start(async () => {
       try {
-        await quickAddEntry(fd);
-        const what = kind === "OTHER" ? "Rendez-vous" : KINDS.find((k) => k.key === kind)!.label;
-        onCreated(`${what} ajouté${kind === "VISIT" || kind === "DEMO" ? "e" : ""} · ${format(new Date(`${day}T12:00`), "EEE d MMM", { locale: fr })} à ${at}`);
+        const res = await quickAddEntry(fd);
+        const when = `${format(new Date(`${day}T12:00`), "EEE d MMM", { locale: fr })} à ${at}`;
+        if (isSession)
+          onCreated(`${SESSION_LABELS[channel].label} ajoutée · ${when} · ${sessionCountLabel(channel, sessionMin)}${res.added ? ` (${res.added} nouveaux prospects ajoutés)` : ""}`);
+        else {
+          const what = kind === "OTHER" ? "Rendez-vous" : KINDS.find((k) => k.key === kind)!.label;
+          onCreated(`${what} ajouté${kind === "VISIT" || kind === "DEMO" ? "e" : ""} · ${when}`);
+        }
         onClose();
       } catch (err) {
         setError(err instanceof Error ? err.message : "Création impossible");
@@ -134,12 +149,15 @@ export function QuickCreate({
           </button>
         </div>
 
-        <div className="grid grid-cols-4 gap-1.5">
+        <div className="grid grid-cols-5 gap-1.5">
           {KINDS.map((k) => (
             <button
               key={k.key}
               type="button"
-              onClick={() => setKind(k.key)}
+              onClick={() => {
+                setKind(k.key);
+                if (k.key === "SESSION" && !dur) setDur(String(SESSION_DEFAULT_MIN));
+              }}
               className={`flex flex-col items-center gap-0.5 rounded-xl px-2 py-2 text-xs font-semibold ring-1 transition-all ${kind === k.key ? `${k.on} scale-[1.03] shadow` : "bg-white text-slate-600 ring-slate-200 hover:bg-slate-50"}`}
             >
               <span className="text-lg leading-none">{k.emoji}</span>
@@ -150,6 +168,28 @@ export function QuickCreate({
 
         {kind === "OTHER" && titleField}
 
+        {isSession && (
+          <div className="flex flex-col gap-2">
+            <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Canal de la session">
+              {CHANNELS.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  aria-pressed={channel === c}
+                  onClick={() => setChannel(c)}
+                  className={`rounded-lg px-2 py-2 text-xs font-semibold ring-1 transition-all ${channel === c ? CHANNEL_ON[c] : "bg-white text-slate-600 ring-slate-200 hover:bg-slate-50"}`}
+                >
+                  {SESSION_LABELS[c].emoji} {CHANNEL_SHORT[c]}
+                </button>
+              ))}
+            </div>
+            <p className="rounded-lg bg-violet-50 px-3 py-2 text-sm text-violet-950 ring-1 ring-violet-200" data-testid="session-capacity">
+              En {durationText(sessionMin)} : <b>{sessionCountLabel(channel, sessionMin)}</b> ({MINUTES_PER_TASK[channel]} min par fiche).
+            </p>
+          </div>
+        )}
+
+        {!isSession && (
         <div className="relative">
           <span className="mb-1 block text-xs font-semibold text-slate-500">{needsCompany ? "Entreprise" : "Entreprise liée (facultatif)"}</span>
           {company ? (
@@ -188,8 +228,9 @@ export function QuickCreate({
             </>
           )}
         </div>
+        )}
 
-        {company && company.contacts.length > 0 && (
+        {!isSession && company && company.contacts.length > 0 && (
           <label className="block">
             <span className="mb-1 block text-xs font-semibold text-slate-500">Contact</span>
             <select value={contactId} onChange={(e) => setContactId(e.target.value)} className={field}>
@@ -201,7 +242,7 @@ export function QuickCreate({
           </label>
         )}
 
-        {kind !== "OTHER" && titleField}
+        {kind !== "OTHER" && !isSession && titleField}
 
         <div className="grid grid-cols-3 gap-2">
           <label className="block">
@@ -216,8 +257,8 @@ export function QuickCreate({
             <span className="mb-1 block text-xs font-semibold text-slate-500">Durée</span>
             <select value={dur} onChange={(e) => setDur(e.target.value)} className={field}>
               <option value="">Par défaut</option>
-              {[...new Set([15, 30, 45, 60, 90, 120, ...(duration ? [duration] : [])])].sort((a, b) => a - b).map((m) => (
-                <option key={m} value={m}>{m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60}` : ""}`}</option>
+              {[...new Set([15, 30, 45, 60, 90, 120, 150, 180, 240, ...(duration ? [duration] : [])])].sort((a, b) => a - b).map((m) => (
+                <option key={m} value={m}>{durationText(m)}</option>
               ))}
             </select>
           </label>
@@ -232,7 +273,9 @@ export function QuickCreate({
 
         {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
         <p className="-mt-1 text-xs text-slate-400">
-          {kind === "OTHER" ? "Pas besoin d'entreprise : partenaire, professionnel du métier, point d'équipe… Envoyé dans Google Agenda s'il est connecté." : kind === "DEMO" || kind === "VISIT" ? "Envoyé dans Google Agenda s'il est connecté." : "Le rappel passera en tête de la journée à cette heure-là."}
+          {isSession
+            ? "Envoyée dans Google Agenda s'il est connecté. Ce jour-là, la session fixe le volume du canal : le CRM y met les tâches dues, puis de nouveaux prospects jusqu'à la remplir."
+            : kind === "OTHER" ? "Pas besoin d'entreprise : partenaire, professionnel du métier, point d'équipe… Envoyé dans Google Agenda s'il est connecté." : kind === "DEMO" || kind === "VISIT" ? "Envoyé dans Google Agenda s'il est connecté." : "Le rappel passera en tête de la journée à cette heure-là."}
         </p>
         <div className="flex justify-end gap-2">
           <button type="button" onClick={onClose} className="rounded-lg px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100">
