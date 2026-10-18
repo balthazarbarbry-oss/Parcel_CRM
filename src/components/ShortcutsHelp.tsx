@@ -17,6 +17,15 @@ const GROUPS: { title: string; keys: [string, string][] }[] = [
     ],
   },
   {
+    title: "Fiche entreprise",
+    keys: [
+      ["C · M · L · W", "Appel · mail · LinkedIn · WhatsApp (script et modèle déjà choisis)"],
+      ["J", "J'ai fait… (noter une action faite hors du CRM)"],
+      ["N", "Note rapide"],
+      ["Échap", "Fermer le panneau"],
+    ],
+  },
+  {
     title: "Prospecter et Clients (cockpit)",
     keys: [
       ["1 … 7", "Noter le résultat (Intéressé, Veut un mail, Pas de réponse…)"],

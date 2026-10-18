@@ -69,6 +69,7 @@ export function QuickLaunch({
   contacted = { CALL: false, EMAIL: false, LINKEDIN: false },
   canEditTemplates = false,
   favoriteTemplateId = null,
+  primary = null,
 }: {
   companyId: string;
   company: CompanyFactsData & { name: string };
@@ -99,6 +100,8 @@ export function QuickLaunch({
   canEditTemplates?: boolean;
   /** ★ Modèle de mail favori de l'utilisateur. */
   favoriteTemplateId?: string | null;
+  /** Canal de la prochaine étape (cycle ou tâche prévue) : son bouton est le bouton principal, les autres restent discrets. */
+  primary?: Channel | null;
 }) {
   const [editingTemplate, setEditingTemplate] = useState(false);
   // Contact ciblé par canal (message ou invitation LinkedIn, appel, mail) : par défaut le meilleur contact du canal, sinon celui qu'on choisit.
@@ -146,11 +149,37 @@ export function QuickLaunch({
     setComposer({ companyId, contactId: contactId ?? null, templateId, thread });
   }
 
-  const buttons: { key: Channel; className: string; icon: React.ReactNode }[] = [
-    { key: "CALL", className: "bg-violet-500 hover:bg-violet-600", icon: <PhoneIcon /> },
-    { key: "EMAIL", className: "bg-red-500 hover:bg-red-600", icon: <MailIcon /> },
-    { key: "LINKEDIN", className: "bg-blue-950 hover:bg-blue-900", icon: <LinkedinIcon /> },
+  const buttons: { key: Channel; className: string; icon: React.ReactNode; tone: string; shortcut: string }[] = [
+    { key: "CALL", className: "bg-violet-500 hover:bg-violet-600", icon: <PhoneIcon />, tone: "text-violet-600", shortcut: "C" },
+    { key: "EMAIL", className: "bg-red-500 hover:bg-red-600", icon: <MailIcon />, tone: "text-red-600", shortcut: "M" },
+    { key: "LINKEDIN", className: "bg-blue-950 hover:bg-blue-900", icon: <LinkedinIcon />, tone: "text-blue-900", shortcut: "L" },
   ];
+
+  // Raccourcis de la fiche : C appel, M mail, L LinkedIn, W WhatsApp, J « J'ai fait… », Échap ferme le panneau (N : note rapide).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName))) return;
+      if (logging || composer || editingTemplate || document.querySelector('[role="dialog"]')) return;
+      const k = e.key.toLowerCase();
+      const go: Record<string, () => void> = {
+        c: () => setOpen("CALL"),
+        m: () => setOpen("EMAIL"),
+        l: () => setOpen("LINKEDIN"),
+        j: () => setLogging(true),
+        ...(waPhone ? { w: openWhatsapp } : {}),
+      };
+      if (k === "escape") return setOpen(null);
+      if (!go[k]) return;
+      e.preventDefault();
+      go[k]();
+      mainBar.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+  const secondary = "inline-flex h-9 items-center gap-2 rounded-lg bg-white px-3 text-sm font-semibold text-slate-800 ring-1 ring-inset ring-slate-300 transition-colors hover:bg-slate-50 shrink-0";
 
   // Barre d'actions qui reste visible sous la barre du haut quand on descend dans la fiche (Appel, Mail, Message à portée de clic).
   const mainBar = useRef<HTMLDivElement>(null);
@@ -243,32 +272,37 @@ export function QuickLaunch({
         />
       )}
       <div ref={mainBar} id="quick-actions" className="flex flex-wrap items-center gap-2 scroll-mt-28">
-        {buttons.map((b) => (
+        {/* Le canal de la prochaine étape d'abord, en bouton principal ; les autres canaux en boutons discrets. */}
+        {[...buttons].sort((a, b) => Number(b.key === primary) - Number(a.key === primary)).map((b) => (
           <button
             key={b.key}
             type="button"
-            title={plays[b.key].label}
+            title={`${plays[b.key].label} (touche ${b.shortcut})`}
             aria-label={plays[b.key].label}
+            data-launch={b.key}
+            data-primary={b.key === primary ? "1" : undefined}
             onClick={() => setOpen((o) => (o === b.key ? null : b.key))}
-            className={`${buttonBase} ${b.className} ${open === b.key ? "ring-2 ring-offset-2 ring-slate-400" : ""}`}
+            className={`${b.key === primary ? `${buttonBase} h-10 px-5 ${b.className}` : secondary} ${open === b.key ? "ring-2 ring-offset-2 ring-slate-400" : ""}`}
           >
-            {b.icon}
+            <span className={b.key === primary ? "" : b.tone}>{b.icon}</span>
             {plays[b.key].pill}
           </button>
         ))}
         {waPhone && (
-          <button type="button" onClick={openWhatsapp} title="Écrire sur WhatsApp (message pré-rempli)" aria-label="Écrire sur WhatsApp" className={`${buttonBase} bg-green-500 hover:bg-green-600`} data-testid="quick-whatsapp">
-            <WhatsappIcon />
+          <button type="button" onClick={openWhatsapp} title="Écrire sur WhatsApp (message pré-rempli, touche W)" aria-label="Écrire sur WhatsApp" className={secondary} data-testid="quick-whatsapp">
+            <span className="text-emerald-600">
+              <WhatsappIcon />
+            </span>
             WhatsApp
           </button>
         )}
         <button
           type="button"
           onClick={() => setLogging(true)}
-          title="Noter un appel, un mail ou un message déjà fait (hors du CRM) : la suite se planifie toute seule"
-          className={`${buttonBase} bg-emerald-600 hover:bg-emerald-700`}
+          title="Noter un appel, un mail ou un message déjà fait (hors du CRM) : la suite se planifie toute seule (touche J)"
+          className={secondary}
         >
-          <CircleCheck aria-hidden className="h-4 w-4" />
+          <CircleCheck aria-hidden className="h-4 w-4 text-emerald-600" />
           J&apos;ai fait…
         </button>
       </div>

@@ -64,20 +64,18 @@ function Block({ b }: { b: ChannelBlock }) {
 /** Étape du cycle de vente de la fiche (frise), pause éventuelle, et « Tâche datée » liée à une étape (repliée). */
 export function CycleStrip({ cycle, companyId }: { cycle: NonNullable<ChannelPipelineResult["cycle"]>; companyId: string }) {
   const current = cycle.stage ? stageIndex(cycle.stage) : -1;
+  const steps = [...CYCLE.map((s) => s.label), MEETING_LABEL];
   return (
     <div className="flex flex-col gap-2" data-testid="cycle-strip" data-stage={cycle.stage ?? ""}>
-      <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold">
-        <span className="mr-1 uppercase tracking-wide text-slate-500">Cycle de vente</span>
-        {[...CYCLE.map((s) => s.label), MEETING_LABEL].map((label, i) => (
-          <span
-            key={label}
-            aria-current={i === current ? "step" : undefined}
-            className={`rounded-full px-2.5 py-1 ${i === current ? "bg-blue-950 text-white" : i < current ? "bg-slate-200 text-slate-700" : "bg-slate-50 text-slate-500 ring-1 ring-inset ring-slate-200"}`}
-          >
-            {label}
-          </span>
+      {/* Barre de progression du cycle : étapes faites, étape en cours, étapes à venir. */}
+      <ol aria-label="Cycle de vente" className="grid gap-1" style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))` }}>
+        {steps.map((label, i) => (
+          <li key={label} aria-current={i === current ? "step" : undefined} className="flex min-w-0 flex-col gap-1">
+            <span className={`h-1.5 rounded-full ${i < current ? "bg-blue-300" : i === current ? "bg-blue-700" : "bg-slate-200"}`} />
+            <span className={`truncate text-xs ${i === current ? "font-semibold text-slate-900" : "text-slate-500"}`}>{label}</span>
+          </li>
         ))}
-      </div>
+      </ol>
       {(cycle.snoozedUntil || !cycle.at) && (
         <p className="text-xs text-slate-600">
           {cycle.snoozedUntil
@@ -86,7 +84,7 @@ export function CycleStrip({ cycle, companyId }: { cycle: NonNullable<ChannelPip
         </p>
       )}
       <details>
-        <summary className="cursor-pointer text-xs font-semibold text-blue-900 hover:underline">📅 Tâche datée (remplace l&apos;étape prévue)</summary>
+        <summary className="cursor-pointer text-xs font-semibold text-blue-900 hover:underline">Tâche datée (remplace l&apos;étape prévue)</summary>
         <div className="mt-2">
           <CycleTaskForm companyId={companyId} initialStage={cycle.stage ?? "COLD_CALL"} />
         </div>

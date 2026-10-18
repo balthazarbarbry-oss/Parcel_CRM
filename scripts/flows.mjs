@@ -2312,6 +2312,18 @@ async function main() {
     await prisma.company.delete({ where: { id: shop.id } });
   }
 
+  console.log("Fiche entreprise : en-tête avec chiffres clés, une seule prochaine étape (bouton principal), contacts compacts, qualification");
+  {
+    const visible = (h) => h.replace(/<!-- -->/g, "").replace(/<script[\s\S]*?<\/script>/g, "");
+    const f = await company("Fiche Refaite", { relevance: "VERY", website: "https://fiche-refaite.fr", productCount: 320, contacts: [{ name: "Fanny Fiche", role: "Gérante", phone: "06 41 41 41 41", email: "fanny@fiche-refaite.fr", isDecisionMaker: true, isPrimary: true }] });
+    await task(f, "CALL", { cycleStage: "COLD_CALL" });
+    const html = visible(await fetch(`${BASE}/companies/${f.id}`, { headers: { cookie } }).then((r) => r.text()));
+    check(html.includes('data-testid="key-figures"') && html.includes("320") && html.includes('data-testid="fiche-website"') && html.includes('data-testid="fiche-tier"'), "en-tête : niveau, site et chiffres clés (produits…)");
+    check(/data-launch="CALL"[^>]*data-primary="1"/.test(html) && html.includes('data-testid="next-step"') && html.includes("Cold call · Fanny Fiche"), "prochaine étape : Cold call de Fanny, l'appel est le bouton principal");
+    check(html.includes('data-testid="tier-reason"') && html.includes("classée « Très » dans le Tri") && html.includes("Chercher sur LinkedIn") && html.includes("À privilégier"), "qualification : raison du niveau ; contact : recherche LinkedIn et canal à privilégier");
+    await prisma.company.delete({ where: { id: f.id } });
+  }
+
   if (typeof extraScenarios === "function") await extraScenarios();
 
   console.log("Week-end off : aucune tâche de prospection posée un samedi ou un dimanche");

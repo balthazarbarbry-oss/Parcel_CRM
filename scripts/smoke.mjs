@@ -826,7 +826,7 @@ async function main() {
   check(!/role="tablist"/.test(flat) && ["prochaine-action", "contacts", "taches", "historique", "infos"].every((id) => flat.includes(`id="${id}"`)), "fiche : tout est visible sans onglets (prochaine action, contacts, tâches, historique, informations)", "fiche : sections absentes ou encore en onglets");
   check(flat.includes('data-testid="quick-actions-sticky"') && flat.includes('id="quick-actions"'), "fiche : barre d'actions (Appel, Mail, Message) qui reste visible en descendant", "fiche : barre d'actions fixe absente");
   check(/aria-label="Plus d&#x27;actions"|aria-label="Plus d'actions"/.test(flat) && !/>Supprimer<\/button>\s*<\/form>\s*<\/div>\s*<\/div>\s*<div class="mt-3">/.test(flat), "fiche : « Supprimer » rangé dans le menu « … »", "fiche : menu « … » absent");
-  check(flat.includes("Infos clés") && !/<h2[^>]*>Infos<\/h2>/.test(flat) && !flat.includes("Chiffres clés"), "fiche : « Infos clés » (chiffres) puis « Informations » (identité), sans doublon", "fiche : titres Infos / Informations encore en double");
+  check(flat.includes('data-testid="key-figures"') && flat.includes("Informations") && !/<h2[^>]*>Infos<\/h2>/.test(flat) && !flat.includes("Infos clés"), "fiche : chiffres clés dans l'en-tête, puis « Informations » (identité), sans doublon", "fiche : titres Infos / Informations encore en double");
   check(flat.includes('aria-label="Note rapide"'), "fiche : note rapide toujours visible (touche N)", "fiche : note rapide absente");
   check(!flat.includes("border-amber-300 bg-amber-50 px-5 py-4") && (flat.includes("Suivi de prospection") ? flat.includes("rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5") : true), "fiche : encadré « Suivi de prospection » compact", "fiche : encadré « Suivi de prospection » encore volumineux");
   check(flat.includes("Dernier échange") || flat.includes("Aucun échange pour le moment"), "fiche : contacts avec dernier échange et canal à privilégier", "fiche : contacts non enrichis");
@@ -844,8 +844,10 @@ async function main() {
   await prisma.company.deleteMany({ where: { name: { startsWith: "SmokeStage" } } });
   const stageButtons = async (id) => {
     const html = (await get(`/companies/${id}`, admin)).html.replace(/<!-- -->/g, "");
+    // Boutons des canaux (data-launch), dans l'ordre Appel, Mail, LinkedIn quel que soit le bouton principal, puis WhatsApp ;
     // « J'ai fait… » (noter une action déjà faite) est commun à toutes les étapes : vérifié à part.
-    return [...html.matchAll(/h-9 items-center gap-2 rounded-lg px-4[^"]*"[^>]*>(?:<svg[\s\S]*?<\/svg>)([^<]*)/g)].map((m) => m[1].trim()).filter((l) => l !== "J&#x27;ai fait…");
+    const label = (k) => html.match(new RegExp(`data-launch="${k}"[^>]*>(?:<span[^>]*>)?<svg[\\s\\S]*?<\\/svg>(?:<\\/span>)?([^<]*)`))?.[1]?.trim();
+    return [...["CALL", "EMAIL", "LINKEDIN"].map(label).filter(Boolean), ...(html.includes('data-testid="quick-whatsapp"') ? ["WhatsApp"] : [])];
   };
   {
     const anyCo = await prisma.company.findFirstOrThrow({ orderBy: { createdAt: "asc" } });

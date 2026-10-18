@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { CalendarClock, ChevronLeft, Pencil, Plus, Trash2, X } from "lucide-react";
+import { CalendarClock, ChevronLeft, ExternalLink, Pencil, Trash2, X } from "lucide-react";
 import { btn, card, field, iconBtn, pageTitle, sectionTitle, textarea } from "@/lib/ui";
 import type { CalendarEntryType } from "@/generated/prisma";
 import { format, formatDistanceToNowStrict } from "date-fns";
@@ -28,7 +28,8 @@ import { FollowUpBadge } from "@/components/FollowUpBadge";
 import { StatusSelect } from "@/components/StatusSelect";
 import { RelevanceSelect } from "@/components/RelevanceSelect";
 import { TierSelect } from "@/components/TierSelect";
-import { hasNamedDecider, tierFor, tierOf } from "@/lib/tierRules";
+import { TIER_COLORS, TIER_LABELS, hasNamedDecider, tierFor, tierOf, tierReason } from "@/lib/tierRules";
+import { stageDef, stageLabel, stageOfEntry } from "@/lib/salesCycle";
 import { FindDeciderButton } from "@/components/FindDeciderButton";
 import { pitchOf } from "@/lib/pitchTypes";
 import { AUTO_STEPS } from "@/lib/autoSequence";
@@ -44,7 +45,7 @@ import Link from "next/link";
 import { ShareButton } from "@/components/ShareButton";
 import { AiMailButton } from "@/components/AiMailButton";
 import { BriefButton } from "@/components/BriefButton";
-import { isMobileNumber, phonesOf, pickForChannel, sortContacts, whatsappUrl } from "@/lib/contactPlan";
+import { hasRealName, isMobileNumber, phonesOf, pickForChannel, sortContacts, whatsappUrl } from "@/lib/contactPlan";
 import { CHANNEL_ENTRY_TYPES, type Channel } from "@/lib/outcomes";
 import { channelPipeline } from "@/lib/channelPipeline";
 import { ChannelPipelineCard, CycleStrip } from "@/components/ChannelPipelineCard";
@@ -67,6 +68,7 @@ import { competitorsOf, isCompetitorTag, tagLabel } from "@/lib/competitors";
 import { messagesAbout } from "@/lib/messages";
 import {
   companyCmsLabels,
+  companyRelevanceLabels,
   calendarEntryTypeLabels,
   hasTime,
   interactionTypeLabels,
@@ -160,7 +162,6 @@ export default async function CompanyDetailPage({
   const agendaHref = (e: { id: string; date: Date }) => `/calendar?view=day&date=${format(e.date, "yyyy-MM-dd")}&focus=${e.id}`;
 
   const planned = company.calendarEntries.filter((e) => e.status === "PLANNED");
-  const done = company.calendarEntries.filter((e) => e.status === "DONE").slice(-5).reverse();
   const next = planned[0];
 
   const pipeline = channelPipeline({
@@ -206,8 +207,9 @@ export default async function CompanyDetailPage({
   const competitorOptions = await getCompetitorOptions();
   const sirenUrl = company.siren ? `https://annuaire-entreprises.data.gouv.fr/entreprise/${company.siren.replace(/\s/g, "")}` : null;
   const mapsUrl = company.address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(company.address)}` : null;
+  // Chiffre d'affaires en ordre de grandeur (« 2,1 M€ (2025) ») : le détail est dans Informations.
   const revenue = company.revenue
-    ? `${company.revenue.toLocaleString("fr-FR")} €${company.revenueYear ? ` (${company.revenueYear})` : ""}`
+    ? `${company.revenue >= 1e6 ? `${(company.revenue / 1e6).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} M€` : company.revenue >= 1e3 ? `${Math.round(company.revenue / 1e3).toLocaleString("fr-FR")} k€` : `${company.revenue.toLocaleString("fr-FR")} €`}${company.revenueYear ? ` (${company.revenueYear})` : ""}`
     : null;
 
   const lastExchange = (contactId: string) => {
@@ -223,33 +225,92 @@ export default async function CompanyDetailPage({
   };
   const channelLabels: Record<Channel, string> = { CALL: "Appel", EMAIL: "Mail", LINKEDIN: "LinkedIn" };
 
+  // Prochaine étape : la prochaine tâche prévue, sinon l'étape du cycle à démarrer ; son canal devient le bouton principal.
+  const qualified = !!company.relevance && company.relevance !== "LOW";
+  const tier = tierFor(company);
+  const why = tierReason(company);
+  const parcelScore = tierOf(company).score;
+  const nextStage = next ? stageLabel(stageOfEntry(next)) : null;
+  const nextChannel: Channel | null = next
+    ? next.type === "CALL" ? "CALL" : next.type === "EMAIL" || next.type === "FOLLOW_UP" ? "EMAIL" : next.type === "LINKEDIN" ? "LINKEDIN" : null
+    : pipeline.cycle?.stage && !pipeline.cycle.snoozedUntil ? stageDef(pipeline.cycle.stage).channel : null;
+  const nextWho = next?.contact ?? (nextChannel ? pickForChannel(company.contacts, nextChannel) : null);
+  // Le nom est dans le titre : ici, sa fonction et la coordonnée du canal.
+  const nextWhoLine = nextWho
+    ? [nextWho.role, nextChannel === "CALL" ? phonesOf(nextWho).map(formatPhone)[0] : nextChannel === "EMAIL" ? (nextWho.email ?? nextWho.email2) : null].filter(Boolean).join(" · ") || null
+    : null;
+  const todayStart = new Date();
+  todayStart.setHours(0, 0, 0, 0);
+  const nextWhen = next
+    ? next.date < todayStart
+      ? `en retard (${format(next.date, "d MMM", { locale: fr })})`
+      : format(next.date, hasTime(next.type) ? "EEEE d MMMM 'à' HH:mm" : "EEEE d MMMM", { locale: fr })
+    : null;
+  const nextTitle = next
+    ? `${nextStage ?? calendarEntryTypeLabels[next.type]}${nextWho ? ` · ${nextWho.name}` : ""}`
+    : pipeline.cycle?.snoozedUntil
+      ? "En pause"
+      : pipeline.cycle?.stage
+        ? `${stageLabel(pipeline.cycle.stage)} à démarrer`
+        : "Aucune action prévue";
+  const nextTreat = next ? treatHref({ ...next, company }) : null;
+
   return (
     <div className="flex flex-col gap-4">
-      {/* En-tête : qui, où en est-elle, et les actions. */}
-      <header className={`${card} flex flex-col gap-3 p-5`}>
-        <LastCompaniesLink className="inline-flex items-center gap-1 text-sm font-medium text-slate-500 hover:text-slate-900">
+      {/* En-tête « carte d'identité » : niveau, nom, site, où elle est, et ses chiffres clés. */}
+      <header className={`${card} flex flex-col gap-4 p-5`}>
+        <LastCompaniesLink className="hidden items-center gap-1 self-start text-sm font-medium text-slate-500 hover:text-slate-900 sm:inline-flex">
           <ChevronLeft aria-hidden className="h-4 w-4" />
           Entreprises
         </LastCompaniesLink>
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h1 className={pageTitle}>{company.name}</h1>
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              {qualified && (
+                <span title={`Niveau ${tier} · ${TIER_LABELS[tier]} : ${why}`} className={`inline-flex h-8 min-w-8 items-center justify-center rounded-lg px-2 text-base font-bold ${TIER_COLORS[tier]}`} data-testid="fiche-tier">
+                  {tier}
+                </span>
+              )}
+              <h1 className={pageTitle}>{company.name}</h1>
+              {company.website && (
+                <a href={cleanHref(company.website)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-sm font-medium text-blue-800 hover:underline" data-testid="fiche-website">
+                  {shortUrl(company.website)}
+                  <ExternalLink aria-hidden className="h-3.5 w-3.5" />
+                </a>
+              )}
+              {company.linkedin && (
+                <a href={cleanHref(company.linkedin)} target="_blank" rel="noopener noreferrer" title="Page LinkedIn de l'entreprise" aria-label="Page LinkedIn de l'entreprise" className="text-slate-500 hover:text-blue-800">
+                  <LinkedinIcon className="h-4 w-4" />
+                </a>
+              )}
+            </div>
             <p className="text-sm text-slate-500">
-              {company.sector && (
+              {company.sector ? (
                 <Link href={listHref("sector", company.sector)} className="hover:text-slate-900 hover:underline" title="Toutes les entreprises de ce secteur">
                   {company.sector}
                 </Link>
+              ) : (
+                "Secteur non renseigné"
               )}
-              {company.sector && company.city && " · "}
               {company.city && (
-                <Link href={listHref("city", company.city)} className="hover:text-slate-900 hover:underline" title="Toutes les entreprises de cette ville">
-                  {company.city}
-                </Link>
+                <>
+                  {" · "}
+                  <Link href={listHref("city", company.city)} className="hover:text-slate-900 hover:underline" title="Toutes les entreprises de cette ville">
+                    {company.city}
+                  </Link>
+                </>
               )}
-              {!company.sector && !company.city && "Secteur non renseigné"}
-              {company.score != null && <span> · score {company.score}</span>}
+              {company.cms && ` · ${companyCmsLabels[company.cms]}`}
+              {" · "}
+              {assignee ? (
+                <Link href={listHref("assignedTo", assignee.id)} className="hover:text-slate-900 hover:underline">
+                  suivie par {assignee.displayName}
+                </Link>
+              ) : (
+                <span className="font-medium text-amber-700">sans responsable</span>
+              )}
             </p>
-            <div className="flex flex-wrap items-center gap-1.5 mt-2">
+            <div className="flex flex-wrap items-center gap-1.5">
               <CompetitorButton companyId={company.id} companyName={company.name} current={competitorsOf(company.tags)} options={competitorOptions} />
               {company.tags.filter((tag) => !isCompetitorTag(tag)).map((tag) => (
                 <span key={tag} className="inline-flex h-7 items-center gap-1 rounded-full bg-slate-100 pl-2.5 pr-1 text-xs font-medium text-slate-700">
@@ -272,7 +333,7 @@ export default async function CompanyDetailPage({
               </form>
             </div>
           </div>
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex flex-wrap items-center gap-2">
             <AiMailButton companyId={company.id} label="Mail IA" />
             <BriefButton companyId={company.id} />
             <ShareButton kind="company" id={company.id} />
@@ -290,76 +351,195 @@ export default async function CompanyDetailPage({
             </MoreMenu>
           </div>
         </div>
-        {/* Qualification de la fiche : responsable, statut, pertinence, CMS, source (un seul bloc) ; les actions rares sont dans le menu « … ». */}
-        <div className="flex flex-wrap items-center gap-2 self-start rounded-xl border border-slate-200 bg-slate-50 p-1.5">
-          {users.length > 0 && (
-            <AssigneeSelect
-              companyId={company.id}
-              assignedToId={company.assignedToId}
-              users={users.map((u) => ({ id: u.id, displayName: u.displayName }))}
-            />
-          )}
-          <StatusSelect companyId={company.id} status={company.status} companyName={company.name} archived={company.relevance === "LOW"} contact={reach.contact} call={reach.call} />
-          {company.relevance && company.relevance !== "LOW" && (
-            <TierSelect companyId={company.id} tier={company.tier} locked={company.tierLocked} auto={tierOf(company).tier} />
-          )}
-          {company.autoStep > 0 && (
-            <span className="inline-flex h-9 items-center rounded-full bg-slate-100 px-3 text-sm font-semibold text-slate-700" data-testid="auto-sequence-state">
-              Séquence auto : mail {company.autoStep}/{AUTO_STEPS}
-              {company.autoNextAt ? `, suivant le ${format(company.autoNextAt, "d MMM", { locale: fr })}` : company.autoStep >= AUTO_STEPS ? ", terminée" : ", arrêtée"}
-            </span>
-          )}
-          <RelevanceSelect companyId={company.id} relevance={company.relevance} />
-          <CmsSelect companyId={company.id} cms={company.cms} />
-          <SourceSelect companyId={company.id} source={company.source} />
-        </div>
-        <QuickLaunch
-          companyId={company.id}
-          company={{
-            name: company.name,
-            companySector: company.sector,
-            companyCity: company.city,
-            companyScore: company.score,
-            companyWebsite: company.website,
-            companySize: company.size,
-            companyRevenue: company.revenue,
-            companyNotes: company.notes,
-            companyProductCount: company.productCount,
-            companyAvgPrice: company.avgPrice,
-            companyMonthlyVisits: company.monthlyVisits,
-            companyCms: company.cms ? companyCmsLabels[company.cms] : null,
-            companyCompetitors: competitorsOf(company.tags),
-          }}
-          companyLinkedin={company.linkedin}
-          contactsByChannel={contactsByChannel}
-          contact={knownContact}
-          contacts={quickContacts}
-          templates={{
-            EMAIL: withBuiltinTemplates("EMAIL", templates.map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body, roles: t.roles, cms: t.cms }))),
-            LINKEDIN: withBuiltinTemplates("LINKEDIN", linkedinTemplates.map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body, roles: t.roles, cms: t.cms }))),
-            CALL: withBuiltinTemplates("CALL", callTemplates.map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body, roles: t.roles, cms: t.cms }))),
-          }}
-          status={company.status}
-          canEditTemplates={user?.role !== "RESTRICTED"}
-          favoriteTemplateId={user ? await getFavoriteTemplate(user.uid) : null}
-          contacted={{ CALL: contactedOn("CALL"), EMAIL: contactedOn("EMAIL"), LINKEDIN: contactedOn("LINKEDIN") }}
-          gmailAccountEmail={mailAccount?.email ?? null}
-          googleReady={Boolean(calendarAccount)}
-          meName={user?.displayName ?? null}
-          extraVars={{ productCount: company.productCount, cms: company.cms ? companyCmsLabels[company.cms] : null }}
-          companyCms={company.cms}
-          demoUrl={company.demoUrl}
-          pitch={pitchOf(company.pitch)}
-          mailDrafts={hasGmailAccess(mailAccount)}
-          myVars={await getMyVars(user?.uid)}
-        />
+        {/* Chiffres clés : ce qu'un commercial regarde en premier. */}
+        {/* Téléphone : une seule ligne qui défile, pour que la prochaine étape reste près du haut. */}
+        <dl className="-mx-5 flex gap-2 overflow-x-auto px-5 sm:mx-0 sm:grid sm:grid-cols-3 sm:overflow-visible sm:px-0 lg:grid-cols-5" data-testid="key-figures">
+          <Figure label="Produits" value={company.productCount != null ? company.productCount.toLocaleString("fr-FR") : null} />
+          <Figure label="Prix moyen" value={company.avgPrice != null ? `${Math.round(company.avgPrice).toLocaleString("fr-FR")} €` : null} />
+          <Figure label="Visites / mois" value={company.monthlyVisits != null ? `~${company.monthlyVisits.toLocaleString("fr-FR")}` : null} />
+          <Figure label="Chiffre d'affaires" value={revenue} />
+          <Figure label="Pertinence" value={company.relevance ? companyRelevanceLabels[company.relevance] : null} hint={`score Parcel ${parcelScore}/100`} />
+        </dl>
       </header>
 
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_400px]">
-        {/* Colonne de droite (en premier sur téléphone) : les personnes à joindre et la carte d'identité de l'entreprise. */}
-        <aside className="flex min-w-0 flex-col gap-4 lg:order-2">
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
+        {/* Colonne principale (en premier sur téléphone) : la prochaine étape, puis ce qui s'est passé. */}
+        <main className="flex min-w-0 flex-col gap-4">
+          <section className={`${card} flex scroll-mt-32 flex-col gap-4 p-5 ring-1 ring-blue-200`} id="prochaine-action">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="flex min-w-0 items-start gap-3">
+                <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${next ? NEXT_TONE[next.type] : "bg-slate-100 text-slate-500"}`}>
+                  <CalendarClock aria-hidden className="h-5 w-5" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Prochaine étape</p>
+                  <p className="text-lg font-semibold text-slate-900" data-testid="next-step">
+                    {nextTitle}
+                    {nextWhen && (
+                      <Link href={agendaHref(next!)} className={`ml-2 text-sm font-medium hover:underline ${next!.date < todayStart ? "text-amber-700" : "text-slate-500"}`} title="Voir dans l'agenda">
+                        {nextWhen}
+                      </Link>
+                    )}
+                  </p>
+                  {nextWhoLine && <p className="text-sm text-slate-600">{nextWhoLine}</p>}
+                  {next?.notes && <LinkedText text={next.notes} className="text-sm text-slate-500" />}
+                </div>
+              </div>
+              {next && (
+                <span className="flex items-center gap-1.5">
+                  {nextTreat ? (
+                    <Link href={nextTreat} className={btn("primary")} title="Ouvrir cette tâche dans le cockpit : script, résultat, suite et relances automatiques">
+                      Traiter →
+                    </Link>
+                  ) : (
+                    <DoneButton action={updateCalendarEntryStatus.bind(null, next.id, "DONE")} />
+                  )}
+                  <form action={updateCalendarEntryStatus.bind(null, next.id, "CANCELLED")}>
+                    <button className={iconBtn("danger")} title="Supprimer cette tâche (elle sort des listes)" aria-label="Supprimer la prochaine tâche">
+                      <Trash2 aria-hidden className="h-4 w-4" />
+                    </button>
+                  </form>
+                </span>
+              )}
+            </div>
+            {pipeline.cycle && <CycleStrip cycle={pipeline.cycle} companyId={company.id} />}
+            <QuickLaunch
+              companyId={company.id}
+              company={{
+                name: company.name,
+                companySector: company.sector,
+                companyCity: company.city,
+                companyScore: company.score,
+                companyWebsite: company.website,
+                companySize: company.size,
+                companyRevenue: company.revenue,
+                companyNotes: company.notes,
+                companyProductCount: company.productCount,
+                companyAvgPrice: company.avgPrice,
+                companyMonthlyVisits: company.monthlyVisits,
+                companyCms: company.cms ? companyCmsLabels[company.cms] : null,
+                companyCompetitors: competitorsOf(company.tags),
+              }}
+              companyLinkedin={company.linkedin}
+              contactsByChannel={contactsByChannel}
+              contact={knownContact}
+              contacts={quickContacts}
+              templates={{
+                EMAIL: withBuiltinTemplates("EMAIL", templates.map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body, roles: t.roles, cms: t.cms }))),
+                LINKEDIN: withBuiltinTemplates("LINKEDIN", linkedinTemplates.map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body, roles: t.roles, cms: t.cms }))),
+                CALL: withBuiltinTemplates("CALL", callTemplates.map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body, roles: t.roles, cms: t.cms }))),
+              }}
+              status={company.status}
+              canEditTemplates={user?.role !== "RESTRICTED"}
+              favoriteTemplateId={user ? await getFavoriteTemplate(user.uid) : null}
+              contacted={{ CALL: contactedOn("CALL"), EMAIL: contactedOn("EMAIL"), LINKEDIN: contactedOn("LINKEDIN") }}
+              gmailAccountEmail={mailAccount?.email ?? null}
+              googleReady={Boolean(calendarAccount)}
+              meName={user?.displayName ?? null}
+              extraVars={{ productCount: company.productCount, cms: company.cms ? companyCmsLabels[company.cms] : null }}
+              companyCms={company.cms}
+              demoUrl={company.demoUrl}
+              pitch={pitchOf(company.pitch)}
+              mailDrafts={hasGmailAccess(mailAccount)}
+              myVars={await getMyVars(user?.uid)}
+              primary={nextChannel}
+            />
+
+            <div id="taches" className="flex scroll-mt-32 flex-col gap-2 border-t border-slate-100 pt-3">
+              {planned.length > 1 && (
+                <>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Ensuite ({planned.length - 1})</p>
+                  <ul className="flex flex-col gap-1.5">
+                    {planned.slice(1).map((e) => (
+                      <li key={e.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 px-3 py-1.5 text-sm">
+                        <Link href={agendaHref(e)} className="w-24 shrink-0 tabular-nums text-slate-500 hover:text-slate-900 hover:underline" title="Voir dans l'agenda">
+                          {format(e.date, hasTime(e.type) ? "dd/MM HH:mm" : "dd/MM/yyyy")}
+                        </Link>
+                        <span className="inline-flex h-6 items-center rounded-full bg-blue-50 px-2.5 text-xs font-semibold text-blue-800 ring-1 ring-inset ring-blue-200">{calendarEntryTypeLabels[e.type]}</span>
+                        <FollowUpBadge n={e.followUpNumber} />
+                        {e.contact && <span className="text-slate-500">{e.contact.name}</span>}
+                        {e.notes && <LinkedText text={e.notes} className="text-slate-500" />}
+                        <span className="ml-auto flex items-center gap-2 text-xs">
+                          {hasTime(e.type) && (
+                            <a className="text-blue-800 hover:underline" target="_blank" rel="noopener noreferrer" href={googleCalendarUrl({ ...e, company: { name: company.name } })}>
+                              + Google Agenda
+                            </a>
+                          )}
+                          {treatHref({ ...e, company }) ? (
+                            <Link href={treatHref({ ...e, company })!} className={btn("secondary", "sm")} title="Ouvrir cette tâche dans le cockpit : résultat, suite et relances automatiques">
+                              Traiter →
+                            </Link>
+                          ) : (
+                            <DoneButton action={updateCalendarEntryStatus.bind(null, e.id, "DONE")} />
+                          )}
+                          <form action={updateCalendarEntryStatus.bind(null, e.id, "CANCELLED")}>
+                            <button className={iconBtn("danger")} title="Supprimer la tâche (elle sort des listes)" aria-label="Supprimer la tâche">
+                              <Trash2 aria-hidden className="h-4 w-4" />
+                            </button>
+                          </form>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+              <details className="rounded-lg border border-dashed border-slate-300 px-3 py-2">
+                <summary className="cursor-pointer text-sm font-semibold text-blue-900">+ Planifier une action</summary>
+                <form action={createCalendarEntry} className="mt-3 flex flex-wrap items-end gap-2">
+                  <input type="hidden" name="companyId" value={company.id} />
+                  <select name="type" defaultValue="CALL" className={input}>
+                    {Object.entries(calendarEntryTypeLabels).map(([v, l]) => (
+                      <option key={v} value={v}>{l}</option>
+                    ))}
+                  </select>
+                  {company.contacts.length > 0 && (
+                    <select name="contactId" defaultValue={company.contacts[0]?.id} className={input}>
+                      <option value="">Sans contact</option>
+                      {company.contacts.map((c) => (
+                        <option key={c.id} value={c.id}>{c.name}</option>
+                      ))}
+                    </select>
+                  )}
+                  <DateField name="date" required className={input} />
+                  <TimeField name="time" title="Heure (call de démo, visite)" className={input} />
+                  <input name="notes" placeholder="Notes" className={`${input} flex-1 min-w-[140px]`} />
+                  <button className={primaryBtn}>Planifier</button>
+                </form>
+              </details>
+            </div>
+          </section>
+
+          <Section title="Historique" id="historique">
+            <div className="flex flex-col gap-2">
+              <QuickNote companyId={company.id} />
+              <details>
+                <summary className="cursor-pointer text-xs font-semibold text-slate-500 hover:text-slate-900">Note détaillée, liée à un contact</summary>
+                <form action={createNote.bind(null, company.id)} className="mt-2 flex flex-col gap-2">
+                  <textarea name="content" required rows={3} placeholder="Ajouter une note…" className={textarea} />
+                  <div className="flex items-center gap-2">
+                    {company.contacts.length > 0 && (
+                      <select name="contactId" className={field}>
+                        <option value="">Note générale</option>
+                        {company.contacts.map((c) => (
+                          <option key={c.id} value={c.id}>{c.name}</option>
+                        ))}
+                      </select>
+                    )}
+                    <button type="submit" className={primaryBtn}>Ajouter la note</button>
+                  </div>
+                </form>
+              </details>
+            </div>
+            <div className="mt-4">
+              <CompanyHistory items={history.items} companyId={company.id} more={!!history.next} />
+            </div>
+          </Section>
+        </main>
+
+        {/* Colonne de droite : les personnes à joindre, la qualification et la carte d'identité complète. */}
+        <aside className="flex min-w-0 flex-col gap-4">
           <Section title={`Contacts (${company.contacts.length})`} id="contacts">
-            {company.relevance && company.relevance !== "LOW" && tierFor(company) === "A" && !hasNamedDecider(company.contacts) && <FindDeciderButton companyId={company.id} />}
+            {qualified && tier === "A" && !hasNamedDecider(company.contacts) && <FindDeciderButton companyId={company.id} />}
             <ul className="flex flex-col gap-2">
               {sortedContacts.map((contact) => {
                 const pref = preferredChannel(contact, company.name);
@@ -368,14 +548,16 @@ export default async function CompanyDetailPage({
                 const phones = phonesOf(contact);
                 const prefTitle = (channel: Channel) => (pref?.channel === channel ? `À privilégier : ${pref.why}` : undefined);
                 return (
-                  <li key={contact.id} className={`border rounded-lg px-4 py-3 text-sm ${contact.isDecisionMaker ? "border-amber-300 bg-amber-50/40" : contact.isPrimary ? "border-blue-300 bg-blue-50/50" : "border-slate-200"}`}>
+                  <li key={contact.id} className="rounded-lg border border-slate-200 px-3 py-2.5 text-sm">
                     <div className="flex items-start gap-2.5">
-                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-950 text-xs font-bold text-white">{contact.name.trim().charAt(0).toUpperCase() || "?"}</span>
+                      <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold ${contact.isDecisionMaker ? "bg-amber-100 text-amber-900" : "bg-slate-100 text-slate-700"}`}>
+                        {contact.name.trim().charAt(0).toUpperCase() || "?"}
+                      </span>
                       <div className="min-w-0 flex-1">
                         <p className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-base font-semibold text-slate-900">{contact.name}</span>
+                          <span className="font-semibold text-slate-900">{contact.name}</span>
                           {contact.isDecisionMaker && <span className="inline-flex h-5 items-center rounded-full bg-amber-100 px-2 text-xs font-semibold text-amber-800">Décideur</span>}
-                          {contact.isPrimary && <span className="inline-flex h-5 items-center rounded-full bg-blue-50 px-2 text-xs font-semibold text-blue-800 ring-1 ring-inset ring-blue-200">Principal</span>}
+                          {contact.isPrimary && <span className="inline-flex h-5 items-center rounded-full bg-blue-50 px-2 text-xs font-semibold text-blue-800">Principal</span>}
                         </p>
                         {contact.role && <p className="text-xs text-slate-500">{contact.role}</p>}
                       </div>
@@ -394,7 +576,7 @@ export default async function CompanyDetailPage({
                         </ConfirmButton>
                       </MoreMenu>
                     </div>
-                    <div className="mt-2.5 flex flex-col gap-1.5">
+                    <div className="mt-1.5 flex flex-col">
                       {phones.map((p) => (
                         <Coord
                           key={p}
@@ -406,7 +588,7 @@ export default async function CompanyDetailPage({
                           preferred={prefTitle("CALL")}
                           extra={
                             whatsappUrl(p) ? (
-                              <a href={whatsappUrl(p)!} target="_blank" rel="noopener noreferrer" title="Écrire sur WhatsApp" aria-label={`Écrire sur WhatsApp à ${formatPhone(p)}`} className="shrink-0 rounded-md p-1 text-emerald-700 hover:bg-emerald-50">
+                              <a href={whatsappUrl(p)!} target="_blank" rel="noopener noreferrer" title="Écrire sur WhatsApp" aria-label={`Écrire sur WhatsApp à ${formatPhone(p)}`} className="flex h-7 w-7 items-center justify-center rounded-md text-emerald-700 hover:bg-emerald-50">
                                 <WhatsappIcon className="h-4 w-4" />
                               </a>
                             ) : null
@@ -416,58 +598,73 @@ export default async function CompanyDetailPage({
                       {mails.map((m) => (
                         <Coord key={m} icon={<MailIcon className="h-4 w-4" />} href={`mailto:${m}`} value={m} copy={m} preferred={prefTitle("EMAIL")} />
                       ))}
-                      {contact.linkedin && (
+                      {contact.linkedin ? (
                         <Coord icon={<LinkedinIcon className="h-4 w-4" />} href={cleanHref(contact.linkedin)} value={shortUrl(contact.linkedin)} external preferred={prefTitle("LINKEDIN")} />
+                      ) : (
+                        hasRealName(contact.name) && (
+                          <a
+                            href={`https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(`${contact.name} ${company.name}`)}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex items-center gap-2 rounded-md px-1.5 py-1 text-xs font-medium text-blue-800 hover:bg-slate-50 hover:underline"
+                          >
+                            <LinkedinIcon className="h-4 w-4 text-slate-400" />
+                            Chercher sur LinkedIn
+                          </a>
+                        )
                       )}
                     </div>
-                    {(!phones.length || !mails.length || !contact.linkedin) && (
-                      <p className="mt-1.5 text-xs text-slate-500">
-                        {[!phones.length && "Aucun numéro", !mails.length && "aucun email", !contact.linkedin && "pas de profil LinkedIn"].filter(Boolean).join(" · ")}
-                      </p>
+                    {(!phones.length || !mails.length) && (
+                      <p className="mt-1 px-1.5 text-xs text-slate-500">{[!phones.length && "Aucun numéro", !mails.length && "aucun email"].filter(Boolean).join(" · ")}</p>
                     )}
-                    <p className="mt-2 text-xs text-slate-500">
+                    <p className="mt-1.5 px-1.5 text-xs text-slate-500">
                       {last ? (
                         <>
                           Dernier échange :{" "}
                           <a href="#historique" className="font-medium text-slate-700 hover:underline">
                             {last.label}
                           </a>{" "}
-                          · {formatDistanceToNowStrict(last.at, { locale: fr, addSuffix: true })} ({format(last.at, "dd/MM/yyyy")})
+                          · {formatDistanceToNowStrict(last.at, { locale: fr, addSuffix: true })}
                         </>
                       ) : (
                         "Aucun échange pour le moment"
                       )}
-                      {pref && <span> · À privilégier : <span className="font-medium text-slate-700">{channelLabels[pref.channel]}</span> ({pref.why})</span>}
+                      {pref && (
+                        <span title={pref.why}>
+                          {" "}
+                          · à privilégier : <span className="font-medium text-slate-700">{channelLabels[pref.channel]}</span>
+                        </span>
+                      )}
                     </p>
                     {contact.stoppedChannels.length > 0 && (
-                      <span className="mt-1 flex items-center gap-1.5 text-xs text-slate-500" title="Canaux de prospection arrêtés pour ce contact">
+                      <span className="mt-1 flex items-center gap-1.5 px-1.5 text-xs text-slate-500" title="Canaux de prospection arrêtés pour ce contact">
                         arrêté : {contact.stoppedChannels.map((c) => ({ CALL: "appel", EMAIL: "mail", LINKEDIN: "LinkedIn" })[c] ?? c).join(", ")}
                         <form action={resumeContact.bind(null, contact.id)}>
                           <button className="text-blue-800 hover:underline">reprendre</button>
                         </form>
                       </span>
                     )}
-                    <details className="mt-2">
-                    <summary className="mt-1 inline-flex cursor-pointer items-center gap-1 text-xs font-semibold text-slate-600 hover:text-slate-900">
-                      <Pencil aria-hidden className="h-3.5 w-3.5" />
-                      Modifier
-                    </summary>
-                    <form action={updateContact.bind(null, contact.id)} className="flex flex-wrap gap-2 mt-2">
-                      <input name="name" required defaultValue={contact.name} placeholder="Nom" className={`${input} flex-1 min-w-[140px]`} />
-                      <input name="role" defaultValue={contact.role ?? ""} placeholder="Fonction" className={`${input} flex-1 min-w-[140px]`} />
-                      <input name="email" type="email" defaultValue={contact.email ?? ""} placeholder="Email" className={`${input} flex-1 min-w-[160px]`} />
-                      <input name="phone" defaultValue={contact.phone ?? ""} placeholder="Téléphone" className={`${input} flex-1 min-w-[140px]`} />
-                      <input name="email2" type="email" defaultValue={contact.email2 ?? ""} placeholder="2e email" className={`${input} flex-1 min-w-[160px]`} />
-                      <input name="phone2" defaultValue={contact.phone2 ?? ""} placeholder="2e téléphone" className={`${input} flex-1 min-w-[140px]`} />
-                      <input name="linkedin" defaultValue={contact.linkedin ?? ""} placeholder="Profil LinkedIn (https://…)" className={`${input} flex-1 min-w-[220px]`} />
-                      <label className="flex items-center gap-2 text-sm w-full">
-                        <input type="hidden" name="decisionField" value="1" />
-                        <input type="checkbox" name="isDecisionMaker" defaultChecked={contact.isDecisionMaker} />
-                        Décideur
-                      </label>
-                      <button className={primaryBtn}>Enregistrer</button>
-                    </form>
-                  </details>
+                    <details className="mt-1.5 px-1.5">
+                      <summary className="inline-flex cursor-pointer items-center gap-1 text-xs font-semibold text-slate-600 hover:text-slate-900">
+                        <Pencil aria-hidden className="h-3.5 w-3.5" />
+                        Modifier
+                      </summary>
+                      <form action={updateContact.bind(null, contact.id)} className="mt-2 flex flex-wrap gap-2">
+                        <input name="name" required defaultValue={contact.name} placeholder="Nom" className={`${input} flex-1 min-w-[140px]`} />
+                        <input name="role" defaultValue={contact.role ?? ""} placeholder="Fonction" className={`${input} flex-1 min-w-[140px]`} />
+                        <input name="email" type="email" defaultValue={contact.email ?? ""} placeholder="Email" className={`${input} flex-1 min-w-[160px]`} />
+                        <input name="phone" defaultValue={contact.phone ?? ""} placeholder="Téléphone" className={`${input} flex-1 min-w-[140px]`} />
+                        <input name="email2" type="email" defaultValue={contact.email2 ?? ""} placeholder="2e email" className={`${input} flex-1 min-w-[160px]`} />
+                        <input name="phone2" defaultValue={contact.phone2 ?? ""} placeholder="2e téléphone" className={`${input} flex-1 min-w-[140px]`} />
+                        <input name="linkedin" defaultValue={contact.linkedin ?? ""} placeholder="Profil LinkedIn (https://…)" className={`${input} flex-1 min-w-[220px]`} />
+                        <label className="flex w-full items-center gap-2 text-sm">
+                          <input type="hidden" name="decisionField" value="1" />
+                          <input type="checkbox" name="isDecisionMaker" defaultChecked={contact.isDecisionMaker} />
+                          Décideur
+                        </label>
+                        <button className={primaryBtn}>Enregistrer</button>
+                      </form>
+                    </details>
                   </li>
                 );
               })}
@@ -475,43 +672,47 @@ export default async function CompanyDetailPage({
             </ul>
 
             <details className="mt-3 rounded-lg border border-dashed border-slate-300 px-3 py-2" open={company.contacts.length === 0}>
-              <summary className="cursor-pointer text-sm font-semibold text-blue-900">+ Ajouter un contact</summary>
-            <form action={createContact.bind(null, company.id)} className="mt-3 flex flex-wrap gap-2">
-              <input name="name" required placeholder="Nom" className={`${input} flex-1 min-w-[140px]`} />
-              <input name="role" placeholder="Fonction" className={`${input} flex-1 min-w-[140px]`} />
-              <input name="email" type="email" defaultValue={sortedContacts[0]?.email ?? ""} placeholder="Email" className={`${input} flex-1 min-w-[160px]`} />
-              <input name="phone" defaultValue={sortedContacts[0]?.phone ?? ""} placeholder="Téléphone" className={`${input} flex-1 min-w-[140px]`} />
-              <input name="phone2" placeholder="2e téléphone" className={`${input} flex-1 min-w-[140px]`} />
-              <input name="linkedin" placeholder="Profil LinkedIn (https://…)" className={`${input} flex-1 min-w-[220px]`} />
-              <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" name="isDecisionMaker" />
-                Décideur
-              </label>
-              <button type="submit" className={primaryBtn}>Ajouter</button>
-            </form>
+              <summary className="cursor-pointer text-sm font-semibold text-blue-900">{hasNamedDecider(company.contacts) ? "+ Ajouter un contact" : "+ Ajouter le décideur"}</summary>
+              <form action={createContact.bind(null, company.id)} className="mt-3 flex flex-wrap gap-2">
+                <input name="name" required placeholder="Nom" className={`${input} flex-1 min-w-[140px]`} />
+                <input name="role" placeholder="Fonction" className={`${input} flex-1 min-w-[140px]`} />
+                <input name="email" type="email" defaultValue={sortedContacts[0]?.email ?? ""} placeholder="Email" className={`${input} flex-1 min-w-[160px]`} />
+                <input name="phone" defaultValue={sortedContacts[0]?.phone ?? ""} placeholder="Téléphone" className={`${input} flex-1 min-w-[140px]`} />
+                <input name="phone2" placeholder="2e téléphone" className={`${input} flex-1 min-w-[140px]`} />
+                <input name="linkedin" placeholder="Profil LinkedIn (https://…)" className={`${input} flex-1 min-w-[220px]`} />
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" name="isDecisionMaker" defaultChecked={!hasNamedDecider(company.contacts)} />
+                  Décideur
+                </label>
+                <button type="submit" className={primaryBtn}>Ajouter</button>
+              </form>
             </details>
           </Section>
 
-          <Section title="Infos clés">
-            <div className="grid grid-cols-2 border border-slate-200 rounded-lg overflow-hidden">
-              <StatCell
-                label="Produits"
-                value={company.productCount != null ? company.productCount.toLocaleString("fr-FR") : "—"}
-                className="border-r border-b border-slate-200"
-              />
-              <StatCell
-                label="Prix moyen"
-                value={company.avgPrice != null ? `${Math.round(company.avgPrice).toLocaleString("fr-FR")} €` : "—"}
-                className="border-b border-slate-200"
-              />
-              <StatCell label="CA" value={revenue ?? "—"} className="border-r border-b border-slate-200" />
-              <StatCell
-                label="Visites / mois"
-                value={company.monthlyVisits != null ? `~${company.monthlyVisits.toLocaleString("fr-FR")}` : "—"}
-                className="border-b border-slate-200"
-              />
-              <StatCell label="Effectif" value={company.size ?? "—"} className="border-r border-slate-200" />
-              <StatCell label="Ville" value={company.city ? company.city.toUpperCase() : "—"} />
+          {/* Qualification : réglages de la fiche, au même endroit et au même style ; le niveau dit pourquoi. */}
+          <Section title="Qualification" id="qualification">
+            <div className="flex flex-col items-start gap-2">
+              {users.length > 0 && (
+                <AssigneeSelect companyId={company.id} assignedToId={company.assignedToId} users={users.map((u) => ({ id: u.id, displayName: u.displayName }))} />
+              )}
+              <StatusSelect companyId={company.id} status={company.status} companyName={company.name} archived={company.relevance === "LOW"} contact={reach.contact} call={reach.call} />
+              {qualified && (
+                <div className="flex flex-col gap-1">
+                  <TierSelect companyId={company.id} tier={company.tier} locked={company.tierLocked} auto={tierOf(company).tier} />
+                  <p className="pl-1 text-xs text-slate-500" data-testid="tier-reason">
+                    Pourquoi : {why}
+                  </p>
+                </div>
+              )}
+              {company.autoStep > 0 && (
+                <span className="inline-flex h-9 items-center rounded-full bg-slate-100 px-3 text-sm font-semibold text-slate-700" data-testid="auto-sequence-state">
+                  Séquence auto : mail {company.autoStep}/{AUTO_STEPS}
+                  {company.autoNextAt ? `, suivant le ${format(company.autoNextAt, "d MMM", { locale: fr })}` : company.autoStep >= AUTO_STEPS ? ", terminée" : ", arrêtée"}
+                </span>
+              )}
+              <RelevanceSelect companyId={company.id} relevance={company.relevance} />
+              <CmsSelect companyId={company.id} cms={company.cms} />
+              <SourceSelect companyId={company.id} source={company.source} />
             </div>
           </Section>
 
@@ -548,6 +749,7 @@ export default async function CompanyDetailPage({
                     <Info label="Raison sociale" value={company.legalName} />
                     <Info label="SIREN" value={company.siren && (sirenUrl ? <a className={link} href={sirenUrl} target="_blank" rel="noopener noreferrer">{company.siren}</a> : company.siren)} />
                     <Info label="NAF" value={company.naf} />
+                    <Info label="Effectif" value={company.size} />
                     <Info label="Département" value={company.department && <Link className={link} href={listHref("dept", company.department)}>{company.department}</Link>} />
                     <Info
                       label="Adresse"
@@ -617,133 +819,6 @@ export default async function CompanyDetailPage({
 
           <ChannelPipelineCard pipeline={pipeline} />
         </aside>
-
-        {/* Colonne principale : la suite à donner, puis ce qui s'est passé. */}
-        <main className="flex min-w-0 flex-col gap-4 lg:order-1">
-          <section className={`${card} flex flex-col gap-3 p-4`} id="prochaine-action">
-            <div className={`flex flex-wrap items-center gap-3 rounded-xl border px-4 py-3 text-sm ${next ? NEXT_TONE[next.type] : "border-slate-200 bg-slate-50"}`}>
-              <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${next ? "bg-white/70" : "bg-white"}`}>
-                <CalendarClock aria-hidden className="h-5 w-5" />
-              </span>
-              <div className="min-w-0">
-                <p className="text-xs font-semibold uppercase tracking-wide opacity-80">Prochaine action</p>
-                {next ? (
-                  <p className="font-semibold text-slate-900">
-                    {calendarEntryTypeLabels[next.type]}
-                    {next.contact ? ` — ${next.contact.name}` : ""} ·{" "}
-                    <Link href={agendaHref(next)} className="capitalize hover:underline" title="Voir dans l'agenda">
-                      {format(next.date, hasTime(next.type) ? "EEE d MMM 'à' HH:mm" : "EEE d MMM", { locale: fr })}
-                    </Link>
-                    {next.notes ? <span className="font-normal text-slate-600"> · {next.notes}</span> : ""}
-                  </p>
-                ) : (
-                  <p className="text-slate-600">Aucune action planifiée.</p>
-                )}
-              </div>
-              <a href="#taches" className={`${btn("secondary", "sm")} ml-auto`}>
-                <Plus aria-hidden className="h-4 w-4" />
-                Planifier une action
-              </a>
-            </div>
-            {pipeline.cycle && <CycleStrip cycle={pipeline.cycle} companyId={company.id} />}
-          </section>
-
-          <QuickNote companyId={company.id} />
-
-          <Section title={`Tâches prévues (${planned.length})`} id="taches">
-            <ul className="flex flex-col gap-2">
-              {planned.map((e) => (
-                <li key={e.id} className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 px-3 py-2 text-sm">
-                  <Link href={agendaHref(e)} className="text-slate-500 w-28 shrink-0 hover:text-slate-900 hover:underline" title="Voir dans l'agenda">
-                    {format(e.date, hasTime(e.type) ? "dd/MM HH:mm" : "dd/MM/yyyy")}
-                  </Link>
-                  <span className="inline-flex h-6 items-center rounded-full bg-blue-50 px-2.5 text-xs font-semibold text-blue-800 ring-1 ring-inset ring-blue-200">{calendarEntryTypeLabels[e.type]}</span>
-                  <FollowUpBadge n={e.followUpNumber} />
-                  {e.contact && <span className="text-slate-500">{e.contact.name}</span>}
-                  {e.notes && <LinkedText text={e.notes} className="text-slate-500" />}
-                  <span className="ml-auto flex items-center gap-2 text-xs">
-                    {hasTime(e.type) && (
-                      <a className="text-blue-800 hover:underline" target="_blank" rel="noopener noreferrer" href={googleCalendarUrl({ ...e, company: { name: company.name } })}>
-                        + Google Agenda
-                      </a>
-                    )}
-                    {treatHref({ ...e, company }) ? (
-                      <Link href={treatHref({ ...e, company })!} className={btn("primary", "sm")} title="Ouvrir cette tâche dans le cockpit : résultat, suite et relances automatiques">
-                        Traiter →
-                      </Link>
-                    ) : (
-                      <DoneButton action={updateCalendarEntryStatus.bind(null, e.id, "DONE")} />
-                    )}
-                    <form action={updateCalendarEntryStatus.bind(null, e.id, "CANCELLED")}>
-                      <button className={iconBtn("danger")} title="Supprimer la tâche (elle sort des listes)" aria-label="Supprimer la tâche">
-                        <Trash2 aria-hidden className="h-4 w-4" />
-                      </button>
-                    </form>
-                  </span>
-                </li>
-              ))}
-              {planned.length === 0 && <p className="text-sm text-slate-500">Aucune tâche planifiée.</p>}
-            </ul>
-            <details className="mt-4 rounded-lg border border-dashed border-slate-300 px-3 py-2">
-              <summary className="cursor-pointer text-sm font-semibold text-blue-900">+ Planifier une action</summary>
-              <form action={createCalendarEntry} className="mt-3 flex flex-wrap items-end gap-2">
-                <input type="hidden" name="companyId" value={company.id} />
-                <select name="type" defaultValue="CALL" className={input}>
-                  {Object.entries(calendarEntryTypeLabels).map(([v, l]) => (
-                    <option key={v} value={v}>{l}</option>
-                  ))}
-                </select>
-                {company.contacts.length > 0 && (
-                  <select name="contactId" defaultValue={company.contacts[0]?.id} className={input}>
-                    <option value="">Sans contact</option>
-                    {company.contacts.map((c) => (
-                      <option key={c.id} value={c.id}>{c.name}</option>
-                    ))}
-                  </select>
-                )}
-                <DateField name="date" required className={input} />
-                <TimeField name="time" title="Heure (call de démo, visite)" className={input} />
-                <input name="notes" placeholder="Notes" className={`${input} flex-1 min-w-[140px]`} />
-                <button className={primaryBtn}>Planifier</button>
-              </form>
-            </details>
-            {done.length > 0 && (
-              <div className="mt-4 pt-3 border-t border-slate-200 text-xs text-slate-500">
-                <p className="font-medium mb-1">Dernières tâches faites</p>
-                <ul className="flex flex-col gap-0.5">
-                  {done.map((e) => (
-                    <li key={e.id} className="flex items-center gap-1.5">
-                      <span>
-                        {format(e.date, "dd/MM/yyyy")} · {calendarEntryTypeLabels[e.type]}
-                        {e.notes ? ` · ${e.notes}` : ""}
-                      </span>
-                      <FollowUpBadge n={e.followUpNumber} />
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </Section>
-          <Section title="Historique" id="historique">
-            <form action={createNote.bind(null, company.id)} className="flex flex-col gap-2">
-              <textarea name="content" required rows={2} placeholder="Ajouter une note…" className={textarea} />
-              <div className="flex items-center gap-2">
-                {company.contacts.length > 0 && (
-                  <select name="contactId" className={field}>
-                    <option value="">Note générale</option>
-                    {company.contacts.map((c) => (
-                      <option key={c.id} value={c.id}>{c.name}</option>
-                    ))}
-                  </select>
-                )}
-                <button type="submit" className={primaryBtn}>Ajouter la note</button>
-              </div>
-            </form>
-            <div className="mt-4">
-              <CompanyHistory items={history.items} companyId={company.id} more={!!history.next} />
-            </div>
-          </Section>
-        </main>
       </div>
     </div>
   );
@@ -785,26 +860,37 @@ function LinkList({ title, children }: { title: string; children: React.ReactNod
   );
 }
 
-/** Une coordonnée (numéro, email, profil), cliquable et copiable ; encadrée en vert sur le canal à privilégier (raison en infobulle et sous le contact). */
+/** Une coordonnée (numéro, email, profil) sur une ligne, cliquable et copiable d'un clic ; le canal à privilégier porte une pastille (raison en infobulle). */
 function Coord({ icon, href, value, copy, badge, preferred, external, extra }: { icon: React.ReactNode; href: string; value: string; copy?: string; badge?: string | null; preferred?: string; external?: boolean; extra?: React.ReactNode }) {
   return (
-    <div title={preferred} className={`flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 rounded-lg border px-3 py-2 ${preferred ? "border-emerald-500 bg-emerald-50 ring-1 ring-emerald-500" : "border-slate-200 bg-white"}`}>
-      <span className="shrink-0 text-slate-500">{icon}</span>
-      <a href={href} {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})} className="min-w-0 grow basis-28 text-sm font-semibold tabular-nums text-slate-900 wrap-anywhere hover:text-blue-800 hover:underline">
+    <div title={preferred} className="flex min-w-0 items-center gap-2 rounded-md px-1.5 py-0.5 hover:bg-slate-50" data-preferred={preferred ? "1" : undefined}>
+      <span className="shrink-0 text-slate-400">{icon}</span>
+      <a href={href} {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})} className="min-w-0 truncate font-medium tabular-nums text-slate-900 hover:text-blue-800 hover:underline">
         {value}
       </a>
-      {badge && <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800">{badge}</span>}
-      {extra}
-      {copy && <CopyButton value={copy} />}
+      {badge && <span className="shrink-0 rounded-full bg-slate-100 px-1.5 text-xs font-semibold text-slate-600">{badge}</span>}
+      {preferred && <span className="shrink-0 rounded-full bg-emerald-100 px-1.5 text-xs font-semibold text-emerald-800">À privilégier</span>}
+      <span className="ml-auto flex shrink-0 items-center">
+        {extra}
+        {copy && <CopyButton value={copy} compact />}
+      </span>
     </div>
   );
 }
 
-function StatCell({ label, value, className = "" }: { label: string; value: React.ReactNode; className?: string }) {
+/** Chiffre clé de l'en-tête ; une donnée absente renvoie vers les informations à compléter. */
+function Figure({ label, value, hint }: { label: string; value: string | null; hint?: string }) {
   return (
-    <div className={`px-4 py-3 ${className}`}>
-      <div className="text-lg font-semibold tabular-nums text-slate-900">{value}</div>
-      <div className="text-xs text-slate-500">{label}</div>
+    <div className="min-w-[8.5rem] shrink-0 rounded-lg bg-slate-50 px-3 py-2 sm:min-w-0">
+      <dt className="text-xs text-slate-500">{label}</dt>
+      <dd className="text-base font-semibold tabular-nums text-slate-900">
+        {value ?? (
+          <a href="#infos" className="text-sm font-medium text-slate-400 hover:text-blue-800 hover:underline" title="Compléter dans Informations">
+            à compléter
+          </a>
+        )}
+      </dd>
+      {hint && <dd className="text-xs text-slate-400">{hint}</dd>}
     </div>
   );
 }

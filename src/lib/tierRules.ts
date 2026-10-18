@@ -59,6 +59,16 @@ export function tierOf(c: TierInput): { tier: Tier; score: number; small: boolea
   return { tier: "B", score, small };
 }
 
+/** Pourquoi ce niveau, en quelques mots (fiche, infobulles) : lève le doute entre un score bas et un niveau A, par exemple. */
+export function tierReason(c: TierInput): string {
+  const { tier, score, small } = tierOf(c);
+  const visits = c.monthlyVisits ?? (c.trafficRank != null ? visitsFromRank(c.trafficRank) : null);
+  if (small) return visits != null && visits < SMALL_VISITS ? `petite boutique (~${visits.toLocaleString("fr-FR")} visites par mois)` : `petit catalogue (${c.productCount} produits)`;
+  if (tier === "A") return c.relevance === "EXTREMELY" ? "classée « Extrêmement » dans le Tri" : c.relevance === "VERY" ? "classée « Très » dans le Tri" : `score de pertinence ${score}`;
+  if (tier === "C") return `« Moyennement » et score de pertinence ${score}`;
+  return c.relevance === "MEDIUM" ? "classée « Moyennement » dans le Tri" : "pas encore classée dans le Tri";
+}
+
 /** Niveau enregistré, sinon calculé à la volée (fiche créée depuis le dernier calcul). */
 export const tierFor = (c: TierInput & { tier: string | null }): Tier => (isTier(c.tier) ? c.tier : tierOf(c).tier);
 
