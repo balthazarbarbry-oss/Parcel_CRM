@@ -5,6 +5,8 @@
 // Fonction pure du score de pertinence (aucune dépendance : Node la lit telle quelle).
 import { scoreCompany } from "../src/lib/relevanceScore.ts";
 import { dayShuffle } from "../src/lib/dayShuffle.ts";
+// Jours ouvrés : les mêmes fonctions que le serveur (week-ends et jours fériés), pour des tests justes quel que soit le jour où ils tournent.
+import { isOffDay, workday as serverWorkday } from "../src/lib/dates.ts";
 
 const BASE = process.env.SMOKE_BASE ?? "http://localhost:3100";
 const SECRET = process.env.SESSION_SECRET_TEST ?? "local-test-secret-not-for-production";
@@ -58,17 +60,19 @@ const day = (offset, hour = 9, minute = 0) => {
   return d;
 };
 const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-/** J+n en jours ouvrés (même règle que le serveur : le week-end ne compte pas, et une date de week-end passe au lundi). */
+/** J+n en jours ouvrés (même règle que le serveur : week-ends et jours fériés ne comptent pas, et un jour off passe au jour ouvré suivant). */
 const weekend = (d) => d.getDay() === 0 || d.getDay() === 6;
 const workday = (offset) => {
   const d = day(0);
   for (let left = offset; left > 0; ) {
     d.setDate(d.getDate() + 1);
-    if (!weekend(d)) left--;
+    if (!isOffDay(d)) left--;
   }
-  while (weekend(d)) d.setDate(d.getDate() + 1);
+  while (isOffDay(d)) d.setDate(d.getDate() + 1);
   return d;
 };
+/** Dans n jours calendaires, puis le jour ouvré suivant si c'est un jour off (pauses du cycle : « cachée 3 semaines »). */
+const afterDays = (n) => serverWorkday(day(n));
 const sameDay = (a, b) => ymd(new Date(a)) === ymd(new Date(b));
 
 let owner;
@@ -161,7 +165,7 @@ async function main() {
     const r = await act("recordProspectOutcome", t.id, "NOT_INTERESTED", form({ note: "pas le temps" }));
     check(r.ok, "résultat enregistré", r.error);
     const fresh = await prisma.company.findUnique({ where: { id: c.id }, include: { contacts: true } });
-    const back = workday(15);
+    const back = afterDays(21);
     check(fresh.status === "TO_CALL" && fresh.snoozedUntil && sameDay(fresh.snoozedUntil, back), "même statut, cachée 3 semaines", JSON.stringify([fresh.status, fresh.snoozedUntil]));
     check(fresh.contacts.every((k) => k.stoppedChannels.length === 0), "personne n'est arrêté : l'entreprise reviendra");
     const after = await planned(c.id);
@@ -783,7 +787,7 @@ async function main() {
     const callee = e.contactId;
     await act("recordProspectOutcome", e.id, "WANTS_MAIL", form());
     e = await next();
-    check(e?.type === "EMAIL" && e.cycleStage === "MAIL_2" && e.followUpNumber === 1 && sameDay(e.date, day(0)) && e.contactId === callee, "Cold call 2, veut un mail : Mail 2 aujourd'hui, à la personne appelée", show(e));
+    check(e?.type === "EMAIL" && e.cycleStage === "MAIL_2" && e.followUpNumber === 1 && sameDay(e.date, workday(0)) && e.contactId === callee, "Cold call 2, veut un mail : Mail 2 aujourd'hui (jour ouvré), à la personne appelée", show(e));
     await act("recordProspectOutcome", e.id, "SENT", form());
     e = await next();
     check(e?.cycleStage === "MAIL_3" && e.followUpNumber === 2 && e.contactId !== callee, "Mail 2 envoyé : Mail 3 à J+2, l'autre contact", show(e));
@@ -1885,8 +1889,10 @@ async function main() {
     for (let i = 0; i < 6; i++) rows.push(await mk(`Melange${i}`, "VERY", i));
     const queueOrder = async () => {
       const html = (await fetch(`${BASE}/prospecter?canal=EMAIL&who=all`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
-      // Les fiches sont dans le code de la page, dans l'ordre de la file : on lit la dernière occurrence de chaque nom.
-      return rows.map((r) => [r, html.lastIndexOf(r.c.name)]).filter(([, at]) => at > -1).sort((a, b) => a[1] - b[1]).map(([r]) => r.c.name.replace(PREFIX, ""));
+      // Ordre de la file : celui des fiches dans les données de la page (l'écran n'affiche que les suivantes, « + n autres »).
+      const names = [...html.matchAll(/\\"company\\":\{\\"id\\":\\"[^\\"]+\\",\\"name\\":\\"([^\\"]+)\\"/g)].map((m) => m[1]);
+      const mine = new Set(rows.map((r) => r.c.name));
+      return [...new Set(names.filter((n) => mine.has(n)))].map((n) => n.replace(PREFIX, ""));
     };
     const byShuffle = [...rows].sort((a, b) => dayShuffle(a.t.id, todayKey) - dayShuffle(b.t.id, todayKey)).map((r) => r.c.name.replace(PREFIX, ""));
     const first = await queueOrder();

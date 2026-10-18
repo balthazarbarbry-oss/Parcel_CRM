@@ -9,7 +9,7 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       # Jamais la production : base locale de test pour la CLI Prisma comme pour les scripts.
       DATABASE_URL: postgresql://postgres:postgres@localhost:54329/crm_test
@@ -18,7 +18,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          # Les tests lisent directement des fichiers TypeScript (src/lib/*.ts) : Node 24.
+          node-version: 24
       # Pas de package-lock.json dans ce dépôt (désactivé dans la config npm) : installation classique.
       - run: npm install
       - run: npx tsc --noEmit
@@ -28,12 +29,21 @@ jobs:
           node scripts/testdb.mjs --reset > testdb.log 2>&1 &
           for i in $(seq 1 90); do grep -q "Base de test prête" testdb.log && break; sleep 2; done
           cat testdb.log
+      - name: Faux services (Gmail, Google Agenda, IA, annuaire et sites)
+        run: |
+          node scripts/fake-gmail.mjs > fake-gmail.log 2>&1 &
+          node scripts/fake-web.mjs > fake-web.log 2>&1 &
+          for i in $(seq 1 30); do curl -s -o /dev/null http://localhost:54330/ && curl -s -o /dev/null http://localhost:54331/ && break; sleep 1; done
       - name: CRM en mode test
         run: |
           sh scripts/dev-test.sh > next.log 2>&1 &
           for i in $(seq 1 90); do curl -s -o /dev/null http://localhost:3100/login && break; sleep 2; done
       - run: node scripts/smoke.mjs
       - run: node scripts/flows.mjs
+      - name: Build de production
+        run: NEXT_DIST_DIR=.next-build npx next build
       - name: Journaux du serveur en cas d'échec
         if: failure()
-        run: tail -200 next.log
+        run: |
+          tail -200 next.log
+          tail -50 fake-gmail.log fake-web.log

@@ -99,10 +99,23 @@ async function main() {
   await page("/companies/duplicates", admin);
   await page("/companies/nettoyage", admin, ["Nettoyage des boutiques PrestaShop", "Inactives", "Sites sans visiteurs"]);
   await page("/companies/new", admin);
-  await page("/prospecter", admin, ["Prospecter", "Résultat"]);
+  // Une tâche d'appel du jour à soi, ouverte exprès (focus) : le cockpit a quelque chose à afficher quel que soit le jour (le week-end, les
+  // tâches de la base de test passent au jour ouvré suivant).
+  const smokeOwner = await prisma.user.findUniqueOrThrow({ where: { name: "balthazar" } });
+  await prisma.company.deleteMany({ where: { name: "SmokeDue Cockpit" } });
+  const smokeDue = await prisma.company.create({
+    data: {
+      name: "SmokeDue Cockpit", status: "TO_CALL", relevance: "VERY", assignedToId: smokeOwner.id,
+      contacts: { create: [{ name: "Due Test", phone: "06 55 44 33 22", isPrimary: true }] },
+      calendarEntries: { create: [{ type: "CALL", status: "PLANNED", date: new Date(), ownerId: smokeOwner.id, cycleStage: "COLD_CALL" }] },
+    },
+    include: { calendarEntries: true },
+  });
+  const dueFocus = `/prospecter?focus=${smokeDue.calendarEntries[0].id}`;
+  await page(dueFocus, admin, ["Prospecter", "Résultat"]);
   // Responsive : les résultats restent à l'écran (carte sous la colonne de droite sur ordinateur, barre collée en bas sur téléphone et tablette),
   // la fiche et le script défilent à part, les suites et la note se déplient sur écran moyen.
-  const cockpitLayout = (await get("/prospecter", admin)).html;
+  const cockpitLayout = (await get(dueFocus, admin)).html;
   check(
     /sticky bottom-0[^"]*lg:static[^"]*lg:col-start-2/.test(cockpitLayout) && cockpitLayout.includes("lg:overflow-y-auto") && cockpitLayout.includes("Note, suites, passer") && cockpitLayout.includes("100dvh-var(--header-h"),
     "Prospecter : résultats toujours à l'écran (carte fixe sous la colonne de droite, barre en bas sur petit écran), fiche et script qui défilent à part",
@@ -1011,9 +1024,12 @@ async function main() {
   // Même niveau (A) pour les trois : un niveau B passerait après les A, quelle que soit son adresse.
   await mkMail("SmokeMail Perso", "VERY", "Jean Dupont", "jean.dupont@smokemail.test", 0);
   const mailQueue = flatHtml((await get("/prospecter?canal=EMAIL&who=all", admin)).html);
+  // La fiche ouverte (focus) montre l'étiquette de son adresse.
+  const persoTask = await prisma.calendarEntry.findFirst({ where: { company: { name: "SmokeMail Perso" }, status: "PLANNED" } });
+  const persoPage = flatHtml((await get(`/prospecter?canal=EMAIL&who=all&focus=${persoTask?.id}`, admin)).html);
   const at = (n) => mailQueue.indexOf(`SmokeMail ${n}`);
   check(at("Perso") > -1 && at("Perso") < at("Neutre") && at("Neutre") < at("Generique"), "file de mails : adresse personnelle, puis indéterminée, puis boîte générique (même si celle-ci est plus pertinente et en retard)", `file de mails : ordre ${at("Perso")} / ${at("Neutre")} / ${at("Generique")}`);
-  check(mailQueue.includes("adresse perso"), "cockpit : étiquette « adresse perso » à côté de l'adresse", "cockpit : étiquette « adresse perso » absente");
+  check(persoPage.includes("adresse perso"), "cockpit : étiquette « adresse perso » à côté de l'adresse", "cockpit : étiquette « adresse perso » absente");
   await prisma.company.deleteMany({ where: { name: { startsWith: "SmokeMail" } } });
 
   const kanbanAll = flatHtml((await get("/companies?view=pipeline", admin)).html);
@@ -1248,6 +1264,7 @@ async function main() {
   check(Math.max(aToday.ms, aCal.ms, aCompanies.ms) < 5000, `chargement d'Alexis : Aujourd'hui ${aToday.ms} ms, Calendrier ${aCal.ms} ms, Entreprises ${aCompanies.ms} ms`, `chargement d'Alexis trop lent : ${aToday.ms}/${aCal.ms}/${aCompanies.ms} ms`);
   await prisma.company.deleteMany({ where: { name: { startsWith: "SmokeLoad" } } });
 
+  await prisma.company.deleteMany({ where: { name: "SmokeDue Cockpit" } });
   console.log(failures ? `\n${failures} échec(s)` : "\nTout est vert");
   process.exitCode = failures ? 1 : 0;
 }
