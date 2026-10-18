@@ -17,7 +17,7 @@ import { rollOverdue } from "@/lib/rollover";
 import { sweepDead } from "@/lib/deadContacts";
 
 // Accessibles au harnais de test (/api/test/action) : aperçus des mails, enrichissement d'un lot.
-export { buildDailyDigest, buildMondayReports } from "@/lib/reports";
+export { buildDailyDigest, buildMondayReport, sendMondayReport } from "@/lib/reports";
 export { enrichPending } from "@/lib/enrich";
 
 /**

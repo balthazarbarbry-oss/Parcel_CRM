@@ -16,6 +16,8 @@ import {
   createEmailTemplate,
   saveCallSlots,
   setAutoSequence,
+  saveMondayReport,
+  sendMondayReportNow,
   deleteEmailTemplate,
   updateUserVolet,
   updateUserEmail,
@@ -65,6 +67,7 @@ import { getCallSlots } from "@/lib/callSlotSettings";
 import { calendlyConnected } from "@/lib/calendly";
 import { CalendlyConnect } from "@/components/CalendlyConnect";
 import { AUTO_SENDER_KEY, DAILY_CAP, autoSequenceEnabled, autoSequenceStats } from "@/lib/autoSequence";
+import { reportSetup } from "@/lib/reports";
 import { A_SCORE, C_SCORE, SMALL_VISITS } from "@/lib/tierRules";
 
 export const dynamic = "force-dynamic";
@@ -121,7 +124,7 @@ function isVolet(v: string | undefined): v is Volet {
 export default async function GestionPage({
   searchParams,
 }: {
-  searchParams: Promise<{ gv?: string; gp?: string; gdate?: string; tv?: string; tc?: string }>;
+  searchParams: Promise<{ gv?: string; gp?: string; gdate?: string; tv?: string; tc?: string; rapport?: string }>;
 }) {
   const me = await currentUser();
   if (!me || me.role === "RESTRICTED") redirect("/");
@@ -165,13 +168,14 @@ export default async function GestionPage({
   // Signature du CRM, documents à joindre et modèle favori (propres à chacun).
   const [mySignature, myDocuments, favoriteTemplate] = await Promise.all([getSignature(me.uid), listDocuments(me.uid), getFavoriteTemplate(me.uid)]);
   const sigImage = await assetInfo(mySignature.imageId);
-  const [slots, autoOn, autoSender, autoStats, gmailUsers, calendlyOn] = await Promise.all([
+  const [slots, autoOn, autoSender, autoStats, gmailUsers, calendlyOn, report] = await Promise.all([
     getCallSlots(),
     autoSequenceEnabled(),
     prisma.setting.findUnique({ where: { key: AUTO_SENDER_KEY } }).then((r) => r?.value ?? ""),
     autoSequenceStats(startOfWeek(new Date(), { weekStartsOn: 1 })),
     prisma.googleAccount.findMany({ where: { purpose: "MAIL" }, select: { userId: true, email: true, user: { select: { displayName: true } } } }),
     calendlyConnected(),
+    reportSetup(),
   ]);
   const subjectTest = await getSubjectTest();
   const subjectStats = subjectTest.running ? await subjectTestStats(subjectTest.running) : null;
@@ -292,6 +296,47 @@ export default async function GestionPage({
                   {autoStats.sent} mail(s) envoyé(s), {autoStats.replies} réponse(s)
                 </p>
                 <button className="self-start rounded-md bg-blue-950 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-900">Enregistrer</button>
+              </form>
+
+              <form action={saveMondayReport} className="flex flex-col gap-2 border-t border-slate-200 pt-4" data-testid="monday-report-form">
+                <h3 className="font-medium">Rapport du lundi</h3>
+                <p className="text-sm text-slate-600">
+                  Chaque lundi vers 8 h, un seul mail : pour chaque commercial, le bilan chiffré de la semaine passée (objectifs, semaine d&apos;avant, taux,
+                  jour par jour, démos obtenues, refus), les points à améliorer, les objectifs de la semaine, puis des vidéos YouTube sur les sujets difficiles.
+                </p>
+                <label className="flex flex-wrap items-center gap-2 text-sm">
+                  <span className="text-slate-600">Envoyé depuis</span>
+                  <select name="sender" defaultValue={report.sender?.id ?? ""} className="rounded-md border border-black/15 bg-white px-2 py-1">
+                    <option value="">Premier administrateur dont le Gmail est connecté</option>
+                    {gmailUsers.map((g) => (
+                      <option key={g.userId} value={g.userId}>
+                        {g.user.displayName} ({g.email})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+                  <legend className="mb-1 text-slate-600">Destinataires{report.chosenTo ? "" : " (par défaut : l'expéditeur et ceux qui prospectent)"}</legend>
+                  {report.users
+                    .filter((u) => u.email)
+                    .map((u) => (
+                      <label key={u.id} className="flex items-center gap-1.5">
+                        <input type="checkbox" name="to" value={u.id} defaultChecked={report.to.some((t) => t.id === u.id)} />
+                        {u.displayName} <span className="text-slate-500">({u.email})</span>
+                      </label>
+                    ))}
+                </fieldset>
+                {!report.sender && <p className="text-xs text-amber-700">Aucun Gmail connecté avec les droits d&apos;envoi : le rapport partira par le SMTP du CRM.</p>}
+                {sp.rapport && <p className="text-sm font-medium text-slate-800" role="status">{sp.rapport}</p>}
+                <div className="flex flex-wrap items-center gap-2">
+                  <button className="rounded-md bg-blue-950 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-900">Enregistrer</button>
+                  <button formAction={sendMondayReportNow} className="rounded-md border border-black/15 bg-white px-4 py-2 text-sm font-semibold hover:bg-slate-50">
+                    Envoyer maintenant
+                  </button>
+                  <a href="/gestion/rapport" target="_blank" rel="noreferrer" className="text-sm font-medium text-blue-900 underline">
+                    Voir l&apos;aperçu
+                  </a>
+                </div>
               </form>
             </section>
           ),

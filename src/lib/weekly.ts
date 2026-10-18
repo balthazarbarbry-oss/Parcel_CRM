@@ -40,7 +40,8 @@ export type PersonWeek = {
 };
 
 const REACHED = new Set(["INTERESTED", "WANTS_MAIL", "CALLBACK", "TALKED", "NOT_INTERESTED"]);
-const DEFAULTS: Rates = { reach: 0.2, callDemo: 0.1, reply: 0.04, mailDemo: 0.25, callShare: 0.6 };
+/** Taux par défaut tant que l'historique est trop mince ; servent aussi de repères dans le rapport du lundi. */
+export const DEFAULTS: Rates = { reach: 0.2, callDemo: 0.1, reply: 0.04, mailDemo: 0.25, callShare: 0.6 };
 /** Volume minimum pour faire confiance à un taux réel. */
 const MIN = { reach: 20, callDemo: 10, reply: 50, mailDemo: 5, callShare: 3 };
 export const PROGRESSION = 1.1;
@@ -138,7 +139,7 @@ function workdaysLeft(now: Date) {
 }
 
 const pct = (n: number) => `${Math.round(n * 100)} %`;
-const REASON_TEMPLATE: Record<string, string> = {
+export const REASON_TEMPLATE: Record<string, string> = {
   EQUIPPED: "« Objection · On a déjà un chatbot »",
   BUDGET: "« Objection · Pas le budget »",
   TIMING: "« Objection · Pas prioritaire »",

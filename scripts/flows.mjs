@@ -962,11 +962,34 @@ async function main() {
     await prisma.leave.deleteMany({ where: { userId: owner.id } });
 
     // Rapports par mail : contenu HTML.
-    // Rapport du lundi : un par personne avec une adresse ; les administrateurs ont aussi le tableau de l'équipe.
-    await prisma.user.update({ where: { id: owner.id }, data: { email: owner.email ?? "balthazar@example.test" } });
-    const monday = await act("buildMondayReports");
-    const mine = monday.ok ? monday.result.find((r) => r.to === (owner.email ?? "balthazar@example.test")) : null;
-    check(!!mine && mine.report.html.includes("Cette semaine") && mine.report.html.includes("L'équipe la semaine dernière") && mine.report.text.includes("Ta semaine"), "rapport du lundi : objectifs de la semaine, taux, tableau de l'équipe pour un administrateur", JSON.stringify(monday.result?.map((r) => r.to)));
+    // Rapport du lundi : un seul mail d'équipe depuis le Gmail de l'administrateur, bilan chiffré, objectifs, points à améliorer, vidéos.
+    const ownerMail = owner.email ?? "balthazar@example.test";
+    await prisma.user.update({ where: { id: owner.id }, data: { email: ownerMail } });
+    const now = new Date();
+    const reviewedWed = new Date(now.getDay() === 0 || now.getDay() === 6 ? now : now.getTime() - 7 * 864e5);
+    reviewedWed.setDate(reviewedWed.getDate() - ((reviewedWed.getDay() + 6) % 7) + 2);
+    reviewedWed.setHours(12, 0, 0, 0);
+    const demoWon = await company("Rapport Demo Gagnee");
+    await prisma.statusChange.create({ data: { companyId: demoWon.id, status: "DEMO_SCHEDULED", userId: owner.id, createdAt: reviewedWed } });
+    await prisma.calendarEntry.create({ data: { type: "CALL", status: "DONE", outcome: "NO_ANSWER", ownerId: owner.id, companyId: demoWon.id, date: reviewedWed, completedAt: reviewedWed } });
+    await prisma.setting.deleteMany({ where: { key: { in: ["weekly-report-sender", "weekly-report-to"] } } });
+    const monday = await act("buildMondayReport");
+    const html = monday.result?.report.html ?? "";
+    check(
+      monday.ok && monday.result.senderId === owner.id && monday.result.to.includes(ownerMail) && html.includes("Bilan de la semaine") && html.includes("Rapport Demo Gagnee") && html.includes("À améliorer") && html.includes("Objectifs du") && html.includes("Vidéos pour progresser") && /youtube\.com\/watch\?v=[\w-]{11}/.test(html),
+      "rapport du lundi : depuis le Gmail de l'administrateur, bilan chiffré (démos obtenues), points à améliorer, objectifs, vidéos YouTube",
+      JSON.stringify({ ok: monday.ok, sender: monday.result?.senderId, to: monday.result?.to, error: monday.error }),
+    );
+    await act("saveMondayReport", form({ sender: owner.id, to: [owner.id] }));
+    const sentBefore = await fetch("http://localhost:54330/__control/sent").then((r) => r.json());
+    const sendReport = await act("sendMondayReport");
+    const sentAfter = await fetch("http://localhost:54330/__control/sent").then((r) => r.json());
+    const reportMail = sentAfter.slice(sentBefore.length).find((m) => m.decoded.headers.subject?.startsWith("Bilan prospection"));
+    check(sendReport.ok && sendReport.result.via === "gmail" && JSON.stringify(sendReport.result.to) === JSON.stringify([ownerMail]) && reportMail?.decoded.headers.to === ownerMail, "rapport du lundi : envoyé depuis Gmail aux seuls destinataires choisis", JSON.stringify({ r: sendReport.result, to: reportMail?.decoded.headers.to }));
+    const preview = await fetch(`${BASE}/gestion/rapport`, { headers: { cookie } });
+    const previewHtml = await preview.text();
+    check(preview.status === 200 && previewHtml.includes(`<b>À :</b> ${ownerMail}`) && previewHtml.includes("Bilan prospection"), "rapport du lundi : aperçu dans Gestion (expéditeur, destinataires, objet)", String(preview.status));
+    await prisma.setting.deleteMany({ where: { key: { in: ["weekly-report-sender", "weekly-report-to"] } } });
     const digest = await act("buildDailyDigest", { id: owner.id, displayName: owner.displayName });
     check(digest.ok && (digest.result === null || digest.result.html.includes("Ta journée")), "récap du matin : construit (ou rien à signaler)");
   }

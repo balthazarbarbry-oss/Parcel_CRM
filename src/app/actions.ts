@@ -59,7 +59,7 @@ import { NO_END, rescheduleForLeave } from "@/lib/leaves";
 import { awaitsAddress, forgetDead, markDead, sweepDead, unmarkDead } from "@/lib/deadContacts";
 import { setStatus } from "@/lib/status";
 import { RULE_STATUSES, RULE_TASKS, TRIGGER_OPTIONS, fireRules, isRuleAction, isTrigger, type RuleParams } from "@/lib/rules";
-import { dailyDigestKey } from "@/lib/reports";
+import { REPORT_SENDER_KEY, REPORT_TO_KEY, dailyDigestKey, sendMondayReport } from "@/lib/reports";
 import { NO_ANSWER_TRIES, RETRY_DAYS, SNOOZE_DAYS, STEP_DAYS, firstStage, isCycleStage, isSnoozed, mailFollowUp, nextMailStage, nextStage, stageDef, stageLabel, stageOfEntry, type CycleChannel, type CycleStage, type Reach } from "@/lib/salesCycle";
 import { markTrackerSent, setTrackingEnabled } from "@/lib/mailTracking";
 import { autoMergeAll, mergeInto } from "@/lib/autoMerge";
@@ -800,6 +800,32 @@ export async function setAutoSequence(formData: FormData) {
     await prisma.setting.upsert({ where: { key: AUTO_SENDER_KEY }, create: { key: AUTO_SENDER_KEY, value: sender }, update: { value: sender } });
   else await prisma.setting.deleteMany({ where: { key: AUTO_SENDER_KEY } });
   refreshAll();
+}
+
+/** Rapport du lundi : la boîte Gmail qui l'envoie et ses destinataires (vide : réglage par défaut). */
+export async function saveMondayReport(formData: FormData) {
+  await requireAdmin();
+  const ids = new Set((await prisma.user.findMany({ select: { id: true } })).map((u) => u.id));
+  const sender = String(formData.get("sender") ?? "");
+  const to = formData.getAll("to").map(String).filter((id) => ids.has(id)).join(",");
+  for (const [key, value] of [[REPORT_SENDER_KEY, ids.has(sender) ? sender : ""], [REPORT_TO_KEY, to]]) {
+    if (value) await prisma.setting.upsert({ where: { key }, create: { key, value }, update: { value } });
+    else await prisma.setting.deleteMany({ where: { key } });
+  }
+  refreshAll();
+}
+
+/** « Envoyer maintenant » : enregistre le réglage, envoie le rapport et revient sur la page avec le résultat. */
+export async function sendMondayReportNow(formData: FormData) {
+  await saveMondayReport(formData);
+  let message: string;
+  try {
+    const r = await sendMondayReport();
+    message = "sent" in r ? `Rapport envoyé à ${r.to.join(", ")}${r.via === "smtp" ? " (par le SMTP du CRM)" : ""}.` : `Rien n'est parti : ${r.skipped}.`;
+  } catch (e) {
+    message = `Envoi impossible : ${e instanceof Error ? e.message : String(e)}`;
+  }
+  redirect(`/gestion?rapport=${encodeURIComponent(message)}#cadence`);
 }
 
 /** Objectif de démos par semaine d'un commercial (page Semaine) ; vide : calcul automatique (moyenne des 4 semaines + 10 %). */
