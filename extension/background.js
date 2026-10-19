@@ -7,17 +7,30 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       sendResponse({ ok: false, notConfigured: true, error: "Extension pas encore réglée : clique sur son icône pour coller l'adresse du CRM et ta clé." });
       return;
     }
+    let base = crmUrl;
     try {
-      const res = await fetch(`${crmUrl.replace(/\/+$/, "")}${msg.path}`, {
+      base = new URL(crmUrl).origin; // anciens réglages avec un chemin (/gestion…) : seule l'adresse du site compte
+    } catch {}
+    try {
+      const res = await fetch(`${base}${msg.path}`, {
         method: msg.method || "GET",
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: msg.body ? JSON.stringify(msg.body) : undefined,
       });
-      const data = await res.json().catch(() => ({ ok: false, error: `Le CRM a répondu ${res.status}` }));
-      sendResponse({ ...data, status: res.status });
+      const data = await res.json().catch(() => null);
+      sendResponse(data ? { ...data, status: res.status } : { ok: false, status: res.status, error: notTheCrm(base, res) });
     } catch {
-      sendResponse({ ok: false, error: "CRM injoignable : vérifie son adresse dans les réglages de l'extension." });
+      sendResponse({ ok: false, error: `CRM injoignable à ${base} : vérifie l'adresse (celle de Gestion › Extension LinkedIn) et ta connexion.` });
     }
   })();
   return true; // réponse asynchrone
 });
+
+/** Réponse qui n'est pas celle de l'API du CRM : on dit pourquoi, plutôt qu'un simple code. */
+function notTheCrm(base, res) {
+  if (res.status === 401 || res.status === 403)
+    return `${base} demande une connexion Vercel (lien de prévisualisation protégé) : colle l'adresse de production du CRM, celle de Gestion › Extension LinkedIn.`;
+  if (res.status === 404) return `Rien à ${base} : colle l'adresse affichée dans Gestion › Extension LinkedIn (juste https://…, sans /gestion).`;
+  if (res.redirected) return `${base} renvoie vers une autre page : ce n'est pas l'adresse du CRM. Colle celle de Gestion › Extension LinkedIn.`;
+  return `Le CRM a répondu ${res.status} : réessaie dans un instant ou vérifie son adresse.`;
+}
