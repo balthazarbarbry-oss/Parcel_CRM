@@ -158,6 +158,8 @@ model Company {
   trafficRank      Int?
   /// Pause du cycle de vente (« pas intéressé », fin de cycle) : cachée des listes et du tableau jusqu'à cette date, puis de retour en Cold call.
   snoozedUntil     DateTime?
+  /// J0 du schéma de prospection en cours : chaque étape est datée depuis ce jour (salesCycle.ts).
+  cycleStartedAt   DateTime?
   /// P&L : tarif mensuel du client (€ HT par mois) ; vide : pas encore fixé.
   monthlyPrice     Float?
   /// P&L : premier mois payé (« 2026-11 ») ; vide : dès le premier mois du P&L.
@@ -336,6 +338,8 @@ model EmailTemplate {
   roles     String[]        @default([])
   /// CMS visés ; vide = tous. Un modèle Shopify n'est jamais proposé pour une boutique PrestaShop.
   cms       CompanyCms[]    @default([])
+  /// Étape du schéma de prospection où le modèle sert (MAIL_1…MAIL_4, LINKEDIN_1…3, COLD_CALL…) ; vide = choisi d'après son nom.
+  stage     String?
   createdAt DateTime        @default(now())
 }
 

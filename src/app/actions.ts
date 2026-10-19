@@ -33,7 +33,7 @@ import {
 } from "@/lib/outcomes";
 import { readCompanyFile, toNumber } from "@/lib/companyImport";
 import { parseTargets } from "@/lib/templateTarget";
-import { isSmallShop, isTier, personalMail, tierFor, type TierInput } from "@/lib/tierRules";
+import { isSmallShop, isTier, tierFor } from "@/lib/tierRules";
 import { setTier } from "@/lib/tier";
 import { findDecider } from "@/lib/decider";
 import { personalizeCompany } from "@/lib/pitchVars";
@@ -60,13 +60,13 @@ import { awaitsAddress, forgetDead, markDead, sweepDead, unmarkDead } from "@/li
 import { setStatus } from "@/lib/status";
 import { RULE_STATUSES, RULE_TASKS, TRIGGER_OPTIONS, fireRules, isRuleAction, isTrigger, type RuleParams } from "@/lib/rules";
 import { REPORT_SENDER_KEY, REPORT_TO_KEY, dailyDigestKey, sendMondayReport } from "@/lib/reports";
-import { NO_ANSWER_TRIES, RETRY_DAYS, SNOOZE_DAYS, STEP_DAYS, firstStage, isCycleStage, isSnoozed, mailFollowUp, nextMailStage, nextStage, stageDef, stageLabel, stageOfEntry, type CycleChannel, type CycleStage, type Reach } from "@/lib/salesCycle";
+import { LANE_LABELS, STAND_BY_DAYS, isCycleStage, stageDef, stageLabel, stageOfEntry, type CycleStage } from "@/lib/salesCycle";
+import { PROSPECTING_TYPES, SEQUENCE_STATUSES, addCycleTask, advanceLane, cycleContact, cyclePool, cycleReach, j0For, settleSchema, startSchema } from "@/lib/cycleEngine";
 import { markTrackerSent, setTrackingEnabled } from "@/lib/mailTracking";
 import { autoMergeAll, mergeInto } from "@/lib/autoMerge";
 import { hashPassword } from "@/lib/auth";
 import { domainOf, normalizeName } from "@/lib/dedupe";
-import { eligibleFor, hasRealName, nextForChannel, pickForChannel, sortContacts, type PlanContact } from "@/lib/contactPlan";
-import { lastContactByContact } from "@/lib/contactHistory";
+import { hasRealName, pickForChannel, sortContacts } from "@/lib/contactPlan";
 import { PNL_START, isMonthKey } from "@/lib/pnl";
 import { getMyVars, setMyVars } from "@/lib/myVars";
 import { startSubjectTest, stopSubjectTest } from "@/lib/subjectTest";
@@ -1275,7 +1275,8 @@ export async function createEmailTemplate(formData: FormData) {
   if (!name || !body) throw new Error("Nom et contenu sont obligatoires");
   if (channel === "EMAIL" && !subject) throw new Error("L'objet est obligatoire pour un email");
 
-  await prisma.emailTemplate.create({ data: { name, subject, body, channel, volet, ...parseTargets(formData.getAll("roles"), formData.getAll("cms")) } });
+  const stage = String(formData.get("stage") ?? "");
+  await prisma.emailTemplate.create({ data: { name, subject, body, channel, volet, stage: isCycleStage(stage) ? stage : null, ...parseTargets(formData.getAll("roles"), formData.getAll("cms")) } });
   refreshAll();
 }
 
@@ -1283,7 +1284,7 @@ export async function createEmailTemplate(formData: FormData) {
  * Enregistre un modèle depuis l'éditeur (cockpit, fiche ou Gestion) : modifie un de tes modèles, ou en crée un à partir
  * d'un modèle par défaut du CRM (« Personnaliser »). Réservé aux comptes qui gèrent les modèles (pas les profils restreints).
  */
-export async function saveTemplate(input: { id?: string; channel: string; name: string; subject: string; body: string; roles?: string[]; cms?: string[] }): Promise<{ id: string }> {
+export async function saveTemplate(input: { id?: string; channel: string; name: string; subject: string; body: string; roles?: string[]; cms?: string[]; stage?: string | null }): Promise<{ id: string }> {
   await blockIfRestricted();
   const name = String(input.name ?? "").trim();
   const subject = String(input.subject ?? "").trim();
@@ -1292,7 +1293,11 @@ export async function saveTemplate(input: { id?: string; channel: string; name: 
   if (!name || !body) throw new Error("Nom et contenu sont obligatoires");
   if (channel === "EMAIL" && !subject) throw new Error("L'objet est obligatoire pour un email");
   // Fonctions et CMS visés : gardés tels quels quand l'éditeur ne les envoie pas.
-  const targets = input.roles || input.cms ? parseTargets(input.roles ?? [], input.cms ?? []) : {};
+  const targets = {
+    ...(input.roles || input.cms ? parseTargets(input.roles ?? [], input.cms ?? []) : {}),
+    // Étape du schéma : gardée telle quelle quand l'éditeur ne l'envoie pas.
+    ...(input.stage === undefined ? {} : { stage: isCycleStage(input.stage) ? input.stage : null }),
+  };
 
   if (input.id && !input.id.startsWith("builtin:")) {
     await prisma.emailTemplate.update({ where: { id: input.id }, data: { name, subject: channel === "EMAIL" ? subject : "", body, ...targets } });
@@ -1704,7 +1709,6 @@ export async function quickAddEntry(formData: FormData) {
 const channelOfEntry = (type: CalendarEntryType): Channel =>
   type === "EMAIL" || type === "FOLLOW_UP" ? "EMAIL" : type === "LINKEDIN" ? "LINKEDIN" : "CALL";
 
-const PROSPECTING_TYPES: CalendarEntryType[] = ["CALL", "EMAIL", "LINKEDIN", "FOLLOW_UP"];
 const CHANNEL_TYPES: Record<Channel, CalendarEntryType[]> = { CALL: ["CALL"], EMAIL: ["EMAIL", "FOLLOW_UP"], LINKEDIN: ["LINKEDIN"] };
 
 function dateFromForm(formData: FormData, fallbackDays: number, fallbackHour: number) {
@@ -1726,141 +1730,19 @@ function dayAt(offsetDays: number, hour = 9) {
   return d;
 }
 
-// « En attente » en fait partie : une entreprise qui vient de se réveiller doit pouvoir poursuivre sa séquence.
-const SEQUENCE_STATUSES: PipelineStatus[] = ["TO_CONTACT", "TO_CALL", "ON_HOLD"];
 /** Demande de connexion LinkedIn sans réponse depuis plus de 2 semaines : on arrête LinkedIn pour ce contact. */
 const PENDING_ACCEPT_DAYS = 14;
 const CHANNEL_NAME: Record<Channel, string> = { CALL: "appel", EMAIL: "mail", LINKEDIN: "LinkedIn" };
 
-/** Tâches qui font avancer le cycle de vente (appels et mails ; LinkedIn ne se lance plus tout seul). */
-const CYCLE_TYPES: CalendarEntryType[] = ["CALL", "EMAIL", "FOLLOW_UP"];
-
-/** Entreprise vue par le cycle : son niveau (A, B, C) décide des canaux, son nom aide à reconnaître une boîte générique. */
-type CycleCompany = TierInput & { id: string; name: string; tier: string | null };
-
-/** Contacts que le cycle peut viser sur ce canal : pour un A, un mail ne part qu'à une personne (jamais à contact@, info@…). */
-const cyclePool = <T extends PlanContact>(company: CycleCompany, contacts: T[], channel: CycleChannel) =>
-  tierFor(company) === "A" && channel === "EMAIL" ? contacts.filter((c) => personalMail(c, company.name)) : contacts;
+/** Tâches du schéma de prospection (appels, LinkedIn, mails). */
+const CYCLE_TYPES = PROSPECTING_TYPES;
 
 /**
- * L'entreprise est-elle joignable par téléphone, par mail (au moins un contact avec la donnée, canal pas arrêté) ? Selon son niveau :
- * B sans appels, C hors cycle, A en mail seulement vers une personne nommée.
+ * Plus rien de prévu pour une entreprise déjà prospectée (échange resté sans suite, contact arrêté…) : les canaux reprennent là où ils
+ * s'étaient arrêtés, ou c'est la fin du schéma (pause de 3 semaines puis nouveau J0). Voir cycleEngine.ts.
  */
-const cycleReach = (company: CycleCompany, contacts: PlanContact[]): Reach => {
-  const tier = tierFor(company);
-  return {
-    CALL: tier !== "B" && tier !== "C" && contacts.some((c) => eligibleFor(c, "CALL")),
-    EMAIL: tier !== "C" && cyclePool(company, contacts, "EMAIL").some((c) => eligibleFor(c, "EMAIL")),
-  };
-};
-
-type CycleBase = { companyId: string; ownerId: string | null; volet: Volet };
-
-/**
- * Contact visé par une étape du cycle. `keep` : la personne à garder si elle est joignable sur ce canal (elle a demandé le mail).
- * Sinon les contacts alternent : celui à qui on a parlé le moins récemment sur ce canal d'abord (`justContacted` compte pour maintenant),
- * en écartant ceux qui ont déjà une tâche de ce canal prévue.
- */
-async function cycleContact<T extends PlanContact>(company: CycleCompany, all: T[], channel: CycleChannel, opts: { keep?: string | null; justContacted?: string | null; exclude?: string[] } = {}) {
-  const companyId = company.id;
-  // La personne qui a demandé le mail le reçoit, même sur une boîte générique.
-  const keep = opts.keep ? all.find((c) => c.id === opts.keep) : null;
-  if (keep && eligibleFor(keep, channel)) return keep.id;
-  const contacts = cyclePool(company, all, channel);
-  const sorted = sortContacts(contacts.length ? contacts : all);
-  const leadId = sorted[0]?.id ?? null;
-  const fallback = pickForChannel(sorted, channel)?.id ?? opts.justContacted ?? leadId;
-  if (sorted.length < 2) return fallback;
-  const [last, planned] = await Promise.all([
-    lastContactByContact(companyId, channel, leadId),
-    prisma.calendarEntry.findMany({
-      where: { companyId, status: "PLANNED", type: { in: [...CHANNEL_ENTRY_TYPES[channel]] }, ...(opts.exclude?.length ? { id: { notIn: opts.exclude } } : {}) },
-      select: { contactId: true },
-    }),
-  ]);
-  if (opts.justContacted) last.set(opts.justContacted, Date.now());
-  const busy = new Set(planned.map((e) => e.contactId ?? leadId));
-  return nextForChannel(sorted.filter((c) => !busy.has(c.id)), channel, last)?.id ?? fallback;
-}
-
-/** Tâche d'une étape du cycle : son type suit l'étape ; un mail porte son numéro de relance (modèles), un appel son nombre d'essais. */
-async function addCycleTask(base: CycleBase, stage: CycleStage, date: Date, opts: { contactId: string | null; attempt?: number; notes?: string | null; undo?: UndoToken }) {
-  const def = stageDef(stage);
-  const created = await prisma.calendarEntry.create({
-    data: {
-      ...base,
-      contactId: opts.contactId,
-      type: def.channel,
-      date,
-      cycleStage: stage,
-      followUpNumber: def.channel === "EMAIL" ? mailFollowUp(stage) : (opts.attempt ?? 0),
-      notes: opts.notes ?? null,
-    },
-  });
-  opts.undo?.createdEntryIds.push(created.id);
-  return created;
-}
-
-/**
- * Cycle de vente : une entreprise déjà prospectée qui n'a plus de tâche d'appel ou de mail prévue (contact arrêté, adresse retirée, nouveau contact…)
- * reçoit l'étape qui suit sa dernière étape faite, le lendemain. Fin du cycle : pause de 3 semaines, puis retour en Cold call.
- * Jamais prospectée : rien à faire (elle attend dans les listes, en Cold call). Plus de passage automatique en « Perdu ».
- */
-async function ensureCycleStep(
-  companyId: string,
-  opts: { ownerId: string | null; volet: Volet; authorName?: string | null; authorId?: string | null; undo?: UndoToken }
-): Promise<string[]> {
-  const company = await prisma.company.findUnique({ where: { id: companyId }, include: { contacts: true } });
-  // Jamais d'entreprise « non classifiée » dans la file de prospection : pas de cycle tant qu'elle n'est pas classée (Tri).
-  // Niveau C : pas de temps commercial, le cycle ne pose rien.
-  if (!company || company.relevance === null || company.relevance === "LOW" || tierFor(company) === "C" || !SEQUENCE_STATUSES.includes(company.status) || isSnoozed(company.snoozedUntil)) return [];
-  const [planned, last] = await Promise.all([
-    prisma.calendarEntry.count({ where: { companyId, status: "PLANNED", type: { in: CYCLE_TYPES } } }),
-    prisma.calendarEntry.findFirst({ where: { companyId, status: "DONE", type: { in: CYCLE_TYPES } }, orderBy: [{ completedAt: "desc" }, { date: "desc" }] }),
-  ]);
-  if (planned || !last) return [];
-  const can = cycleReach(company, company.contacts);
-  if (!can.CALL && !can.EMAIL) {
-    return [(await awaitsAddress(companyId)) ? "plus d'adresse mail valable : fiche à compléter dans Tri › Contacts" : "plus aucun numéro ni adresse : fiche à compléter dans Tri › Contacts"];
-  }
-  const base = { companyId, ownerId: opts.ownerId, volet: opts.volet };
-  const next = nextStage(stageOfEntry(last) ?? "COLD_CALL", can);
-  if (!next) return [await pauseCycle(company, base, "fin du cycle sans meeting", opts.undo)];
-  const date = dayAt(1);
-  await addCycleTask(base, next, date, { contactId: await cycleContact(company, company.contacts, stageDef(next).channel), undo: opts.undo });
-  return [`passe en ${stageLabel(next)} le ${dayLabel(date)}`];
-}
-
-/**
- * Pause du cycle (« pas intéressé », fin du cycle sans meeting) : l'entreprise est cachée des listes et du tableau SNOOZE_DAYS jours,
- * puis revient en Cold call (tâche posée à cette date ; Mail 1 si elle n'a pas de numéro). Les tâches de prospection prévues sont annulées.
- */
-async function pauseCycle(
-  company: CycleCompany & { snoozedUntil: Date | null; contacts: PlanContact[] },
-  base: CycleBase,
-  why: string,
-  undo?: UndoToken,
-  days: number = SNOOZE_DAYS
-): Promise<string> {
-  const open = await prisma.calendarEntry.findMany({ where: { companyId: company.id, status: "PLANNED", type: { in: PROSPECTING_TYPES } }, select: { id: true } });
-  if (open.length) {
-    await prisma.calendarEntry.updateMany({ where: { id: { in: open.map((o) => o.id) } }, data: { status: "CANCELLED" } });
-    undo?.cancelledIds.push(...open.map((o) => o.id));
-  }
-  const until = workday(addDays(new Date(), days));
-  until.setHours(9, 0, 0, 0);
-  if (undo && undo.snoozedUntilBefore === undefined) undo.snoozedUntilBefore = company.snoozedUntil?.toISOString() ?? null;
-  await prisma.company.update({ where: { id: company.id }, data: { snoozedUntil: until } });
-  const back = firstStage(cycleReach(company, company.contacts));
-  if (back) {
-    await addCycleTask(base, back, until, {
-      contactId: await cycleContact(company, company.contacts, stageDef(back).channel),
-      notes: `Retour en ${stageLabel(back)} après la pause (${why})`,
-      undo,
-    });
-  }
-  return `${why} : cachée jusqu'au ${dayLabel(until)}${back ? `, puis retour en ${stageLabel(back)}` : ""}`;
-}
+const ensureCycleStep = (companyId: string, opts: { ownerId: string | null; volet: Volet; undo?: UndoToken; authorName?: string | null; authorId?: string | null }) =>
+  settleSchema(companyId, { ownerId: opts.ownerId, volet: opts.volet }, opts.undo);
 
 /**
  * Le cycle avance sur un seul fil : les relances automatiques d'appel et de mail laissées par l'ancienne séquence (sans étape ni consigne,
@@ -1877,34 +1759,16 @@ async function dropLegacySteps(ctx: CockpitContext) {
   ctx.undo.cancelledIds.push(...ids);
 }
 
-/** Suite du cycle après un appel sans réponse (`sent` faux) ou un mail envoyé : nouvel essai, étape suivante, ou pause en fin de cycle. */
-async function advanceCycle(ctx: CockpitContext, from: { id: string; followUpNumber: number }, stage: CycleStage, sent: boolean): Promise<string> {
+/** Étape suivante du canal de la tâche (pas de réponse, mail ou message envoyé), à sa date depuis J0 ; sinon ce canal est fini. */
+async function advanceCycle(ctx: CockpitContext, stage: CycleStage): Promise<string> {
   await dropLegacySteps(ctx);
-  const can = cycleReach(ctx.entry.company, ctx.contacts);
-  const channel = stageDef(stage).channel;
-  const current = ctx.base.contactId;
-  const exclude = [ctx.entry.id, from.id];
-  let target: CycleStage | null;
-  let why = "";
-  if (!sent && channel === "CALL") {
-    const tries = from.followUpNumber + 1;
-    if (tries < NO_ANSWER_TRIES && can.CALL) {
-      const date = dayAt(RETRY_DAYS);
-      await addCycleTask(ctx.base, stage, date, { contactId: await cycleContact(ctx.entry.company, ctx.contacts, "CALL", { justContacted: current, exclude }), attempt: tries, undo: ctx.undo });
-      return `nouvel essai le ${dayLabel(date)} (appel ${tries + 1}/${NO_ANSWER_TRIES})`;
-    }
-    const mail = nextMailStage(stage);
-    target = mail && can.EMAIL ? mail : nextStage(stage, can);
-    why = `${tries} appels sans réponse : `;
-  } else {
-    target = nextStage(stage, can);
-  }
-  if (!target) return pauseCycle({ ...ctx.entry.company, contacts: ctx.contacts }, ctx.base, "fin du cycle sans meeting", ctx.undo);
-  const targetChannel = stageDef(target).channel;
-  const date = dayAt(STEP_DAYS);
-  const contactId = await cycleContact(ctx.entry.company, ctx.contacts, targetChannel, targetChannel === channel ? { justContacted: current, exclude } : { exclude });
-  await addCycleTask(ctx.base, target, date, { contactId, undo: ctx.undo });
-  return `${why}passe en ${stageLabel(target)} le ${dayLabel(date)}`;
+  const next = await advanceLane({ ...ctx.entry.company, contacts: ctx.contacts }, ctx.base, stage, {
+    taskDate: ctx.entry.date,
+    justContacted: ctx.base.contactId,
+    exclude: [ctx.entry.id],
+    undo: ctx.undo,
+  });
+  return next ? `${stageLabel(next.stage)} le ${dayLabel(next.date)}` : `canal ${LANE_LABELS[stageDef(stage).channel]} terminé`;
 }
 
 /** Charge une tâche du cockpit avec son entreprise et le bon contact (celui de la tâche, sinon le contact principal). */
@@ -2274,18 +2138,19 @@ async function currentCycleTask(companyId: string) {
   }
   if (await prisma.calendarEntry.count({ where: { companyId, status: "PLANNED", type: { in: CYCLE_TYPES } } })) throw new Error("La prochaine étape de cette entreprise est prévue plus tard");
   if (tierFor(company) === "C") throw new Error("Entreprise hors prospection (niveau C) : change son niveau sur la fiche pour la prospecter");
-  const stage = firstStage(cycleReach(company, company.contacts));
-  if (!stage) throw new Error(tierFor(company) === "A" ? "Ni numéro ni adresse d'une personne nommée : trouve le décideur (fiche › Contacts)" : "Ni numéro ni adresse : complète la fiche (Tri › Contacts)");
-  return addCycleTask({ companyId, ownerId: me.uid, volet: "SALES" }, stage, new Date(), { contactId: await cycleContact(company, company.contacts, stageDef(stage).channel) });
+  // Départ du schéma : J0 aujourd'hui sur chaque canal joignable (appel 1, LinkedIn 1, mail 1).
+  const started = await startSchema(company, { companyId, ownerId: me.uid, volet: "SALES" }, new Date());
+  if (!started.length) throw new Error(tierFor(company) === "A" ? "Ni numéro ni adresse d'une personne nommée : trouve le décideur (fiche › Contacts)" : "Ni numéro ni adresse : complète la fiche (Tri › Contacts)");
+  return (await prisma.calendarEntry.findFirst({ where: { companyId, status: "PLANNED", type: { in: CYCLE_TYPES } }, orderBy: [{ date: "asc" }, { createdAt: "asc" }] }))!;
 }
 
 /** Résultats possibles depuis une ligne des Listes, selon l'étape (appel ou mail). Meeting et rédaction du mail passent par le cockpit (openCycleTask). */
-const LIST_OUTCOMES: Record<"CALL" | "EMAIL", string[]> = { CALL: ["NO_ANSWER", "WANTS_MAIL", "NOT_INTERESTED"], EMAIL: ["SENT", "NOT_INTERESTED"] };
+const LIST_OUTCOMES: Record<Channel, string[]> = { CALL: ["NO_ANSWER", "WANTS_MAIL", "NOT_INTERESTED"], EMAIL: ["SENT", "NOT_INTERESTED"], LINKEDIN: ["SENT", "INVITE_SENT", "NOT_INTERESTED"] };
 
 /** Résultat noté depuis une ligne des Listes : même moteur que le cockpit (étape suivante du cycle, pause, annulation possible). */
 export async function recordCycleOutcome(companyId: string, outcome: string, note = "", reason = ""): Promise<ActionResult> {
   const task = await currentCycleTask(companyId);
-  const channel = task.type === "CALL" ? "CALL" : "EMAIL";
+  const channel = channelOfEntry(task.type);
   if (!LIST_OUTCOMES[channel].includes(outcome)) throw new Error("Résultat invalide pour cette étape");
   const fd = new FormData();
   if (note.trim()) fd.set("note", note.trim().slice(0, 500));
@@ -2314,11 +2179,11 @@ export async function planCycleTask(companyId: string, stage: string, day: strin
   if (me.role === "RESTRICTED" && company.assignedToId && company.assignedToId !== me.uid) throw new Error("Cette entreprise n'est pas la tienne");
   const date = new Date(`${day}T09:00`);
   await prisma.calendarEntry.updateMany({ where: { companyId, status: "PLANNED", type: { in: CYCLE_TYPES } }, data: { status: "CANCELLED" } });
-  await prisma.company.update({ where: { id: companyId }, data: { snoozedUntil: null, ...(company.assignedToId ? {} : { assignedToId: me.uid }) } });
-  await addCycleTask({ companyId, ownerId: me.uid, volet: "SALES" }, stage, date, {
-    contactId: await cycleContact(company, company.contacts, stageDef(stage).channel),
-    notes: note.trim().slice(0, 300) || null,
-  });
+  await prisma.company.update({ where: { id: companyId }, data: { snoozedUntil: null, cycleStartedAt: j0For(date, stage), ...(company.assignedToId ? {} : { assignedToId: me.uid }) } });
+  const base = { companyId, ownerId: me.uid, volet: "SALES" as Volet };
+  // Une première étape (Cold call, LinkedIn 1, Mail 1) relance tout le schéma à cette date ; une autre étape est posée seule.
+  if (stageDef(stage).day === 0) await startSchema(company, base, date, { notes: note.trim().slice(0, 300) || null });
+  else await addCycleTask(base, stage, date, { contactId: await cycleContact(company, company.contacts, stageDef(stage).channel), notes: note.trim().slice(0, 300) || null });
   await settle();
   return { text: `${stageLabel(stage)} prévu le ${dayLabel(date)}` };
 }
@@ -2340,8 +2205,12 @@ async function processOutcome(
   const channel = channelOfEntry(entry.type);
   const def = [...outcomesForTask(channel, entry.notes), ...OUTCOMES[channel], ...LEGACY_OUTCOMES].find((o) => o.key === outcome);
   if (!def) throw new Error("Résultat invalide");
-  // Étape du cycle de vente de cette tâche (appel ou mail d'un prospect) ; null pour LinkedIn.
-  const stage = isProspectStatus(entry.company.status) ? stageOfEntry(entry) : null;
+  // Étape du schéma de cette tâche : celle qu'elle porte, ou une tâche d'avant le schéma sans consigne. Un rappel promis, une réponse,
+  // une suite choisie ou un mail « après appel » n'en sont pas : leur résultat ne fait pas avancer un canal.
+  const stage =
+    isProspectStatus(entry.company.status) && (isCycleStage(entry.cycleStage) || (!entry.notes && !isFixedTime(entry)) || entry.notes === LINKEDIN_REQUEST_NOTE)
+      ? stageOfEntry(entry)
+      : null;
 
   const note = String(formData.get("note") ?? "").trim();
   const summary: string[] = [];
@@ -2369,17 +2238,22 @@ async function processOutcome(
     case "VOICEMAIL":
     case "GATEKEEPER":
     case "SENT":
-      // Cycle de vente : nouvel essai d'appel, étape suivante, ou pause en fin de cycle. LinkedIn ne se relance plus tout seul.
-      summary.push(stage ? await advanceCycle(ctx, entry, stage, def.key === "SENT") : "pas de relance LinkedIn automatique");
+      // Schéma : étape suivante du même canal à sa date (appel 2 à J+1, mail 3 à J+5…) ; les autres canaux continuent de leur côté.
+      if (stage) summary.push(await advanceCycle(ctx, stage));
       await continueSequence(ctx, summary);
       break;
     case "WANTS_MAIL": {
-      // Intéressé mais veut un mail : on passe au mail suivant du cycle (Mail 1 après le Cold call), à envoyer aujourd'hui à cette personne.
-      const target = (stage && nextMailStage(stage)) || "MAIL_1";
-      await dropLegacySteps(ctx);
+      // On a eu la personne : les autres canaux s'arrêtent. Seul part le mail « après appel » qu'elle a demandé, puis on la rappelle
+      // (s'il ne répond pas à ce rappel, les canaux reprennent là où ils s'étaient arrêtés).
+      const cancelled = await cancelProspecting(ctx);
       const contactId = await cycleContact(entry.company, ctx.contacts, "EMAIL", { keep: ctx.base.contactId, exclude: [entry.id] });
-      await addCycleTask(ctx.base, target, dayAt(0), { contactId, notes: note ? `${WANTS_MAIL_NOTE} — ${note}` : WANTS_MAIL_NOTE, undo: ctx.undo });
-      summary.push(`passe en ${stageLabel(target)} : mail à envoyer aujourd'hui`);
+      const mail = await prisma.calendarEntry.create({ data: { ...ctx.base, contactId, type: "EMAIL", date: dayAt(0), notes: note ? `${WANTS_MAIL_NOTE} — ${note}` : WANTS_MAIL_NOTE } });
+      ctx.undo.createdEntryIds.push(mail.id);
+      const back = dayAt(STAND_BY_DAYS);
+      const call = await prisma.calendarEntry.create({ data: { ...ctx.base, ownerId: ctx.me?.uid ?? ctx.base.ownerId, type: "CALL", date: back, notes: "Rappeler après le mail demandé (caler la démo)" } });
+      ctx.undo.createdEntryIds.push(call.id);
+      summary.push(`mail « après appel » à envoyer aujourd'hui, rappel le ${dayLabel(back)}`);
+      if (cancelled) summary.push(`${cancelled} autre(s) étape(s) du schéma arrêtée(s)`);
       break;
     }
     case "INVITE_SENT":
@@ -2387,8 +2261,12 @@ async function processOutcome(
       // « En attente d'acceptation » : la demande de connexion vient d'être envoyée (première étape), ou n'est toujours pas acceptée.
       const firstRequest = def.key === "INVITE_SENT" || entry.notes === LINKEDIN_REQUEST_NOTE;
       if (firstRequest) {
-        const date = await scheduleLinkedinMessage(ctx);
-        summary.push(`message LinkedIn à envoyer le ${dayLabel(date)}, une fois la demande acceptée`);
+        // Schéma : LinkedIn 2 à J+3 (une fois la demande acceptée) ; tâche d'avant le schéma : message à J+2.
+        if (stage) summary.push(await advanceCycle(ctx, stage));
+        else {
+          const date = await scheduleLinkedinMessage(ctx);
+          summary.push(`message LinkedIn à envoyer le ${dayLabel(date)}, une fois la demande acceptée`);
+        }
         await continueSequence(ctx, summary);
         break;
       }
@@ -2403,7 +2281,7 @@ async function processOutcome(
         const limit = new Date(deadline);
         limit.setHours(9, 0, 0, 0);
         const date = dayAt(3) > limit && limit > dayAt(0) ? limit : dayAt(3);
-        const created = await prisma.calendarEntry.create({ data: { ...ctx.base, type: "LINKEDIN", date, notes: LINKEDIN_MESSAGE_NOTE } });
+        const created = await prisma.calendarEntry.create({ data: { ...ctx.base, type: "LINKEDIN", date, notes: LINKEDIN_MESSAGE_NOTE, cycleStage: stage } });
         ctx.undo.createdEntryIds.push(created.id);
         summary.push(`à revérifier le ${dayLabel(date)} (demande envoyée le ${dayLabel(sentAt)}, abandon après 2 semaines)`);
       }
@@ -2450,7 +2328,7 @@ async function processOutcome(
         // Aucune suite choisie : on ne laisse pas le prospect sans rien, point à faire dans 3 jours.
         const date = withFixedTime(dayAt(3, 10));
         const created = await prisma.calendarEntry.create({
-          data: { ...ctx.base, ownerId: ctx.me?.uid ?? ctx.base.ownerId, type: "CALL", date, notes: note || "Faire le point suite à l'échange", cycleStage: stage && stageDef(stage).channel === "CALL" ? stage : null },
+          data: { ...ctx.base, ownerId: ctx.me?.uid ?? ctx.base.ownerId, type: "CALL", date, notes: note || "Faire le point suite à l'échange" },
         });
         ctx.undo.createdEntryIds.push(created.id);
         summary.push(`point à faire le ${dayLabel(date)} à 10 h`);
@@ -2458,11 +2336,14 @@ async function processOutcome(
       break;
     }
     case "CALLBACK": {
+      // On a eu la personne : les autres canaux s'arrêtent (ils reprendront si le rappel reste sans réponse).
+      const cancelled = await cancelProspecting(ctx);
+      if (cancelled) summary.push(`${cancelled} autre(s) étape(s) du schéma arrêtée(s)`);
       // Rappel promis : un rendez-vous à heure fixe (notifié avant l'heure, en tête de journée).
       const date = withFixedTime(dateFromForm(formData, 1, 10));
       // Le rappel va dans la liste de celui qui l'a promis (pas forcément le responsable de la tâche d'origine).
       const created = await prisma.calendarEntry.create({
-        data: { ...ctx.base, ownerId: ctx.me?.uid ?? ctx.base.ownerId, type: "CALL", date, notes: note || "Rappel demandé", cycleStage: stage && stageDef(stage).channel === "CALL" ? stage : null, followUpNumber: stage ? entry.followUpNumber : 0 },
+        data: { ...ctx.base, ownerId: ctx.me?.uid ?? ctx.base.ownerId, type: "CALL", date, notes: note || "Rappel demandé" },
       });
       ctx.undo.createdEntryIds.push(created.id);
       summary.push(`rappel le ${dayLabel(date)} à ${format(date, "HH:mm")}`);
@@ -2470,14 +2351,25 @@ async function processOutcome(
       break;
     }
     case "INTERESTED": {
-      // Intéressé sans démo tout de suite (pop-up de l'appel) : on lui envoie la documentation par mail, puis on le rappelle quelques jours après.
-      if (channel === "CALL" && String(formData.get("next") ?? "") === "docs") {
-        const mailTask = await prisma.calendarEntry.create({ data: { ...ctx.base, type: "EMAIL", date: new Date(), notes: DOCS_NOTE } });
-        ctx.undo.createdEntryIds.push(mailTask.id);
-        const callDate = dayAt(3);
-        const callBack = await prisma.calendarEntry.create({ data: { ...ctx.base, type: "CALL", date: callDate, notes: "Rappeler après l'envoi de la documentation", followUpNumber: 1 } });
-        ctx.undo.createdEntryIds.push(callBack.id);
-        summary.push(`documentation à envoyer aujourd'hui (tâche mail), rappel le ${dayLabel(callDate)}`);
+      // Intéressé sans date de démo : stand-by de 4 jours en « En attente », les autres canaux s'arrêtent, puis relance pour caler la démo
+      // (avec la documentation par mail aujourd'hui s'il l'a demandée).
+      const next = String(formData.get("next") ?? "");
+      if (next === "docs" || next === "later") {
+        const cancelled = await cancelProspecting(ctx);
+        if (next === "docs") {
+          const mailTask = await prisma.calendarEntry.create({ data: { ...ctx.base, type: "EMAIL", date: new Date(), notes: DOCS_NOTE } });
+          ctx.undo.createdEntryIds.push(mailTask.id);
+          summary.push("documentation à envoyer aujourd'hui (tâche mail)");
+        }
+        const back = dayAt(STAND_BY_DAYS);
+        const byPhone = cycleReach(entry.company, ctx.contacts).CALL;
+        const relance = await prisma.calendarEntry.create({
+          data: { ...ctx.base, type: byPhone ? "CALL" : "EMAIL", date: back, notes: next === "docs" ? "Rappeler après l'envoi de la documentation (caler la démo)" : "Intéressé : relancer pour caler la démo" },
+        });
+        ctx.undo.createdEntryIds.push(relance.id);
+        if (await trackStatus(ctx, "ON_HOLD")) summary.push("statut « En attente »");
+        summary.push(`${byPhone ? "rappel" : "relance par mail"} le ${dayLabel(back)} pour caler la démo`);
+        if (cancelled) summary.push(`${cancelled} autre(s) étape(s) du schéma arrêtée(s)`);
         break;
       }
       const demo = await scheduleDemo(ctx, formData);
@@ -2491,19 +2383,31 @@ async function processOutcome(
     case "NOT_INTERESTED": {
       // Mauvaise personne : ce contact sort de la prospection, la même étape repart avec un autre contact (sinon : décideur à trouver).
       if (reason?.key === "WRONG_PERSON") {
+        const hisStages = ctx.contact
+          ? (await prisma.calendarEntry.findMany({ where: { companyId: entry.companyId, status: "PLANNED", contactId: ctx.contact.id }, select: { cycleStage: true } }))
+              .map((e) => e.cycleStage)
+              .filter(isCycleStage)
+          : [];
         if (ctx.contact) await stopContactChannels(ctx, ["CALL", "EMAIL", "LINKEDIN"]);
         const others = await prisma.contact.findMany({ where: { companyId: entry.companyId } });
         const can = cycleReach(entry.company, others);
-        if (stage && can[stageDef(stage).channel]) {
-          const contactId = await cycleContact(entry.company, others, stageDef(stage).channel, { exclude: [entry.id] });
-          await addCycleTask(ctx.base, stage, dayAt(1), { contactId, undo: ctx.undo });
-          summary.push(`pas la bonne personne : ${stageLabel(stage)} demain avec ${others.find((o) => o.id === contactId)?.name ?? "un autre contact"}`);
-        } else summary.push("pas la bonne personne : trouve le bon interlocuteur (fiche › Contacts)");
+        // Ses étapes prévues sur les autres canaux reprennent aussi, avec un autre contact joignable.
+        const lanes = [...new Set([stage, ...hisStages].filter((st): st is CycleStage => !!st))].filter((st) => can[stageDef(st).channel]);
+        for (const st of lanes) {
+          const contactId = await cycleContact(entry.company, others, stageDef(st).channel, { exclude: [entry.id] });
+          await addCycleTask(ctx.base, st, dayAt(1), { contactId, undo: ctx.undo });
+        }
+        summary.push(
+          lanes.length
+            ? `pas la bonne personne : ${lanes.map((st) => stageLabel(st)).join(", ")} demain avec un autre contact`
+            : "pas la bonne personne : trouve le bon interlocuteur (fiche › Contacts)"
+        );
         break;
       }
-      // Déjà équipé, pas de budget, pas le moment : même statut, cachée quelques semaines ou mois selon le motif, puis de retour en prospection.
-      const why = reason && reason.key !== "OTHER" ? `pas intéressé : ${reason.label.toLowerCase()}` : "pas intéressé";
-      summary.push(await pauseCycle({ ...entry.company, contacts: ctx.contacts }, ctx.base, why, ctx.undo, reason?.days ?? SNOOZE_DAYS));
+      // Pas intéressé : l'entreprise passe en « Perdu » (le motif reste noté) ; plus aucune étape du schéma.
+      const cancelled = await cancelProspecting(ctx);
+      if (await trackStatus(ctx, "LOST")) summary.push(`passe en « Perdu »${reason && reason.key !== "OTHER" ? ` (${reason.label.toLowerCase()})` : ""}`);
+      if (cancelled) summary.push(`${cancelled} étape(s) du schéma arrêtée(s)`);
       break;
     }
     case "WRONG_NUMBER":
@@ -2527,7 +2431,7 @@ async function processOutcome(
       const others = await prisma.contact.findMany({ where: { companyId: entry.companyId } });
       if (stage && stageDef(stage).channel === channel && !ctx.undo.createdEntryIds.length && cycleReach(entry.company, others)[stageDef(stage).channel]) {
         const contactId = await cycleContact(entry.company, others, stageDef(stage).channel, { exclude: [entry.id] });
-        await addCycleTask(ctx.base, stage, dayAt(1), { contactId, attempt: entry.followUpNumber, undo: ctx.undo });
+        await addCycleTask(ctx.base, stage, dayAt(1), { contactId, undo: ctx.undo });
         summary.push(`${stageLabel(stage)} demain avec ${others.find((c) => c.id === contactId)?.name ?? "un autre contact"}`);
       }
       const deadKey = badEmail ? await markDead("EMAIL", badEmail, { by: ctx.me?.displayName, reason: "Adresse invalide", quietFor: ctx.contact?.id }) : null;
@@ -2541,6 +2445,13 @@ async function processOutcome(
     case "NOT_FOUND": {
       await stopContactChannels(ctx, ["LINKEDIN"]);
       summary.push(`LinkedIn arrêté pour ${ctx.contact?.name ?? "ce contact"}`);
+      // Même étape LinkedIn avec un autre contact du schéma, s'il y en a un.
+      const others = await prisma.contact.findMany({ where: { companyId: entry.companyId } });
+      if (stage && cycleReach(entry.company, others).LINKEDIN) {
+        const contactId = await cycleContact(entry.company, others, "LINKEDIN", { exclude: [entry.id] });
+        await addCycleTask(ctx.base, stage, dayAt(1), { contactId, undo: ctx.undo });
+        summary.push(`${stageLabel(stage)} demain avec ${others.find((c) => c.id === contactId)?.name ?? "un autre contact"}`);
+      }
       // Profil introuvable : plus jamais proposé, sur aucune fiche.
       const deadKey = await markDead("LINKEDIN", ctx.contact?.linkedin, { by: ctx.me?.displayName, reason: "Profil introuvable" });
       if (deadKey) (ctx.undo.deadKeys ??= []).push(deadKey);
@@ -2779,7 +2690,7 @@ export async function logExpressAction(entryId: string, kind: string, formData: 
       // La tâche prévue de ce canal est faite : un mail du cycle fait passer à l'étape suivante (LinkedIn ne se relance plus tout seul).
       const stage = planned && isProspectStatus(ctx.entry.company.status) ? stageOfEntry(planned) : null;
       if (planned) await completeEntry(ctx, planned.id);
-      summary.push(planned && stage ? await advanceCycle(ctx, planned, stage, true) : "noté sur la fiche");
+      summary.push(planned && stage ? await advanceCycle(ctx, stage) : "noté sur la fiche");
       await continueSequence(ctx, summary);
       break;
     }
@@ -3238,6 +3149,9 @@ export async function undoProspectAction(token: UndoToken) {
     await prisma.calendarEntry.updateMany({ where: { id: { in: token.cancelAgainIds }, companyId }, data: { status: "CANCELLED" } });
   }
   // Pause du cycle posée par l'action : levée (ou remise à sa date d'avant).
+  if (token.cycleStartedAtBefore !== undefined) {
+    await prisma.company.update({ where: { id: companyId }, data: { cycleStartedAt: token.cycleStartedAtBefore ? new Date(token.cycleStartedAtBefore) : null } });
+  }
   if (token.snoozedUntilBefore !== undefined) {
     await prisma.company.update({ where: { id: companyId }, data: { snoozedUntil: token.snoozedUntilBefore ? new Date(token.snoozedUntilBefore) : null } });
   }

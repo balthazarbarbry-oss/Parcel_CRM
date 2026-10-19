@@ -7,7 +7,7 @@ import { ROLE_LABELS, type RoleFamily } from "@/lib/rolePitch";
  * fiche proposent celui qui correspond à la fonction du contact (puis au CMS de la boutique) ; un modèle ciblé sur une autre fonction ou un
  * autre CMS n'est jamais proposé d'office (un mail Shopify ne part pas vers une boutique PrestaShop).
  */
-export type Targeted = { roles?: string[]; cms?: string[]; body?: string };
+export type Targeted = { roles?: string[]; cms?: string[]; body?: string; /** Étape du schéma (MAIL_2, LINKEDIN_1…) ; vide = d'après son nom. */ stage?: string | null };
 
 /** Modèle qui montre la démo sur le catalogue du prospect : seulement quand la fiche en a une, et alors avant tous les autres. */
 const DEMO_TOKEN = /\[lien d[ée]mo\]/i;

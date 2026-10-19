@@ -82,10 +82,10 @@ export default async function ListesPage({ searchParams }: { searchParams: Promi
     if ((p.who ?? scope) === "all") q.set("who", "all");
     return `/listes?${q}`;
   };
-  const count = (c: "CALL" | "EMAIL") => inList.filter((r) => r.stage && stageDef(r.stage).channel === c).length;
-  // Lancer la liste par canal : les entreprises à l'étape d'appel, à l'étape de mail ; LinkedIn (à la main) pour toute la liste.
-  const idsAt = (c: "CALL" | "EMAIL") => inList.filter((r) => r.stage && stageDef(r.stage).channel === c).map((r) => r.id);
-  const launchIds = { CALL: idsAt("CALL"), EMAIL: idsAt("EMAIL"), LINKEDIN: inList.map((r) => r.id) };
+  // Lancer la liste par canal : les trois canaux tournent en parallèle, chaque bouton prend les fiches joignables sur son canal.
+  const idsAt = (c: "CALL" | "EMAIL" | "LINKEDIN") => inList.filter((r) => r.reach[c]).map((r) => r.id);
+  const count = (c: "CALL" | "EMAIL") => idsAt(c).length;
+  const launchIds = { CALL: idsAt("CALL"), EMAIL: idsAt("EMAIL"), LINKEDIN: idsAt("LINKEDIN") };
 
   return (
     <div className="flex flex-col gap-4">

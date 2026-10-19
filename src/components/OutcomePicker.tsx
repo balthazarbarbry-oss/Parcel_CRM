@@ -277,7 +277,7 @@ function InterestedDialog({
   formRef?: RefObject<HTMLFormElement | null>;
   docsDraft?: { companyId: string; contactId: string | null };
 }) {
-  const [choice, setChoice] = useState<"demo" | "docs" | null>(null);
+  const [choice, setChoice] = useState<"demo" | "docs" | "later" | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && !busy && onCancel();
@@ -332,7 +332,7 @@ function InterestedDialog({
           <p className="text-sm text-emerald-900/80">Choisis ce qu&apos;il a demandé.</p>
         </div>
         <div className="flex flex-col gap-4 px-6 py-5">
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-3">
             <button
               type="button"
               disabled={busy}
@@ -349,9 +349,40 @@ function InterestedDialog({
               className={`${card} ${choice === "docs" ? "border-red-400 bg-red-50" : "border-slate-200 bg-white hover:border-red-300 hover:bg-red-50/50"}`}
             >
               <span className="text-base font-bold text-slate-900">Documentation par mail</span>
-              <span className="text-xs text-slate-600">Mail d&apos;envoi de la documentation (brouillon prêt) et rappel d&apos;appel dans 3 jours.</span>
+              <span className="text-xs text-slate-600">Mail d&apos;envoi de la documentation (brouillon prêt), « En attente » et rappel dans 4 jours.</span>
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setChoice("later")}
+              className={`${card} ${choice === "later" ? "border-amber-400 bg-amber-50" : "border-slate-200 bg-white hover:border-amber-300 hover:bg-amber-50/50"}`}
+            >
+              <span className="text-base font-bold text-slate-900">Pas encore de date</span>
+              <span className="text-xs text-slate-600">« En attente » 4 jours (les autres canaux s&apos;arrêtent), puis relance pour caler la démo.</span>
             </button>
           </div>
+
+          {choice === "later" && (
+            <div className="flex flex-col gap-3 rounded-xl border-2 border-amber-200 bg-amber-50/60 p-4">
+              <p className="font-semibold text-amber-950">Intéressé, démo à caler</p>
+              <textarea value={note} onChange={(e) => onNoteChange(e.target.value)} rows={2} placeholder="Note (optionnelle) : ce qu'il attend, quand le rappeler…" className={field} />
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    const fd = new FormData(formRef?.current ?? undefined);
+                    fd.set("next", "later");
+                    fd.set("note", note.trim());
+                    onSubmit(fd);
+                  }}
+                  className="rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-60"
+                >
+                  Passer « En attente »
+                </button>
+              </div>
+            </div>
+          )}
 
           {choice === "demo" && (
             <div className="flex flex-col gap-3 rounded-xl border-2 border-blue-200 bg-blue-50 p-4">
@@ -370,7 +401,7 @@ function InterestedDialog({
             <div className="flex flex-col gap-3 rounded-xl border-2 border-red-200 bg-red-50/60 p-4">
               <p className="font-semibold text-red-950">Envoyer la documentation</p>
               <p className="text-sm text-slate-700">
-                Une tâche « envoyer la documentation » est créée pour aujourd&apos;hui{docsDraft ? ", avec le brouillon Gmail prêt (modèle « Documentation » ou, à défaut, celui du CRM ; renseigne [Lien documentation] dans Gestion › Mes variables)" : ""}. Un rappel d&apos;appel est planifié dans 3 jours.
+                Une tâche « envoyer la documentation » est créée pour aujourd&apos;hui{docsDraft ? ", avec le brouillon Gmail prêt (modèle « Documentation » ou, à défaut, celui du CRM ; renseigne [Lien documentation] dans Gestion › Mes variables)" : ""}. La fiche passe « En attente » et un rappel est planifié dans 4 jours.
               </p>
               <textarea value={note} onChange={(e) => onNoteChange(e.target.value)} rows={2} placeholder="Note (optionnelle)" className={field} />
               <div className="flex items-center gap-3">
@@ -693,7 +724,7 @@ export function OutcomePicker({
           onSubmit={(fd) => submit(active, fd)}
           onCancel={() => setActive(null)}
           withKeys={false}
-          interestedChoices={channel === "CALL" && !stageDefs.length ? { companyId, contactId: contactId ?? null } : undefined}
+          interestedChoices={!stageDefs.length ? { companyId, contactId: contactId ?? null } : undefined}
           nextSteps={steps}
         />
       )}

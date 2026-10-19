@@ -33,10 +33,11 @@ export async function contactedChannels(companyIds: string[]): Promise<Map<strin
  * Dernier contact avec chaque personne de l'entreprise sur un canal (tâche faite, appel ou mail noté), en ms par identifiant de contact.
  * Une trace sans contact précis compte pour le contact de tête (`leadId`).
  */
-export async function lastContactByContact(companyId: string, channel: "CALL" | "EMAIL", leadId: string | null): Promise<Map<string, number>> {
+export async function lastContactByContact(companyId: string, channel: "CALL" | "EMAIL" | "LINKEDIN", leadId: string | null): Promise<Map<string, number>> {
   const [entries, interactions] = await Promise.all([
     prisma.calendarEntry.findMany({ where: { companyId, status: "DONE", type: { in: [...CHANNEL_ENTRY_TYPES[channel]] } }, select: { contactId: true, completedAt: true, date: true } }),
-    prisma.interaction.findMany({ where: { companyId, type: channel }, select: { contactId: true, date: true } }),
+    // LinkedIn : les échanges sont notés comme des notes « LinkedIn ».
+    prisma.interaction.findMany({ where: channel === "LINKEDIN" ? { companyId, subject: "LinkedIn" } : { companyId, type: channel }, select: { contactId: true, date: true } }),
   ]);
   const last = new Map<string, number>();
   const note = (contactId: string | null, at: Date) => {

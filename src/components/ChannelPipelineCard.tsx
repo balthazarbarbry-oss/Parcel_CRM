@@ -4,7 +4,7 @@ import { fr } from "date-fns/locale";
 import { CHANNEL_TITLE, type ChannelBlock, type ChannelPipelineResult, type ChannelTone } from "@/lib/channelPipeline";
 import { LinkedinIcon, MailIcon, PhoneIcon, WhatsappIcon } from "@/components/ChannelIcons";
 import { CycleTaskForm } from "@/components/CycleTaskForm";
-import { CYCLE, MEETING_LABEL, stageIndex } from "@/lib/salesCycle";
+import { LANE_LABELS, laneStages } from "@/lib/salesCycle";
 
 const TONE: Record<ChannelTone, { card: string; chip: string }> = {
   blue: { card: "border-blue-200 bg-blue-50/60", chip: "bg-blue-100 text-blue-900" },
@@ -61,25 +61,34 @@ function Block({ b }: { b: ChannelBlock }) {
   );
 }
 
-/** Étape du cycle de vente de la fiche (frise), pause éventuelle, et « Tâche datée » liée à une étape (repliée). */
+/** Où en est le schéma de la fiche (une frise par canal : Cold call, LinkedIn, Mailing), pause éventuelle, et « Tâche datée » (repliée). */
 export function CycleStrip({ cycle, companyId }: { cycle: NonNullable<ChannelPipelineResult["cycle"]>; companyId: string }) {
-  const current = cycle.stage ? stageIndex(cycle.stage) : -1;
-  const steps = [...CYCLE.map((s) => s.label), MEETING_LABEL];
   return (
     <div className="flex flex-col gap-2" data-testid="cycle-strip" data-stage={cycle.stage ?? ""}>
-      {/* Barre de progression du cycle : étapes faites, étape en cours, étapes à venir. */}
-      <ol aria-label="Cycle de vente" className="grid gap-1" style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))` }}>
-        {steps.map((label, i) => (
-          <li key={label} aria-current={i === current ? "step" : undefined} className="flex min-w-0 flex-col gap-1">
-            <span className={`h-1.5 rounded-full ${i < current ? "bg-blue-300" : i === current ? "bg-blue-700" : "bg-slate-200"}`} />
-            <span className={`truncate text-xs ${i === current ? "font-semibold text-slate-900" : "text-slate-500"}`}>{label}</span>
-          </li>
-        ))}
-      </ol>
+      {/* Une barre par canal : étapes faites, étape en cours, étapes à venir. */}
+      <div className="flex flex-col gap-1.5" aria-label="Schéma de prospection">
+        {cycle.lanes.map((lane) => {
+          const steps = laneStages(lane.channel);
+          const current = lane.current ? steps.findIndex((st) => st.key === lane.current) : lane.finished ? steps.length : -1;
+          return (
+            <div key={lane.channel} className="flex items-center gap-2" data-lane={lane.channel}>
+              <span className="w-16 shrink-0 text-xs font-semibold text-slate-600">{LANE_LABELS[lane.channel]}</span>
+              <ol className="grid flex-1 gap-1" style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))` }}>
+                {steps.map((st, i) => (
+                  <li key={st.key} aria-current={i === current ? "step" : undefined} className="flex min-w-0 flex-col gap-0.5" title={`${st.label} · J+${st.day}`}>
+                    <span className={`h-1.5 rounded-full ${i < current ? "bg-blue-300" : i === current ? "bg-blue-700" : "bg-slate-200"}`} />
+                    <span className={`truncate text-[11px] ${i === current ? "font-semibold text-slate-900" : "text-slate-500"}`}>J+{st.day}</span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          );
+        })}
+      </div>
       {(cycle.snoozedUntil || !cycle.at) && (
         <p className="text-xs text-slate-600">
           {cycle.snoozedUntil
-            ? `En pause (pas intéressé ou fin de cycle) : cachée des listes jusqu'au ${day(cycle.snoozedUntil)}, puis de retour en Cold call`
+            ? `En pause (fin du schéma sans réponse) : cachée des listes jusqu'au ${day(cycle.snoozedUntil)}, puis le schéma repart`
             : "Pas encore prospectée : elle attend dans les Listes de son secteur."}
         </p>
       )}

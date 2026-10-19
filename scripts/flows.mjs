@@ -97,7 +97,7 @@ async function main() {
   // Le serveur de test peut garder d'anciennes connexions après une réinitialisation : on le réveille d'abord.
   for (let i = 0; i < 3; i++) await act("__ping").catch(() => {});
 
-  console.log("Appel : pas de réponse → relance n°1 planifiée, appel noté");
+  console.log("Appel : pas de réponse → appel 2 du schéma à J+1, appel noté");
   {
     const c = await company("NoAnswer");
     const t = await task(c, "CALL");
@@ -106,7 +106,7 @@ async function main() {
     const done = await prisma.calendarEntry.findUnique({ where: { id: t.id } });
     check(done.status === "DONE", "tâche d'origine faite");
     const next = await planned(c.id, { type: "CALL" });
-    check(next.length === 1 && next[0].followUpNumber === 1 && sameDay(next[0].date, workday(2)), "relance d'appel n°1 à J+2", JSON.stringify(next.map((n) => [n.followUpNumber, ymd(n.date)])));
+    check(next.length === 1 && next[0].cycleStage === "COLD_CALL_2" && sameDay(next[0].date, workday(1)), "appel 2 du schéma à J+1", JSON.stringify(next.map((n) => [n.cycleStage, ymd(n.date)])));
     const calls = await prisma.interaction.count({ where: { companyId: c.id, type: "CALL" } });
     check(calls === 1, "appel noté dans l'historique");
   }
@@ -139,7 +139,7 @@ async function main() {
     check((await prisma.calendarEntry.findUnique({ where: { id: relance.id } })).status === "CANCELLED", "relance mail devenue inutile annulée");
   }
 
-  console.log("Appel : intéressé, documentation → mail du jour + rappel à J+3");
+  console.log("Appel : intéressé, documentation → mail du jour, « En attente », rappel à J+4");
   {
     const c = await company("Docs");
     const t = await task(c, "CALL");
@@ -148,10 +148,26 @@ async function main() {
     const mail = await planned(c.id, { type: "EMAIL" });
     check(mail.some((m) => m.notes === "Envoyer la documentation (suite à l'appel)" && sameDay(m.date, new Date())), "tâche « envoyer la documentation » aujourd'hui");
     const call = await planned(c.id, { type: "CALL" });
-    check(call.some((m) => sameDay(m.date, workday(3))), "rappel d'appel à J+3");
+    check(call.some((m) => sameDay(m.date, workday(4))), "rappel d'appel à J+4");
+    check((await prisma.company.findUnique({ where: { id: c.id } })).status === "ON_HOLD", "intéressé sans date : « En attente »");
   }
 
-  console.log("Pas intéressé : cachée 3 semaines (même statut), puis de retour en Cold call ; jamais « Perdu »");
+  console.log("Intéressé sans date (n'importe quel canal) → « En attente » 4 jours, autres canaux arrêtés, relance");
+  {
+    const c = await company("PasDeDate", { contacts: [{ name: "Lou Date", email: "lou@pasdedate.test", isPrimary: true }], status: "TO_CONTACT" });
+    const t = await task(c, "EMAIL", { cycleStage: "MAIL_2", followUpNumber: 1 });
+    const li = await task(c, "LINKEDIN", { cycleStage: "LINKEDIN_2", date: day(2) });
+    const r = await act("recordProspectOutcome", t.id, "INTERESTED", form({ next: "later", note: "Veut en reparler avec son associé" }));
+    const fresh = await prisma.company.findUnique({ where: { id: c.id } });
+    const after = await planned(c.id);
+    check(
+      r.ok && fresh.status === "ON_HOLD" && after.length === 1 && after[0].type === "EMAIL" && sameDay(after[0].date, workday(4)) && (await prisma.calendarEntry.findUnique({ where: { id: li.id } })).status === "CANCELLED",
+      "intéressé sans date : « En attente », LinkedIn arrêté, relance par mail à J+4 (pas de numéro)",
+      JSON.stringify([r.error, fresh.status, after.map((e) => [e.type, ymd(e.date), e.notes])])
+    );
+  }
+
+  console.log("Pas intéressé : l'entreprise passe en « Perdu », plus aucune étape du schéma (annulable)");
   {
     const c = await company("NotDecider", {
       contacts: [
@@ -162,22 +178,16 @@ async function main() {
     const assistant = c.contacts.find((k) => k.name === "Assistant Test");
     const t = await task(c, "CALL", { contact: assistant });
     const other = await task(c, "EMAIL", { date: day(3) });
-    const r = await act("recordProspectOutcome", t.id, "NOT_INTERESTED", form({ note: "pas le temps" }));
+    const r = await act("recordProspectOutcome", t.id, "NOT_INTERESTED", form({ note: "pas le temps", reason: "BUDGET" }));
     check(r.ok, "résultat enregistré", r.error);
     const fresh = await prisma.company.findUnique({ where: { id: c.id }, include: { contacts: true } });
-    const back = afterDays(21);
-    check(fresh.status === "TO_CALL" && fresh.snoozedUntil && sameDay(fresh.snoozedUntil, back), "même statut, cachée 3 semaines", JSON.stringify([fresh.status, fresh.snoozedUntil]));
-    check(fresh.contacts.every((k) => k.stoppedChannels.length === 0), "personne n'est arrêté : l'entreprise reviendra");
-    const after = await planned(c.id);
-    check(
-      after.length === 1 && after[0].type === "CALL" && after[0].cycleStage === "COLD_CALL" && sameDay(after[0].date, back) && (after[0].notes ?? "").startsWith("Retour en Cold call"),
-      "retour en Cold call à la fin de la pause (seule tâche prévue)",
-      JSON.stringify(after.map((e) => [e.type, e.cycleStage, ymd(e.date), e.notes]))
-    );
+    check(fresh.status === "LOST" && (await planned(c.id)).length === 0, "pas intéressé : « Perdu », plus aucune tâche prévue", JSON.stringify([fresh.status]));
     check((await prisma.calendarEntry.findUnique({ where: { id: other.id } })).status === "CANCELLED", "les autres tâches de prospection sont annulées");
+    const note = await prisma.interaction.findFirst({ where: { companyId: c.id, type: "CALL" }, orderBy: { date: "desc" } });
+    check((note?.content ?? "").includes("Pas de budget"), "le motif reste noté dans l'historique", note?.content);
     const u = await act("undoProspectAction", r.result.undo);
     const undone = await prisma.company.findUnique({ where: { id: c.id } });
-    check(u.ok && undone.snoozedUntil === null && (await planned(c.id)).length === 2, "annulation : pause levée, tâches revenues", JSON.stringify([u.error, undone.snoozedUntil]));
+    check(u.ok && undone.status === "TO_CALL" && (await planned(c.id)).length === 2, "annulation : statut et tâches revenus", JSON.stringify([u.error, undone.status]));
   }
 
   console.log("Mail envoyé → relance J+2, puis annulation : tout revient comme avant");
@@ -365,7 +375,7 @@ async function main() {
     const t = await task(c, "CALL", { contact: intern });
     const r = await act("completeCallOutcome", t.id, "NOT_INTERESTED", form({ detail: "pas concerné" }));
     check(r.ok, "ancien « Pas intéressé » accepté", r.error);
-    check((await prisma.company.findUnique({ where: { id: c.id } })).status !== "LOST", "ancien « Pas intéressé » d'un non-décideur : plus de passage en Perdu");
+    check((await prisma.company.findUnique({ where: { id: c.id } })).status === "LOST", "ancien « Pas intéressé » : même règle que le cockpit (« Perdu »)");
     check((await prisma.interaction.count({ where: { companyId: c.id, content: { contains: "pas concerné" } } })) === 1, "raison notée dans l'historique");
 
     const m = await company("LegacyMail", { contacts: [{ name: "Eve Legacy", email: "eve@flow.test", isPrimary: true }], status: "TO_CONTACT" });
@@ -471,8 +481,9 @@ async function main() {
       check(per(mailed.id).length === 1 && per(mailed.id)[0].type === "CALL", "déjà contactée par mail : pas remise en file (seule l'étape de sa séquence reste)", JSON.stringify(per(mailed.id)));
       check(per(called.id).length === 0, "déjà appelée : pas remise en file comme nouveau prospect");
       check(per(onHold.id).length === 0, "« En attente » : pas remise en file comme nouveau prospect");
-      check(per(cancelledOnly.id).length === 1, "seulement une tâche annulée (jamais contactée) : reste un nouveau prospect", JSON.stringify(per(cancelledOnly.id)));
-      check(per(fresh.id).length === 1, "jamais contactée : une seule mise en file (un canal, pas trois le même jour)", JSON.stringify(per(fresh.id)));
+      const kinds = (id) => per(id).map((q) => q.type).sort().join(",");
+      check(per(cancelledOnly.id).some((q) => q.type === "CALL"), "seulement une tâche annulée (jamais contactée) : reste un nouveau prospect, le schéma démarre", JSON.stringify(per(cancelledOnly.id)));
+      check(kinds(fresh.id) === "EMAIL,LINKEDIN", "jamais contactée, sans numéro : le schéma démarre (Mail 1 et LinkedIn 1 le même jour, un seul départ)", JSON.stringify(per(fresh.id)));
       const flat = html.replace(/<!-- -->/g, "");
       check(flat.includes("Déjà contactée (mail) : suite par appel"), "« Ma journée » : l'appel de l'entreprise déjà contactée est une suite de séquence, pas un premier contact");
     }
@@ -767,7 +778,7 @@ async function main() {
     await Promise.all([prisma.message.deleteMany({}), prisma.messageRead.deleteMany({})]);
   }
 
-  console.log("Cycle de vente : Cold call → Mail 1 → Cold call 2 → Mail 2 → Mail 3 → pause de 3 semaines");
+  console.log("Schéma : trois canaux en parallèle dès J0, chacun à sa date ; un appel décroché arrête les autres ; fin = pause puis nouveau J0");
   {
     const c = await company("Cycle Complet", {
       status: "TO_CONTACT",
@@ -778,68 +789,101 @@ async function main() {
       ],
     });
     const [ada, basile] = [c.contacts.find((k) => k.name.startsWith("Ada")), c.contacts.find((k) => k.name.startsWith("Basile"))];
-    const next = async () => (await planned(c.id))[0];
-    const show = (e) => JSON.stringify(e && [e.type, e.cycleStage, e.followUpNumber, ymd(e.date), e.contactId === ada.id ? "Ada" : e.contactId === basile.id ? "Basile" : e.contactId]);
+    const lanes = async () => planned(c.id);
+    const at = async (stage) => (await lanes()).find((e) => e.cycleStage === stage);
+    const show = (list) => JSON.stringify(list.map((e) => [e.type, e.cycleStage, ymd(e.date), e.contactId === ada.id ? "Ada" : e.contactId === basile.id ? "Basile" : e.contactId, e.notes?.slice(0, 20)]));
     const get = async (path) => (await fetch(`${BASE}${path}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
     const listeHtml = await get(`/listes?liste=${encodeURIComponent("ZZ Cycle")}`);
-    check(listeHtml.includes(c.name) && listeHtml.includes(`data-company="${c.id}" data-stage="COLD_CALL"`) && listeHtml.includes("À démarrer"), "Listes : jamais prospectée, elle attend dans la liste de son secteur en Cold call", listeHtml.slice(0, 0));
+    check(listeHtml.includes(c.name) && listeHtml.includes(`data-company="${c.id}" data-stage="COLD_CALL"`) && listeHtml.includes("À démarrer"), "Listes : jamais prospectée, elle attend dans la liste de son secteur", listeHtml.slice(0, 0));
 
-    // Cold call depuis la liste : 3 appels sans réponse (J+2, contacts alternés), puis Mail 1
+    // Départ depuis la liste (J0) : appel 1, LinkedIn 1 et mail 1 le même jour ; l'appel 1 sans réponse → appel 2 à J+1, l'autre contact.
     const r1 = await act("recordCycleOutcome", c.id, "NO_ANSWER");
-    let e = await next();
-    check(r1.ok && e?.type === "CALL" && e.cycleStage === "COLD_CALL" && e.followUpNumber === 1 && sameDay(e.date, workday(2)) && e.contactId === basile.id, "pas de réponse : nouvel essai à J+2, l'autre contact", show(e) + (r1.error ?? ""));
-    await act("recordProspectOutcome", e.id, "NO_ANSWER", form());
-    e = await next();
-    check(e?.cycleStage === "COLD_CALL" && e.followUpNumber === 2 && e.contactId === ada.id, "2e appel sans réponse : 3e essai, de nouveau la décideuse", show(e));
-    await act("recordProspectOutcome", e.id, "NO_ANSWER", form());
-    e = await next();
-    check(e?.type === "EMAIL" && e.cycleStage === "MAIL_1" && e.followUpNumber === 0 && sameDay(e.date, workday(2)), "3 appels sans réponse : passe en Mail 1 (J+2)", show(e));
+    let all = await lanes();
+    const cc2 = all.find((e) => e.cycleStage === "COLD_CALL_2");
+    const li1 = all.find((e) => e.cycleStage === "LINKEDIN_1");
+    const m1 = all.find((e) => e.cycleStage === "MAIL_1");
+    check(
+      r1.ok && cc2 && sameDay(cc2.date, workday(1)) && cc2.contactId === basile.id && li1 && sameDay(li1.date, new Date()) && li1.notes === "Envoyer la demande de connexion LinkedIn" && m1 && sameDay(m1.date, new Date()),
+      "J0 : LinkedIn 1 et Mail 1 aujourd'hui ; appel 1 sans réponse → appel 2 à J+1 avec l'autre contact",
+      show(all) + (r1.error ?? "")
+    );
+    // Chaque canal avance seul, à sa date depuis J0.
+    await act("recordProspectOutcome", m1.id, "SENT", form());
+    await act("recordProspectOutcome", li1.id, "INVITE_SENT", form());
+    const m2 = await at("MAIL_2");
+    const li2 = await at("LINKEDIN_2");
+    check(m2 && sameDay(m2.date, workday(2)) && li2 && sameDay(li2.date, workday(3)), "Mail 1 envoyé → Mail 2 à J+2 ; demande LinkedIn envoyée → LinkedIn 2 à J+3", show(await lanes()));
+    await act("recordProspectOutcome", cc2.id, "NO_ANSWER", form());
+    const cc3 = await at("COLD_CALL_3");
+    check(cc3 && sameDay(cc3.date, workday(3)) && cc3.contactId === ada.id, "appel 2 sans réponse → appel 3 à J+3, de nouveau la décideuse", show(await lanes()));
     const waiting = await get(`/listes?liste=${encodeURIComponent("ZZ Cycle")}`);
-    check(!waiting.includes(`data-company="${c.id}"`), "Listes : étape prévue plus tard, plus dans la liste du jour");
+    check(!waiting.includes(`data-company="${c.id}"`), "Listes : étapes prévues plus tard, plus dans la liste du jour");
     const board = await get(`/cycle?secteur=${encodeURIComponent("ZZ Cycle")}`);
     const col = (html, key) => { const i = html.indexOf(`data-column="${key}"`); return i < 0 ? "" : html.slice(i, html.indexOf("data-column=", i + 20)); };
-    check(col(board, "MAIL_1").includes(c.name) && !col(board, "COLD_CALL").includes(c.name), "Cycle : dans la colonne Mail 1", board.slice(0, 0));
+    check(col(board, "MAIL_2").includes(c.name) && !col(board, "COLD_CALL").includes(c.name), "Cycle : dans la colonne de sa prochaine étape (Mail 2)", board.slice(0, 0));
 
-    // Mail 1 envoyé → Cold call 2 ; « veut un mail » → Mail 2 le jour même, à la même personne
-    await act("recordProspectOutcome", e.id, "SENT", form());
-    e = await next();
-    check(e?.type === "CALL" && e.cycleStage === "COLD_CALL_2" && e.followUpNumber === 0 && sameDay(e.date, workday(2)), "Mail 1 envoyé : Cold call 2 à J+2", show(e));
-    const callee = e.contactId;
-    await act("recordProspectOutcome", e.id, "WANTS_MAIL", form());
-    e = await next();
-    check(e?.type === "EMAIL" && e.cycleStage === "MAIL_2" && e.followUpNumber === 1 && sameDay(e.date, workday(0)) && e.contactId === callee, "Cold call 2, veut un mail : Mail 2 aujourd'hui (jour ouvré), à la personne appelée", show(e));
-    await act("recordProspectOutcome", e.id, "SENT", form());
-    e = await next();
-    check(e?.cycleStage === "MAIL_3" && e.followUpNumber === 2 && e.contactId !== callee, "Mail 2 envoyé : Mail 3 à J+2, l'autre contact", show(e));
-    const last = await act("recordProspectOutcome", e.id, "SENT", form());
+    // Appel 3 décroché, il veut un mail : mails et LinkedIn s'arrêtent, seul part le mail « après appel », puis rappel à J+4.
+    await act("recordProspectOutcome", cc3.id, "WANTS_MAIL", form());
+    all = await lanes();
+    const afterCall = all.find((e) => e.type === "EMAIL");
+    const back = all.find((e) => e.type === "CALL");
+    check(
+      all.length === 2 && afterCall && afterCall.cycleStage === null && sameDay(afterCall.date, workday(0)) && afterCall.contactId === ada.id && back && sameDay(back.date, workday(4)) &&
+        (await prisma.calendarEntry.findUnique({ where: { id: m2.id } })).status === "CANCELLED" && (await prisma.calendarEntry.findUnique({ where: { id: li2.id } })).status === "CANCELLED",
+      "appel décroché, veut un mail : Mail 2 et LinkedIn 2 arrêtés, mail « après appel » aujourd'hui à la personne appelée, rappel à J+4",
+      show(all)
+    );
+    // Il ne répond plus au rappel : les canaux reprennent là où ils s'étaient arrêtés.
+    await act("recordProspectOutcome", afterCall.id, "SENT", form());
+    await act("recordProspectOutcome", back.id, "NO_ANSWER", form());
+    all = await lanes();
+    check(all.map((e) => e.cycleStage).sort().join() === "LINKEDIN_2,MAIL_2", "rappel sans réponse : Mail 2 et LinkedIn 2 reprennent (les appels sont finis)", show(all));
+
+    // Les derniers mails et messages sans réponse : fin du schéma, pause de 3 semaines puis nouveau J0 sur les trois canaux.
+    let last;
+    for (let i = 0; i < 8; i++) {
+      if ((await prisma.company.findUnique({ where: { id: c.id } })).snoozedUntil) break;
+      const next = (await lanes())[0];
+      if (!next) break;
+      last = await act("recordProspectOutcome", next.id, "SENT", form());
+    }
     const done = await prisma.company.findUnique({ where: { id: c.id } });
-    e = await next();
-    check(done.status === "TO_CONTACT" && done.snoozedUntil && e?.cycleStage === "COLD_CALL" && sameDay(e.date, done.snoozedUntil), "Mail 3 envoyé sans meeting : pause de 3 semaines, puis retour en Cold call (jamais « Perdu »)", show(e) + JSON.stringify(done.status));
+    all = await lanes();
+    check(
+      done.status === "TO_CONTACT" && done.snoozedUntil && all.length === 3 && all.every((e) => sameDay(e.date, done.snoozedUntil)) && all.map((e) => e.cycleStage).sort().join() === "COLD_CALL,LINKEDIN_1,MAIL_1",
+      "plus aucune étape sans réponse : pause de 3 semaines, puis le schéma repart (appel 1, LinkedIn 1, mail 1)",
+      show(all) + JSON.stringify(done.status)
+    );
     const paused = await get(`/cycle?secteur=${encodeURIComponent("ZZ Cycle")}`);
     check(!col(paused, "COLD_CALL").includes(c.name) && paused.includes("en pause"), "Cycle : en pause, cachée du tableau");
     const undo = await act("undoProspectAction", last.result.undo);
-    e = await next();
-    check(undo.ok && e?.cycleStage === "MAIL_3" && (await prisma.company.findUnique({ where: { id: c.id } })).snoozedUntil === null, "annulation du dernier mail : de retour en Mail 3, pause levée", show(e));
+    all = await lanes();
+    check(undo.ok && all.length === 1 && (await prisma.company.findUnique({ where: { id: c.id } })).snoozedUntil === null, "annulation du dernier envoi : sa tâche revient, pause levée", show(all));
 
-    // Tâche datée liée à une étape : « revenir dans un mois » = Cold call dans un mois, l'étape prévue est remplacée
+    // Tâche datée liée à une étape : « revenir dans un mois » = le schéma repart dans un mois, l'étape prévue est remplacée
     const inMonth = ymd(day(30));
     const plan = await act("planCycleTask", c.id, "COLD_CALL", inMonth, "Rappeler après les soldes");
-    const all = await planned(c.id);
-    check(plan.ok && all.length === 1 && all[0].cycleStage === "COLD_CALL" && ymd(all[0].date) === inMonth && all[0].notes === "Rappeler après les soldes", "tâche datée : Cold call dans un mois, remplace l'étape prévue", JSON.stringify(all.map((x) => [x.cycleStage, ymd(x.date)])));
+    all = await planned(c.id);
+    check(
+      plan.ok && all.length === 3 && all.every((x) => ymd(x.date) === inMonth && x.notes === "Rappeler après les soldes") && all.some((x) => x.cycleStage === "COLD_CALL"),
+      "tâche datée : le schéma repart dans un mois (trois canaux), remplace l'étape prévue",
+      JSON.stringify(all.map((x) => [x.cycleStage, ymd(x.date)]))
+    );
     check(!(await act("planCycleTask", c.id, "FAX", inMonth)).ok && !(await act("planCycleTask", c.id, "MAIL_1", "demain")).ok, "étape ou date invalide refusée");
-    await prisma.calendarEntry.updateMany({ where: { id: all[0].id }, data: { date: day(0, 9) } });
+    const cc = all.find((x) => x.cycleStage === "COLD_CALL");
+    await prisma.calendarEntry.updateMany({ where: { id: cc.id }, data: { date: day(0, 9) } });
     const today = await get("/listes?liste=jour");
     check(today.includes(`data-company="${c.id}"`) && today.includes("Tâches du jour"), "à sa date : elle apparaît dans « Tâches du jour »");
-    const cockpit = await get(`/prospecter?canal=CALL&who=all&focus=${all[0].id}`);
-    check(/data-testid="cockpit-stage"[^>]*>Cold call</.test(cockpit) && cockpit.includes("Veut un mail"), "cockpit : l'étape du cycle est affichée, résultat « Veut un mail » proposé");
+    const cockpit = await get(`/prospecter?canal=CALL&who=all&focus=${cc.id}`);
+    check(/data-testid="cockpit-stage"[^>]*>Cold call</.test(cockpit) && cockpit.includes("Veut un mail"), "cockpit : l'étape du schéma est affichée, résultat « Veut un mail » proposé");
     const fiche = await get(`/companies/${c.id}`);
-    check(fiche.includes('data-testid="cycle-strip" data-stage="COLD_CALL"') && fiche.includes('data-testid="cycle-task-form"'), "fiche : étape du cycle et « Tâche datée »");
+    check(fiche.includes('data-testid="cycle-strip" data-stage="COLD_CALL"') && fiche.includes('data-lane="LINKEDIN"') && fiche.includes('data-testid="cycle-task-form"'), "fiche : une frise par canal et « Tâche datée »");
 
-    // Pas de numéro : le cycle saute les appels
+    // Pas de numéro : le schéma part sur LinkedIn et le mail (appels sautés)
     const mailOnly = await company("Cycle Sans Numero", { status: "TO_CONTACT", sector: "ZZ Cycle", contacts: [{ name: "Mia Mail", email: "mia@cycle.test", isPrimary: true }] });
-    const m1 = await act("recordCycleOutcome", mailOnly.id, "SENT");
-    const m2 = (await planned(mailOnly.id))[0];
-    check(m1.ok && m2?.cycleStage === "MAIL_2", "sans numéro : Mail 1 → Mail 2 (appels sautés)", JSON.stringify([m1.error, m2?.cycleStage]));
+    const s1 = await act("recordCycleOutcome", mailOnly.id, "INVITE_SENT");
+    const mo = await planned(mailOnly.id);
+    check(s1.ok && mo.map((e) => e.cycleStage).sort().join() === "LINKEDIN_2,MAIL_1" && !mo.some((e) => e.type === "CALL"), "sans numéro : LinkedIn et mails seulement (appels sautés)", JSON.stringify([s1.error, mo.map((e) => e.cycleStage)]));
     check(!(await act("recordCycleOutcome", mailOnly.id, "NO_ANSWER")).ok, "résultat d'appel refusé sur une étape de mail");
 
     // Les Sales (profils restreints) arrivent sur les Listes
@@ -1153,7 +1197,8 @@ async function main() {
 
   console.log("Tâches en retard : reprogrammées à aujourd'hui (prochaine action, pipeline), pas les rendez-vous");
   {
-    const c = await company("Retard");
+    // Un numéro et une adresse : ni l'appel ni le mail ne sont impossibles sur leur canal.
+    const c = await company("Retard", { contacts: [{ name: "Jean Retard", phone: "06 11 22 33 44", email: "jean@retard.test", isPrimary: true, isDecisionMaker: true }] });
     const late = await task(c, "CALL", { date: new Date(day(-3, 14, 30).getTime() + 7) });
     const lateMail = await task(c, "EMAIL", { date: day(-10) });
     const pastDemo = await task(c, "DEMO", { date: day(-2, 10) });
@@ -1357,8 +1402,8 @@ async function main() {
     await task(a, "EMAIL", { date: day(2), followUpNumber: 1 });
     const html = await page(a);
     const mail = card(html, "EMAIL");
-    check(mail.includes('data-state="En cours"') && mail.includes("Prochain : Mail 2") && mail.includes("1 tentative") && mail.includes("Mail envoyé : Mail 3 à J+2") && mail.includes("Ensuite, automatiquement"), "mail : en cours, Mail 2 prochain, Mail 3 annoncé ensuite", mail.replace(/<[^>]+>/g, " ").slice(0, 400));
-    check(card(html, "CALL").includes('data-state="Pas démarré"') && card(html, "LINKEDIN").includes("ne se lance plus tout seul"), "appel pas démarré ; LinkedIn ne se lance plus tout seul");
+    check(mail.includes('data-state="En cours"') && mail.includes("Prochain : Mail 2") && mail.includes("1 tentative") && mail.includes("Mail envoyé : Mail 3 à J+5") && mail.includes("Ensuite, automatiquement"), "mail : en cours, Mail 2 prochain, Mail 3 annoncé ensuite (J+5)", mail.replace(/<[^>]+>/g, " ").slice(0, 400));
+    check(card(html, "CALL").includes('data-state="Pas démarré"') && card(html, "LINKEDIN").includes("LinkedIn 1 au prochain départ du schéma"), "appel et LinkedIn pas démarrés : ils partiront au prochain J0 du schéma");
     check(html.includes('data-testid="cycle-strip" data-stage="MAIL_2"'), "fiche : étape « Mail 2 » mise en avant dans le cycle");
     const unrated = await company("Pipe Non classée", { status: "TO_CONTACT", relevance: null, contacts: [{ name: "Una Rated", email: "una@pipe.test", isPrimary: true }] });
     check(card(await page(unrated), "EMAIL").includes('data-state="Pas dans la file"'), "fiche non classée : « Pas dans la file », à classer dans Tri");
@@ -2092,7 +2137,7 @@ async function main() {
     const mail = await company("Lancer Mail", { status: "TO_CONTACT", sector: S, contacts: [{ name: "Mo Mail", email: "mo@lancer.test", isPrimary: true }] });
     const html = await get(`/listes?liste=${encodeURIComponent(S)}`);
     const btn = (ch) => html.match(new RegExp(`<button[^>]*data-channel="${ch}"[^>]*>[^<]*\\((\\d+)\\)`))?.[1];
-    check(html.includes('data-testid="launch-list-session"') && btn("CALL") === "1" && btn("EMAIL") === "1" && btn("LINKEDIN") === "2", "boutons « Lancer les appels / les mails / LinkedIn » avec le nombre d'entreprises de chaque canal", JSON.stringify([btn("CALL"), btn("EMAIL"), btn("LINKEDIN")]));
+    check(html.includes('data-testid="launch-list-session"') && btn("CALL") === "1" && btn("EMAIL") === "2" && btn("LINKEDIN") === "2", "boutons « Lancer les appels / les mails / LinkedIn » : les fiches joignables sur chaque canal (les trois tournent en parallèle)", JSON.stringify([btn("CALL"), btn("EMAIL"), btn("LINKEDIN")]));
     const r = await act("startProspectSession", { ids: [call.id] }, "CALL", { claim: true });
     const cockpit = r.ok ? await get(`/prospecter?canal=CALL&session=${r.result.sessionId}`) : "";
     check(r.ok && r.result.ok && cockpit.includes(call.name) && !cockpit.includes(mail.name), "appels lancés : le cockpit s'ouvre sur les entreprises de la liste", JSON.stringify(r.result ?? r.error));
@@ -2264,7 +2309,7 @@ async function main() {
     await prisma.company.deleteMany({ where: { id: { in: [a.id, b.id, c.id, generic.id] } } });
   }
 
-  console.log("Pas intéressé : motif en un clic (pause selon le motif, contact suivant si mauvaise personne)");
+  console.log("Pas intéressé : motif en un clic (« Perdu », motif noté ; contact suivant si mauvaise personne)");
   {
     const p1 = await company("Refus budget", { relevance: "VERY" });
     const t1 = await task(p1, "CALL", { cycleStage: "COLD_CALL" });
@@ -2274,8 +2319,7 @@ async function main() {
       prisma.company.findUnique({ where: { id: p1.id } }),
       prisma.interaction.findFirst({ where: { companyId: p1.id }, orderBy: { createdAt: "desc" } }),
     ]);
-    const days = c1.snoozedUntil ? Math.round((new Date(c1.snoozedUntil) - day(0)) / 86_400_000) : 0;
-    check(r1.ok && e1.outcome === "NOT_INTERESTED" && e1.reason === "BUDGET" && days >= 59 && days <= 63 && i1.content.startsWith("Pas intéressé · Pas de budget"), "« Pas de budget » : motif noté, pause de 2 mois", JSON.stringify([e1.outcome, e1.reason, days, i1?.content]));
+    check(r1.ok && e1.outcome === "NOT_INTERESTED" && e1.reason === "BUDGET" && c1.status === "LOST" && i1.content.startsWith("Pas intéressé · Pas de budget"), "« Pas de budget » : motif noté, l'entreprise passe en « Perdu »", JSON.stringify([e1.outcome, e1.reason, c1.status, i1?.content]));
     const p2 = await company("Refus personne", { relevance: "VERY", contacts: [{ name: "Mauvais Contact", phone: "06 31 31 31 31", isPrimary: true }, { name: "Bon Contact", phone: "06 32 32 32 32", isDecisionMaker: true }] });
     const wrong = p2.contacts.find((x) => x.name === "Mauvais Contact");
     const t2 = await task(p2, "CALL", { cycleStage: "COLD_CALL", contact: wrong });
@@ -2287,7 +2331,7 @@ async function main() {
     ]);
     check(r2.ok && next?.contact?.name === "Bon Contact" && next.cycleStage === "COLD_CALL" && w.stoppedChannels.includes("CALL") && !c2.snoozedUntil, "« Mauvaise personne » : contact arrêté, Cold call demain avec le contact suivant, pas de pause", JSON.stringify([next?.contact?.name, w.stoppedChannels, c2.snoozedUntil]));
     const page = (await fetch(`${BASE}/prospecter?canal=CALL&who=all`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
-    check(page.includes("Motif en un clic"), "cockpit : « Pas intéressé » annonce le choix du motif");
+    check(page.includes("Passe en « Perdu » (motif en un clic)"), "cockpit : « Pas intéressé » annonce « Perdu » et le choix du motif");
     await prisma.company.deleteMany({ where: { id: { in: [p1.id, p2.id] } } });
   }
 
@@ -2456,7 +2500,7 @@ async function main() {
     await prisma.calendarEntry.delete({ where: { id: s.id } });
   }
 
-  console.log("Files de prospection : jamais d'appel sans numéro ni de mail sans adresse (la tâche change de canal, ou sort de la file)");
+  console.log("Files de prospection : jamais d'appel sans numéro ni de mail sans adresse (l'étape sort de la file, les autres canaux prennent le relais)");
   {
     const mailOnly = await company("SansNumero", { contacts: [{ name: "Léa Mail", email: "lea@sansnumero.test", isPrimary: true }] });
     const phoneOnly = await company("SansAdresse", { contacts: [{ name: "Paul Tel", phone: "06 12 12 12 12", isPrimary: true }] });
@@ -2466,12 +2510,28 @@ async function main() {
     const dead = await task(nothing, "CALL", { cycleStage: "COLD_CALL" });
     const page = (await fetch(`${BASE}/prospecter?canal=CALL`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
     const [c1, m1, d1] = await Promise.all([call, mail, dead].map((t) => prisma.calendarEntry.findUnique({ where: { id: t.id } })));
-    check(c1.type === "EMAIL" && c1.cycleStage === "MAIL_1" && c1.followUpNumber === 0 && c1.status === "PLANNED", "sans numéro : le Cold call passe en Mail 1 (file Mails)", JSON.stringify(c1));
-    check(m1.type === "CALL" && m1.cycleStage === "COLD_CALL_2" && m1.status === "PLANNED", "sans adresse : le Mail 1 passe en Cold call 2 (file Appels)", JSON.stringify(m1));
-    check(d1.status === "CANCELLED", "ni numéro ni adresse : la tâche sort de la file", JSON.stringify(d1));
+    const stagesOf = async (c) => (await planned(c.id)).map((e) => e.cycleStage).sort().join();
+    check(c1.status === "CANCELLED" && (await stagesOf(mailOnly)) === "LINKEDIN_1,MAIL_1", "sans numéro : l'appel sort de la file, le schéma passe par LinkedIn et le mail", JSON.stringify([c1.status, await stagesOf(mailOnly)]));
+    check(m1.status === "CANCELLED" && (await stagesOf(phoneOnly)) === "COLD_CALL,LINKEDIN_1", "sans adresse : le mail sort de la file, le schéma passe par l'appel et LinkedIn", JSON.stringify([m1.status, await stagesOf(phoneOnly)]));
+    check(d1.status === "CANCELLED" && !(await planned(nothing.id)).some((e) => e.type === "CALL" || e.type === "EMAIL"), "ni numéro ni adresse : plus d'appel ni de mail (LinkedIn seulement)", JSON.stringify(d1));
     check(!page.includes(`${PREFIX}SansNumero`) && !page.includes(`${PREFIX}Injoignable`), "file Appels : aucune fiche sans numéro");
     await prisma.calendarEntry.deleteMany({ where: { companyId: { in: [mailOnly.id, phoneOnly.id, nothing.id] } } });
     await prisma.company.deleteMany({ where: { id: { in: [mailOnly.id, phoneOnly.id, nothing.id] } } });
+  }
+
+  console.log("Modèles : une étape du schéma par modèle (choisie dans l'éditeur ; playbook rangé d'après les noms)");
+  {
+    const stageOf = async (id) => (await prisma.emailTemplate.findUnique({ where: { id } }))?.stage;
+    check(
+      (await stageOf("seed-playbook-01")) === "MAIL_1" && (await stageOf("seed-playbook-22")) === "MAIL_2" && (await stageOf("seed-playbook-25")) === "MAIL_3" && (await stageOf("seed-playbook-27")) === "MAIL_4" && (await stageOf("seed-playbook-14")) === null,
+      "playbook : Mail 1 (premier contact), Mail 2 (relance 1), Mail 3 (relance 2), Mail 4 (relance 3) ; les situations restent sans étape",
+      JSON.stringify(await Promise.all(["seed-playbook-01", "seed-playbook-22", "seed-playbook-25", "seed-playbook-27", "seed-playbook-14"].map(stageOf)))
+    );
+    const li = await act("saveTemplate", { channel: "LINKEDIN", name: `${PREFIX}LinkedIn 2 · DSI`, subject: "", body: "Bonjour [Prénom], …", roles: ["DSI"], stage: "LINKEDIN_2" });
+    const keep = await act("saveTemplate", { id: li.result.id, channel: "LINKEDIN", name: `${PREFIX}LinkedIn 2 · DSI`, subject: "", body: "Bonjour [Prénom], suite…" });
+    const bad = await act("saveTemplate", { channel: "EMAIL", name: `${PREFIX}Étape inconnue`, subject: "Objet", body: "Corps", stage: "FAX" });
+    check(li.ok && keep.ok && (await stageOf(li.result.id)) === "LINKEDIN_2" && bad.ok && (await stageOf(bad.result.id)) === null, "éditeur : étape enregistrée, gardée quand elle n'est pas renvoyée, étape inconnue ignorée");
+    await prisma.emailTemplate.deleteMany({ where: { id: { in: [li.result.id, bad.result.id] } } });
   }
 
   console.log("Google Meet : lien créé pour n'importe quel événement de l'agenda (à la création ou ensuite), noté dessus, à copier");

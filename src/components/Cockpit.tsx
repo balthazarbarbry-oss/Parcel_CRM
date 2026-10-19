@@ -58,7 +58,7 @@ import { TIER_COLORS, TIER_HINTS, isTier } from "@/lib/tierRules";
 import type { PitchVars } from "@/lib/pitchTypes";
 import { PersonalizeButton } from "@/components/PersonalizeButton";
 import { nextSlot, slotAt, type Slot } from "@/lib/callSlots";
-import { stageNamePattern } from "@/lib/salesCycle";
+import { isCycleStage, stageLabel, stageNamePattern } from "@/lib/salesCycle";
 import { DOCS_TEMPLATE_ID } from "@/lib/stageTemplates";
 import { LinkedinIcon, MailIcon, PhoneIcon, SmsIcon, VideoIcon, WhatsappIcon } from "@/components/ChannelIcons";
 import { COCKPIT_CMS, COCKPIT_RELEVANCE, cockpitFilterQuery, type CockpitFilters } from "@/lib/cockpitFilters";
@@ -132,7 +132,7 @@ export type CockpitItem = {
   history: { id: string; date: string; type: InteractionType; content: string; authorName: string | null }[];
 };
 
-type Template = { id: string; name: string; subject: string; body: string; roles?: string[]; cms?: string[] };
+type Template = { id: string; name: string; subject: string; body: string; roles?: string[]; cms?: string[]; stage?: string | null };
 
 /** Points d'une action (mêmes règles que « Ma journée ») : appel 3, mail ou message 1, démo décrochée +10, affaire signée +20. */
 function pointsFor(def: OutcomeDef, channel: Channel) {
@@ -359,7 +359,8 @@ export function Cockpit({
       ? (afterCall && best(channelTemplates, (t) => AFTER_CALL_PATTERN.test(t.name))) ||
         (docsTask && (channelTemplates.find((t) => !t.id.startsWith("builtin:") && /documentation|plaquette/i.test(t.name))?.id ?? DOCS_TEMPLATE_ID)) ||
         // Étape du cycle de vente (Cold call, Mail 1…) : le modèle qui porte son nom.
-        (current.stage && !replyTask && best(channelTemplates, (t) => stageNamePattern(current.stage!).test(t.name))) ||
+        // Modèle de l'étape du schéma (choisie dans l'éditeur, sinon d'après son nom), puis celui du poste du contact parmi eux.
+        (current.stage && !replyTask && best(channelTemplates, (t) => (isCycleStage(t.stage) ? stageLabel(t.stage) === current.stage : stageNamePattern(current.stage!).test(t.name)))) ||
         ((stageFamily && best(channelTemplates, (t) => FAMILY_PATTERN[stageFamily].test(t.name))) ||
           defaultTemplateId(channelTemplates, current.followUpNumber, current.notes === LINKEDIN_REQUEST_NOTE, channel === "EMAIL" ? favoriteTemplateId : null))
       : "");
@@ -1686,7 +1687,7 @@ export function Cockpit({
                   onCancel={() => setActive(null)}
                   onMeetNow={(fd) => runExpress("MEET_NOW", fd)}
                   formRef={formRef}
-                  interestedChoices={channel === "CALL" && mode === "prospect" ? { companyId: current.company.id, contactId: current.contact?.id ?? null } : undefined}
+                  interestedChoices={mode === "prospect" ? { companyId: current.company.id, contactId: current.contact?.id ?? null } : undefined}
                   nextSteps={steps}
                 />
               )}

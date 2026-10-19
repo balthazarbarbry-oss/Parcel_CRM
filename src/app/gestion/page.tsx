@@ -48,7 +48,7 @@ import { dailyDigestEnabled } from "@/lib/reports";
 import { RuleForm } from "@/components/RuleForm";
 import { ACTION_LABELS, RULE_STATUSES, RULE_TASKS, TRIGGER_OPTIONS, actionLabel, triggerLabel, type RuleParams } from "@/lib/rules";
 import { trackingEnabled } from "@/lib/mailTracking";
-import { CYCLE, MEETING_LABEL, NO_ANSWER_TRIES, RETRY_DAYS, SNOOZE_DAYS, STEP_DAYS } from "@/lib/salesCycle";
+import { LANES, LANE_LABELS, MEETING_LABEL, SNOOZE_DAYS, STAND_BY_DAYS, isCycleStage, laneStages, stageLabel } from "@/lib/salesCycle";
 import { getMyVars } from "@/lib/myVars";
 import { currentUser } from "@/lib/currentUser";
 import { TEMPLATE_HELP, sampleTemplateVars } from "@/lib/templateVars";
@@ -225,30 +225,42 @@ export default async function GestionPage({
               <div>
                 <h2 className="font-medium text-lg">Cycle de vente</h2>
                 <p className="text-sm text-slate-600 mt-1">
-                  Les étapes de prospection de toute l&apos;équipe : le CRM pose l&apos;étape suivante tout seul d&apos;après le résultat de chaque appel ou mail.
-                  Pages Listes (par secteur) et Cycle (tableau par étape).
+                  Le schéma de prospection de toute l&apos;équipe : dès J0, trois canaux en parallèle, chacun avec ses étapes datées depuis J0 (jours ouvrés).
+                  Le CRM pose l&apos;étape suivante tout seul d&apos;après le résultat de chaque appel, mail ou message. Pages Listes (par secteur) et Cycle.
                 </p>
               </div>
-              <ol className="flex flex-wrap items-center gap-2 text-sm font-semibold">
-                {[...CYCLE.map((s) => s.label), MEETING_LABEL].map((label, i) => (
-                  <li key={label} className="flex items-center gap-2">
-                    {i > 0 && <span className="text-slate-400">→</span>}
-                    <span className="rounded-full border border-black/10 bg-slate-50 px-3 py-1">{label}</span>
-                  </li>
+              <div className="flex flex-col gap-2" data-testid="schema-lanes">
+                {LANES.map((lane) => (
+                  <div key={lane} className="flex flex-wrap items-center gap-2 text-sm">
+                    <span className="w-24 shrink-0 font-semibold text-slate-700">{LANE_LABELS[lane]}</span>
+                    {laneStages(lane).map((st, i) => (
+                      <span key={st.key} className="flex items-center gap-2">
+                        {i > 0 && <span className="text-slate-400">→</span>}
+                        <span className="rounded-full border border-black/10 bg-slate-50 px-3 py-1 font-semibold">
+                          {st.label} <span className="font-normal text-slate-500">J+{st.day}</span>
+                        </span>
+                      </span>
+                    ))}
+                  </div>
                 ))}
-              </ol>
+              </div>
               <ul className="list-disc pl-5 text-sm text-slate-700 flex flex-col gap-1">
-                <li>Après un cold call : Meeting → « {MEETING_LABEL} » ; veut un mail → mail « Après appel », à envoyer le jour même ; pas de réponse → nouvel essai à J+{RETRY_DAYS}, puis le mail suivant après {NO_ANSWER_TRIES} appels sans réponse.</li>
-                <li>Après un mail envoyé : l&apos;étape suivante à J+{STEP_DAYS} (jours ouvrés). Les contacts d&apos;une entreprise alternent d&apos;une étape à l&apos;autre.</li>
+                <li>Pas de réponse, mail ou message envoyé : l&apos;étape suivante du même canal, à sa date. Les contacts d&apos;une entreprise alternent d&apos;une étape à l&apos;autre.</li>
                 <li>
-                  Pas intéressé : motif en un clic. Déjà équipé → pause 3 mois ; pas de budget → 2 mois ; pas le moment ou autre → {SNOOZE_DAYS / 7} semaines ; mauvaise personne → même étape avec le contact suivant.
-                  Fin du cycle sans meeting : pause de {SNOOZE_DAYS / 7} semaines, puis retour en Cold call. Jamais de passage automatique en « Perdu ».
+                  Les canaux dépendent les uns des autres : quand on a quelqu&apos;un au téléphone, les mails et LinkedIn s&apos;arrêtent. Ils ne reprennent que s&apos;il ne répond
+                  plus (rappel sans réponse) ; s&apos;il demande un mail au téléphone, seul part le mail « Après appel », puis un rappel à J+{STAND_BY_DAYS}.
                 </li>
                 <li>
-                  Niveaux : <strong>A</strong> (Tri « Extrêmement » ou « Très », ou score ≥ {A_SCORE}) appels et mails, mails seulement à une personne nommée (le dirigeant est cherché tout seul) ;{" "}
-                  <strong>B</strong> (« Moyennement ») mails seulement ; <strong>C</strong> (moins de {SMALL_VISITS.toLocaleString("fr-FR")} visites par mois, ou « Moyennement » sous {C_SCORE}) hors prospection.
+                  Réponse sur n&apos;importe quel canal : intéressé avec démo → « {MEETING_LABEL} » (Call de démo planifié) ; intéressé sans date → « En attente » {STAND_BY_DAYS} jours puis relance ;
+                  pas intéressé → « Perdu » (motif noté ; mauvaise personne → même étape avec le contact suivant).
                 </li>
-                <li>Une tâche datée liée à une étape (fiche ou liste) remplace l&apos;étape prévue : « revenir dans un mois » = Cold call dans un mois.</li>
+                <li>Sans aucune réponse à la fin des trois canaux : pause de {SNOOZE_DAYS / 7} semaines, puis le schéma repart (nouveau J0) avec les contacts suivants.</li>
+                <li>
+                  Niveaux : <strong>A</strong> (Tri « Extrêmement » ou « Très », ou score ≥ {A_SCORE}) les trois canaux, mails seulement à une personne nommée (le dirigeant est cherché tout seul) ;{" "}
+                  <strong>B</strong> (« Moyennement ») mails et LinkedIn ; <strong>C</strong> (moins de {SMALL_VISITS.toLocaleString("fr-FR")} visites par mois, ou « Moyennement » sous {C_SCORE}) hors prospection.
+                </li>
+                <li>Modèles : chaque modèle a son étape (Mail 1 à 4, LinkedIn 1 à 3…) et ses fonctions visées ; le cockpit propose celui de l&apos;étape et du poste du contact (Gestion › Modèles).</li>
+                <li>Une tâche datée liée à une étape (fiche ou liste) : une première étape relance tout le schéma à cette date (« revenir dans un mois »).</li>
               </ul>
 
               <form action={saveCallSlots} className="flex flex-col gap-2 border-t border-slate-200 pt-4" data-testid="call-slots-form">
@@ -851,6 +863,11 @@ export default async function GestionPage({
                             <span className="font-medium">
                               {t.name}
                               {favoriteTemplate === t.id && <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">★ Favori</span>}
+                              {isCycleStage(t.stage) && (
+                                <span className="ml-2 rounded-full bg-violet-50 px-2 py-0.5 text-xs font-semibold text-violet-900 ring-1 ring-inset ring-violet-200" title="Étape du schéma où ce modèle est proposé">
+                                  {stageLabel(t.stage)}
+                                </span>
+                              )}
                               {targetLabel(t) && (
                                 <span className="ml-2 rounded-full bg-blue-50 px-2 py-0.5 text-xs font-semibold text-blue-900 ring-1 ring-inset ring-blue-200" title="Proposé d'office pour ces contacts (Modifier pour changer)">
                                   Pour : {targetLabel(t)}
@@ -868,7 +885,7 @@ export default async function GestionPage({
                                   </button>
                                 </form>
                               )}
-                              <TemplateEditButton template={{ id: t.id, name: t.name, subject: t.subject, body: t.body, roles: t.roles, cms: t.cms }} channel={activeChannel.key} previewVars={sampleVars} />
+                              <TemplateEditButton template={{ id: t.id, name: t.name, subject: t.subject, body: t.body, roles: t.roles, cms: t.cms, stage: t.stage }} channel={activeChannel.key} previewVars={sampleVars} />
                               <form action={deleteEmailTemplate.bind(null, t.id)}>
                                 <button className="text-red-600 text-xs hover:underline">Supprimer</button>
                               </form>

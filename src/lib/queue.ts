@@ -4,8 +4,9 @@ import { logActivity, prisma } from "@/lib/prisma";
 import { calendarEntryTypeLabels } from "@/lib/labels";
 import { queueWhere } from "@/lib/companyFilters";
 import { mailRank } from "@/lib/mailKind";
-import { pickForChannel, sortContacts } from "@/lib/contactPlan";
-import { LINKEDIN_REQUEST_NOTE, type Channel } from "@/lib/outcomes";
+import { pickForChannel } from "@/lib/contactPlan";
+import type { Channel } from "@/lib/outcomes";
+import { startSchema } from "@/lib/cycleEngine";
 import { workday } from "@/lib/dates";
 
 const QUEUE_TYPE: Record<Channel, CalendarEntryType> = { EMAIL: "EMAIL", LINKEDIN: "LINKEDIN", CALL: "CALL" };
@@ -43,19 +44,8 @@ export async function enqueueCandidates(channel: Channel, userId: string, count:
         summary: `Nouveau prospect mis dans la file ${calendarEntryTypeLabels[type]} de ${owner?.displayName ?? "quelqu'un"} pour le ${format(date, "dd/MM")}`,
       }))
     );
-    const notes = type === "LINKEDIN" ? LINKEDIN_REQUEST_NOTE : null;
-    await prisma.calendarEntry.createMany({
-      data: candidates.map((c) => ({
-        companyId: c.id,
-        contactId: (pickForChannel(c.contacts, channel) ?? sortContacts(c.contacts).find((k) => !k.stoppedChannels.includes(channel)))?.id,
-        type,
-        date,
-        ownerId: userId,
-        notes,
-        // Première étape du cycle : Cold call, ou Mail 1 pour une entreprise sans numéro.
-        cycleStage: channel === "CALL" ? "COLD_CALL" : "MAIL_1",
-      })),
-    });
+    // Départ du schéma (J0) : appel 1, LinkedIn 1 et mail 1 le même jour, sur chaque canal joignable de l'entreprise.
+    for (const c of candidates) await startSchema(c, { companyId: c.id, ownerId: userId, volet: "SALES" }, date);
   }
   return candidates.length;
 }

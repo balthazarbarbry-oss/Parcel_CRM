@@ -7,7 +7,7 @@ import { categoryOf, GENERAL_CATEGORY } from "@/lib/shopCategory";
 import { sectorNames } from "@/lib/sectors";
 import { getSectorExtras } from "@/lib/sectorSettings";
 import { eligibleFor, pickForChannel, sortContacts } from "@/lib/contactPlan";
-import { firstStage, isSnoozed, stageDef, stageIndex, stageOfEntry, type CycleStage } from "@/lib/salesCycle";
+import { firstStage, isSnoozed, stageDef, stageIndex, stageOfEntry, type CycleStage, type Reach } from "@/lib/salesCycle";
 import { hasNamedDecider, personalMail, tierRank, type Tier } from "@/lib/tierRules";
 import { visitsFromRank } from "@/lib/relevanceScore";
 import { competitorsOf } from "@/lib/competitors";
@@ -30,8 +30,10 @@ export type CycleRow = {
   visits: number | null;
   products: number | null;
   competitors: string[];
-  /** Étape en cours : celle de la prochaine tâche d'appel ou de mail, sinon la première faisable (null : ni numéro ni adresse). */
+  /** Étape en cours : celle de la prochaine tâche du schéma, sinon la première faisable (null : ni numéro, ni adresse, ni profil). */
   stage: CycleStage | null;
+  /** Canaux du schéma joignables pour cette fiche (selon son niveau et ses contacts). */
+  reach: Reach;
   /** Prochaine tâche d'appel ou de mail (absente : jamais prospectée, à démarrer). */
   task: { id: string; date: Date; type: string; notes: string | null; followUpNumber: number; ownerId: string | null } | null;
   /** À traiter aujourd'hui : tâche du jour ou en retard, ou entreprise à démarrer. */
@@ -40,7 +42,7 @@ export type CycleRow = {
   contact: { name: string; role: string | null; phone: string | null; email: string | null } | null;
 };
 
-const CYCLE_TYPES = ["CALL", "EMAIL", "FOLLOW_UP"] as const;
+const CYCLE_TYPES = ["CALL", "EMAIL", "FOLLOW_UP", "LINKEDIN"] as const;
 const relevanceRank = (r: CompanyRelevance | null) => (r ? companyRelevanceOrder.indexOf(r) : companyRelevanceOrder.length);
 
 /**
@@ -72,10 +74,11 @@ export async function loadCycleRows(opts: { userId: string; scope: "mine" | "all
   const end = endOfDay(new Date()).getTime();
   return companies.map((c) => {
     const task = c.calendarEntries[0] ?? null;
-    // Même règle que le cycle : B sans appels, C hors cycle, A en mail seulement vers une personne nommée.
+    // Même règle que le schéma : B sans appels, C hors schéma, A en mail seulement vers une personne nommée.
     const can = {
       CALL: c.tier !== "B" && c.tier !== "C" && c.contacts.some((k) => eligibleFor(k, "CALL")),
       EMAIL: c.tier !== "C" && c.contacts.some((k) => eligibleFor(k, "EMAIL") && (c.tier !== "A" || personalMail(k, c.name))),
+      LINKEDIN: c.tier !== "C" && c.contacts.some((k) => eligibleFor(k, "LINKEDIN")),
     };
     const stage = task ? stageOfEntry(task) : firstStage(can);
     const who = (task?.contactId && c.contacts.find((k) => k.id === task.contactId)) || (stage ? pickForChannel(c.contacts, stageDef(stage).channel) : null) || sortContacts(c.contacts)[0];
@@ -94,6 +97,7 @@ export async function loadCycleRows(opts: { userId: string; scope: "mine" | "all
       products: c.productCount,
       competitors: competitorsOf(c.tags),
       stage,
+      reach: can,
       task: task && { id: task.id, date: task.date, type: task.type, notes: task.notes, followUpNumber: task.followUpNumber, ownerId: task.ownerId },
       due: c.tier !== "C" && !isSnoozed(c.snoozedUntil) && stage !== null && (!task || task.date.getTime() <= end),
       snoozedUntil: isSnoozed(c.snoozedUntil) ? c.snoozedUntil : null,

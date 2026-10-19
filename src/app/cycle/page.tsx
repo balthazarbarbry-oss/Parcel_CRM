@@ -6,7 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { currentUser } from "@/lib/currentUser";
 import { byCycleOrder, categoryCounts, loadCycleRows } from "@/lib/cycleData";
 import { refreshTiers } from "@/lib/tier";
-import { CYCLE, MEETING_LABEL, stageDef } from "@/lib/salesCycle";
+import { CYCLE, MEETING_LABEL } from "@/lib/salesCycle";
 import { IN_PIPELINE } from "@/lib/companyFilters";
 import { categoryOf } from "@/lib/shopCategory";
 import { sectorNames } from "@/lib/sectors";
@@ -59,7 +59,7 @@ export default async function CyclePage({ searchParams }: { searchParams: Promis
     ...CYCLE.map((s) => ({
       key: s.key,
       label: s.label,
-      tone: s.channel === "CALL" ? "border-violet-300 bg-violet-50 text-violet-950" : "border-red-200 bg-red-50 text-red-900",
+      tone: s.channel === "CALL" ? "border-violet-300 bg-violet-50 text-violet-950" : s.channel === "LINKEDIN" ? "border-sky-300 bg-sky-50 text-sky-950" : "border-red-200 bg-red-50 text-red-900",
       cards: active
         .filter((r) => r.stage === s.key && inSector(r))
         .sort(byCycleOrder)
@@ -68,7 +68,7 @@ export default async function CyclePage({ searchParams }: { searchParams: Promis
             id: r.id,
             name: r.name,
             category: r.category,
-            when: !r.task ? "À démarrer" : `${r.task.date.getTime() < todayStart ? "En retard · " : ""}${format(r.task.date, "EEE d MMM", { locale: fr })}${stageDef(s.key).channel === "CALL" && r.task.followUpNumber > 0 ? ` · essai ${r.task.followUpNumber + 1}` : ""}`,
+            when: !r.task ? "À démarrer" : `${r.task.date.getTime() < todayStart ? "En retard · " : ""}${format(r.task.date, "EEE d MMM", { locale: fr })}`,
             late: !!r.task && r.task.date.getTime() < todayStart,
             contact: r.contact?.name ?? null,
           })
@@ -91,7 +91,8 @@ export default async function CyclePage({ searchParams }: { searchParams: Promis
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Cycle de vente</h1>
           <p className="text-sm text-slate-500">
-            Chaque entreprise prospectée dans son étape. {paused.filter(inSector).length > 0 && `${paused.filter(inSector).length} en pause (pas intéressé ou fin de cycle), cachée(s) 3 semaines.`}
+            Chaque entreprise prospectée dans son étape. Une entreprise est dans la colonne de sa prochaine étape (les trois canaux avancent en parallèle).{" "}
+            {paused.filter(inSector).length > 0 && `${paused.filter(inSector).length} en pause (fin du schéma sans réponse), cachée(s) 3 semaines.`}
           </p>
         </div>
         <div className="flex items-center gap-2">

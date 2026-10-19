@@ -1,6 +1,6 @@
 import type { CalendarEntryType, CompanyRelevance, PipelineStatus } from "@/generated/prisma";
 import { eligibleFor, type PlanContact } from "@/lib/contactPlan";
-import { CYCLE, NO_ANSWER_TRIES, RETRY_DAYS, SNOOZE_DAYS, STEP_DAYS, firstStage, isSnoozed, nextMailStage, nextStage, stageDef, stageLabel, stageOfEntry, type CycleStage } from "@/lib/salesCycle";
+import { CYCLE, LANES, LANE_LABELS, SNOOZE_DAYS, STAND_BY_DAYS, firstStage, isSnoozed, nextInLane, stageDef, stageLabel, stageOfEntry, type CycleChannel, type CycleStage } from "@/lib/salesCycle";
 import { isProspectStatus, pipelineStatusLabels } from "@/lib/labels";
 import { CHANNEL_ENTRY_TYPES, LINKEDIN_MESSAGE_NOTE, LINKEDIN_REQUEST_NOTE, isReplyTask, type Channel } from "@/lib/outcomes";
 
@@ -13,7 +13,7 @@ export type PipelineInput = {
   status: PipelineStatus;
   relevance: CompanyRelevance | null;
   contacts: PlanContact[];
-  entries: { type: CalendarEntryType; status: string; date: Date; completedAt: Date | null; followUpNumber: number; notes: string | null; contactId: string | null; id: string }[];
+  entries: { type: CalendarEntryType; status: string; date: Date; completedAt: Date | null; followUpNumber: number; notes: string | null; contactId: string | null; id: string; cycleStage?: string | null }[];
   interactions: { content: string; calendarEntryId: string | null }[];
   /** Pause du cycle (« pas intéressé », fin de cycle) : cachée jusqu'à cette date. */
   snoozedUntil: Date | null;
@@ -38,7 +38,13 @@ export type ChannelBlock = {
 export type ChannelPipelineResult = {
   prospect: boolean;
   /** Étape du cycle de vente (celle de la prochaine tâche, Cold call pour une fiche jamais prospectée), et pause éventuelle. */
-  cycle: { stage: CycleStage | null; at: Date | null; snoozedUntil: Date | null } | null;
+  cycle: {
+    stage: CycleStage | null;
+    at: Date | null;
+    snoozedUntil: Date | null;
+    /** Où en est chaque canal du schéma : son étape prévue, ou fini (étapes faites, plus rien de prévu). */
+    lanes: { channel: CycleChannel; current: CycleStage | null; finished: boolean }[];
+  } | null;
   channels: ChannelBlock[];
   notes: string[];
 };
@@ -59,19 +65,19 @@ export function stepLabel(channel: Channel, e: { followUpNumber: number; notes: 
 
 export function channelPipeline(input: PipelineInput): ChannelPipelineResult {
   const { status, relevance, contacts } = input;
-  const can = { CALL: contacts.some((c) => eligibleFor(c, "CALL")), EMAIL: contacts.some((c) => eligibleFor(c, "EMAIL")) };
-  /** Ce que le cycle fera après l'étape d'une tâche prévue. */
-  const afterStage = (stage: CycleStage, tries: number): string[] => {
-    const next = nextStage(stage, can);
-    const end = `fin du cycle : pause de ${SNOOZE_DAYS / 7} semaines, puis retour en Cold call`;
-    if (stageDef(stage).channel === "CALL") {
-      const mail = nextMailStage(stage);
+  const can = { CALL: contacts.some((c) => eligibleFor(c, "CALL")), EMAIL: contacts.some((c) => eligibleFor(c, "EMAIL")), LINKEDIN: contacts.some((c) => eligibleFor(c, "LINKEDIN")) };
+  /** Ce que le schéma fera après l'étape d'une tâche prévue (son canal seulement : les autres avancent de leur côté). */
+  const afterStage = (stage: CycleStage): string[] => {
+    const next = nextInLane(stage);
+    const channel = stageDef(stage).channel;
+    const then = next ? `${stageLabel(next)} à J+${stageDef(next).day}` : `fin du canal ${LANE_LABELS[channel]}`;
+    if (channel === "CALL") {
       return [
-        `Pas de réponse : nouvel essai à J+${RETRY_DAYS} (${Math.max(0, NO_ANSWER_TRIES - tries - 1)} essai(s) restant(s)), puis ${mail && can.EMAIL ? stageLabel(mail) : next ? stageLabel(next) : end}.`,
-        `Veut un mail : ${stageLabel(mail) ?? "Mail 1"} le jour même. Meeting : « Meeting booké ».`,
+        `Pas de réponse : ${then}.`,
+        `Décroché : les mails et LinkedIn s'arrêtent (veut un mail : mail « après appel » aujourd'hui, puis rappel à J+${STAND_BY_DAYS}).`,
       ];
     }
-    return [`Mail envoyé : ${next ? `${stageLabel(next)} à J+${STEP_DAYS}` : end}.`];
+    return [`${channel === "EMAIL" ? "Mail envoyé" : "Message envoyé"} : ${then}.`];
   };
   const prospect = isProspectStatus(status);
   const inQueue = prospect && relevance !== null && relevance !== "LOW";
@@ -129,10 +135,10 @@ export function channelPipeline(input: PipelineInput): ChannelPipelineResult {
         block.why = "Le prospect a répondu : les relances de ce canal sont arrêtées.";
         return block;
       }
-      const stage = channel === "LINKEDIN" ? null : stageOfEntry(next);
-      if (stage) block.next = { ...block.next!, label: `${stageLabel(stage)}${channel === "CALL" && next.followUpNumber > 0 ? ` (essai ${next.followUpNumber + 1})` : ""}` };
-      if (channel === "LINKEDIN") block.auto = next.notes === LINKEDIN_REQUEST_NOTE ? ["Une fois la demande envoyée : message LinkedIn 2 jours ouvrés plus tard (si elle est acceptée)."] : ["Pas de relance LinkedIn automatique."];
-      else if (stage) block.auto = [...afterStage(stage, next.followUpNumber), "Pas intéressé : pause de 3 semaines, puis retour en Cold call."];
+      const stage = stageOfEntry(next);
+      if (stage) block.next = { ...block.next!, label: stageLabel(stage)! };
+      if (stage) block.auto = [...afterStage(stage), "Une réponse, sur n'importe quel canal, arrête les autres. Pas intéressé : « Perdu »."];
+      else if (channel === "LINKEDIN") block.auto = ["Hors schéma : pas de relance LinkedIn automatique."];
       return block;
     }
 
@@ -154,23 +160,18 @@ export function channelPipeline(input: PipelineInput): ChannelPipelineResult {
 
     if (done.length) {
       block.state = "Fait";
-      block.why = channel === "LINKEDIN" ? "LinkedIn se relance à la main." : "La prochaine étape du cycle est sur un autre canal.";
+      block.why = "Ce canal a fini ses étapes du schéma (ou s'est arrêté après un échange).";
       return block;
     }
 
     // Disponible mais pas encore lancé.
     block.state = "Pas démarré";
     block.tone = "amber";
-    const first = firstStage(can);
-    const started = input.entries.some((e) => e.status !== "CANCELLED" && (e.type === "CALL" || e.type === "EMAIL" || e.type === "FOLLOW_UP"));
+    const started = input.entries.some((e) => e.status !== "CANCELLED" && ["CALL", "EMAIL", "FOLLOW_UP", "LINKEDIN"].includes(e.type));
     block.auto = [
-      channel === "LINKEDIN"
-        ? "LinkedIn ne se lance plus tout seul : à la main, depuis la fiche ou le cockpit."
-        : started
-          ? "Pas encore d'étape sur ce canal : le cycle y passera à son tour."
-          : first && stageDef(first).channel === channel
-            ? `Première étape du cycle (${stageLabel(first)}) : la fiche attend dans les Listes de son secteur.`
-            : `Arrive à l'étape ${stageLabel(CYCLE.find((x) => x.channel === channel)!.key)} du cycle.`,
+      started
+        ? `Pas d'étape sur ce canal pour l'instant : ${stageLabel(CYCLE.find((x) => x.channel === channel)!.key)} au prochain départ du schéma.`
+        : `Le schéma démarre les trois canaux le même jour (J0), dont ${stageLabel(CYCLE.find((x) => x.channel === channel)!.key)} : la fiche attend dans les Listes de son secteur.`,
     ];
     return block;
   });
@@ -193,14 +194,23 @@ export function channelPipeline(input: PipelineInput): ChannelPipelineResult {
   if (inQueue) {
     notes.push("Une réponse du prospect arrête toutes les relances et crée une tâche « Répondre ».");
     if (input.awaitsAddress) notes.push("Tant qu'aucune adresse valable n'est saisie, la fiche reste dans Tri › Contacts.");
-    notes.push("Jamais de passage automatique en « Perdu » : fin du cycle sans meeting = pause de 3 semaines, puis retour en Cold call.");
+    notes.push(`Schéma : appels J0, J+1, J+3 · LinkedIn J0, J+3, J+7 · mails J0, J+2, J+5, J+7. Pas intéressé : « Perdu ». Sans aucune réponse : pause de ${SNOOZE_DAYS / 7} semaines, puis nouveau J0.`);
   }
   // Étape du cycle : celle de la prochaine tâche d'appel ou de mail, Cold call (ou Mail 1 sans numéro) pour une fiche pas encore prospectée.
   const nextCycle = input.entries
-    .filter((e) => e.status === "PLANNED" && (e.type === "CALL" || e.type === "EMAIL" || e.type === "FOLLOW_UP"))
+    .filter((e) => e.status === "PLANNED" && ["CALL", "EMAIL", "FOLLOW_UP", "LINKEDIN"].includes(e.type))
     .sort((a, b) => a.date.getTime() - b.date.getTime())[0];
+  const lanes = LANES.map((channel) => {
+    const stagesOf = (status: string) =>
+      input.entries
+        .filter((e) => e.status === status)
+        .map((e) => stageOfEntry(e))
+        .filter((st): st is CycleStage => !!st && stageDef(st).channel === channel);
+    const planned = stagesOf("PLANNED").sort((a, b) => stageDef(a).day - stageDef(b).day);
+    return { channel, current: planned[0] ?? null, finished: !planned.length && stagesOf("DONE").length > 0 };
+  });
   const cycle = inQueue
-    ? { stage: nextCycle ? stageOfEntry(nextCycle) : firstStage(can), at: nextCycle?.date ?? null, snoozedUntil: isSnoozed(input.snoozedUntil) ? input.snoozedUntil : null }
+    ? { stage: nextCycle ? stageOfEntry(nextCycle) : firstStage(can), at: nextCycle?.date ?? null, snoozedUntil: isSnoozed(input.snoozedUntil) ? input.snoozedUntil : null, lanes }
     : null;
   return { prospect, cycle, channels, notes };
 }

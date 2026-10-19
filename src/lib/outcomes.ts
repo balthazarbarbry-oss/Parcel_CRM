@@ -42,28 +42,28 @@ export type OutcomeDef = {
  */
 export const OUTCOMES: Record<Channel, OutcomeDef[]> = {
   CALL: [
-    { key: "INTERESTED", label: "Intéressé", tone: "positive", input: "demo", hint: "Meeting booké (démo planifiée)" },
-    { key: "WANTS_MAIL", label: "Veut un mail", tone: "info", hint: "Passe en Mail, à envoyer aujourd'hui" },
-    { key: "CALLBACK", label: "Rappel demandé", tone: "neutral", input: "callback", hint: "Rappel à la date choisie" },
-    { key: "NO_ANSWER", label: "Pas de réponse", tone: "warning", hint: "Rappel à J+2, Mail après 3 essais" },
+    { key: "INTERESTED", label: "Intéressé", tone: "positive", input: "demo", hint: "Démo planifiée, ou « En attente » 4 jours sans date" },
+    { key: "WANTS_MAIL", label: "Veut un mail", tone: "info", hint: "Mail « après appel » aujourd'hui, rappel à J+4 ; mails et LinkedIn arrêtés" },
+    { key: "CALLBACK", label: "Rappel demandé", tone: "neutral", input: "callback", hint: "Rappel à la date choisie ; mails et LinkedIn arrêtés" },
+    { key: "NO_ANSWER", label: "Pas de réponse", tone: "warning", hint: "Appel suivant du schéma (J+1, J+3)" },
     { key: "TALKED", label: "Décroché, à suivre", tone: "info", input: "next", hint: "Tu choisis la suite : rappel, mail, doc…" },
     { key: "WRONG_NUMBER", label: "Mauvais numéro", tone: "dark", hint: "2e numéro ou contact suivant" },
-    { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Motif en un clic : pause ou contact suivant" },
+    { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Passe en « Perdu » (motif en un clic)" },
   ],
   EMAIL: [
     { key: "INTERESTED", label: "Répondu, intéressé", tone: "positive", input: "demo", hint: "Démo planifiée" },
     { key: "BOUNCED", label: "Adresse invalide", tone: "dark", hint: "2e email ou contact suivant" },
-    { key: "SENT", label: "Mail envoyé", tone: "info", hint: "Étape suivante du cycle" },
+    { key: "SENT", label: "Mail envoyé", tone: "info", hint: "Mail suivant du schéma (J+2, J+5, J+7)" },
     { key: "TALKED", label: "Répondu, à suivre", tone: "neutral", input: "next", hint: "Tu choisis la suite : rappel, mail, doc…" },
-    { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Motif en un clic : pause ou contact suivant" },
+    { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Passe en « Perdu » (motif en un clic)" },
   ],
   LINKEDIN: [
     { key: "INTERESTED", label: "Répondu, intéressé", tone: "positive", input: "demo", hint: "Démo planifiée" },
     { key: "NOT_FOUND", label: "Profil introuvable", tone: "dark", hint: "LinkedIn arrêté pour lui, contact suivant" },
-    { key: "SENT", label: "Message envoyé", tone: "info", hint: "Noté (pas de relance LinkedIn automatique)" },
+    { key: "SENT", label: "Message envoyé", tone: "info", hint: "Message suivant du schéma (J+3, J+7)" },
     { key: "PENDING_ACCEPT", label: "En attente d'acceptation", tone: "waiting", hint: "Revérifier dans quelques jours, arrêt après 2 semaines" },
     { key: "TALKED", label: "Répondu, à suivre", tone: "neutral", input: "next", hint: "Tu choisis la suite : rappel, mail, doc…" },
-    { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Motif en un clic : pause ou contact suivant" },
+    { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Passe en « Perdu » (motif en un clic)" },
   ],
 };
 
@@ -74,7 +74,7 @@ export const OUTCOMES: Record<Channel, OutcomeDef[]> = {
 export const LEGACY_OUTCOMES: OutcomeDef[] = [
   { key: "VOICEMAIL", label: "Messagerie", tone: "warning", hint: "Relance planifiée" },
   { key: "GATEKEEPER", label: "Barrage standard", tone: "warning", hint: "Relance planifiée" },
-  { key: "INVITE_SENT", label: "En attente d'acceptation", tone: "waiting", hint: "Demande envoyée : message à J+2" },
+  { key: "INVITE_SENT", label: "En attente d'acceptation", tone: "waiting", hint: "Demande envoyée : LinkedIn 2 à J+3" },
 ];
 
 /**
@@ -82,11 +82,11 @@ export const LEGACY_OUTCOMES: OutcomeDef[] = [
  * `days` : durée de la pause avant le retour en prospection ; null : on passe au contact suivant au lieu de mettre l'entreprise en pause.
  */
 export const REFUSAL_REASONS = [
-  { key: "EQUIPPED", label: "Déjà équipé", hint: "Pause 3 mois", days: 90 },
-  { key: "BUDGET", label: "Pas de budget", hint: "Pause 2 mois", days: 60 },
-  { key: "TIMING", label: "Pas le moment", hint: "Pause 3 semaines", days: 21 },
+  { key: "EQUIPPED", label: "Déjà équipé", hint: "Perdu", days: 90 },
+  { key: "BUDGET", label: "Pas de budget", hint: "Perdu", days: 60 },
+  { key: "TIMING", label: "Pas le moment", hint: "Perdu", days: 21 },
   { key: "WRONG_PERSON", label: "Mauvaise personne", hint: "Contact suivant", days: null },
-  { key: "OTHER", label: "Autre", hint: "Pause 3 semaines", days: 21 },
+  { key: "OTHER", label: "Autre", hint: "Perdu", days: 21 },
 ] as const;
 export type RefusalReason = (typeof REFUSAL_REASONS)[number]["key"];
 export const refusalReason = (key: unknown) => REFUSAL_REASONS.find((r) => r.key === key) ?? REFUSAL_REASONS[REFUSAL_REASONS.length - 1];
@@ -104,7 +104,7 @@ export const REPLY_OUTCOMES: OutcomeDef[] = [
   { key: "REPLIED", label: "J'ai répondu", tone: "info", hint: "Relance dans 3 jours sans nouvelle" },
   { key: "INTERESTED", label: "Intéressé", tone: "positive", input: "demo", hint: "Démo planifiée" },
   { key: "LATER", label: "À recontacter plus tard", tone: "warning", input: "callback", hint: "Mail à la date choisie" },
-  { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Motif en un clic : pause ou contact suivant" },
+  { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Passe en « Perdu » (motif en un clic)" },
   { key: "FALSE_ALARM", label: "Fausse alerte", tone: "waiting", hint: "Reprend la séquence de relances" },
 ];
 
@@ -235,6 +235,8 @@ export type UndoToken = {
   deadKeys?: string[];
   /** Pause du cycle de vente avant l'action (« pas intéressé », fin de cycle) : remise telle quelle par l'annulation ; absent = pas touchée. */
   snoozedUntilBefore?: string | null;
+  /** J0 du schéma avant l'action (un nouveau départ du schéma le change). */
+  cycleStartedAtBefore?: string | null;
 };
 
 export type ActionResult = { summary: string; undo: UndoToken; meetLink?: string | null };

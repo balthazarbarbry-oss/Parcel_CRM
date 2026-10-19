@@ -23,7 +23,7 @@ export type ListRow = {
   relevance: { label: string; className: string } | null;
   stage: CycleStage | null;
   stageLabel: string | null;
-  channel: "CALL" | "EMAIL" | null;
+  channel: "CALL" | "EMAIL" | "LINKEDIN" | null;
   /** « Aujourd'hui », « En retard (lun. 13 oct.) », « À démarrer »… */
   when: string;
   late: boolean;
@@ -127,7 +127,7 @@ export function CycleListTable({ rows, showCategory }: { rows: ListRow[]; showCa
               )}
               {r.relevance && <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${r.relevance.className}`}>{r.relevance.label}</span>}
               {r.stageLabel && (
-                <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${r.channel === "CALL" ? "bg-violet-100 text-violet-900" : "bg-red-50 text-red-800"}`}>
+                <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${r.channel === "CALL" ? "bg-violet-100 text-violet-900" : r.channel === "LINKEDIN" ? "bg-sky-100 text-sky-900" : "bg-red-50 text-red-800"}`}>
                   {r.stageLabel}
                   {r.channel === "CALL" && r.tries > 0 ? ` · essai ${r.tries + 1}` : ""}
                 </span>
@@ -163,7 +163,7 @@ export function CycleListTable({ rows, showCategory }: { rows: ListRow[]; showCa
                   <button type="button" disabled={pending} onClick={() => open(r)} className={TONES.meeting} title="Ouvre l'appel dans le cockpit pour réserver le meeting">Meeting</button>
                   <button type="button" disabled={pending} onClick={() => outcome(r, "WANTS_MAIL")} className={TONES.mail}>Veut un mail</button>
                   <button type="button" disabled={pending} onClick={() => outcome(r, "NO_ANSWER")} className={TONES.wait}>Pas de réponse</button>
-                  <button type="button" disabled={pending} onClick={() => setRefusing(refusing === r.id ? null : r.id)} aria-expanded={refusing === r.id} className={TONES.no} title="Choisis le motif : pause ou contact suivant">Pas intéressé</button>
+                  <button type="button" disabled={pending} onClick={() => setRefusing(refusing === r.id ? null : r.id)} aria-expanded={refusing === r.id} className={TONES.no} title="Choisis le motif : l'entreprise passe en Perdu (mauvaise personne : contact suivant)">Pas intéressé</button>
                 </>
               )}
               {r.channel === "EMAIL" && (
@@ -171,7 +171,17 @@ export function CycleListTable({ rows, showCategory }: { rows: ListRow[]; showCa
                   <button type="button" disabled={pending} onClick={() => open(r)} className={TONES.mail} title="Ouvre le mail dans le cockpit (modèles, brouillon Gmail)">✉ Écrire</button>
                   <button type="button" disabled={pending} onClick={() => outcome(r, "SENT")} className={TONES.plain}>Mail envoyé</button>
                   <button type="button" disabled={pending} onClick={() => open(r)} className={TONES.meeting}>Meeting</button>
-                  <button type="button" disabled={pending} onClick={() => setRefusing(refusing === r.id ? null : r.id)} aria-expanded={refusing === r.id} className={TONES.no} title="Choisis le motif : pause ou contact suivant">Pas intéressé</button>
+                  <button type="button" disabled={pending} onClick={() => setRefusing(refusing === r.id ? null : r.id)} aria-expanded={refusing === r.id} className={TONES.no} title="Choisis le motif : l'entreprise passe en Perdu (mauvaise personne : contact suivant)">Pas intéressé</button>
+                </>
+              )}
+              {r.channel === "LINKEDIN" && (
+                <>
+                  <button type="button" disabled={pending} onClick={() => open(r)} className={TONES.mail} title="Ouvre LinkedIn dans le cockpit (profil, message du modèle)">in Ouvrir</button>
+                  <button type="button" disabled={pending} onClick={() => outcome(r, r.stage === "LINKEDIN_1" ? "INVITE_SENT" : "SENT")} className={TONES.plain}>
+                    {r.stage === "LINKEDIN_1" ? "Demande envoyée" : "Message envoyé"}
+                  </button>
+                  <button type="button" disabled={pending} onClick={() => open(r)} className={TONES.meeting}>Meeting</button>
+                  <button type="button" disabled={pending} onClick={() => setRefusing(refusing === r.id ? null : r.id)} aria-expanded={refusing === r.id} className={TONES.no} title="Choisis le motif : l'entreprise passe en Perdu">Pas intéressé</button>
                 </>
               )}
               <button type="button" onClick={() => setPlanning(planning === r.id ? null : r.id)} aria-expanded={planning === r.id} className={TONES.plain}>

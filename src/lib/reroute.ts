@@ -3,16 +3,16 @@ import type { Prisma } from "@/generated/prisma";
 import { prisma } from "@/lib/prisma";
 import { HAS_EMAIL, HAS_PHONE } from "@/lib/companyFilters";
 import { ENTRY_PROSPECTING } from "@/lib/followUp";
-import { eligibleFor, pickForChannel } from "@/lib/contactPlan";
 import { REPLY_NOTE_PREFIX } from "@/lib/outcomes";
-import { mailFollowUp, reachableFrom, stageDef, stageIndex, stageOfEntry } from "@/lib/salesCycle";
+import { tierFor } from "@/lib/tierRules";
+import { isSnoozed } from "@/lib/salesCycle";
+import { PROSPECTING_TYPES, SEQUENCE_STATUSES, resumeLanes, settleSchema } from "@/lib/cycleEngine";
 
 /**
- * Jamais une fiche dans « Appels » sans numéro, ni dans « Mails » sans adresse : une tâche de prospection devenue impossible sur son canal
- * (numéro invalide, contact retiré, tâche posée à la main ou avant le cycle) passe à l'étape faisable suivante du cycle sur l'autre canal
- * (Cold call sans numéro → Mail 1, Mail 2 sans adresse → Cold call… ) ; une entreprise joignable nulle part sort de la file.
- * Les réponses de prospects ne bougent jamais. `scope` : limite le passage (la file affichée) ; sans scope, toutes les tâches prévues.
- * ponytail: joignabilité d'après les contacts seulement (pas les niveaux A/B/C, que refreshTiers applique déjà).
+ * Jamais une fiche dans « Appels » sans numéro, ni dans « Mails » sans adresse : une étape devenue impossible sur son canal (numéro invalide,
+ * contact retiré, tâche posée à la main ou avant le schéma) est annulée. S'il ne reste rien de prévu, les autres canaux joignables prennent
+ * le relais (reprise du schéma), sinon c'est la fin du schéma (pause puis nouveau J0). Les réponses de prospects ne bougent jamais.
+ * `scope` : limite le passage (la file affichée) ; sans scope, toutes les tâches prévues.
  */
 export async function rerouteUnreachable(scope: Prisma.CalendarEntryWhereInput = {}) {
   const entries = await prisma.calendarEntry.findMany({
@@ -27,26 +27,20 @@ export async function rerouteUnreachable(scope: Prisma.CalendarEntryWhereInput =
         { OR: [{ type: "CALL", company: { is: { NOT: HAS_PHONE } } }, { type: { in: ["EMAIL", "FOLLOW_UP"] }, company: { is: { NOT: HAS_EMAIL } } }] },
       ],
     },
-    select: { id: true, type: true, followUpNumber: true, cycleStage: true, companyId: true, company: { select: { contacts: true } } },
+    select: { id: true, companyId: true, ownerId: true, volet: true },
   });
-  let moved = 0;
-  for (const e of entries) {
-    const contacts = e.company?.contacts ?? [];
-    const can = { CALL: contacts.some((c) => eligibleFor(c, "CALL")), EMAIL: contacts.some((c) => eligibleFor(c, "EMAIL")) };
-    const stage = stageOfEntry(e);
-    const target = stage ? reachableFrom(stageIndex(stage), can) : null;
-    // Chaque changement est noté dans l'historique des modifications (journal automatique des tâches).
-    if (!target) await prisma.calendarEntry.update({ where: { id: e.id }, data: { status: "CANCELLED" } });
-    else {
-      const channel = stageDef(target).channel;
-      await prisma.calendarEntry.update({
-        where: { id: e.id },
-        data: { type: channel, cycleStage: target, followUpNumber: channel === "EMAIL" ? mailFollowUp(target) : 0, contactId: pickForChannel(contacts, channel)?.id ?? null },
-      });
-    }
-    moved++;
+  if (!entries.length) return 0;
+  // Chaque changement est noté dans l'historique des modifications (journal automatique des tâches).
+  await prisma.calendarEntry.updateMany({ where: { id: { in: entries.map((e) => e.id) } }, data: { status: "CANCELLED" } });
+  const byCompany = new Map(entries.map((e) => [e.companyId!, e]));
+  for (const [companyId, e] of byCompany) {
+    if (await prisma.calendarEntry.count({ where: { companyId, status: "PLANNED", type: { in: PROSPECTING_TYPES } } })) continue;
+    const company = await prisma.company.findUnique({ where: { id: companyId }, include: { contacts: true } });
+    if (!company || company.relevance === null || company.relevance === "LOW" || tierFor(company) === "C" || !SEQUENCE_STATUSES.includes(company.status) || isSnoozed(company.snoozedUntil)) continue;
+    const base = { companyId, ownerId: e.ownerId, volet: e.volet };
+    if (!(await resumeLanes(company, base)).length) await settleSchema(companyId, { ownerId: e.ownerId, volet: e.volet });
   }
-  return moved;
+  return entries.length;
 }
 
 /** Même règle, pour la file d'aujourd'hui d'une personne (à l'ouverture du cockpit et des Listes). */
