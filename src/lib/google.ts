@@ -292,8 +292,7 @@ export async function ensureEntryMeet(entryId: string): Promise<string> {
   if (!link) {
     const created = await api(e.ownerId, "?conferenceDataVersion=1&sendUpdates=none", { method: "POST", body: JSON.stringify({ ...eventBody(e), conferenceData: meetRequest() }) });
     eventId = created.id as string;
-    link = meetOf(created) ?? meetOf(await api(e.ownerId, `/${encodeURIComponent(eventId)}`));
-    if (!link) throw new Error("Google n'a pas renvoyé de lien Google Meet : réessaie dans un instant.");
+    link = await waitForMeet(e.ownerId, eventId, created);
   }
   await prisma.calendarEntry.update({ where: { id: e.id }, data: { googleEventId: eventId, notes: [e.notes, `Lien Meet : ${link}`].filter(Boolean).join("\n") } });
   return link;
@@ -306,11 +305,25 @@ export async function addMeetToEvent(userId: string, googleEventId: string): Pro
       method: "PATCH",
       body: JSON.stringify({ conferenceData: meetRequest() }),
     });
-  const updated = await patch();
-  // Google crée parfois la visio juste après sa réponse : on relit l'événement une fois.
-  const link = meetOf(updated) ?? meetOf(await api(userId, `/${encodeURIComponent(googleEventId)}`));
-  if (!link) throw new Error("Google n'a pas renvoyé de lien Google Meet : réessaie dans un instant.");
-  return link;
+  return waitForMeet(userId, googleEventId, await patch());
+}
+
+type MeetEvent = Parameters<typeof meetOf>[0] & { conferenceData?: { createRequest?: { status?: { statusCode?: string } } } };
+
+/**
+ * Lien Meet d'un événement qui vient de demander sa visio : Google la crée parfois quelques secondes après sa réponse (statut « pending »),
+ * on relit donc l'événement jusqu'à 6 fois (≈ 4 s). Refus de Google (Meet désactivé sur le compte) : on le dit.
+ */
+async function waitForMeet(userId: string, eventId: string, first: MeetEvent): Promise<string> {
+  let ev = first;
+  for (let i = 0; i < 6; i++) {
+    const link = meetOf(ev);
+    if (link) return link;
+    if (ev?.conferenceData?.createRequest?.status?.statusCode === "failure") throw new Error("Google a refusé de créer la visio (Google Meet est peut-être désactivé sur ce compte Google)");
+    await new Promise((r) => setTimeout(r, 700));
+    ev = await api(userId, `/${encodeURIComponent(eventId)}`);
+  }
+  throw new Error("Google n'a pas encore créé la visio : réessaie dans un instant depuis la fiche de l'événement");
 }
 
 /** Réunion Google Meet immédiate (dans 2 minutes), avec invitation au prospect si son email est connu. */

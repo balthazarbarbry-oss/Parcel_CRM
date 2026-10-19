@@ -63,6 +63,8 @@ export function QuickCreate({
   // Visio Google Meet créée avec l'événement (lien noté dessus et copié).
   const [meet, setMeet] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Événement créé mais sans lien Meet : la fenêtre reste ouverte pour dire pourquoi (au lieu d'une confirmation qui s'efface).
+  const [createdOnly, setCreatedOnly] = useState(false);
   const [pending, start] = useTransition();
   const search = useRef<HTMLInputElement>(null);
   const titleRef = useRef<HTMLInputElement>(null);
@@ -102,6 +104,7 @@ export function QuickCreate({
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (createdOnly) return onClose();
     setError(null);
     if (needsCompany && !company) return setError("Choisis l'entreprise concernée.");
     if (!isSession && !company && !title.trim()) return setError(kind === "OTHER" ? "Indique avec qui (un nom suffit)." : "Donne un titre, ou choisis une entreprise.");
@@ -127,8 +130,12 @@ export function QuickCreate({
         else {
           const what = kind === "OTHER" ? "Rendez-vous" : KINDS.find((k) => k.key === kind)!.label;
           if (res.meetLink) navigator.clipboard?.writeText(res.meetLink).catch(() => {});
-          const meetText = res.meetLink ? " · lien Meet créé et copié" : res.meetError ? ` · lien Meet non créé : ${res.meetError}` : "";
-          onCreated(`${what} ajouté${kind === "VISIT" || kind === "DEMO" ? "e" : ""} · ${when}${meetText}`);
+          onCreated(`${what} ajouté${kind === "VISIT" || kind === "DEMO" ? "e" : ""} · ${when}${res.meetLink ? " · lien Meet créé et copié" : ""}`);
+          if (res.meetError) {
+            setCreatedOnly(true);
+            setError(`L'événement est créé, mais pas le lien Meet : ${res.meetError}. Tu peux réessayer depuis la fiche de l'événement.`);
+            return;
+          }
         }
         onClose();
       } catch (err) {
@@ -293,9 +300,15 @@ export function QuickCreate({
           <button type="button" onClick={onClose} className="rounded-lg px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100">
             Annuler
           </button>
-          <button type="submit" disabled={pending} className="rounded-lg bg-blue-950 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-900 disabled:opacity-50">
-            {pending ? "Création…" : "Créer"}
-          </button>
+          {createdOnly ? (
+            <button type="button" onClick={onClose} className="rounded-lg bg-blue-950 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-900">
+              Fermer
+            </button>
+          ) : (
+            <button type="submit" disabled={pending} className="rounded-lg bg-blue-950 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-900 disabled:opacity-50">
+              {pending ? "Création…" : "Créer"}
+            </button>
+          )}
         </div>
       </form>
     </div>

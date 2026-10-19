@@ -1470,6 +1470,7 @@ export async function createEntryMeet(entryId: string): Promise<{ ok: true; meet
     await settle();
     return { ok: true, meetLink };
   } catch (e) {
+    console.error("[meet]", (e as Error).message);
     return { ok: false, error: (e as Error).message };
   }
 }
@@ -1614,7 +1615,12 @@ export async function quickAddEntry(formData: FormData) {
   // « Ajouter un lien Google Meet » : la visio est créée avec l'événement (sans invitation), le lien est noté dessus.
   let meetLink: string | null = null;
   let meetError: string | null = null;
-  if (!session && formData.get("meet") === "on") meetLink = await ensureEntryMeet(created.id).catch((e) => ((meetError = (e as Error).message), null));
+  if (!session && formData.get("meet") === "on")
+    meetLink = await ensureEntryMeet(created.id).catch((e) => {
+      meetError = (e as Error).message;
+      console.error("[meet]", meetError);
+      return null;
+    });
   await settle();
   return { id: created.id, added, meetLink, meetError };
 }
