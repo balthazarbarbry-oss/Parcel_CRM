@@ -16,11 +16,18 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         method: msg.method || "GET",
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: msg.body ? JSON.stringify(msg.body) : undefined,
+        signal: AbortSignal.timeout(15000),
       });
       const data = await res.json().catch(() => null);
       sendResponse(data ? { ...data, status: res.status } : { ok: false, status: res.status, error: notTheCrm(base, res) });
-    } catch {
-      sendResponse({ ok: false, error: `CRM injoignable à ${base} : vérifie l'adresse (celle de Gestion › Extension LinkedIn) et ta connexion.` });
+    } catch (e) {
+      sendResponse({
+        ok: false,
+        error:
+          e && e.name === "TimeoutError"
+            ? `${base} ne répond pas (15 s) : vérifie l'adresse (celle de Gestion › Extension LinkedIn).`
+            : `CRM injoignable à ${base} : vérifie l'adresse (celle de Gestion › Extension LinkedIn) et ta connexion.`,
+      });
     }
   })();
   return true; // réponse asynchrone

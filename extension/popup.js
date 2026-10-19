@@ -21,9 +21,21 @@ $("save").addEventListener("click", async () => {
     return;
   }
   await chrome.storage.sync.set({ crmUrl, token });
+  const button = $("save");
+  button.disabled = true;
+  button.textContent = "Test en cours…";
   status.className = "muted";
-  status.textContent = "Test…";
-  const r = await new Promise((resolve) => chrome.runtime.sendMessage({ type: "api", path: "/api/extension/me" }, resolve));
+  status.textContent = `Connexion à ${crmUrl}…`;
+  // Toujours une réponse visible : celle du CRM, sinon au bout de 20 s.
+  const r = await new Promise((resolve) => {
+    const timer = setTimeout(() => resolve({ ok: false, error: "Pas de réponse : recharge l'extension (↻ dans chrome://extensions), puis réessaie." }), 20000);
+    chrome.runtime.sendMessage({ type: "api", path: "/api/extension/me" }, (res) => {
+      clearTimeout(timer);
+      resolve(res || { ok: false, error: `Extension indisponible (${chrome.runtime.lastError?.message ?? "sans réponse"}) : recharge-la dans chrome://extensions.` });
+    });
+  });
+  button.disabled = false;
+  button.textContent = "Enregistrer et tester";
   if (r && r.ok) {
     status.className = "ok";
     status.textContent = `✓ Connecté en tant que ${r.user.name}. Ouvre un profil LinkedIn.`;
