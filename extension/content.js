@@ -12,7 +12,18 @@
   const companySlug = () => (location.pathname.match(/^\/company\/([^/]+)/) || [])[1] || "";
   const isCompany = () => !!companySlug();
   const text = (el) => (el ? (el.innerText || el.textContent || "").replace(/\s+/g, " ").trim() : "");
-  const api = (path, method = "GET", body) => new Promise((resolve) => chrome.runtime.sendMessage({ type: "api", path, method, body }, (r) => resolve(r || { ok: false, error: "Extension indisponible : recharge la page." })));
+  // Extension rechargée (↻) pendant que l'onglet était ouvert : cette page garde l'ancienne version, coupée de l'extension.
+  const RELOAD = "L'extension a été mise à jour : actualise cette page LinkedIn (F5), puis réessaie.";
+  const api = (path, method = "GET", body) =>
+    new Promise((resolve) => {
+      try {
+        chrome.runtime.sendMessage({ type: "api", path, method, body }, (r) => resolve(r || { ok: false, error: RELOAD }));
+      } catch {
+        resolve({ ok: false, error: RELOAD });
+      }
+    });
+  /** Un clic ne reste jamais sans effet : toute erreur s'affiche dans le panneau. */
+  const safe = (fn) => () => fn().catch((e) => panel(`<div class="err">${esc(chrome.runtime?.id ? (e && e.message) || "Erreur" : RELOAD)}</div>`));
 
   /**
    * Titre de l'onglet : « (3) Prénom Nom | LinkedIn », ou « Prénom Nom - Poste - Entreprise | LinkedIn ».
@@ -175,11 +186,11 @@
   function showFab() {
     if (isCompany()) {
       render(`<button class="fab" title="Ajouter les décideurs de cette entreprise à Parcel CRM">＋ Importer les décideurs</button>`);
-      root.querySelector(".fab").addEventListener("click", openCompanyPanel);
+      root.querySelector(".fab").addEventListener("click", safe(openCompanyPanel));
       return;
     }
     render(`<button class="fab" title="Ajouter ce profil à Parcel CRM">＋ Ajouter au CRM</button>`);
-    root.querySelector(".fab").addEventListener("click", openPanel);
+    root.querySelector(".fab").addEventListener("click", safe(openPanel));
   }
 
   function panel(inner) {
@@ -215,8 +226,12 @@
   }
 
   async function crmBase() {
-    const { crmUrl } = await chrome.storage.sync.get(["crmUrl"]);
-    return (crmUrl || "").replace(/\/+$/, "");
+    try {
+      const { crmUrl } = await chrome.storage.sync.get(["crmUrl"]);
+      return new URL(crmUrl).origin;
+    } catch {
+      return "";
+    }
   }
 
   function form(data, matches) {
@@ -480,7 +495,7 @@
       })
     );
     label();
-    root.querySelector("[data-reload]").addEventListener("click", openCompanyPanel);
+    root.querySelector("[data-reload]").addEventListener("click", safe(openCompanyPanel));
     root.querySelector(".btn").addEventListener("click", async () => {
       const chosen = [...root.querySelectorAll(".people input:checked")].map((el) => people[Number(el.dataset.i)]);
       const btn = root.querySelector(".btn");
