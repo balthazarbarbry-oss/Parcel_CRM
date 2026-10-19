@@ -11,6 +11,12 @@ import type { GoogleAccountPurpose } from "@/generated/prisma";
 const AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL = process.env.GOOGLE_TOKEN_URL || "https://oauth2.googleapis.com/token";
 const API = process.env.GOOGLE_API_BASE || "https://www.googleapis.com/calendar/v3/calendars/primary/events";
+/** Racine de l'API Google Agenda (liste des agendas, événements d'un autre agenda que le principal). */
+const CAL_ROOT = API.endsWith("/calendars/primary/events") ? API.slice(0, -"/calendars/primary/events".length) : API.replace(/\/events$/, "");
+const eventsBase = (calendarId: string) => (calendarId === "primary" ? API : `${CAL_ROOT}/calendars/${encodeURIComponent(calendarId)}/events`);
+/** Droit en plus pour lister les agendas de la personne (lecture seule) : choisir ceux que le CRM lit (Parcel-ia, agendas partagés…). */
+export const CALENDAR_LIST_SCOPE = "https://www.googleapis.com/auth/calendar.calendarlist.readonly";
+export const canListCalendars = (account: { scope: string | null } | null | undefined) => !!account?.scope?.split(/\s+/).includes(CALENDAR_LIST_SCOPE);
 
 /**
  * Droits Gmail demandés pour le mail : créer des brouillons (jamais d'envoi : l'envoi reste manuel dans Gmail) et lire la
@@ -27,7 +33,7 @@ export const hasGmailAccess = (account: { scope: string | null } | null | undefi
  * pour le mail.
  */
 export const SCOPES_BY_PURPOSE: Record<GoogleAccountPurpose, string[]> = {
-  CALENDAR: ["https://www.googleapis.com/auth/calendar.events", "https://www.googleapis.com/auth/userinfo.email"],
+  CALENDAR: ["https://www.googleapis.com/auth/calendar.events", CALENDAR_LIST_SCOPE, "https://www.googleapis.com/auth/userinfo.email"],
   MAIL: ["https://www.googleapis.com/auth/userinfo.email", ...GMAIL_SCOPES],
 };
 export const EVENT_MINUTES = 30;
@@ -154,10 +160,10 @@ export async function accessTokenFor(userId: string, purpose: GoogleAccountPurpo
   return tokens.access_token;
 }
 
-async function api(userId: string, path: string, init: RequestInit = {}) {
+async function api(userId: string, path: string, init: RequestInit = {}, base = API) {
   const token = await accessTokenFor(userId, "CALENDAR");
   if (!token) throw new Error("Google Agenda non connecté pour cet utilisateur");
-  const res = await fetch(`${API}${path}`, {
+  const res = await fetch(`${base}${path}`, {
     ...init,
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json", ...(init.headers ?? {}) },
     signal: AbortSignal.timeout(10000),
@@ -346,7 +352,68 @@ export async function removeEvent(userId: string | null, googleEventId: string |
   if (entryId) await prisma.calendarEntry.updateMany({ where: { id: entryId }, data: { googleEventId: null } });
 }
 
-export type ExternalEvent = { id: string; title: string; start: string; end?: string; allDay: boolean; ownerName: string; ownerId?: string; meetUrl?: string | null };
+export type ExternalEvent = { id: string; title: string; start: string; end?: string; allDay: boolean; ownerName: string; ownerId?: string; meetUrl?: string | null; calendarName?: string };
+
+// ---------- Autres agendas lus (en plus du principal) ----------
+
+export type ReadCalendar = { id: string; name: string };
+const readCalendarsKey = (uid: string) => `google-calendars:${uid}`;
+
+/** Agendas Google que le CRM lit pour une personne, en plus de son agenda principal (toujours lu : le CRM y écrit). */
+export async function readCalendars(uid: string): Promise<ReadCalendar[]> {
+  const raw = (await prisma.setting.findUnique({ where: { key: readCalendarsKey(uid) } }))?.value;
+  try {
+    const list = raw ? (JSON.parse(raw) as ReadCalendar[]) : [];
+    return Array.isArray(list) ? list.filter((c) => c && typeof c.id === "string" && c.id !== "primary") : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function saveReadCalendars(uid: string, list: ReadCalendar[]) {
+  const key = readCalendarsKey(uid);
+  if (!list.length) return prisma.setting.deleteMany({ where: { key } });
+  const value = JSON.stringify(list);
+  return prisma.setting.upsert({ where: { key }, create: { key, value }, update: { value } });
+}
+
+/** Agendas que la personne peut lire dans Google : le sien, ceux qu'elle a créés, ceux partagés avec elle et ses abonnements. */
+export async function listCalendars(uid: string): Promise<{ id: string; name: string; primary: boolean }[]> {
+  const res = await api(uid, "/users/me/calendarList?minAccessRole=reader&maxResults=250", {}, CAL_ROOT);
+  const items: { id: string; summary?: string; summaryOverride?: string; primary?: boolean }[] = res?.items ?? [];
+  return items.map((c) => ({ id: c.primary ? "primary" : c.id, name: c.summaryOverride || c.summary || c.id, primary: !!c.primary }));
+}
+
+type GoogleItem = {
+  id: string;
+  iCalUID?: string;
+  status?: string;
+  summary?: string;
+  transparency?: string;
+  start?: { dateTime?: string; date?: string };
+  end?: { dateTime?: string; date?: string };
+  extendedProperties?: { private?: { crmEntryId?: string } };
+  hangoutLink?: string;
+  conferenceData?: { entryPoints?: { entryPointType: string; uri: string }[] };
+};
+/** Même invitation dans plusieurs agendas (principal et Parcel-ia…) : une seule fois. Chaque occurrence d'un événement répété compte à part. */
+const itemKey = (ev: GoogleItem) => `${ev.iCalUID ?? ev.id}|${ev.start?.dateTime ?? ev.start?.date ?? ""}`;
+
+/** Événements des autres agendas lus, entre deux dates (un agenda qui ne répond plus est sauté). */
+async function otherCalendarItems(uid: string, query: string): Promise<(GoogleItem & { calendarName: string })[]> {
+  const lists = await Promise.all(
+    (await readCalendars(uid)).map(async (cal) => {
+      try {
+        const res = await api(uid, `?${query}`, {}, eventsBase(cal.id));
+        return ((res?.items ?? []) as GoogleItem[]).map((ev) => ({ ...ev, calendarName: cal.name }));
+      } catch (err) {
+        console.warn(`[google] agenda « ${cal.name} »`, (err as Error).message);
+        return [];
+      }
+    })
+  );
+  return lists.flat();
+}
 
 /**
  * Envoie les tâches en attente des comptes connectés et récupère les modifications faites dans Google.
@@ -395,14 +462,7 @@ export async function syncGoogle(
           orderBy: "startTime",
         });
         const list = await api(account.userId, `?${params.toString()}`);
-        const items: {
-          id: string; status: string; summary?: string;
-          start?: { dateTime?: string; date?: string };
-          end?: { dateTime?: string; date?: string };
-          extendedProperties?: { private?: { crmEntryId?: string } };
-          hangoutLink?: string;
-          conferenceData?: { entryPoints?: { entryPointType: string; uri: string }[] };
-        }[] = list?.items ?? [];
+        const items: GoogleItem[] = list?.items ?? [];
 
         // Une seule requête pour retrouver les tâches du CRM liées à ces événements (au lieu d'une par événement).
         const linked = items.map((ev) => ev.extendedProperties?.private?.crmEntryId).filter((id): id is string => !!id);
@@ -444,6 +504,24 @@ export async function syncGoogle(
             });
           }
         }
+
+        // Autres agendas choisis (Parcel-ia, agendas partagés…) : affichés avec leur nom ; une invitation déjà vue n'apparaît qu'une fois.
+        const seen = new Set(items.map(itemKey));
+        for (const ev of await otherCalendarItems(account.userId, params.toString())) {
+          if (seen.has(itemKey(ev)) || ev.status === "cancelled" || !(ev.start?.dateTime || ev.start?.date)) continue;
+          seen.add(itemKey(ev));
+          external.push({
+            id: ev.id,
+            title: ev.summary || "(sans titre)",
+            start: (ev.start.dateTime ?? ev.start.date)!,
+            end: ev.end?.dateTime ?? ev.end?.date,
+            allDay: !ev.start.dateTime,
+            ownerName: account.user.displayName,
+            ownerId: account.userId,
+            meetUrl: meetOf(ev),
+            calendarName: ev.calendarName,
+          });
+        }
       } catch (err) {
         errors.push({ userId: account.userId, ownerName: account.user.displayName, message: (err as Error).message });
       }
@@ -461,7 +539,8 @@ export async function busySlots(userId: string, start: Date, end: Date): Promise
     if (!(await getGoogleAccount(userId, "CALENDAR"))) return [];
     const params = new URLSearchParams({ timeMin: start.toISOString(), timeMax: end.toISOString(), singleEvents: "true", maxResults: "100", orderBy: "startTime" });
     const list = await api(userId, `?${params.toString()}`);
-    const items: { status?: string; transparency?: string; start?: { dateTime?: string }; end?: { dateTime?: string } }[] = list?.items ?? [];
+    // Les autres agendas lus (Parcel-ia…) occupent aussi le temps : pas de prospection pendant leurs réunions.
+    const items: GoogleItem[] = [...(list?.items ?? []), ...(await otherCalendarItems(userId, params.toString()))];
     return items
       .filter((ev) => ev.status !== "cancelled" && ev.transparency !== "transparent" && ev.start?.dateTime && ev.end?.dateTime)
       .map((ev) => ({ start: new Date(ev.start!.dateTime!), end: new Date(ev.end!.dateTime!) }));

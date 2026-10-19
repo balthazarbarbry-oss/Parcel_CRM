@@ -20,14 +20,14 @@ import {
 import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
 import { rollOverdueDaily } from "@/lib/rollover";
-import { disconnectGoogle, planWeek } from "@/app/actions";
+import { disconnectGoogle, planWeek, saveGoogleCalendars } from "@/app/actions";
 import { AddActionForm } from "@/components/AddActionForm";
 import { AgendaView, type AgendaBlock, type AgendaDay, type AgendaPerson } from "@/components/agenda/AgendaView";
 import { BLOCK_TONE, LEGEND, PEOPLE_COLORS, toneOf } from "@/components/agenda/agendaStyle";
 import { agendaEvents } from "@/lib/agendaData";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { buildDays } from "@/lib/calendarData";
-import { getGoogleAccount, googleConfig, hasGmailAccess, isGoogleConfigured, listConnectedAccounts, syncGoogle } from "@/lib/google";
+import { canListCalendars, getGoogleAccount, googleConfig, hasGmailAccess, isGoogleConfigured, listCalendars, listConnectedAccounts, readCalendars, syncGoogle } from "@/lib/google";
 import { currentUser } from "@/lib/currentUser";
 import { getIcsToken } from "@/lib/settings";
 import { calendarEntryTypeLabels, STAGE_STATUSES, pipelineStatusLabels } from "@/lib/labels";
@@ -176,6 +176,10 @@ export default async function CalendarPage({
   const account = user ? await getGoogleAccount(user.uid, "CALENDAR") : null;
   const mailAccount = user ? await getGoogleAccount(user.uid, "MAIL") : null;
   const connected = await listConnectedAccounts("CALENDAR");
+  // Agendas Google lus en plus du principal (Parcel-ia…) : la liste vient de Google (droit « liste des agendas » accordé à la connexion).
+  const [googleCalendars, chosenCalendars] = account && user && canListCalendars(account)
+    ? await Promise.all([listCalendars(user.uid).catch(() => null), readCalendars(user.uid)])
+    : [null, [] as Awaited<ReturnType<typeof readCalendars>>];
   const icsToken = await getIcsToken();
   const host = (await headers()).get("host") ?? "localhost:3000";
   const icsUrl = `http://${host}/api/calendar.ics?token=${icsToken}`;
@@ -396,6 +400,35 @@ export default async function CalendarPage({
                 les autres événements de chacun s&apos;affichent en gris, avec leur nom.
               </p>
               <p className="text-xs text-slate-500">Les sessions de mail, cold call et LinkedIn n&apos;ont pas d&apos;horaire : elles ne sont pas envoyées dans Google (utilise le flux iCal ou le lien de la page Aujourd&apos;hui).</p>
+              {account && canListCalendars(account) ? (
+                googleCalendars ? (
+                  <form action={saveGoogleCalendars} className="flex flex-col gap-1.5 border-t border-slate-200 pt-3" data-testid="google-calendars">
+                    <p className="font-medium">Agendas lus par le CRM</p>
+                    <p className="text-xs text-slate-500">
+                      Leurs événements s&apos;affichent ici (avec le nom de l&apos;agenda) et la prospection ne se place pas pendant leurs réunions. Le CRM
+                      n&apos;écrit que dans ton agenda principal.
+                    </p>
+                    {googleCalendars.map((c) => (
+                      <label key={c.id} className="flex items-center gap-2">
+                        <input type="checkbox" name="cal" value={c.id} defaultChecked={c.primary || chosenCalendars.some((x) => x.id === c.id)} disabled={c.primary} />
+                        <span>
+                          {c.name}
+                          {c.primary && <span className="text-xs text-slate-500"> (principal, toujours lu)</span>}
+                        </span>
+                      </label>
+                    ))}
+                    <button className={`${primaryBtn} self-start`}>Enregistrer</button>
+                  </form>
+                ) : (
+                  <p className="text-xs text-amber-700">Liste de tes agendas indisponible pour le moment : réessaie, ou reconnecte Google Agenda.</p>
+                )
+              ) : (
+                <p className="border-t border-slate-200 pt-3 text-sm">
+                  Pour lire aussi tes autres agendas (Parcel-ia, agendas partagés, abonnements),{" "}
+                  <a href="/api/google/connect" className="font-semibold text-blue-800 underline">reconnecte Google Agenda</a> : Google te demandera
+                  l&apos;accès à la liste de tes agendas.
+                </p>
+              )}
               {connected.filter((c) => c.userId !== user?.uid).length > 0 && (
                 <p className="text-xs text-slate-500">
                   Autres comptes connectés : {connected.filter((c) => c.userId !== user?.uid).map((c) => c.user.displayName).join(", ")}.

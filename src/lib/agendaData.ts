@@ -143,7 +143,7 @@ export function agendaEvents(entries: EntryInput[], external: ExternalEvent[]): 
       source: "google",
       kind: "external",
       type: null,
-      typeLabel: "Google Agenda",
+      typeLabel: x.calendarName ? `Google Agenda · ${x.calendarName}` : "Google Agenda",
       dayKey: format(start, "yyyy-MM-dd"),
       startMin,
       endMin,

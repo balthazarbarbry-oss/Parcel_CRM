@@ -13,12 +13,19 @@ export function createFakeGmail() {
     '<div dir="ltr"><table><tbody><tr><td><img src="https://ci3.googleusercontent.com/mail-sig/FAKE" width="120" alt="Parcel"></td>' +
     '<td style="border-left:1px solid #333;padding-left:12px"><b style="font-size:18px">Balthazar Barbry</b><br><b>Co-fondateur</b><br>3 rue Lulli, 75002 Paris<br>' +
     '<a href="https://www.linkedin.com/in/balthazar">LinkedIn</a><br><a href="https://parcel.com">Parcel.com</a></td></tr></tbody></table></div>';
-  const state = { messages: new Map(), drafts: new Map(), sent: [], storage: new Map(), storageTokens: new Map(), uploads: 0, events: [], ai: [], account: "balthazar@example.test", signature: SIGNATURE };
+  const state = { messages: new Map(), drafts: new Map(), sent: [], storage: new Map(), storageTokens: new Map(), uploads: 0, events: [], ai: [], account: "balthazar@example.test", signature: SIGNATURE, feeds: {} };
+  // Agendas du compte Google (liste des agendas) : le principal, et un agenda « Parcel-ia » qui regroupe d'autres agendas.
+  const CALENDARS = [
+    { id: "balthazar@example.test", summary: "balthazar@example.test", primary: true, accessRole: "owner" },
+    { id: "parcel-ia@group.calendar.google.com", summary: "Parcel-ia", accessRole: "owner" },
+    { id: "fr.french#holiday@group.v.calendar.google.com", summary: "Jours fériés en France", accessRole: "reader" },
+  ];
   const reset = () => {
     state.messages.clear();
     state.drafts.clear();
     state.sent.length = 0;
     state.events.length = 0;
+    state.feeds = {};
     state.ai.length = 0;
     state.signature = SIGNATURE;
     state.signatureFail = false;
@@ -172,6 +179,13 @@ export function createFakeGmail() {
       return json({ id: msg.id, threadId: msg.threadId, labelIds: ["SENT"] });
     }
 
+    // Faux Google Agenda : liste des agendas, et événements d'un autre agenda que le principal (posés par /__control/calendar-feed).
+    if (path === "/calendar/users/me/calendarList") return json({ items: CALENDARS });
+    if (path.startsWith("/calendar/calendars/") && path.endsWith("/events") && req.method === "GET") {
+      const calendarId = decodeURIComponent(path.slice("/calendar/calendars/".length, -"/events".length));
+      return json({ items: state.feeds[calendarId] ?? [] });
+    }
+
     // Faux Google Agenda (GOOGLE_API_BASE) : crée / modifie / supprime des événements et garde ce qui a été demandé (invités, envoi des invitations).
     if (path.startsWith("/calendar/events")) {
       const id = path.slice("/calendar/events".length).replace(/^\//, "");
@@ -267,6 +281,10 @@ export function createFakeGmail() {
       }
       if (path === "/__control/ai") return json(state.ai);
       if (path === "/__control/calendar-events") return json(state.events);
+      if (path === "/__control/calendar-feed" && req.method === "POST") {
+        state.feeds[body.calendarId] = body.items ?? [];
+        return json({ ok: true });
+      }
       if (path === "/__control/drafts") return json([...state.drafts.values()]);
       if (path === "/__control/sent") return json(state.sent);
       if (path === "/__control/storage") return json({ files: [...state.storage].map(([k, f]) => ({ key: k, size: f.bytes.length })), uploads: state.uploads });

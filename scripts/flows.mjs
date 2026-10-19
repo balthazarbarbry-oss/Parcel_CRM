@@ -2472,6 +2472,30 @@ async function main() {
     await prisma.company.delete({ where: { id: demoCo.id } });
   }
 
+  console.log("Google Agenda : autres agendas lus en plus du principal (Parcel-ia…), choisis dans la liste de Google");
+  {
+    const acc = await prisma.googleAccount.findFirst({ where: { userId: owner.id, purpose: "CALENDAR" } });
+    const d = workday(1);
+    const dayUrl = `${BASE}/calendar?view=day&date=${ymd(d)}&who=${owner.id}`;
+    const before = (await fetch(dayUrl, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    check(before.includes("reconnecte Google Agenda"), "sans le droit « liste des agendas » : on propose de reconnecter Google Agenda");
+    await prisma.googleAccount.update({ where: { id: acc.id }, data: { scope: `${acc.scope} https://www.googleapis.com/auth/calendar.calendarlist.readonly` } });
+    const saved = await act("saveGoogleCalendars", form({ cal: ["parcel-ia@group.calendar.google.com", "primary"] }));
+    const start = new Date(d);
+    start.setHours(16, 0, 0, 0);
+    const meeting = { id: "pia1", iCalUID: "pia1@google.com", status: "confirmed", summary: "Réunion Parcel-ia", start: { dateTime: start.toISOString() }, end: { dateTime: new Date(start.getTime() + 3600_000).toISOString() } };
+    await fetch("http://localhost:54330/__control/calendar-feed", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ calendarId: "parcel-ia@group.calendar.google.com", items: [meeting, { ...meeting, id: "pia1-copie" }] }) });
+    const after = (await fetch(dayUrl, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    const setting = await prisma.setting.findUnique({ where: { key: `google-calendars:${owner.id}` } });
+    check(saved.ok && JSON.parse(setting?.value ?? "[]").map((c) => c.name).join() === "Parcel-ia" && after.includes("Agendas lus par le CRM"), "agendas lus : Parcel-ia choisi dans la liste (le principal est toujours lu)", setting?.value);
+    check(after.includes("Google Agenda · Parcel-ia") && after.split("Réunion Parcel-ia").length - 1 >= 1, "agenda Parcel-ia : ses événements s'affichent avec son nom", "");
+    const copies = after.match(/16:00–17:00 · Google Agenda · Parcel-ia · Réunion Parcel-ia/g) ?? [];
+    check(copies.length === 1, "même invitation présente deux fois : affichée une seule fois", String(copies.length));
+    await fetch("http://localhost:54330/__control/calendar-feed", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ calendarId: "parcel-ia@group.calendar.google.com", items: [] }) });
+    await prisma.setting.deleteMany({ where: { key: `google-calendars:${owner.id}` } });
+    await prisma.googleAccount.update({ where: { id: acc.id }, data: { scope: acc.scope } });
+  }
+
   console.log("Extension LinkedIn : un profil restreint (sans Gestion) crée sa clé depuis la page Extension");
   {
     const alexisCookie = await sessionCookie("alexis");

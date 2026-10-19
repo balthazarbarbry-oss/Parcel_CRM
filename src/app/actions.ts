@@ -43,7 +43,7 @@ import { AUTO_SENDER_KEY, AUTO_SEQUENCE_KEY } from "@/lib/autoSequence";
 import { connectCalendly, disconnectCalendly } from "@/lib/calendly";
 import { ARCHIVED, calendarEntryTypeLabels, companyCmsLabels, hasTime, isFilterStatus, isProspectStatus, leadSourceOrder, pipelineStatusLabels, statusName } from "@/lib/labels";
 import { TEAM, deleteMessage, dmConv, markRead, sendMessage, type MessageRef } from "@/lib/messages";
-import { addMeetToEvent, createMeetEvent, createMeetInvite, disconnectGoogleAccount, ensureEntryMeet, getGoogleAccount, hasGmailAccess, isGoogleConfigured, pushEntry, removeEvent } from "@/lib/google";
+import { addMeetToEvent, createMeetEvent, createMeetInvite, disconnectGoogleAccount, ensureEntryMeet, getGoogleAccount, hasGmailAccess, isGoogleConfigured, listCalendars, pushEntry, removeEvent, saveReadCalendars } from "@/lib/google";
 import { GmailAuthError, getMessages, listMessageIds } from "@/lib/gmail";
 import { buildDirectory, classifyMessages, type MailEvent } from "@/lib/mailEvents";
 import { deleteProductTaskFile, isStorageConfigured, uploadProductTaskFile } from "@/lib/supabaseStorage";
@@ -1473,6 +1473,16 @@ export async function createEntryMeet(entryId: string): Promise<{ ok: true; meet
     console.error("[meet]", (e as Error).message);
     return { ok: false, error: (e as Error).message };
   }
+}
+
+/** Agenda : les agendas Google que le CRM lit pour soi, en plus du principal (Parcel-ia, agendas partagés…), choisis dans la liste de Google. */
+export async function saveGoogleCalendars(formData: FormData) {
+  const me = await currentUser();
+  if (!me) throw new Error("Non connecté");
+  const ids = new Set(formData.getAll("cal").map(String));
+  const chosen = (await listCalendars(me.uid)).filter((c) => !c.primary && ids.has(c.id)).map(({ id, name }) => ({ id, name }));
+  await saveReadCalendars(me.uid, chosen);
+  revalidatePath("/calendar");
 }
 
 /** Agenda : visio Google Meet ajoutée à un de ses propres événements Google Agenda (ceux d'un collègue restent à lui). */
