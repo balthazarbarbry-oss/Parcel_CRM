@@ -128,8 +128,16 @@ export default async function CompanyDetailPage({
             status: true,
             tier: true,
             city: true,
+            monthlyVisits: true,
+            productCount: true,
             assignedTo: { select: { displayName: true } },
             calendarEntries: { where: { status: "PLANNED" }, orderBy: { date: "asc" }, take: 1, select: { date: true, type: true } },
+            // Le groupe voit tout de ses marques, en direct (rien n'est copié) : contacts et derniers échanges.
+            contacts: {
+              orderBy: [{ isDecisionMaker: "desc" }, { isPrimary: "desc" }, { createdAt: "asc" }],
+              select: { id: true, name: true, role: true, isDecisionMaker: true, email: true, email2: true, phone: true, phone2: true },
+            },
+            interactions: { orderBy: { date: "desc" }, take: 3, select: { id: true, date: true, type: true, content: true, authorName: true } },
           },
         },
       },
@@ -602,6 +610,15 @@ export default async function CompanyDetailPage({
                     </li>
                   ))}
                 </ul>
+                {(() => {
+                  const visits = company.members.reduce((n, m) => n + (m.monthlyVisits ?? 0), 0);
+                  const products = company.members.reduce((n, m) => n + (m.productCount ?? 0), 0);
+                  return visits || products ? (
+                    <p className="text-xs text-slate-500" data-testid="group-totals">
+                      Ensemble des marques : {[visits ? `${visits.toLocaleString("fr-FR")} visites / mois` : null, products ? `${products.toLocaleString("fr-FR")} produits` : null].filter(Boolean).join(" · ")}
+                    </p>
+                  ) : null;
+                })()}
                 <GroupPicker companyId={company.id} mode="member" />
               </div>
             ) : company.group ? (
@@ -641,6 +658,85 @@ export default async function CompanyDetailPage({
               </div>
             )}
           </Section>
+
+          {company.members.length > 0 && (
+            <Section title={`Contacts des marques (${company.members.reduce((n, m) => n + m.contacts.length, 0)})`} id="contacts-marques">
+              <div className="flex flex-col gap-3" data-testid="group-contacts">
+                {company.members
+                  .filter((m) => m.contacts.length > 0)
+                  .map((m) => (
+                    <div key={m.id} className="flex flex-col gap-1">
+                      <Link href={`/companies/${m.id}#contacts`} className="text-xs font-semibold uppercase tracking-wide text-slate-500 hover:text-blue-800 hover:underline">
+                        {m.name}
+                      </Link>
+                      <ul className="flex flex-col gap-1.5">
+                        {m.contacts.map((c) => {
+                          const email = c.email ?? c.email2;
+                          const phone = c.phone ?? c.phone2;
+                          return (
+                            <li key={c.id} className="rounded-lg border border-slate-200 px-3 py-2 text-sm">
+                              <p className="font-medium text-slate-900">
+                                {c.name}
+                                {c.isDecisionMaker && <span className="ml-1.5 rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800">Décideur</span>}
+                              </p>
+                              {c.role && <p className="text-xs text-slate-500">{c.role}</p>}
+                              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                                {phone && (
+                                  <span className="inline-flex items-center gap-1">
+                                    <a href={`tel:${phone.replace(/\s+/g, "")}`} className="text-slate-700 hover:underline">
+                                      {phone}
+                                    </a>
+                                    <CopyButton value={phone} compact />
+                                  </span>
+                                )}
+                                {email && (
+                                  <span className="inline-flex min-w-0 items-center gap-1">
+                                    <a href={`mailto:${email}`} className="truncate text-slate-700 hover:underline">
+                                      {email}
+                                    </a>
+                                    <CopyButton value={email} compact />
+                                  </span>
+                                )}
+                              </div>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  ))}
+                {company.members.every((m) => m.contacts.length === 0) && <p className="text-sm text-slate-500">Aucun contact dans les marques pour l&apos;instant.</p>}
+              </div>
+            </Section>
+          )}
+
+          {company.members.length > 0 && (
+            <Section title="Derniers échanges des marques" id="echanges-marques">
+              {(() => {
+                const recent = company.members
+                  .flatMap((m) => m.interactions.map((i) => ({ ...i, brand: m })))
+                  .sort((a, b) => b.date.getTime() - a.date.getTime())
+                  .slice(0, 6);
+                return recent.length ? (
+                  <ul className="flex flex-col gap-2 text-sm" data-testid="group-history">
+                    {recent.map((i) => (
+                      <li key={i.id} className="flex flex-col">
+                        <span className="text-xs text-slate-500">
+                          <Link href={`/companies/${i.brand.id}`} className="font-semibold text-slate-700 hover:underline">
+                            {i.brand.name}
+                          </Link>{" "}
+                          · {interactionTypeLabels[i.type]} · {format(i.date, "d MMM", { locale: fr })}
+                          {i.authorName ? ` · ${i.authorName}` : ""}
+                        </span>
+                        <span className="line-clamp-2 text-slate-700">{i.content}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-sm text-slate-500">Aucun échange avec les marques pour l&apos;instant.</p>
+                );
+              })()}
+            </Section>
+          )}
 
           <Section title={`Contacts (${company.contacts.length})`} id="contacts">
             {qualified && tier === "A" && !hasNamedDecider(company.contacts) && <FindDeciderButton companyId={company.id} />}

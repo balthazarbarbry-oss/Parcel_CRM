@@ -2538,6 +2538,13 @@ async function main() {
     const groupPage = await page(`/companies/${groupId}`);
     const brandPage = await page(`/companies/${a.id}`);
     check(groupPage.includes("Marques du groupe (2)") && groupPage.includes(`${PREFIX}MarqueA`) && groupPage.includes(`${PREFIX}MarqueB`), "fiche du groupe : ses deux marques listées");
+    await prisma.contact.create({ data: { companyId: a.id, name: "Claire Marque", role: "Directrice e-commerce", email: "claire@marquea.test", isDecisionMaker: true } });
+    await prisma.interaction.create({ data: { companyId: b.id, type: "CALL", content: "Échange avec la marque B sur le pilote" } });
+    const groupPage2 = await page(`/companies/${groupId}`);
+    check(
+      groupPage2.includes("Contacts des marques (3)") && groupPage2.includes("Claire Marque") && groupPage2.includes("claire@marquea.test") && groupPage2.includes("Échange avec la marque B sur le pilote"),
+      "fiche du groupe : contacts de toutes ses marques (avec leurs coordonnées) et derniers échanges, en direct"
+    );
     check(brandPage.includes("Fait partie du groupe") && brandPage.includes(`${PREFIX}Groupe Mode`), "fiche de la marque : son groupe affiché (avec ses contacts)");
     const list = await page(`/companies?q=${encodeURIComponent("Groupe Mode")}`);
     check(list.includes(`${PREFIX}MarqueA`) && list.includes(`${PREFIX}MarqueB`), "liste des entreprises : chercher le nom du groupe retrouve ses marques");
