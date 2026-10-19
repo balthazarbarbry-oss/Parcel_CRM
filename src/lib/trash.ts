@@ -43,6 +43,8 @@ export async function restoreSnapshot(raw: unknown) {
   const userIds = new Set((await prisma.user.findMany({ select: { id: true } })).map((u) => u.id));
   const known = (u: string | null | undefined) => (u && userIds.has(u) ? u : null);
   data.company.assignedToId = known(data.company.assignedToId);
+  // Son groupe a pu être supprimé entre-temps : la fiche revient sans groupe.
+  if (data.company.groupId && !(await prisma.company.findUnique({ where: { id: data.company.groupId }, select: { id: true } }))) data.company.groupId = null;
   const entryIds = new Set(data.entries.map((e) => e.id));
   await prisma.$transaction([
     prisma.company.create({ data: data.company }),

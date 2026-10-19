@@ -44,6 +44,7 @@ const REQUIRED: { table: string; column: string; sql: string; after?: string[]; 
   { table: "Company", column: "autoNextAt", sql: "TIMESTAMP(3)" },
   { table: "CalendarEntry", column: "outcome", sql: "TEXT" },
   { table: "CalendarEntry", column: "session", sql: "TEXT" },
+  { table: "Company", column: "groupId", sql: "TEXT" },
   { table: "CalendarEntry", column: "reason", sql: "TEXT" },
   { table: "EmailTemplate", column: "roles", sql: "TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[]" },
   { table: "EmailTemplate", column: "cms", sql: `"CompanyCms"[] NOT NULL DEFAULT ARRAY[]::"CompanyCms"[]` },

@@ -12,6 +12,7 @@ import {
   createCalendarEntry,
   createContact,
   createNote,
+  detachFromGroup,
   deleteCompany,
   deleteContact,
   setPrimaryContact,
@@ -74,7 +75,9 @@ import {
   interactionTypeLabels,
   pipelineStatusLabels,
   reachOf,
+  statusName,
 } from "@/lib/labels";
+import { GroupPicker } from "@/components/GroupPicker";
 
 // Envoi de mails depuis cette page (pièces jointes lourdes comprises) : jusqu'à 60 secondes.
 export const maxDuration = 60;
@@ -114,6 +117,20 @@ export default async function CompanyDetailPage({
           where: { OR: [{ status: "PLANNED" }, { status: "DONE" }] },
           orderBy: { date: "asc" },
           include: { contact: true },
+        },
+        // Groupe de la marque (et ses contacts : les décideurs du groupe), ou marques du groupe.
+        group: { select: { id: true, name: true, contacts: { orderBy: [{ isDecisionMaker: "desc" }, { isPrimary: "desc" }, { createdAt: "asc" }], take: 6, select: { id: true, name: true, role: true, isDecisionMaker: true } } } },
+        members: {
+          orderBy: { name: "asc" },
+          select: {
+            id: true,
+            name: true,
+            status: true,
+            tier: true,
+            city: true,
+            assignedTo: { select: { displayName: true } },
+            calendarEntries: { where: { status: "PLANNED" }, orderBy: { date: "asc" }, take: 1, select: { date: true, type: true } },
+          },
         },
       },
     }),
@@ -310,6 +327,23 @@ export default async function CompanyDetailPage({
                 <span className="font-medium text-amber-700">sans responsable</span>
               )}
             </p>
+            {(company.group || company.members.length > 0) && (
+              <p className="text-sm text-slate-600" data-testid="group-line">
+                🏢{" "}
+                {company.group ? (
+                  <>
+                    Groupe{" "}
+                    <Link href={`/companies/${company.group.id}`} className="font-semibold text-blue-800 hover:underline">
+                      {company.group.name}
+                    </Link>
+                  </>
+                ) : (
+                  <a href="#groupe" className="font-semibold text-blue-800 hover:underline">
+                    Groupe · {company.members.length} marque{company.members.length > 1 ? "s" : ""}
+                  </a>
+                )}
+              </p>
+            )}
             <div className="flex flex-wrap items-center gap-1.5">
               <CompetitorButton companyId={company.id} companyName={company.name} current={competitorsOf(company.tags)} options={competitorOptions} />
               {company.tags.filter((tag) => !isCompetitorTag(tag)).map((tag) => (
@@ -538,6 +572,76 @@ export default async function CompanyDetailPage({
 
         {/* Colonne de droite : les personnes à joindre, la qualification et la carte d'identité complète. */}
         <aside className="flex min-w-0 flex-col gap-4">
+          <Section title={company.members.length ? `Marques du groupe (${company.members.length})` : "Groupe"} id="groupe">
+            {company.members.length > 0 ? (
+              <div className="flex flex-col gap-3" data-testid="group-members">
+                <ul className="flex flex-col divide-y divide-slate-100 rounded-lg border border-slate-200">
+                  {company.members.map((m) => (
+                    <li key={m.id} className="flex items-center gap-2 px-3 py-2 text-sm">
+                      <div className="min-w-0 flex-1">
+                        <Link href={`/companies/${m.id}`} className="block truncate font-semibold text-slate-900 hover:underline">
+                          {m.name}
+                        </Link>
+                        <p className="truncate text-xs text-slate-500">
+                          {[
+                            statusName(m.status),
+                            m.tier ? `niveau ${m.tier}` : null,
+                            m.city,
+                            m.assignedTo?.displayName,
+                            m.calendarEntries[0] ? `${calendarEntryTypeLabels[m.calendarEntries[0].type]} le ${format(m.calendarEntries[0].date, "d MMM", { locale: fr })}` : null,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </p>
+                      </div>
+                      <form action={detachFromGroup.bind(null, m.id)}>
+                        <button className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-red-600" title={`Retirer ${m.name} du groupe`} aria-label={`Retirer ${m.name} du groupe`}>
+                          <X aria-hidden className="h-3.5 w-3.5" />
+                        </button>
+                      </form>
+                    </li>
+                  ))}
+                </ul>
+                <GroupPicker companyId={company.id} mode="member" />
+              </div>
+            ) : company.group ? (
+              <div className="flex flex-col gap-2 text-sm" data-testid="group-of">
+                <p>
+                  Fait partie du groupe{" "}
+                  <Link href={`/companies/${company.group.id}`} className="font-semibold text-blue-800 hover:underline">
+                    {company.group.name}
+                  </Link>
+                </p>
+                {company.group.contacts.length > 0 && (
+                  <ul className="flex flex-col gap-1 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
+                    <li className="font-semibold uppercase tracking-wide text-slate-400">Contacts du groupe</li>
+                    {company.group.contacts.map((c) => (
+                      <li key={c.id}>
+                        <span className="font-medium text-slate-800">{c.name}</span>
+                        {c.role ? ` · ${c.role}` : ""}
+                        {c.isDecisionMaker ? " · décideur" : ""}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <form action={detachFromGroup.bind(null, company.id)}>
+                  <button className="text-xs text-slate-500 hover:text-red-600 hover:underline">Retirer du groupe</button>
+                </form>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-2">
+                <p className="text-xs text-slate-500">Cette marque appartient à un groupe ? Rattache-la : la fiche du groupe réunit ses marques et ses contacts.</p>
+                <GroupPicker companyId={company.id} mode="group" />
+                <details className="text-xs text-slate-500">
+                  <summary className="cursor-pointer hover:text-slate-800">C&apos;est un groupe ? Ajouter ses marques</summary>
+                  <div className="mt-2">
+                    <GroupPicker companyId={company.id} mode="member" />
+                  </div>
+                </details>
+              </div>
+            )}
+          </Section>
+
           <Section title={`Contacts (${company.contacts.length})`} id="contacts">
             {qualified && tier === "A" && !hasNamedDecider(company.contacts) && <FindDeciderButton companyId={company.id} />}
             <ul className="flex flex-col gap-2">

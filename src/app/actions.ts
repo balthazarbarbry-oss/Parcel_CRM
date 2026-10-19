@@ -773,6 +773,48 @@ export async function updateCompanyRelevance(companyId: string, relevance: strin
   refreshAll();
 }
 
+// ---------- Groupes : une fiche de groupe réunit plusieurs marques (un seul niveau) ----------
+
+type GroupResult = { ok: true } | { ok: false; error: string };
+
+/** Rattache une marque à son groupe (une autre fiche du CRM), ou la détache (groupId null). Un groupe n'entre jamais dans un autre groupe. */
+export async function setCompanyGroup(companyId: string, groupId: string | null): Promise<GroupResult> {
+  if (!(await currentUser())) return { ok: false, error: "Non connecté" };
+  if (groupId) {
+    if (groupId === companyId) return { ok: false, error: "Une entreprise ne peut pas être son propre groupe." };
+    const [group, members] = await Promise.all([
+      prisma.company.findUnique({ where: { id: groupId }, select: { name: true, group: { select: { name: true } } } }),
+      prisma.company.count({ where: { groupId: companyId } }),
+    ]);
+    if (!group) return { ok: false, error: "Groupe introuvable." };
+    if (group.group) return { ok: false, error: `${group.name} fait déjà partie du groupe ${group.group.name} : choisis plutôt ${group.group.name}.` };
+    if (members) return { ok: false, error: "Cette fiche est déjà un groupe (elle a ses marques) : un groupe n'entre pas dans un autre groupe." };
+  }
+  await prisma.company.update({ where: { id: companyId }, data: { groupId } });
+  refreshAll();
+  return { ok: true };
+}
+
+/** « Retirer du groupe » (fiche de la marque ou liste des marques du groupe). */
+export async function detachFromGroup(companyId: string) {
+  await setCompanyGroup(companyId, null);
+}
+
+/** Crée la fiche du groupe (à classer dans Tri comme toute nouvelle entreprise) et y rattache la marque. */
+export async function createCompanyGroup(companyId: string, name: string): Promise<GroupResult & { id?: string }> {
+  const me = await currentUser();
+  if (!me) return { ok: false, error: "Non connecté" };
+  const clean = name.trim().slice(0, 120);
+  if (!clean) return { ok: false, error: "Donne le nom du groupe." };
+  const brand = await prisma.company.findUnique({ where: { id: companyId }, select: { assignedToId: true, _count: { select: { members: true } } } });
+  if (!brand) return { ok: false, error: "Entreprise introuvable." };
+  if (brand._count.members) return { ok: false, error: "Cette fiche est déjà un groupe (elle a ses marques)." };
+  const group = await prisma.company.create({ data: { name: clean, assignedToId: brand.assignedToId ?? me.uid } });
+  await prisma.company.update({ where: { id: companyId }, data: { groupId: group.id } });
+  refreshAll();
+  return { ok: true, id: group.id };
+}
+
 /** Fiche A sans décideur nommé : cherche le dirigeant dans l'annuaire des entreprises et l'ajoute aux contacts. */
 export async function findCompanyDecider(companyId: string): Promise<{ name: string | null }> {
   if (!(await currentUser())) throw new Error("Non connecté");

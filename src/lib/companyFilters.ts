@@ -163,6 +163,8 @@ export function buildWhere(f: Filters): Prisma.CompanyWhereInput {
       and.push({
         OR: [
           { name: { contains: word, mode: "insensitive" } },
+          // Le nom du groupe retrouve toutes ses marques.
+          { group: { is: { name: { contains: word, mode: "insensitive" } } } },
           { legalName: { contains: word, mode: "insensitive" } },
           { sector: { contains: word, mode: "insensitive" } },
           { city: { contains: word, mode: "insensitive" } },

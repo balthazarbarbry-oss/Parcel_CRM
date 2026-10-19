@@ -2524,6 +2524,28 @@ async function main() {
     check(page.includes("Extension Chrome : ajouter un contact depuis LinkedIn") && /Créer (ma|une nouvelle) clé/.test(page) && nav.includes('href="/extension"'), "extension : page ouverte aux profils restreints (installation, adresse, clé) et lien dans la barre du haut");
   }
 
+  console.log("Groupes : une fiche de groupe réunit plusieurs marques (un seul niveau)");
+  {
+    const a = await company("MarqueA");
+    const b = await company("MarqueB");
+    const created = await act("createCompanyGroup", a.id, `${PREFIX}Groupe Mode`);
+    const groupId = created.result?.id;
+    const linkB = await act("setCompanyGroup", b.id, groupId);
+    const loop = await act("setCompanyGroup", groupId, a.id);
+    const self = await act("setCompanyGroup", a.id, a.id);
+    check(created.result?.ok && linkB.result?.ok && loop.result?.ok === false && self.result?.ok === false, "groupe : créé depuis une marque, deuxième marque rattachée ; jamais un groupe dans un groupe, ni son propre groupe", JSON.stringify([created.result, linkB.result, loop.result, self.result]));
+    const page = async (path) => (await fetch(`${BASE}${path}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    const groupPage = await page(`/companies/${groupId}`);
+    const brandPage = await page(`/companies/${a.id}`);
+    check(groupPage.includes("Marques du groupe (2)") && groupPage.includes(`${PREFIX}MarqueA`) && groupPage.includes(`${PREFIX}MarqueB`), "fiche du groupe : ses deux marques listées");
+    check(brandPage.includes("Fait partie du groupe") && brandPage.includes(`${PREFIX}Groupe Mode`), "fiche de la marque : son groupe affiché (avec ses contacts)");
+    const list = await page(`/companies?q=${encodeURIComponent("Groupe Mode")}`);
+    check(list.includes(`${PREFIX}MarqueA`) && list.includes(`${PREFIX}MarqueB`), "liste des entreprises : chercher le nom du groupe retrouve ses marques");
+    await act("detachFromGroup", b.id);
+    check((await prisma.company.findUnique({ where: { id: b.id } })).groupId === null, "retirer une marque du groupe");
+    await prisma.company.deleteMany({ where: { id: { in: [a.id, b.id, groupId] } } });
+  }
+
   if (typeof extraScenarios === "function") await extraScenarios();
 
   console.log("Week-end off : aucune tâche de prospection posée un samedi ou un dimanche");

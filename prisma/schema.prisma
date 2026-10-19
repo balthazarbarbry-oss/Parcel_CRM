@@ -205,7 +205,13 @@ model Company {
   @@index([assignedToId])
   @@index([source])
   @@index([enrichedAt])
+  /// Groupe de la marque : une autre fiche du CRM qui réunit plusieurs entreprises (un seul niveau : un groupe n'a pas de groupe).
+  groupId String?
+  group   Company?  @relation("CompanyGroup", fields: [groupId], references: [id], onDelete: SetNull)
+  members Company[] @relation("CompanyGroup")
+
   @@index([tier])
+  @@index([groupId])
 }
 
 model Contact {
