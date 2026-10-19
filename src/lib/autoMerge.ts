@@ -75,7 +75,7 @@ type Row = { id: string; name: string; siren: string | null; website: string | n
 export type CertainGroup = { keeper: Row; others: Row[]; reason: string };
 
 const RANK: Record<PipelineStatus, number> = {
-  TO_CONTACT: 0, TO_CALL: 0, ON_HOLD: 1, LOST: 0, DEMO_SCHEDULED: 2, AWAITING_TEST: 3, TESTING: 4, PILOT_1: 5, PILOT_2: 6, DEPLOYMENT: 7,
+  TO_CONTACT: 0, TO_CALL: 0, ON_HOLD: 1, LOST: 0, DEMO_SCHEDULED: 2, STANDBY: 2, AWAITING_TEST: 3, TESTING: 4, PILOT_1: 5, PILOT_2: 6, DEPLOYMENT: 7,
 };
 const activity = (r: Row) => r._count.contacts + r._count.interactions + r._count.calendarEntries;
 

@@ -31,7 +31,8 @@ export const dynamic = "force-dynamic";
 const UPCOMING_PER_POLE = 8;
 
 /** Frise du parcours : « En attente » et « Perdu » n'y figurent pas, seulement dans la liste des entreprises. */
-const mainSteps = pipelineStatusOrder.filter((s) => s !== "ON_HOLD" && s !== "LOST");
+// « En veille » n'est pas une étape de la ligne : c'est une pause (sa tuile est à gauche).
+const mainSteps = pipelineStatusOrder.filter((s) => s !== "ON_HOLD" && s !== "LOST" && s !== "STANDBY");
 
 const circleColors: Partial<Record<PipelineStatus, string>> = {
   TO_CONTACT: "bg-red-100 border-red-300 text-red-700",
@@ -49,6 +50,7 @@ const leftTiles: { status: PipelineStatus; label: string; className: string; tit
   { status: "TO_CONTACT", label: "À contacter (moi)", className: "bg-red-500 text-white hover:bg-red-600", title: "Mes prospects d'avant le call de démo qui ont au moins un email" },
   { status: "TO_CALL", label: "À appeler (équipe)", className: "bg-violet-500 text-white hover:bg-violet-600", title: "Prospects de l'équipe d'avant le call de démo qui ont au moins un numéro de téléphone" },
   { status: "TESTING", label: "En test", className: "bg-sky-400 text-white hover:bg-sky-500" },
+  { status: "STANDBY", label: "En veille (chaud)", className: "bg-pink-500 text-white hover:bg-pink-600", title: "Clients chauds mis en veille : on reprend contact à la date de réveil" },
 ];
 
 /** Nom de la tâche : lien vers l'entreprise, ou simple titre pour une tâche sans entreprise (ex. Management). */

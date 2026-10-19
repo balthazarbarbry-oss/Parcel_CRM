@@ -161,6 +161,7 @@ const STATUSES: PipelineStatus[] = [
   "PILOT_1",
   "PILOT_2",
   "DEPLOYMENT",
+  "STANDBY",
   "ON_HOLD",
   "LOST",
 ];
@@ -594,7 +595,7 @@ export async function triAddNote(companyId: string, text: string): Promise<strin
 // ---------- Changement de statut avec pop-up (démo planifiée, attente de test, test, pilotes) ----------
 
 /** Statuts pour lesquels le changement de statut ouvre un pop-up (date, notes, actions à planifier). */
-const STATUS_DIALOG: PipelineStatus[] = ["DEMO_SCHEDULED", "AWAITING_TEST", "TESTING", "PILOT_1", "PILOT_2"];
+const STATUS_DIALOG: PipelineStatus[] = ["DEMO_SCHEDULED", "AWAITING_TEST", "TESTING", "PILOT_1", "PILOT_2", "STANDBY"];
 
 /** Ce que le pop-up propose de choisir : contacts de l'entreprise (adresses d'envoi), équipe, et Google Agenda pour la visio. */
 export async function statusDialogData(companyId: string) {
@@ -721,6 +722,27 @@ export async function changeStatusWithDetails(companyId: string, status: string,
     }
     const notes = text("demoNotes");
     await note(`Démo planifiée le ${dayLabel(at)} à ${format(at, "HH:mm")}${notes ? ` — ${notes}` : ""}`);
+  } else if (status === "STANDBY") {
+    // Client chaud mis en veille : tout ce qui était prévu (relances, démo) s'arrête ; une seule tâche de réveil, à la date choisie.
+    const at = dateFromForm(formData, 30, 10);
+    const nextType = (["CALL", "EMAIL", "LINKEDIN"] as const).find((t) => t === text("nextType")) ?? "CALL";
+    const notes = text("trialNotes");
+    const open = await prisma.calendarEntry.findMany({
+      where: { companyId, status: "PLANNED", type: { in: ["CALL", "EMAIL", "FOLLOW_UP", "LINKEDIN", "DEMO"] } },
+      select: { id: true, ownerId: true, googleEventId: true, type: true },
+    });
+    if (open.length) {
+      await prisma.calendarEntry.updateMany({ where: { id: { in: open.map((e) => e.id) } }, data: { status: "CANCELLED" } });
+      for (const e of open.filter((x) => x.type === "DEMO")) await removeEvent(e.ownerId, e.googleEventId, e.id);
+      summary.push(`${open.length} tâche${open.length > 1 ? "s" : ""} prévue${open.length > 1 ? "s" : ""} arrêtée${open.length > 1 ? "s" : ""}`);
+    }
+    await addTask(nextType, at, `Réveil : reprendre contact (client en veille)${notes ? `\n${notes}` : ""}`);
+    summary.push(`réveil le ${dayLabel(at)}`);
+    if (assignee !== company.assignedToId) {
+      await prisma.company.update({ where: { id: companyId }, data: { assignedToId: assignee } });
+      summary.push("responsable mis à jour");
+    }
+    await note(`En veille jusqu'au ${dayLabel(at)}${notes ? ` — ${notes}` : ""}`);
   } else {
     // Attente de test, test, pilotes : étapes flottantes (pas de séquence). On fixe seulement le prochain contact (date, canal, notes).
     const at = dateFromForm(formData, 2, 10);

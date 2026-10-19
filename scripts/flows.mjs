@@ -224,7 +224,26 @@ async function main() {
     const back = workday(10);
     const rt = await act("recordProspectOutcome", laterTask.id, "ST_DEMO_LATER", form({ date: ymd(back), time: "09:30" }));
     const laterPlanned = await planned(laterCo.id);
-    check(rt.ok && (await prisma.company.findUnique({ where: { id: laterCo.id } })).status === "ON_HOLD" && laterPlanned.length === 1 && ymd(laterPlanned[0].date) === ymd(back), "à revoir plus tard : « En attente » + recontact à la date choisie", rt.error);
+    check(rt.ok && (await prisma.company.findUnique({ where: { id: laterCo.id } })).status === "STANDBY" && laterPlanned.length === 1 && ymd(laterPlanned[0].date) === ymd(back), "démo faite, chaud mais pas le moment : « En veille (chaud) » + réveil à la date choisie", rt.error);
+    // Au réveil : il veut tester → « En attente de test ».
+    const wake = await act("recordProspectOutcome", laterPlanned[0].id, "ST_WAKE_TEST", form({ date: ymd(workday(12)), time: "10:00" }));
+    check(wake.ok && (await prisma.company.findUnique({ where: { id: laterCo.id } })).status === "AWAITING_TEST", "réveil d'un client en veille : « On reprend : veut tester » → En attente de test", wake.error);
+
+    // Mis en veille depuis la fiche : relances et démo prévues arrêtées, une seule tâche de réveil, une note ; ni « à relancer » ni Prospecter.
+    const sb = await company("Veille", { status: "DEMO_SCHEDULED" });
+    await task(sb, "DEMO", { date: day(1, 14) });
+    await task(sb, "EMAIL", { date: day(1) });
+    const wakeDay = workday(25);
+    const put = await act("changeStatusWithDetails", sb.id, "STANDBY", form({ date: ymd(wakeDay), time: "09:30", nextType: "CALL", trialNotes: "Budget l'an prochain", assigneeId: owner.id }));
+    const sbPlanned = await planned(sb.id);
+    const sbNote = await prisma.interaction.findFirst({ where: { companyId: sb.id, content: { startsWith: "En veille jusqu'au" } } });
+    check(
+      put.ok && (await prisma.company.findUnique({ where: { id: sb.id } })).status === "STANDBY" && sbPlanned.length === 1 && sbPlanned[0].type === "CALL" && ymd(sbPlanned[0].date) === ymd(wakeDay) && sbPlanned[0].notes.includes("Budget l'an prochain") && !!sbNote,
+      "« En veille » depuis la fiche : tâches prévues arrêtées, un seul réveil à la date choisie, note dans l'historique",
+      JSON.stringify([put, sbPlanned.map((e) => [e.type, ymd(e.date)])])
+    );
+    const clients = (await fetch(`${BASE}/suivre`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    check(clients.includes("En veille (chaud)") && clients.includes(`${PREFIX}Veille`), "page Clients : colonne « En veille (chaud) » avec le client");
   }
 
   console.log("« En test » : étape flottante, prochain contact choisi à chaque action, puis Pilote 1 → Pilote 2 → Déployé");
@@ -437,7 +456,8 @@ async function main() {
     const called = await both("PipeCalled");
     await prisma.interaction.create({ data: { companyId: called.id, type: "CALL", content: "Pas de réponse" } });
     const onHold = await both("PipeOnHold", { status: "ON_HOLD" });
-    const cancelledOnly = await both("PipeCancelled");
+    // Meilleure pertinence et meilleur score : passe avant les fiches de démo d'une base neuve dans la petite journée (30 min) du testeur.
+    const cancelledOnly = await both("PipeCancelled", { relevance: "EXTREMELY", score: 999 });
     await task(cancelledOnly, "CALL", { date: day(-2), status: "CANCELLED" });
     // Sans numéro : le cycle commence par Mail 1 (avec un numéro, ce serait un Cold call, posé depuis la file d'appels de toute l'équipe).
     const fresh = await company("PipeFresh", { status: "TO_CONTACT", contacts: [{ name: "PipeFresh Contact", email: "pipefresh@pipe.test", isPrimary: true, isDecisionMaker: true }] });

@@ -21,6 +21,8 @@ enum PipelineStatus {
   PILOT_1
   PILOT_2
   DEPLOYMENT
+  /// Client chaud mis en veille : pas un sujet tout de suite, on reprend contact à la date choisie (reste dans Clients).
+  STANDBY
   ON_HOLD
   LOST
 }

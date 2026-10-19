@@ -44,7 +44,8 @@ export async function FollowOverview() {
     const due = next ? next.date <= endOfDay(now) : false;
     // Sans tâche prévue et sans échange depuis une semaine (14 jours ouvrés en test, étape flottante) : le client risque d'être oublié.
     const testing = c.status === "TESTING";
-    const stale = !next && (testing ? differenceInBusinessDays(now, lastAt) >= TRIAL_STALE_DAYS : idleDays >= STALE_DAYS);
+    // En veille : silence voulu jusqu'au réveil (jamais « à relancer »).
+    const stale = !next && c.status !== "STANDBY" && (testing ? differenceInBusinessDays(now, lastAt) >= TRIAL_STALE_DAYS : idleDays >= STALE_DAYS);
     // En test depuis trop longtemps : il faut trancher.
     const trialDays = testing && c.statusChanges[0] ? Math.floor((now.getTime() - c.statusChanges[0].createdAt.getTime()) / 86_400_000) : null;
     const decide = trialDays !== null && trialDays >= TRIAL_DECIDE_DAYS;
@@ -116,10 +117,10 @@ export async function FollowOverview() {
                         {next ? (
                           <span className={`font-semibold ${overdue ? "text-red-600" : due ? "text-sky-700" : "text-slate-600"}`}>
                             {overdue ? "En retard · " : due ? "Aujourd'hui · " : ""}
-                            {calendarEntryTypeLabels[next.type]} · {format(next.date, "EEE d MMM", { locale: fr })}
+                            {c.status === "STANDBY" ? "Réveil" : calendarEntryTypeLabels[next.type]} · {format(next.date, "EEE d MMM", { locale: fr })}
                           </span>
                         ) : (
-                          <span className="font-semibold text-amber-700">Aucune action prévue</span>
+                          <span className="font-semibold text-amber-700">{c.status === "STANDBY" ? "Pas de date de réveil" : "Aucune action prévue"}</span>
                         )}
                         <span className={stale ? "font-semibold text-amber-700" : "text-slate-400"}>
                           {last ? `${last.content.slice(0, 40)}${last.content.length > 40 ? "…" : ""} · ` : ""}

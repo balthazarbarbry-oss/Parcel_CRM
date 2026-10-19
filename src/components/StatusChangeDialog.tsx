@@ -9,7 +9,7 @@ import type { PipelineStatus } from "@/generated/prisma";
 import { pipelineStatusLabels } from "@/lib/labels";
 
 /** Statuts qui ouvrent un pop-up quand on y déplace une entreprise. */
-export const DIALOG_STATUSES: PipelineStatus[] = ["DEMO_SCHEDULED", "AWAITING_TEST", "TESTING", "PILOT_1", "PILOT_2"];
+export const DIALOG_STATUSES: PipelineStatus[] = ["DEMO_SCHEDULED", "AWAITING_TEST", "TESTING", "PILOT_1", "PILOT_2", "STANDBY"];
 export const needsStatusDialog = (status: PipelineStatus) => DIALOG_STATUSES.includes(status);
 
 type Data = Awaited<ReturnType<typeof statusDialogData>>;
@@ -49,6 +49,8 @@ export function StatusChangeDialog({
     const [agenda, setAgenda] = useState(true);
   const [invite, setInvite] = useState(true);
   const isDemo = status === "DEMO_SCHEDULED";
+  // En veille : client chaud, pas un sujet tout de suite ; on choisit la date de réveil (un mois par défaut).
+  const isStandby = status === "STANDBY";
 
   useEffect(() => {
     let alive = true;
@@ -83,10 +85,10 @@ export function StatusChangeDialog({
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4 sm:p-8" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div role="dialog" aria-modal="true" aria-label="Changement de statut" className="w-full max-w-xl rounded-xl bg-white shadow-2xl">
-        <div className={`rounded-t-xl border-b px-6 py-4 ${isDemo ? "border-blue-200 bg-blue-50" : "border-cyan-200 bg-cyan-50"}`}>
+        <div className={`rounded-t-xl border-b px-6 py-4 ${isDemo ? "border-blue-200 bg-blue-50" : isStandby ? "border-pink-200 bg-pink-50" : "border-cyan-200 bg-cyan-50"}`}>
           <h2 className="text-lg font-bold text-slate-900">{pipelineStatusLabels[status]}</h2>
           <p className="text-sm text-slate-600">
-            {companyName} · {isDemo ? "date, notes et actions à planifier pour la démo" : "prochain contact, notes et responsable"}
+            {companyName} · {isDemo ? "date, notes et actions à planifier pour la démo" : isStandby ? "client chaud, pas le moment : date de réveil et notes" : "prochain contact, notes et responsable"}
           </p>
         </div>
 
@@ -179,8 +181,8 @@ export function StatusChangeDialog({
               <>
                 <div className="grid grid-cols-2 gap-3">
                   <label className={`${label} col-span-2`}>
-                    <span className={labelText}>Prochain contact</span>
-                    <DateField name="date" required offsetDays={2} className={field} autoFocus />
+                    <span className={labelText}>{isStandby ? "Réveil : reprendre contact le" : "Prochain contact"}</span>
+                    <DateField name="date" required offsetDays={isStandby ? 30 : 2} className={field} autoFocus />
                   </label>
                   <label className={label}>
                     <span className={labelText}>Heure</span>
@@ -196,8 +198,13 @@ export function StatusChangeDialog({
                   </label>
                 </div>
                 <label className={label}>
-                  <span className={labelText}>Notes sur l&apos;essai</span>
-                  <textarea name="trialNotes" rows={3} placeholder="Ce qu'il teste, qui l'utilise, ce qui reste à voir…" className={field} />
+                  <span className={labelText}>{isStandby ? "Pourquoi ce n'est pas le moment" : "Notes sur l'essai"}</span>
+                  <textarea
+                    name="trialNotes"
+                    rows={3}
+                    placeholder={isStandby ? "Budget l'an prochain, refonte du site en cours, attend la saison… et ce qui le fera bouger" : "Ce qu'il teste, qui l'utilise, ce qui reste à voir…"}
+                    className={field}
+                  />
                 </label>
                 <label className={label}>
                   <span className={labelText}>Assigné à</span>
@@ -209,7 +216,11 @@ export function StatusChangeDialog({
                     ))}
                   </select>
                 </label>
-                <p className="text-xs text-slate-500">Pas de séquence imposée : à chaque appel ou mail, tu choisis le prochain contact.</p>
+                <p className="text-xs text-slate-500">
+                  {isStandby
+                    ? "Les relances et la démo prévues s'arrêtent. Le client reste dans Clients, sans alerte, et revient en tête le jour du réveil."
+                    : "Pas de séquence imposée : à chaque appel ou mail, tu choisis le prochain contact."}
+                </p>
               </>
             )}
 

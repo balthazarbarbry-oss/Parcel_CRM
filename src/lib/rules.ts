@@ -23,7 +23,7 @@ export type RuleAction = (typeof ACTIONS)[number];
 export type RuleEvent = { trigger: Trigger; value?: string | null; companyId: string; actorId: string | null };
 export type RuleParams = { type?: CalendarEntryType; days?: number; notes?: string; owner?: string; status?: PipelineStatus; tag?: string; userId?: string; text?: string };
 
-const RULE_STATUSES: PipelineStatus[] = ["DEMO_SCHEDULED", "AWAITING_TEST", "TESTING", "PILOT_1", "PILOT_2", "DEPLOYMENT", "ON_HOLD", "LOST"];
+const RULE_STATUSES: PipelineStatus[] = ["DEMO_SCHEDULED", "AWAITING_TEST", "TESTING", "PILOT_1", "PILOT_2", "DEPLOYMENT", "STANDBY", "ON_HOLD", "LOST"];
 const RULE_TASKS: CalendarEntryType[] = ["CALL", "EMAIL", "LINKEDIN", "DEMO", "VISIT", "FOLLOW_UP"];
 
 /** Déclencheurs proposés dans le formulaire : « valeur » = précision (statut, type de tâche, catégorie de réponse). */
