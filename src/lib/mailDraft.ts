@@ -16,7 +16,7 @@ import { bestTemplate } from "@/lib/templateTarget";
 import { roleFamilyOf } from "@/lib/rolePitch";
 import { competitorsOf } from "@/lib/competitors";
 import { pitchOf } from "@/lib/pitchTypes";
-import { AttachmentError, attachmentsFor, crmSignature, getFavoriteTemplate, listDocuments } from "@/lib/mailAssets";
+import { AttachmentError, attachmentsFor, crmSignature, getFavoriteTemplate, mailDocuments } from "@/lib/mailAssets";
 
 export type DraftResult =
   | {
@@ -110,7 +110,7 @@ async function prepareMail(input: MailInput) {
     : gmailOk
       ? { ...(await getSignature(user.uid, account.email)), source: "gmail" }
       : { html: null, source: null };
-  const docs = await listDocuments(user.uid);
+  const docs = await mailDocuments(user.uid);
 
   const vars = templateVarsFrom({
     contactName: contact.name,
@@ -209,11 +209,15 @@ export type MailPreview =
       missing: string[];
       threaded: boolean;
       canSend: boolean;
+      /** Expéditeur affiché dans l'aperçu : « Nom <adresse Gmail> ». */
+      from: string;
       signature: boolean;
       /** D'où vient la signature : CRM (Gestion › Signature & PJ) ou Gmail. */
       signatureSource: "crm" | "gmail" | null;
-      /** Aperçu de la signature du CRM (image comprise). */
+      /** Aperçu de la signature (CRM, image comprise, ou Gmail) telle qu'elle sera ajoutée. */
       signaturePreview: string | null;
+      /** Nom ajouté à la fin quand il n'y a aucune signature. */
+      senderName: string;
       /** Documents disponibles (cochés d'office si « joindre automatiquement »). */
       attachments: { id: string; filename: string; size: number; auto: boolean }[];
       sendBlocked?: string;
@@ -236,9 +240,11 @@ export async function previewMail(input: MailInput): Promise<MailPreview> {
       missing: p.missing,
       threaded: !!p.thread,
       canSend: p.gmailOk,
+      from: p.account?.email ? `${p.user.displayName} <${p.account.email}>` : p.user.displayName,
       signature: !!p.sig.html,
       signatureSource: p.sig.html ? p.sig.source : null,
-      signaturePreview: p.sig.source === "crm" ? ((await crmSignature(p.user.uid, { imageSrc: (id) => `/api/mail/assets/${id}` }))?.html ?? null) : null,
+      signaturePreview: p.sig.source === "crm" ? ((await crmSignature(p.user.uid, { imageSrc: (id) => `/api/mail/assets/${id}` }))?.html ?? null) : p.sig.html,
+      senderName: p.user.displayName,
       attachments: p.docs.map((d) => ({ id: d.id, filename: d.filename, size: d.size, auto: d.autoAttach })),
       sendBlocked: p.gmailOk ? undefined : (p.authError ?? "Connecte Gmail (page Agenda) pour envoyer depuis le CRM."),
     };

@@ -441,7 +441,7 @@ export function QuickLaunch({
                         className="flex flex-col items-start rounded-lg bg-red-600 px-4 py-3 text-left text-white transition-colors hover:bg-red-700 disabled:opacity-70"
                       >
                         <span className="text-base font-bold">{draftState.pending ? "Création du brouillon…" : play.send}</span>
-                        <span className="text-xs font-normal text-red-100">Crée le brouillon Gmail pré-rempli (avec ta signature Gmail si elle est trouvée) : tu n&apos;as plus qu&apos;à cliquer sur « Envoyer »</span>
+                        <span className="text-xs font-normal text-red-100">Aperçu du mail tel qu&apos;il partira (signature et pièces jointes comprises) : relis, modifie si besoin, puis envoie</span>
                       </button>
                     ) : (
                       <a

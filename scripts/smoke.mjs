@@ -637,13 +637,22 @@ async function main() {
   check(!tooBig.ok && /20 Mo/.test(tooBig.error) && !fakePdf.ok, "documents : plus de 20 Mo refusé, faux PDF refusé et retiré du stockage", JSON.stringify([tooBig, fakePdf]));
   // Signature comme celle de Gmail : logo à gauche, trait, texte à droite, nom en grand.
   await job("saveMySignature", { text: "Balthazar Barbry\n**Co-fondateur**\n3 rue Lulli, 75002 Paris\n[LinkedIn](https://www.linkedin.com/in/balthazar)\n[Parcel.com](https://parcel.com)", imageWidth: 110, enabled: true, layout: "side", bigName: true });
-  await job("setMyDocumentAuto", small.id, true);
+  const newDocs = await prisma.mailAsset.findMany({ where: { id: { in: [small.id, big.id] } } });
+  check(newDocs.length === 2 && newDocs.every((d) => d.autoAttach), "documents : joints d'office à chaque mail dès leur ajout", JSON.stringify(newDocs.map((d) => [d.filename, d.autoAttach])));
+  await job("setMyDocumentAuto", big.id, false);
+  // Un coéquipier sans document à lui : la plaquette de l'équipe (jointe d'office) lui est proposée, cochée.
+  const pvTeam = await fetch(`${BASE}/api/mail/preview`, { method: "POST", headers: { cookie: restricted, "content-type": "application/json" }, body: JSON.stringify({ companyId: sendCo.id, contactId: ines.id, thread: false }) }).then((r) => r.json());
+  check(pvTeam.ok && pvTeam.attachments?.length === 1 && pvTeam.attachments[0].filename === "Plaquette Parcel.pdf" && pvTeam.attachments[0].auto, "coéquipier sans document : la plaquette de l'équipe jointe d'office", JSON.stringify(pvTeam).slice(0, 300));
   await control("reset");
   // Le faux Gmail repart de ses premiers numéros de message après une remise à zéro : on oublie les mails déjà notés.
   await prisma.interaction.deleteMany({ where: { externalId: { startsWith: "gmail:" } } });
   const pv3 = await post("/api/mail/preview", { companyId: sendCo.id, contactId: ines.id, thread: false });
   const autoIds = pv3.attachments?.filter((a) => a.auto).map((a) => a.id) ?? [];
   check(pv3.ok && pv3.signatureSource === "crm" && pv3.signaturePreview?.includes(`/api/mail/assets/${upImg.id}`) && pv3.attachments?.length === 2 && autoIds.length === 1 && autoIds[0] === small.id, "fenêtre d'envoi : signature du CRM, deux documents, le petit coché d'office", JSON.stringify(pv3).slice(0, 500));
+  check(pv3.from?.includes("Balthazar") && pv3.senderName === "Balthazar", "aperçu du mail : expéditeur affiché", JSON.stringify([pv3.from, pv3.senderName]));
+  await job("saveMySignature", { text: "Balthazar Barbry\n**Co-fondateur**\n3 rue Lulli, 75002 Paris\n[LinkedIn](https://www.linkedin.com/in/balthazar)\n[Parcel.com](https://parcel.com)", imageWidth: 110, enabled: false, layout: "side", bigName: true });
+  const pvOff = await post("/api/mail/preview", { companyId: sendCo.id, contactId: ines.id, thread: false });
+  check(pvOff.ok && pvOff.signatureSource === "crm", "signature enregistrée : ajoutée à tous les mails (l'ancienne case « utiliser » ne compte plus)", JSON.stringify(pvOff.signatureSource));
   await job("sendMailFromCrm", { companyId: sendCo.id, contactId: ines.id, thread: false, subject: "Avec signature", body: "Bonjour Inès,\n\nVoici notre plaquette." });
   const out4 = (await fetch(`${fakeUrl}/__control/sent`).then((r) => r.json())).at(-1);
   const files4 = out4?.decoded.files ?? [];

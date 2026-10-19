@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
-import { Send, X } from "lucide-react";
+import { Eye, Pencil, Send, X } from "lucide-react";
+import { htmlWithSignature, textToHtml } from "@/lib/mailHtml";
 import { sendMailFromCrm } from "@/app/actions";
 import { RichEditor } from "@/components/RichEditor";
 import type { MailPreview } from "@/lib/mailDraft";
@@ -11,7 +12,8 @@ type Drafted = { ok: boolean; url?: string; mode?: string; error?: string; missi
 export type MailRequest = { companyId: string; contactId?: string | null; templateId?: string | null; reply?: boolean; thread?: boolean };
 
 /**
- * Fenêtre d'envoi d'un mail : le modèle rempli (objet et message modifiables, liens cliquables), puis « Envoyer maintenant » depuis
+ * Fenêtre d'envoi d'un mail : d'abord l'aperçu du mail tel qu'il arrivera (expéditeur, destinataire, objet, message, signature, pièces jointes),
+ * puis « Modifier » pour l'objet et le message (liens cliquables). « Envoyer maintenant » depuis
  * le CRM (Gmail de l'utilisateur, avec sa signature) ou « Brouillon Gmail » comme avant. ⌘/Ctrl + Entrée envoie.
  * `onSent` : le mail est parti (le cockpit note alors le résultat) ; `notify` : petite confirmation affichée par la fenêtre elle-même.
  */
@@ -43,6 +45,8 @@ export function MailComposer({
   const [pending, start] = useTransition();
   const [toast, setToast] = useState<string | null>(null);
   const [open, setOpen] = useState(true);
+  // On voit d'abord le mail tel qu'il partira ; « Modifier » ouvre l'éditeur.
+  const [view, setView] = useState<"preview" | "edit">("preview");
   const loaded = useRef(false);
 
   useEffect(() => {
@@ -60,6 +64,8 @@ export function MailComposer({
       .catch(() => setError("Aperçu impossible pour le moment."));
   }, [request]);
 
+  // Mail tel qu'il partira (mêmes règles que l'envoi) : message, puis la signature, sinon le nom de l'expéditeur.
+  const mailHtml = preview ? (preview.signaturePreview ? htmlWithSignature(body, preview.signaturePreview) : textToHtml(`${body}\n\n${preview.senderName}`)) : "";
   const missing = [...new Set(`${subject}\n${body}`.match(/\[[^[\]\n]{1,40}\](?!\(https?:)/g) ?? [])];
 
   function close() {
@@ -155,6 +161,58 @@ export function MailComposer({
               {error && <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
               {!preview && !error && <p className="py-6 text-sm text-slate-500">Préparation du mail…</p>}
               {preview && (
+                <div className="flex gap-1 self-start rounded-lg bg-slate-100 p-1 text-sm" role="tablist" aria-label="Aperçu ou modification">
+                  {(
+                    [
+                      ["preview", "Aperçu", Eye],
+                      ["edit", "Modifier", Pencil],
+                    ] as const
+                  ).map(([key, label, Icon]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      role="tab"
+                      aria-selected={view === key}
+                      onClick={() => setView(key)}
+                      className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 font-medium ${view === key ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900"}`}
+                    >
+                      <Icon aria-hidden className="h-3.5 w-3.5" /> {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {preview && view === "preview" && (
+                <div className="flex flex-col overflow-hidden rounded-lg border border-slate-200" data-testid="mail-preview">
+                  <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-sm">
+                    <dt className="text-slate-500">De</dt>
+                    <dd className="truncate text-slate-800">{preview.from}</dd>
+                    <dt className="text-slate-500">À</dt>
+                    <dd className="truncate text-slate-800">
+                      {preview.contactName} &lt;{preview.to}&gt;
+                    </dd>
+                    <dt className="text-slate-500">Objet</dt>
+                    <dd className="font-semibold text-slate-900">{subject || "(sans objet)"}</dd>
+                  </dl>
+                  <iframe
+                    title="Aperçu du mail"
+                    sandbox="allow-same-origin allow-popups"
+                    className="h-[45vh] w-full bg-white"
+                    srcDoc={`<!doctype html><html><head><meta charset="utf-8"><base target="_blank"><style>body{margin:16px;font:14px/1.5 Arial,Helvetica,sans-serif;color:#222}a{color:#1a73e8}img{max-width:100%}</style></head><body>${mailHtml}</body></html>`}
+                  />
+                  {attach.length > 0 && (
+                    <div className="flex flex-wrap gap-2 border-t border-slate-200 bg-slate-50 px-4 py-2">
+                      {preview.attachments
+                        .filter((a) => attach.includes(a.id))
+                        .map((a) => (
+                          <span key={a.id} className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700">
+                            📎 {a.filename}
+                          </span>
+                        ))}
+                    </div>
+                  )}
+                </div>
+              )}
+              {preview && view === "edit" && (
                 <>
                   <label className="flex flex-col gap-1 text-sm">
                     <span className="text-xs font-semibold text-slate-500">Objet</span>
@@ -177,13 +235,23 @@ export function MailComposer({
                     <span className="text-xs font-semibold text-slate-500">Message — écris directement dedans</span>
                     <RichEditor value={body} onChange={setBody} ariaLabel="Message du mail" />
                   </div>
-                  {preview.signatureSource === "crm" && preview.signaturePreview ? (
+                </>
+              )}
+              {preview && (
+                <>
+                  {view !== "edit" ? null : preview.signatureSource === "crm" && preview.signaturePreview ? (
                     <div className="rounded-md border border-dashed border-slate-200 px-3 py-2 text-sm text-slate-700 [&_a]:text-blue-700 [&_a]:underline">
                       <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Signature ajoutée (Gestion › Signature &amp; PJ)</p>
                       <div dangerouslySetInnerHTML={{ __html: preview.signaturePreview }} />
                     </div>
                   ) : (
-                    <p className="text-xs text-slate-500">{preview.signature ? "Ta signature Gmail est ajoutée à la fin." : "Ton nom est ajouté à la fin (aucune signature : crée-la dans Gestion › Signature & PJ)."}</p>
+                    <p className="text-xs text-slate-500">
+                      {preview.signatureSource === "crm"
+                        ? "Ta signature du CRM est ajoutée à la fin."
+                        : preview.signature
+                          ? "Ta signature Gmail est ajoutée à la fin."
+                          : "Ton nom est ajouté à la fin (aucune signature : crée-la dans Gestion › Signature & PJ)."}
+                    </p>
                   )}
                   {preview.attachments.length > 0 && (
                     <div className="flex flex-col gap-1">

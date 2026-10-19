@@ -93,7 +93,7 @@ export async function storeSmallDocument(uid: string, file: { name: string; byte
   if (!t || !t.magic(Buffer.from(file.bytes.slice(0, 16)))) throw new Error("Format accepté : PDF, Word (.docx), PowerPoint (.pptx) ou Excel (.xlsx)");
   if ((await prisma.mailAsset.count({ where: { userId: uid, kind: PDF } })) >= MAX_DOCS) throw new Error(`${MAX_DOCS} documents au plus : retires-en un d'abord`);
   return prisma.mailAsset.create({
-    data: { userId: uid, kind: PDF, filename: cleanName(file.name, "document.pdf"), mime: t.mime, size: file.bytes.byteLength, data: Buffer.from(file.bytes) },
+    data: { userId: uid, kind: PDF, filename: cleanName(file.name, "document.pdf"), mime: t.mime, size: file.bytes.byteLength, data: Buffer.from(file.bytes), autoAttach: true },
     select: { id: true, filename: true, size: true },
   });
 }
@@ -123,7 +123,7 @@ export async function completeDocumentUpload(uid: string, path: string, filename
     throw new Error(`Document trop lourd : ${DOC_LIMIT_STORAGE / 1_000_000} Mo au plus`);
   }
   return prisma.mailAsset.create({
-    data: { userId: uid, kind: PDF, filename: cleanName(filename, "document.pdf"), mime: t.mime, size: head.size, storagePath: path },
+    data: { userId: uid, kind: PDF, filename: cleanName(filename, "document.pdf"), mime: t.mime, size: head.size, storagePath: path, autoAttach: true },
     select: { id: true, filename: true, size: true },
   });
 }
@@ -156,8 +156,8 @@ export async function assetBytes(asset: { data: Uint8Array | null; storagePath: 
  * à joindre « inline ». `imageSrc` : adresse de l'image pour un aperçu dans le CRM (au lieu du cid).
  */
 export async function crmSignature(uid: string, opts: { imageSrc?: (id: string) => string } = {}) {
+  // Une signature enregistrée dans le CRM part sur tous les mails (plus de case « utiliser cette signature »).
   const s = await getSignature(uid);
-  if (!s.enabled) return null;
   const image = s.imageId ? await prisma.mailAsset.findUnique({ where: { id: s.imageId } }) : null;
   if (!s.text.trim() && !image) return null;
   const src = image ? (opts.imageSrc ? opts.imageSrc(image.id) : `cid:${SIGNATURE_CID}`) : null;
@@ -171,12 +171,25 @@ export async function crmSignature(uid: string, opts: { imageSrc?: (id: string) 
 /** Pièce jointe impossible (trop lourde, introuvable) : le message est montré tel quel. */
 export class AttachmentError extends Error {}
 
-/** Documents à joindre à un mail : ceux choisis (`ids`), sinon ceux cochés d'office. Refusé au-delà de la limite de Gmail. */
-export async function attachmentsFor(uid: string, ids?: string[] | null) {
-  const docs = await prisma.mailAsset.findMany({
-    where: { userId: uid, kind: PDF, ...(ids ? { id: { in: ids } } : { autoAttach: true }) },
+/**
+ * Documents proposés dans un mail : les siens ; sans document à soi, ceux que l'équipe joint d'office (la présentation de Parcel),
+ * une fois chacun (même nom de fichier chez deux personnes : le plus ancien).
+ */
+export async function mailDocuments(uid: string) {
+  const own = await listDocuments(uid);
+  if (own.length) return own;
+  const team = await prisma.mailAsset.findMany({
+    where: { kind: PDF, autoAttach: true },
     orderBy: { createdAt: "asc" },
+    select: { id: true, filename: true, size: true, mime: true, autoAttach: true },
   });
+  return team.filter((d, i) => team.findIndex((x) => x.filename === d.filename) === i);
+}
+
+/** Documents à joindre à un mail : ceux choisis (`ids`), sinon ceux cochés d'office, parmi ceux proposés. Refusé au-delà de la limite de Gmail. */
+export async function attachmentsFor(uid: string, ids?: string[] | null) {
+  const allowed = (await mailDocuments(uid)).filter((d) => (ids ? ids.includes(d.id) : d.autoAttach));
+  const docs = await prisma.mailAsset.findMany({ where: { id: { in: allowed.map((d) => d.id) } }, orderBy: { createdAt: "asc" } });
   const total = docs.reduce((n, d) => n + d.size, 0);
   if (total > MAIL_ATTACHMENTS_LIMIT) throw new AttachmentError(`Pièces jointes trop lourdes pour Gmail (${Math.round(total / 1_000_000)} Mo, ${MAIL_ATTACHMENTS_LIMIT / 1_000_000} Mo au plus par mail) : décoche un document`);
   try {

@@ -1548,7 +1548,7 @@ export function Cockpit({
                       <span className="text-xs font-normal text-red-100">
                         {hrefs.mail
                           ? mailDrafts
-                            ? "Crée le brouillon Gmail pré-rempli (avec ta signature Gmail si elle est trouvée) : tu n'as plus qu'à cliquer sur « Envoyer »"
+                            ? "Aperçu du mail tel qu'il partira (signature et pièces jointes comprises) : relis, modifie si besoin, puis envoie"
                             : "Ouvre Gmail avec le mail pré-rempli"
                           : "Ajoute d'abord l'email du contact (touche E)"}
                       </span>

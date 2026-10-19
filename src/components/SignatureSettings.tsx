@@ -38,7 +38,6 @@ export function SignatureSettings({
   documents: Doc[];
 }) {
   const router = useRouter();
-  const [enabled, setEnabled] = useState(signature.enabled);
   const [text, setText] = useState(signature.text);
   const [width, setWidth] = useState(signature.imageWidth);
   const [layout, setLayout] = useState<SignatureLayout>(signature.layout);
@@ -112,8 +111,8 @@ export function SignatureSettings({
     setMsg(null);
     start(async () => {
       try {
-        await saveMySignature({ text, imageWidth: width, enabled, layout, bigName });
-        setMsg({ ok: true, text: enabled ? "✓ Signature enregistrée : elle sera ajoutée à tes mails envoyés depuis le CRM" : "✓ Enregistrée (désactivée : ta signature Gmail reste utilisée)" });
+        await saveMySignature({ text, imageWidth: width, enabled: true, layout, bigName });
+        setMsg({ ok: true, text: "✓ Signature enregistrée : elle est ajoutée à tous tes mails envoyés depuis le CRM" });
       } catch (e) {
         setMsg({ ok: false, text: e instanceof Error ? e.message : "Enregistrement impossible" });
       }
@@ -131,14 +130,10 @@ export function SignatureSettings({
         <div>
           <h2 className="font-medium text-lg">Ma signature</h2>
           <p className="text-sm text-slate-600 mt-1">
-            Ajoutée à la fin des mails envoyés depuis le CRM (envoi direct et brouillons Gmail). L&apos;image est intégrée au mail : elle s&apos;affiche
-            chez le prospect sans lien externe. Désactivée, c&apos;est ta signature Gmail qui est utilisée.
+            Ajoutée à la fin de tous les mails envoyés depuis le CRM (envoi direct, brouillons Gmail, relances et séquence automatique). L&apos;image
+            est intégrée au mail : elle s&apos;affiche chez le prospect sans lien externe. Sans signature ici, c&apos;est ta signature Gmail qui est utilisée.
           </p>
         </div>
-        <label className="flex items-center gap-2 text-sm font-medium">
-          <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
-          Utiliser cette signature (à la place de celle de Gmail)
-        </label>
 
         <div className="flex flex-col gap-1">
           <span className="text-xs font-semibold text-slate-500">Mise en page</span>
@@ -199,8 +194,9 @@ export function SignatureSettings({
         <div>
           <h2 className="font-medium text-lg">Documents à joindre</h2>
           <p className="text-sm text-slate-600 mt-1">
-            Plaquette, présentation, tarifs… PDF, Word, PowerPoint ou Excel, jusqu&apos;à 20 Mo chacun (Gmail accepte 25 Mo par mail en tout). Dans la
-            fenêtre d&apos;envoi, chaque document a sa case « Joindre ».
+            Plaquette, présentation, tarifs… PDF, Word, PowerPoint ou Excel, jusqu&apos;à 20 Mo chacun (Gmail accepte 25 Mo par mail en tout). Un
+            document coché « joindre d&apos;office » part avec chaque mail, relances comprises ; un coéquipier qui n&apos;a aucun document à lui reçoit
+            ceux-là. Dans la fenêtre d&apos;envoi, chaque document garde sa case « Joindre ».
           </p>
         </div>
         {documents.length > 0 ? (
@@ -214,7 +210,7 @@ export function SignatureSettings({
                 <span className="text-xs text-slate-500">{sizeLabel(d.size)}</span>
                 <label className="ml-auto flex items-center gap-1.5 text-xs text-slate-600">
                   <input type="checkbox" defaultChecked={d.autoAttach} onChange={(e) => start(async () => { await setMyDocumentAuto(d.id, e.target.checked); })} />
-                  Joindre d&apos;office à chaque nouveau mail
+                  Joindre d&apos;office à chaque mail
                 </label>
                 <button type="button" disabled={pending} onClick={() => start(async () => { await removeMyMailFile(d.id); router.refresh(); })} className="text-red-600 hover:underline" aria-label={`Retirer ${d.filename}`}>
                   <Trash2 aria-hidden className="h-3.5 w-3.5" />
