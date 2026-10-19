@@ -1,9 +1,9 @@
 /**
- * Cycle de vente des prospects : Cold call → Mail 1 → Cold call 2 → Mail 2 → Mail 3 → Meeting booké (ou pause de 3 semaines et retour en Cold call).
+ * Cycle de vente des prospects : Cold call → Mail 1 → Cold call 2 → Mail 2 → Mail 3 → Mail 4 → Meeting booké (ou pause de 3 semaines et retour en Cold call).
  * Chaque tâche de prospection porte son étape (cycleStage) ; l'étape d'une entreprise est celle de sa prochaine tâche.
  * Le cycle se change ici (étapes, délais) : pages Listes et Cycle, cockpit et fiche suivent.
  */
-export type CycleStage = "COLD_CALL" | "MAIL_1" | "COLD_CALL_2" | "MAIL_2" | "MAIL_3";
+export type CycleStage = "COLD_CALL" | "MAIL_1" | "COLD_CALL_2" | "MAIL_2" | "MAIL_3" | "MAIL_4";
 export type CycleChannel = "CALL" | "EMAIL";
 
 export const CYCLE: { key: CycleStage; label: string; channel: CycleChannel }[] = [
@@ -12,6 +12,7 @@ export const CYCLE: { key: CycleStage; label: string; channel: CycleChannel }[] 
   { key: "COLD_CALL_2", label: "Cold call 2", channel: "CALL" },
   { key: "MAIL_2", label: "Mail 2", channel: "EMAIL" },
   { key: "MAIL_3", label: "Mail 3", channel: "EMAIL" },
+  { key: "MAIL_4", label: "Mail 4", channel: "EMAIL" },
 ];
 export const MEETING_LABEL = "Meeting booké";
 
@@ -39,7 +40,7 @@ export const mailFollowUp = (stage: CycleStage) => CYCLE.filter((s, i) => s.chan
 export function stageOfEntry(e: { type: string; followUpNumber: number; cycleStage?: string | null }): CycleStage | null {
   if (isCycleStage(e.cycleStage)) return e.cycleStage;
   if (e.type === "CALL") return "COLD_CALL";
-  if (e.type === "EMAIL" || e.type === "FOLLOW_UP") return (["MAIL_1", "MAIL_2", "MAIL_3"] as const)[Math.min(Math.max(e.followUpNumber, 0), 2)];
+  if (e.type === "EMAIL" || e.type === "FOLLOW_UP") return (["MAIL_1", "MAIL_2", "MAIL_3", "MAIL_4"] as const)[Math.min(Math.max(e.followUpNumber, 0), 3)];
   return null;
 }
 
