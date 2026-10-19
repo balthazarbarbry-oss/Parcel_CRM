@@ -81,6 +81,18 @@ export function normalizeLinkedinCompany(raw: string | null | undefined): string
   return m ? `https://www.linkedin.com/company/${decodeURIComponent(m[1]).toLowerCase()}` : null;
 }
 
+/**
+ * Adresse du CRM à coller dans l'extension : celle de production (APP_URL). Une adresse Vercel (déploiement précis, prévisualisation)
+ * est protégée par une connexion Vercel et refuse les appels de l'extension : on donne alors le domaine du CRM.
+ */
+export async function crmPublicUrl() {
+  if (process.env.APP_URL) return process.env.APP_URL;
+  const h = await headers();
+  const host = h.get("x-forwarded-host") ?? h.get("host") ?? "localhost:3000";
+  if (host.endsWith(".vercel.app")) return "https://crm.parcel-ia.com";
+  return `${h.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https")}://${host}`;
+}
+
 /** Utilisateur de l'extension pour le code appelé depuis une route /api/extension/* (clé lue dans les en-têtes de la requête en cours). */
 export async function extensionUserFromHeaders() {
   try {

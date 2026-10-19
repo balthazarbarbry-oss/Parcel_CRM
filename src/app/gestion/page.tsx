@@ -40,8 +40,8 @@ import { getCapacity, LATEST_END, LUNCH, MAX_PROSPECT_HOURS, readDayPlan } from 
 import { DayCapacityForm } from "@/components/DayCapacityForm";
 import { formatDuration } from "@/lib/sessions";
 import { NO_END } from "@/lib/leaves";
-import { extensionTokenInfo } from "@/lib/extensionAuth";
-import { ExtensionKeyPanel } from "@/components/ExtensionKeyPanel";
+import { crmPublicUrl, extensionTokenInfo } from "@/lib/extensionAuth";
+import { ExtensionSetup } from "@/components/ExtensionSetup";
 import { AdminSection } from "@/components/admin/AdminSection";
 import { DailyDigestToggle, MailTrackingToggle } from "@/components/MailTrackingToggle";
 import { dailyDigestEnabled } from "@/lib/reports";
@@ -49,7 +49,6 @@ import { RuleForm } from "@/components/RuleForm";
 import { ACTION_LABELS, RULE_STATUSES, RULE_TASKS, TRIGGER_OPTIONS, actionLabel, triggerLabel, type RuleParams } from "@/lib/rules";
 import { trackingEnabled } from "@/lib/mailTracking";
 import { CYCLE, MEETING_LABEL, NO_ANSWER_TRIES, RETRY_DAYS, SNOOZE_DAYS, STEP_DAYS } from "@/lib/salesCycle";
-import { headers } from "next/headers";
 import { getMyVars } from "@/lib/myVars";
 import { currentUser } from "@/lib/currentUser";
 import { TEMPLATE_HELP, sampleTemplateVars } from "@/lib/templateVars";
@@ -179,12 +178,9 @@ export default async function GestionPage({
   ]);
   const subjectTest = await getSubjectTest();
   const subjectStats = subjectTest.running ? await subjectTestStats(subjectTest.running) : null;
-  const reqHeaders = await headers();
-  const host = reqHeaders.get("x-forwarded-host") ?? reqHeaders.get("host") ?? "localhost:3000";
-  const proto = reqHeaders.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
   // Adresse à coller dans l'extension : celle de production. Une adresse Vercel (déploiement précis, prévisualisation) est protégée
   // par une connexion Vercel et refuse les appels de l'extension.
-  const crmUrl = process.env.APP_URL || (host.endsWith(".vercel.app") ? "https://crm.parcel-ia.com" : `${proto}://${host}`);
+  const crmUrl = await crmPublicUrl();
 
   const restrictedUsers = users.filter((u) => u.role === "RESTRICTED");
   const sampleVars = sampleTemplateVars(me.displayName, myVars);
@@ -342,30 +338,7 @@ export default async function GestionPage({
               </form>
             </section>
           ),
-          extension: (
-            <section className="rounded-xl border border-slate-200 bg-white p-5 flex flex-col gap-4 max-w-3xl">
-              <div>
-                <h2 className="font-medium text-lg">Extension Chrome : ajouter un contact depuis LinkedIn</h2>
-                <p className="text-sm text-slate-600 mt-1">
-                  Sur un profil LinkedIn, le bouton « Ajouter au CRM » reprend le nom, le poste et l&apos;entreprise affichés, te propose l&apos;entreprise du CRM
-                  qui correspond (ou en crée une, à classer dans Tri) et ajoute le contact en un clic. Un profil déjà dans le CRM est signalé, jamais recréé.
-                </p>
-              </div>
-              <ol className="list-decimal pl-5 text-sm text-slate-700 flex flex-col gap-1">
-                <li>
-                  Récupère le dossier <code>extension</code> du projet (dépôt GitHub du CRM). Dans Chrome, ouvre <code>chrome://extensions</code>, active le{" "}
-                  <strong>mode développeur</strong>, puis « Charger l&apos;extension non empaquetée » et choisis ce dossier.
-                </li>
-                <li>Clique sur l&apos;icône de l&apos;extension : colle l&apos;adresse du CRM et ta clé ci-dessous, puis « Enregistrer et tester ».</li>
-                <li>Ouvre un profil LinkedIn : le bouton « Ajouter au CRM » apparaît en bas à droite.</li>
-              </ol>
-              <p className="text-xs text-slate-500">
-                L&apos;extension ne lit que la page que tu as ouverte, seulement quand tu cliques : pas de parcours automatique de profils, pas d&apos;envoi
-                de messages. C&apos;est ce qui limite le risque côté LinkedIn.
-              </p>
-              <ExtensionKeyPanel crmUrl={crmUrl} active={extKey} />
-            </section>
-          ),
+          extension: <ExtensionSetup crmUrl={crmUrl} active={extKey} />,
           journee: (
             <section className="rounded-xl border border-slate-200 bg-white p-5 flex flex-col gap-4 max-w-3xl">
               <div>

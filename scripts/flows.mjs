@@ -2436,6 +2436,14 @@ async function main() {
     await prisma.calendarEntry.delete({ where: { id: s.id } });
   }
 
+  console.log("Extension LinkedIn : un profil restreint (sans Gestion) crée sa clé depuis la page Extension");
+  {
+    const alexisCookie = await sessionCookie("alexis");
+    const page = (await fetch(`${BASE}/extension`, { headers: { cookie: alexisCookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    const nav = (await fetch(`${BASE}/listes`, { headers: { cookie: alexisCookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    check(page.includes("Extension Chrome : ajouter un contact depuis LinkedIn") && /Créer (ma|une nouvelle) clé/.test(page) && nav.includes('href="/extension"'), "extension : page ouverte aux profils restreints (installation, adresse, clé) et lien dans la barre du haut");
+  }
+
   if (typeof extraScenarios === "function") await extraScenarios();
 
   console.log("Week-end off : aucune tâche de prospection posée un samedi ou un dimanche");

@@ -3,7 +3,7 @@ import { HeaderHeight } from "@/components/HeaderHeight";
 import { cookies } from "next/headers";
 import { logout } from "@/app/auth-actions";
 import { SESSION_COOKIE, verifySessionToken } from "@/lib/session";
-import { CalendarDays, History, LogOut, Settings } from "lucide-react";
+import { CalendarDays, History, LogOut, Puzzle, Settings } from "lucide-react";
 import { NavModes, NavTabs } from "@/components/NavLinks";
 import { MailboxSyncer } from "@/components/MailboxSyncer";
 import { NotificationCenter } from "@/components/NotificationCenter";
@@ -127,9 +127,13 @@ export async function NavBar() {
             <Link href="/historique" title="Historique de toute l'équipe" aria-label="Historique" className={iconLink}>
               <History aria-hidden className="h-5 w-5" />
             </Link>
-            {isAdmin && (
+            {isAdmin ? (
               <Link href="/gestion" title="Gestion" aria-label="Gestion" className={iconLink}>
                 <Settings aria-hidden className="h-5 w-5" />
+              </Link>
+            ) : (
+              <Link href="/extension" title="Extension LinkedIn : installation et clé" aria-label="Extension LinkedIn" className={iconLink}>
+                <Puzzle aria-hidden className="h-5 w-5" />
               </Link>
             )}
           </div>

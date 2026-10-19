@@ -3170,6 +3170,7 @@ export async function revokeMyExtensionToken() {
   if (!user) throw new Error("Connecte-toi");
   await revokeExtensionToken(user.uid);
   revalidatePath("/gestion");
+  revalidatePath("/extension");
 }
 
 // ---------- Signature, pièce jointe et modèle favori (Gestion › Signature & PJ, Modèles) ----------
