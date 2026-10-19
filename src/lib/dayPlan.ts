@@ -3,7 +3,7 @@ import { isOffDay } from "@/lib/dates";
 import { leaveOn, nextWorkingDay, unavailableSlots } from "@/lib/leaves";
 import { contactedChannels } from "@/lib/contactHistory";
 import { rollOverdueDaily } from "@/lib/rollover";
-import { priorityRank } from "@/lib/priority";
+import { priorityRank, skippedRecently } from "@/lib/priority";
 import { companyRelevanceOrder } from "@/lib/labels";
 import type { Prisma } from "@/generated/prisma";
 import { prisma } from "@/lib/prisma";
@@ -197,7 +197,7 @@ export async function balanceDay(userId: string, now = new Date(), capIn?: Capac
   const { minutes } = await prospectingMinutes(userId, now, cap);
   const entries = await prisma.calendarEntry.findMany({
     where: prospectScope(userId, { lte: endOfDay(now) }),
-    select: { id: true, type: true, notes: true, followUpNumber: true, date: true, companyId: true, company: { select: { status: true, relevance: true, score: true } } },
+    select: { id: true, type: true, notes: true, followUpNumber: true, date: true, skippedAt: true, companyId: true, company: { select: { status: true, relevance: true, score: true } } },
   });
   const per = MINUTES_PER_TASK;
   // Un canal qui a ses sessions ce jour-là : leur durée fait son plafond (session de 2 h d'appels = 24 appels).
@@ -212,6 +212,8 @@ export async function balanceDay(userId: string, now = new Date(), capIn?: Capac
     priorityRank({ ...e, contacted: e.companyId ? (contacted.get(e.companyId) ?? []) : [], companyStatus: e.company?.status ?? null }, nowMs);
   const sorted = [...entries].sort(
     (a, b) =>
+      // Fiches passées récemment : les premières reportées quand la journée déborde (la place va à d'autres prospects : ça tourne).
+      Number(skippedRecently(a.skippedAt, nowMs)) - Number(skippedRecently(b.skippedAt, nowMs)) ||
       rank(a) - rank(b) ||
       relevanceRank(a.company?.relevance) - relevanceRank(b.company?.relevance) ||
       Number(a.date < dayStart) - Number(b.date < dayStart) ||

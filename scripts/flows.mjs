@@ -2436,6 +2436,24 @@ async function main() {
     await prisma.calendarEntry.delete({ where: { id: s.id } });
   }
 
+  console.log("Files de prospection : jamais d'appel sans numéro ni de mail sans adresse (la tâche change de canal, ou sort de la file)");
+  {
+    const mailOnly = await company("SansNumero", { contacts: [{ name: "Léa Mail", email: "lea@sansnumero.test", isPrimary: true }] });
+    const phoneOnly = await company("SansAdresse", { contacts: [{ name: "Paul Tel", phone: "06 12 12 12 12", isPrimary: true }] });
+    const nothing = await company("Injoignable", { contacts: [{ name: "Nul Part", isPrimary: true }] });
+    const call = await task(mailOnly, "CALL", { cycleStage: "COLD_CALL" });
+    const mail = await task(phoneOnly, "EMAIL", { cycleStage: "MAIL_1" });
+    const dead = await task(nothing, "CALL", { cycleStage: "COLD_CALL" });
+    const page = (await fetch(`${BASE}/prospecter?canal=CALL`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    const [c1, m1, d1] = await Promise.all([call, mail, dead].map((t) => prisma.calendarEntry.findUnique({ where: { id: t.id } })));
+    check(c1.type === "EMAIL" && c1.cycleStage === "MAIL_1" && c1.followUpNumber === 0 && c1.status === "PLANNED", "sans numéro : le Cold call passe en Mail 1 (file Mails)", JSON.stringify(c1));
+    check(m1.type === "CALL" && m1.cycleStage === "COLD_CALL_2" && m1.status === "PLANNED", "sans adresse : le Mail 1 passe en Cold call 2 (file Appels)", JSON.stringify(m1));
+    check(d1.status === "CANCELLED", "ni numéro ni adresse : la tâche sort de la file", JSON.stringify(d1));
+    check(!page.includes(`${PREFIX}SansNumero`) && !page.includes(`${PREFIX}Injoignable`), "file Appels : aucune fiche sans numéro");
+    await prisma.calendarEntry.deleteMany({ where: { companyId: { in: [mailOnly.id, phoneOnly.id, nothing.id] } } });
+    await prisma.company.deleteMany({ where: { id: { in: [mailOnly.id, phoneOnly.id, nothing.id] } } });
+  }
+
   console.log("Extension LinkedIn : un profil restreint (sans Gestion) crée sa clé depuis la page Extension");
   {
     const alexisCookie = await sessionCookie("alexis");

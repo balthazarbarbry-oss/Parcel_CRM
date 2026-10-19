@@ -8,6 +8,7 @@ import { CycleListTable, type ListRow } from "@/components/CycleListTable";
 import { LaunchListSession } from "@/components/LaunchListSession";
 import { companyRelevanceColors, companyRelevanceLabels } from "@/lib/labels";
 import { stageDef, stageLabel } from "@/lib/salesCycle";
+import { rerouteDueFor } from "@/lib/reroute";
 import { refreshTiers } from "@/lib/tier";
 import { todayObjective } from "@/lib/weekly";
 import { getCallSlots } from "@/lib/callSlotSettings";
@@ -57,6 +58,8 @@ export default async function ListesPage({ searchParams }: { searchParams: Promi
   const restricted = user.role === "RESTRICTED";
   const scope = !restricted && sp.who === "all" ? "all" : "mine";
   await refreshTiers();
+  // Tâches devenues impossibles sur leur canal (appel sans numéro, mail sans adresse) : elles changent de canal avant d'être comptées.
+  await rerouteDueFor(scope === "all" ? {} : { OR: [{ ownerId: user.uid }, { ownerId: null }] });
   const [rows, goal, slots] = await Promise.all([loadCycleRows({ userId: user.uid, scope }), todayObjective(user).catch(() => null), getCallSlots()]);
   const tierCount = (t: string) => rows.filter((r) => r.tier === t && !r.snoozedUntil).length;
   const due = rows.filter((r) => r.due);

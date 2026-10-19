@@ -25,6 +25,7 @@ import { dayStats } from "@/lib/stats";
 import { contactedChannels } from "@/lib/contactHistory";
 import { cockpitEntryWhere, parseCockpitFilters } from "@/lib/cockpitFilters";
 import { refreshTiers } from "@/lib/tier";
+import { rerouteDueFor } from "@/lib/reroute";
 import { tierRank } from "@/lib/tierRules";
 import { pitchOf } from "@/lib/pitchTypes";
 import { todayObjective } from "@/lib/weekly";
@@ -88,6 +89,8 @@ export async function CockpitPage({
   ];
   // Niveaux A/B/C à jour (fiches modifiées depuis le dernier calcul), puis journée préparée toute seule au premier passage (une fois par jour).
   if (mode === "prospect") await refreshTiers();
+  // Jamais une fiche dans « Appels » sans numéro, ni dans « Mails » sans adresse : la tâche change de canal, ou sort de la file.
+  if (mode === "prospect") await rerouteDueFor(ownerFilter, upTo);
   if (mode === "prospect" && !session && !customDay && who === "me" && !restricted) await ensureDayPlan(user);
   const due = {
     status: "PLANNED" as const,

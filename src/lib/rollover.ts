@@ -1,4 +1,5 @@
 import { format, startOfDay } from "date-fns";
+import { rerouteUnreachable } from "@/lib/reroute";
 import { logActivity, prisma } from "@/lib/prisma";
 import { workday } from "@/lib/dates";
 import { sweepLeaves } from "@/lib/leaves";
@@ -36,5 +37,7 @@ export async function rollOverdueDaily(now = new Date()): Promise<number | null>
   }
   // Même passage quotidien : adresses invalides et LinkedIn introuvables appliqués à tous les contacts (doublons, imports…).
   await sweepDead().catch((e) => console.error("[dead]", (e as Error).message));
+  // Puis les tâches devenues impossibles sur leur canal (appel sans numéro, mail sans adresse) changent de canal ou sortent de la file.
+  await rerouteUnreachable().catch((e) => console.error("[reroute]", (e as Error).message));
   return rollOverdue(now);
 }
