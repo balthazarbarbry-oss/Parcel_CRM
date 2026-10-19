@@ -182,7 +182,9 @@ export default async function GestionPage({
   const reqHeaders = await headers();
   const host = reqHeaders.get("x-forwarded-host") ?? reqHeaders.get("host") ?? "localhost:3000";
   const proto = reqHeaders.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
-  const crmUrl = `${proto}://${host}`;
+  // Adresse à coller dans l'extension : celle de production. Une adresse Vercel (déploiement précis, prévisualisation) est protégée
+  // par une connexion Vercel et refuse les appels de l'extension.
+  const crmUrl = process.env.APP_URL || (host.endsWith(".vercel.app") ? "https://crm.parcel-ia.com" : `${proto}://${host}`);
 
   const restrictedUsers = users.filter((u) => u.role === "RESTRICTED");
   const sampleVars = sampleTemplateVars(me.displayName, myVars);

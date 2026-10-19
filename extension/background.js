@@ -26,7 +26,9 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         error:
           e && e.name === "TimeoutError"
             ? `${base} ne répond pas (15 s) : vérifie l'adresse (celle de Gestion › Extension LinkedIn).`
-            : `CRM injoignable à ${base} : vérifie l'adresse (celle de Gestion › Extension LinkedIn) et ta connexion.`,
+            : /\.vercel\.app$/.test(new URL(base).hostname)
+              ? `${base} est une adresse Vercel protégée (déploiement ou prévisualisation) : colle l'adresse de production du CRM (https://crm.parcel-ia.com).`
+              : `CRM injoignable à ${base} : vérifie l'adresse (celle de Gestion › Extension LinkedIn) et ta connexion.`,
       });
     }
   })();
@@ -36,7 +38,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 /** Réponse qui n'est pas celle de l'API du CRM : on dit pourquoi, plutôt qu'un simple code. */
 function notTheCrm(base, res) {
   if (res.status === 401 || res.status === 403)
-    return `${base} demande une connexion Vercel (lien de prévisualisation protégé) : colle l'adresse de production du CRM, celle de Gestion › Extension LinkedIn.`;
+    return `${base} demande une connexion Vercel (lien de prévisualisation protégé) : colle l'adresse de production du CRM (https://crm.parcel-ia.com).`;
   if (res.status === 404) return `Rien à ${base} : colle l'adresse affichée dans Gestion › Extension LinkedIn (juste https://…, sans /gestion).`;
   if (res.redirected) return `${base} renvoie vers une autre page : ce n'est pas l'adresse du CRM. Colle celle de Gestion › Extension LinkedIn.`;
   return `Le CRM a répondu ${res.status} : réessaie dans un instant ou vérifie son adresse.`;
