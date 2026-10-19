@@ -4,8 +4,8 @@ import Link from "next/link";
 import { useEffect, useState, useTransition } from "react";
 import { addDays, format } from "date-fns";
 import { fr } from "date-fns/locale";
-import { CalendarClock, Check, ExternalLink, Mail, Pencil, Phone, X } from "lucide-react";
-import { saveEntryNotes, scheduleEntry, updateCalendarEntryStatus } from "@/app/actions";
+import { CalendarClock, Check, ExternalLink, Mail, Pencil, Phone, Video, X } from "lucide-react";
+import { createEntryMeet, createGoogleEventMeet, saveEntryNotes, scheduleEntry, updateCalendarEntryStatus } from "@/app/actions";
 import { ShareButton } from "@/components/ShareButton";
 import type { AgendaEvent } from "@/lib/agendaData";
 import { formatPhone } from "@/lib/format";
@@ -31,6 +31,7 @@ function nextMonday(key: string) {
 export function EventDrawer({
   event,
   canEdit,
+  meId = null,
   people,
   startEditing = false,
   onClose,
@@ -39,6 +40,7 @@ export function EventDrawer({
 }: {
   event: AgendaEvent;
   canEdit: boolean;
+  meId?: string | null;
   people: AgendaPerson[];
   startEditing?: boolean;
   onClose: () => void;
@@ -58,6 +60,24 @@ export function EventDrawer({
   const editable = crm && canEdit && event.status !== "CANCELLED";
   const [editing, setEditing] = useState(startEditing && editable);
   const planned = event.status === "PLANNED";
+  // Google Meet : lien de l'événement (à rejoindre ou copier), ou créé en un clic (événement du CRM, ou un de ses propres événements Google).
+  const [meetUrl, setMeetUrl] = useState(event.meetUrl);
+  const [syncedMeet, setSyncedMeet] = useState(event.meetUrl);
+  if (syncedMeet !== event.meetUrl) {
+    setSyncedMeet(event.meetUrl);
+    setMeetUrl(event.meetUrl);
+  }
+  const canMeet = planned && (crm ? canEdit : !!meId && event.ownerId === meId);
+  const copyMeet = (url: string) => navigator.clipboard?.writeText(url).catch(() => {});
+  function makeMeet() {
+    start(async () => {
+      const r = crm ? await createEntryMeet(event.id) : await createGoogleEventMeet(event.id.replace(/^g:/, ""), event.ownerId);
+      if (!r.ok) return onToast(r.error);
+      setMeetUrl(r.meetLink);
+      copyMeet(r.meetLink);
+      onToast("Lien Google Meet créé et copié");
+    });
+  }
   const date = format(dayOf(event.dayKey), "EEEE d MMMM", { locale: fr });
 
   useEffect(() => {
@@ -174,6 +194,34 @@ export function EventDrawer({
                 <p className="text-slate-500">
                   {event.source === "google" ? "Agenda de" : "Avec"} {[event.ownerName, ...event.participantNames].join(", ")}
                 </p>
+              )}
+            </div>
+          )}
+
+          {(meetUrl || canMeet) && (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm" data-testid="event-meet">
+              <Video aria-hidden className="h-4 w-4 shrink-0 text-emerald-600" />
+              {meetUrl ? (
+                <>
+                  <a href={meetUrl} target="_blank" rel="noopener noreferrer" className="font-semibold text-blue-800 hover:underline">
+                    Rejoindre Google Meet
+                  </a>
+                  <span className="min-w-0 truncate text-xs text-slate-500">{meetUrl.replace(/^https:\/\//, "")}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      copyMeet(meetUrl);
+                      onToast("Lien Meet copié");
+                    }}
+                    className="ml-auto rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                  >
+                    Copier le lien
+                  </button>
+                </>
+              ) : (
+                <button type="button" disabled={pending} onClick={makeMeet} className="font-semibold text-blue-800 hover:underline disabled:opacity-60">
+                  {pending ? "Création du lien…" : "Créer un lien Google Meet"}
+                </button>
               )}
             </div>
           )}

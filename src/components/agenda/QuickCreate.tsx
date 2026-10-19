@@ -60,6 +60,8 @@ export function QuickCreate({
   const [owner, setOwner] = useState(defaultOwnerId ?? users[0]?.id ?? "");
   const [others, setOthers] = useState<string[]>([]);
   const [notes, setNotes] = useState("");
+  // Visio Google Meet créée avec l'événement (lien noté dessus et copié).
+  const [meet, setMeet] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const search = useRef<HTMLInputElement>(null);
@@ -115,6 +117,7 @@ export function QuickCreate({
     if (notes.trim()) fd.set("notes", notes.trim());
     if (owner) fd.set("ownerId", owner);
     fd.set("participantIds", others.join(","));
+    if (meet && !isSession) fd.set("meet", "on");
     start(async () => {
       try {
         const res = await quickAddEntry(fd);
@@ -123,7 +126,9 @@ export function QuickCreate({
           onCreated(`${SESSION_LABELS[channel].label} ajoutée · ${when} · ${sessionCountLabel(channel, sessionMin)}${res.added ? ` (${res.added} nouveaux prospects ajoutés)` : ""}`);
         else {
           const what = kind === "OTHER" ? "Rendez-vous" : KINDS.find((k) => k.key === kind)!.label;
-          onCreated(`${what} ajouté${kind === "VISIT" || kind === "DEMO" ? "e" : ""} · ${when}`);
+          if (res.meetLink) navigator.clipboard?.writeText(res.meetLink).catch(() => {});
+          const meetText = res.meetLink ? " · lien Meet créé et copié" : res.meetError ? ` · lien Meet non créé : ${res.meetError}` : "";
+          onCreated(`${what} ajouté${kind === "VISIT" || kind === "DEMO" ? "e" : ""} · ${when}${meetText}`);
         }
         onClose();
       } catch (err) {
@@ -263,6 +268,13 @@ export function QuickCreate({
             </select>
           </label>
         </div>
+
+        {!isSession && (
+          <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
+            <input type="checkbox" checked={meet} onChange={(e) => setMeet(e.target.checked)} />
+            🎥 Ajouter un lien Google Meet
+          </label>
+        )}
 
         <PeoplePicker people={users} owner={owner} onOwner={setOwner} others={others} onOthers={setOthers} />
 

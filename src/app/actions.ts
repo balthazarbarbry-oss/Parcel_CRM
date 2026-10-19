@@ -43,7 +43,7 @@ import { AUTO_SENDER_KEY, AUTO_SEQUENCE_KEY } from "@/lib/autoSequence";
 import { connectCalendly, disconnectCalendly } from "@/lib/calendly";
 import { ARCHIVED, calendarEntryTypeLabels, companyCmsLabels, hasTime, isFilterStatus, isProspectStatus, leadSourceOrder, pipelineStatusLabels, statusName } from "@/lib/labels";
 import { TEAM, deleteMessage, dmConv, markRead, sendMessage, type MessageRef } from "@/lib/messages";
-import { createMeetEvent, createMeetInvite, disconnectGoogleAccount, getGoogleAccount, hasGmailAccess, isGoogleConfigured, pushEntry, removeEvent } from "@/lib/google";
+import { addMeetToEvent, createMeetEvent, createMeetInvite, disconnectGoogleAccount, ensureEntryMeet, getGoogleAccount, hasGmailAccess, isGoogleConfigured, pushEntry, removeEvent } from "@/lib/google";
 import { GmailAuthError, getMessages, listMessageIds } from "@/lib/gmail";
 import { buildDirectory, classifyMessages, type MailEvent } from "@/lib/mailEvents";
 import { deleteProductTaskFile, isStorageConfigured, uploadProductTaskFile } from "@/lib/supabaseStorage";
@@ -1462,6 +1462,30 @@ export async function scheduleEntry(entryId: string, dayKey: string, time?: stri
   return { date: next.toISOString() };
 }
 
+/** Agenda : lien Google Meet d'un événement du CRM (créé au besoin dans Google Agenda, sans invitation), à rejoindre ou copier. */
+export async function createEntryMeet(entryId: string): Promise<{ ok: true; meetLink: string } | { ok: false; error: string }> {
+  const entry = await agendaEntryFor(entryId);
+  try {
+    const meetLink = await ensureEntryMeet(entry.id);
+    await settle();
+    return { ok: true, meetLink };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+}
+
+/** Agenda : visio Google Meet ajoutée à un de ses propres événements Google Agenda (ceux d'un collègue restent à lui). */
+export async function createGoogleEventMeet(googleEventId: string, ownerId: string | null): Promise<{ ok: true; meetLink: string } | { ok: false; error: string }> {
+  const me = await currentUser();
+  if (!me) return { ok: false, error: "Non connecté" };
+  if (ownerId && ownerId !== me.uid) return { ok: false, error: "Seule la personne à qui appartient cet événement Google peut y ajouter un lien Meet." };
+  try {
+    return { ok: true, meetLink: await addMeetToEvent(me.uid, googleEventId) };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+}
+
 /** Agenda : nouvelle durée d'un événement (bord bas tiré à la souris, comme dans Google Agenda). */
 export async function resizeEntry(entryId: string, durationMin: number) {
   await assertOwnEntries([entryId]);
@@ -1587,8 +1611,12 @@ export async function quickAddEntry(formData: FormData) {
   });
   if (hasTime(type)) await pushEntry(created.id);
   const added = session && ownerId && isToday(date) ? await fillSessions(ownerId) : 0;
+  // « Ajouter un lien Google Meet » : la visio est créée avec l'événement (sans invitation), le lien est noté dessus.
+  let meetLink: string | null = null;
+  let meetError: string | null = null;
+  if (!session && formData.get("meet") === "on") meetLink = await ensureEntryMeet(created.id).catch((e) => ((meetError = (e as Error).message), null));
   await settle();
-  return { id: created.id, added };
+  return { id: created.id, added, meetLink, meetError };
 }
 
 // ---------- Cockpit Prospecter ----------

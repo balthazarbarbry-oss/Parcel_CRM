@@ -44,6 +44,8 @@ export type AgendaEvent = {
   volet: Volet | null;
   /** Session de prospection posée dans l'agenda : son canal (la carte prend sa couleur, « Démarrer » ouvre Prospecter sur ce canal). */
   session: Channel | null;
+  /** Lien Google Meet de l'événement (noté sur l'événement du CRM, ou visio de l'événement Google). */
+  meetUrl: string | null;
 };
 
 /** Bandeau « toute la journée » : événement Google sans heure, jour férié ou congé d'une personne. */
@@ -67,6 +69,9 @@ type EntryInput = {
   volet: Volet;
   session?: string | null;
 };
+
+/** Lien Meet noté sur un événement du CRM (« Lien Meet : … » dans ses notes). */
+export const meetInNotes = (notes: string | null | undefined) => notes?.match(/https:\/\/meet\.google\.com\/[a-z0-9-]+/i)?.[0] ?? null;
 
 /** Durée par défaut (quand l'événement n'a pas la sienne) : démo 45 min, visite 1 h, rappel promis 15 min, le reste 30 min. */
 export function entryMinutes(type: CalendarEntryType, fixed: boolean) {
@@ -119,6 +124,7 @@ export function agendaEvents(entries: EntryInput[], external: ExternalEvent[]): 
       treat: e.status !== "PLANNED" ? null : session ? `/prospecter?canal=${session}` : treatHref(e),
       volet: e.volet,
       session,
+      meetUrl: meetInNotes(e.notes),
     });
   }
   const allDay: AgendaAllDay[] = [];
@@ -148,7 +154,7 @@ export function agendaEvents(entries: EntryInput[], external: ExternalEvent[]): 
       contact: null,
       phone: null,
       email: null,
-      ownerId: null,
+      ownerId: x.ownerId ?? null,
       ownerName: x.ownerName,
       participantIds: [],
       participantNames: [],
@@ -159,6 +165,7 @@ export function agendaEvents(entries: EntryInput[], external: ExternalEvent[]): 
       treat: null,
       volet: null,
       session: null,
+      meetUrl: x.meetUrl ?? null,
     });
   }
   events.sort((a, b) => a.dayKey.localeCompare(b.dayKey) || a.startMin - b.startMin);

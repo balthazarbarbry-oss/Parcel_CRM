@@ -175,12 +175,23 @@ export function createFakeGmail() {
     // Faux Google Agenda (GOOGLE_API_BASE) : crée / modifie / supprime des événements et garde ce qui a été demandé (invités, envoi des invitations).
     if (path.startsWith("/calendar/events")) {
       const id = path.slice("/calendar/events".length).replace(/^\//, "");
+      // Visio demandée (conferenceData) : un faux lien Meet, au format de Google.
+      const withMeet = (ev) => (ev.conferenceData ? { ...ev, hangoutLink: `https://meet.google.com/fake-${ev.id}`, conferenceData: { entryPoints: [{ entryPointType: "video", uri: `https://meet.google.com/fake-${ev.id}` }] } } : ev);
       if (req.method === "POST") {
         const body = raw ? JSON.parse(raw) : {};
         const ev = { id: `ev${run}${state.events.length + 1}`, ...body, sendUpdates: url.searchParams.get("sendUpdates"), status: "confirmed" };
         state.events.push(ev);
-        const meet = `https://meet.fake/${ev.id}`;
-        return json({ id: ev.id, hangoutLink: meet, conferenceData: { entryPoints: [{ entryPointType: "video", uri: meet }] } });
+        return json(withMeet({ ...ev, conferenceData: ev.conferenceData ?? {} }));
+      }
+      if (req.method === "PATCH" && id) {
+        const ev = state.events.find((e) => e.id === id);
+        if (!ev) return json({ error: { message: "Not Found" } }, 404);
+        Object.assign(ev, raw ? JSON.parse(raw) : {});
+        return json(withMeet(ev));
+      }
+      if (req.method === "GET" && id) {
+        const ev = state.events.find((e) => e.id === id);
+        return ev ? json(withMeet(ev)) : json({ error: { message: "Not Found" } }, 404);
       }
       if (req.method === "GET") return json({ items: [] });
       if (req.method === "DELETE") {

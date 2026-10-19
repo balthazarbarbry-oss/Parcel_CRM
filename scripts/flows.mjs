@@ -2454,6 +2454,24 @@ async function main() {
     await prisma.company.deleteMany({ where: { id: { in: [mailOnly.id, phoneOnly.id, nothing.id] } } });
   }
 
+  console.log("Google Meet : lien créé pour n'importe quel événement de l'agenda (à la création ou ensuite), noté dessus, à copier");
+  {
+    const d = workday(1);
+    const withMeet = await act("quickAddEntry", form({ type: "OTHER", title: "Point partenaire Meet", date: ymd(d), time: "15:00", duration: "30", meet: "on" }));
+    const e1 = withMeet.ok ? await prisma.calendarEntry.findUnique({ where: { id: withMeet.result.id } }) : null;
+    check(withMeet.ok && /^https:\/\/meet\.google\.com\//.test(withMeet.result.meetLink ?? "") && e1?.notes?.includes(`Lien Meet : ${withMeet.result.meetLink}`) && !!e1.googleEventId, "Meet : créé avec l'événement (case cochée), lien noté dessus", JSON.stringify(withMeet));
+    const demoCo = await company("MeetDemo");
+    const plain = await act("quickAddEntry", form({ type: "DEMO", companyId: demoCo.id, date: ymd(d), time: "11:00" }));
+    const made = await act("createEntryMeet", plain.result.id);
+    const again = await act("createEntryMeet", plain.result.id);
+    const e2 = await prisma.calendarEntry.findUnique({ where: { id: plain.result.id } });
+    check(made.ok && made.result.ok && again.result.meetLink === made.result.meetLink && (e2.notes.match(/Lien Meet/g) ?? []).length === 1, "Meet : ajouté ensuite à une démo, une seule fois (le même lien au second clic)", JSON.stringify([made.result, again.result]));
+    const page = (await fetch(`${BASE}/calendar?view=day&date=${ymd(d)}&who=${owner.id}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    check(page.includes("Avec Google Meet"), "Meet : repère 🎥 sur l'événement dans l'agenda");
+    await prisma.calendarEntry.deleteMany({ where: { id: { in: [withMeet.result.id, plain.result.id] } } });
+    await prisma.company.delete({ where: { id: demoCo.id } });
+  }
+
   console.log("Extension LinkedIn : un profil restreint (sans Gestion) crée sa clé depuis la page Extension");
   {
     const alexisCookie = await sessionCookie("alexis");

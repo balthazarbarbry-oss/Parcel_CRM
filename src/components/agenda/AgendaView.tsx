@@ -34,6 +34,8 @@ type Props = {
   /** Colonnes de la vue Mois : 5 (week-ends masqués) ou 7. */
   monthCols: number;
   defaultOwnerId: string | null;
+  /** Personne connectée : seule elle peut ajouter un lien Meet à ses propres événements Google. */
+  meId?: string | null;
   nav: { prev: string; next: string; today: string; day: string; week: string; month: string; agenda: string; weekends: string; dayBase: string };
   focusId: string | null;
   /** Agendas cochables (une personne chacun), comme « Mes agendas » de Google Agenda ; absent pour un profil restreint. */
@@ -840,6 +842,11 @@ export function AgendaView(p: Props) {
                             <span className={`flex items-center gap-1 text-[11px] leading-tight ${e.status === "DONE" ? "line-through" : ""}`}>
                               <span className="shrink-0 font-semibold tabular-nums opacity-80">{e.time}</span>
                               <span className="truncate font-semibold">{e.title}</span>
+                              {e.meetUrl && (
+                                <span aria-label="Avec Google Meet" title="Avec Google Meet" className="shrink-0">
+                                  🎥
+                                </span>
+                              )}
                               {ownerDot(e)}
                             </span>
                             {!tiny && (
@@ -898,7 +905,7 @@ export function AgendaView(p: Props) {
         </div>
       )}
 
-      {opened && <EventDrawer key={`${opened.id}:${openEdit}`} event={opened} canEdit={p.canEdit} people={p.people} startEditing={openEdit} onClose={closeDrawer} onToast={toast} onMoved={(id, dayKey, startMin) => moveEvent(id, dayKey, startMin)} />}
+      {opened && <EventDrawer key={`${opened.id}:${openEdit}`} event={opened} canEdit={p.canEdit} meId={p.meId ?? null} people={p.people} startEditing={openEdit} onClose={closeDrawer} onToast={toast} onMoved={(id, dayKey, startMin) => moveEvent(id, dayKey, startMin)} />}
       {create && <QuickCreate key={`${create.dayKey}${create.time}${create.duration ?? ""}`} dayKey={create.dayKey} time={create.time} duration={create.duration} users={p.people} defaultOwnerId={p.defaultOwnerId} onClose={closeCreate} onCreated={(t) => toast(`✓ ${t}`)} />}
 
       {toasts.length > 0 && (

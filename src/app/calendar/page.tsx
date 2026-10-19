@@ -265,6 +265,7 @@ export default async function CalendarPage({
         showWeekends={showWeekends}
         monthCols={monthWeekends ? 7 : 5}
         defaultOwnerId={ownerId ?? user?.uid ?? null}
+        meId={user?.uid ?? null}
         focusId={sp.focus ?? null}
         nav={{
           prev: nav(prev),

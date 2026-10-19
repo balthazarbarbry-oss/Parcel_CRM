@@ -2,7 +2,7 @@ import { NO_GOOGLE_EVENT } from "@/lib/calendarFlags";
 import { addMinutes } from "date-fns";
 import { prisma } from "@/lib/prisma";
 import { isSealed, seal, unseal } from "@/lib/secretBox";
-import { entryMinutes } from "@/lib/agendaData";
+import { entryMinutes, meetInNotes } from "@/lib/agendaData";
 import { isFixedTime } from "@/lib/outcomes";
 import { isSessionChannel, sessionCountLabel } from "@/lib/dayRules";
 import { calendarEntryTypeLabels, entrySummary, hasTime } from "@/lib/labels";
@@ -261,10 +261,56 @@ export async function createMeetEvent(
     method: "POST",
     body: JSON.stringify(body),
   });
-  type EntryPoint = { entryPointType: string; uri: string };
-  const entryPoints: EntryPoint[] = created?.conferenceData?.entryPoints ?? [];
-  const meetLink: string | null = entryPoints.find((e) => e.entryPointType === "video")?.uri ?? created?.hangoutLink ?? null;
-  return { eventId: created?.id as string, meetLink };
+  return { eventId: created?.id as string, meetLink: meetOf(created) };
+}
+
+/** Lien Google Meet d'un événement Google (visio), s'il en a un. */
+export const meetOf = (ev: { hangoutLink?: string; conferenceData?: { entryPoints?: { entryPointType: string; uri: string }[] } } | null | undefined): string | null =>
+  ev?.conferenceData?.entryPoints?.find((e) => e.entryPointType === "video")?.uri ?? ev?.hangoutLink ?? null;
+
+const meetRequest = () => ({ createRequest: { requestId: crypto.randomUUID(), conferenceSolutionKey: { type: "hangoutsMeet" } } });
+
+/**
+ * Lien Google Meet d'un événement du CRM : celui déjà noté, sinon une visio ajoutée à son événement Google (créé au besoin dans l'agenda
+ * de son responsable, sans invitation). Le lien est noté sur l'événement (« Lien Meet : … »).
+ */
+export async function ensureEntryMeet(entryId: string): Promise<string> {
+  const e = await loadEntry(entryId);
+  if (!e) throw new Error("Événement introuvable");
+  const existing = meetInNotes(e.notes);
+  if (existing) return existing;
+  if (!e.ownerId || !(await getGoogleAccount(e.ownerId, "CALENDAR"))) throw new Error("Connecte Google Agenda (page Agenda) pour créer un lien Meet.");
+  if (e.googleEventId === NO_GOOGLE_EVENT) throw new Error("Cet événement n'est pas dans Google Agenda (réservé par Calendly) : le lien de visio est dans l'invitation Calendly.");
+  let eventId = e.googleEventId;
+  let link: string | null = null;
+  if (eventId) {
+    link = await addMeetToEvent(e.ownerId, eventId).catch((err) => {
+      if ((err as { status?: number }).status === 404 || (err as { status?: number }).status === 410) return null;
+      throw err;
+    });
+  }
+  if (!link) {
+    const created = await api(e.ownerId, "?conferenceDataVersion=1&sendUpdates=none", { method: "POST", body: JSON.stringify({ ...eventBody(e), conferenceData: meetRequest() }) });
+    eventId = created.id as string;
+    link = meetOf(created) ?? meetOf(await api(e.ownerId, `/${encodeURIComponent(eventId)}`));
+    if (!link) throw new Error("Google n'a pas renvoyé de lien Google Meet : réessaie dans un instant.");
+  }
+  await prisma.calendarEntry.update({ where: { id: e.id }, data: { googleEventId: eventId, notes: [e.notes, `Lien Meet : ${link}`].filter(Boolean).join("\n") } });
+  return link;
+}
+
+/** Ajoute une visio Google Meet à un événement existant de l'agenda de la personne (aucune invitation envoyée) ; renvoie le lien. */
+export async function addMeetToEvent(userId: string, googleEventId: string): Promise<string> {
+  const patch = () =>
+    api(userId, `/${encodeURIComponent(googleEventId)}?conferenceDataVersion=1&sendUpdates=none`, {
+      method: "PATCH",
+      body: JSON.stringify({ conferenceData: meetRequest() }),
+    });
+  const updated = await patch();
+  // Google crée parfois la visio juste après sa réponse : on relit l'événement une fois.
+  const link = meetOf(updated) ?? meetOf(await api(userId, `/${encodeURIComponent(googleEventId)}`));
+  if (!link) throw new Error("Google n'a pas renvoyé de lien Google Meet : réessaie dans un instant.");
+  return link;
 }
 
 /** Réunion Google Meet immédiate (dans 2 minutes), avec invitation au prospect si son email est connu. */
@@ -287,7 +333,7 @@ export async function removeEvent(userId: string | null, googleEventId: string |
   if (entryId) await prisma.calendarEntry.updateMany({ where: { id: entryId }, data: { googleEventId: null } });
 }
 
-export type ExternalEvent = { id: string; title: string; start: string; end?: string; allDay: boolean; ownerName: string };
+export type ExternalEvent = { id: string; title: string; start: string; end?: string; allDay: boolean; ownerName: string; ownerId?: string; meetUrl?: string | null };
 
 /**
  * Envoie les tâches en attente des comptes connectés et récupère les modifications faites dans Google.
@@ -341,6 +387,8 @@ export async function syncGoogle(
           start?: { dateTime?: string; date?: string };
           end?: { dateTime?: string; date?: string };
           extendedProperties?: { private?: { crmEntryId?: string } };
+          hangoutLink?: string;
+          conferenceData?: { entryPoints?: { entryPointType: string; uri: string }[] };
         }[] = list?.items ?? [];
 
         // Une seule requête pour retrouver les tâches du CRM liées à ces événements (au lieu d'une par événement).
@@ -378,6 +426,8 @@ export async function syncGoogle(
               end: ev.end?.dateTime ?? ev.end?.date,
               allDay: !ev.start.dateTime,
               ownerName: account.user.displayName,
+              ownerId: account.userId,
+              meetUrl: meetOf(ev),
             });
           }
         }
