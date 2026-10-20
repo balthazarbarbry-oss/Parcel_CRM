@@ -27,7 +27,8 @@ import { dailyAutoMerge } from "@/lib/autoMerge";
 import { SpaceNav } from "@/components/SpaceNav";
 import { DayTimeline } from "@/components/DayTimeline";
 import { CHANNEL_ENTRY_TYPES } from "@/lib/outcomes";
-import { LANES, LANE_LABELS, stageLabel, stageOfEntry } from "@/lib/salesCycle";
+import { LANES, LANE_LABELS, isCycleStage, stageLabel, stageOfEntry } from "@/lib/salesCycle";
+import { conversationStages } from "@/lib/cycleEngine";
 
 export const dynamic = "force-dynamic";
 
@@ -171,7 +172,13 @@ export default async function Home() {
         return Promise.all([
           prisma.calendarEntry.findMany({ where, orderBy: { date: "asc" }, take: UPCOMING_PER_POLE, include: { company: true, contact: true } }),
           prisma.calendarEntry.count({ where }),
-        ]).then(([entries, total]) => ({ ch, entries, total }));
+        ]).then(async ([entries, total]) => {
+          // Étape réelle (Mail 1, relance 1…, LinkedIn 1, 2…) d'après ce qui a été envoyé au contact, comme dans le cockpit.
+          const convo = await conversationStages(
+            entries.filter((e) => isCycleStage(e.cycleStage) || !e.notes).map((e) => ({ id: e.id, companyId: e.companyId!, contactId: e.contactId, stage: stageOfEntry(e) }))
+          );
+          return { ch, entries: entries.map((e) => ({ ...e, stage: convo.get(e.id) ?? stageOfEntry(e) })), total };
+        });
       })
     ),
     goalsWithProgress("WEEK", now),
@@ -288,7 +295,7 @@ export default async function Home() {
                             {format(entry.date, hasTime(entry.type) ? "dd/MM HH:mm" : "dd/MM")}
                           </span>
                           <span className="shrink-0 rounded-full bg-blue-50 text-blue-900 text-xs px-2 py-0.5 text-center">
-                            {stageLabel(stageOfEntry(entry)) ?? calendarEntryTypeLabels[entry.type]}
+                            {stageLabel(entry.stage) ?? calendarEntryTypeLabels[entry.type]}
                           </span>
                         </div>
                         <EntryName entry={entry} />

@@ -22,6 +22,8 @@ export type ListRow = {
   lookalike?: string | null;
   relevance: { label: string; className: string } | null;
   stage: CycleStage | null;
+  /** Message à envoyer d'après ce que le contact a déjà reçu (LinkedIn 1 : la demande de connexion). */
+  step: CycleStage | null;
   stageLabel: string | null;
   channel: "CALL" | "EMAIL" | "LINKEDIN" | null;
   /** « Aujourd'hui », « En retard (lun. 13 oct.) », « À démarrer »… */
@@ -177,8 +179,8 @@ export function CycleListTable({ rows, showCategory }: { rows: ListRow[]; showCa
               {r.channel === "LINKEDIN" && (
                 <>
                   <button type="button" disabled={pending} onClick={() => open(r)} className={TONES.mail} title="Ouvre LinkedIn dans le cockpit (profil, message du modèle)">in Ouvrir</button>
-                  <button type="button" disabled={pending} onClick={() => outcome(r, r.stage === "LINKEDIN_1" ? "INVITE_SENT" : "SENT")} className={TONES.plain}>
-                    {r.stage === "LINKEDIN_1" ? "Demande envoyée" : "Message envoyé"}
+                  <button type="button" disabled={pending} onClick={() => outcome(r, r.step === "LINKEDIN_1" ? "INVITE_SENT" : "SENT")} className={TONES.plain}>
+                    {r.step === "LINKEDIN_1" ? "Demande envoyée" : "Message envoyé"}
                   </button>
                   <button type="button" disabled={pending} onClick={() => open(r)} className={TONES.meeting}>Meeting</button>
                   <button type="button" disabled={pending} onClick={() => setRefusing(refusing === r.id ? null : r.id)} aria-expanded={refusing === r.id} className={TONES.no} title="Choisis le motif : l'entreprise passe en Perdu">Pas intéressé</button>

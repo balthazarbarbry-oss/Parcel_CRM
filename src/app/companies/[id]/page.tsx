@@ -30,7 +30,8 @@ import { StatusSelect } from "@/components/StatusSelect";
 import { RelevanceSelect } from "@/components/RelevanceSelect";
 import { TierSelect } from "@/components/TierSelect";
 import { TIER_COLORS, TIER_LABELS, hasNamedDecider, tierFor, tierOf, tierReason } from "@/lib/tierRules";
-import { stageDef, stageLabel, stageOfEntry } from "@/lib/salesCycle";
+import { isCycleStage, stageDef, stageLabel, stageOfEntry } from "@/lib/salesCycle";
+import { conversationStages } from "@/lib/cycleEngine";
 import { FindDeciderButton } from "@/components/FindDeciderButton";
 import { pitchOf } from "@/lib/pitchTypes";
 import { AUTO_STEPS } from "@/lib/autoSequence";
@@ -255,7 +256,12 @@ export default async function CompanyDetailPage({
   const tier = tierFor(company);
   const why = tierReason(company);
   const parcelScore = tierOf(company).score;
-  const nextStage = next ? stageLabel(stageOfEntry(next)) : null;
+  // Mail et LinkedIn : l'étape réelle d'après ce qui a été envoyé au contact (Mail 1 tant que rien n'est parti), comme dans le cockpit.
+  const nextConv =
+    next && (isCycleStage(next.cycleStage) || !next.notes)
+      ? (await conversationStages([{ id: next.id, companyId: company.id, contactId: next.contactId, stage: stageOfEntry(next) }])).get(next.id)
+      : undefined;
+  const nextStage = next ? stageLabel(nextConv ?? stageOfEntry(next)) : null;
   const nextChannel: Channel | null = next
     ? next.type === "CALL" ? "CALL" : next.type === "EMAIL" || next.type === "FOLLOW_UP" ? "EMAIL" : next.type === "LINKEDIN" ? "LINKEDIN" : null
     : pipeline.cycle?.stage && !pipeline.cycle.snoozedUntil ? stageDef(pipeline.cycle.stage).channel : null;

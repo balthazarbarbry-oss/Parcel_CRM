@@ -2258,6 +2258,9 @@ async function main() {
       (await fetch(`${BASE}/prospecter?canal=EMAIL&who=all&focus=${focus}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "").replace(/<script[\s\S]*?<\/script>/g, "");
     const mail = async (name, role, cms, opts = {}) => {
       const c = await company(name, { status: "TO_CONTACT", cms, sector: opts.sector ?? null, contacts: [{ name: "Camille Essai", role, email: `camille@${name.toLowerCase().replace(/\W+/g, "")}.fr`, isPrimary: true }] });
+      // Une relance suppose les mails d'avant dans l'historique du contact (l'étape proposée suit ce qui a vraiment été envoyé).
+      const before = Number((opts.stage ?? "MAIL_1").slice(-1)) - 1;
+      for (let i = 0; i < before; i++) await prisma.interaction.create({ data: { companyId: c.id, contactId: c.contacts[0].id, type: "EMAIL", content: "Mail envoyé", date: day(-7 + i) } });
       const t = await task(c, "EMAIL", { cycleStage: opts.stage ?? "MAIL_1", notes: opts.notes ?? null });
       return { c, html: await page(t.id) };
     };
@@ -2641,6 +2644,41 @@ async function main() {
     });
     const onWeekend = planned.filter((e) => weekend(new Date(e.date)));
     check(planned.length > 0 && onWeekend.length === 0, `${planned.length} tâche(s) à venir créées par les scénarios, aucune le week-end`, JSON.stringify(onWeekend.map((e) => [ymd(new Date(e.date)), e.type, e.followUpNumber, e.company.name, e.notes?.slice(0, 40)])));
+  }
+
+  console.log("Étape d'un mail ou d'un message LinkedIn : d'après ce qui a vraiment été envoyé au contact (historique depuis J0)");
+  {
+    const getHtml = async (path) => (await fetch(`${BASE}${path}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    const stageIn = async (t, channel) => (await getHtml(`/prospecter?canal=${channel}&who=all&focus=${t.id}`)).match(/data-testid="cockpit-stage"[^>]*>([^<]+)</)?.[1]?.trim();
+    const c = await company("Conversation", {
+      status: "TO_CONTACT",
+      cycleStartedAt: day(-3),
+      contacts: [
+        { name: "Anne Conv", email: "anne@conversation-test.fr", isPrimary: true, isDecisionMaker: true },
+        { name: "Bruno Conv", email: "bruno@conversation-test.fr", linkedin: "https://www.linkedin.com/in/bruno-conv" },
+      ],
+    });
+    const [anne, bruno] = c.contacts;
+    const sentTo = (k, date, content = "Mail envoyé", extra = {}) => prisma.interaction.create({ data: { companyId: c.id, contactId: k.id, type: "EMAIL", content, date, ...extra } });
+    await sentTo(anne, day(-2));
+    await sentTo(bruno, day(-30)); // cycle précédent : ne compte pas
+    await sentTo(bruno, day(-1), "J'ai répondu"); // réponse à un prospect : pas une étape
+    const mail = await task(c, "EMAIL", { contact: bruno, cycleStage: "MAIL_2", followUpNumber: 1 });
+    const first = await stageIn(mail, "EMAIL");
+    await sentTo(bruno, day(-1), "Mail envoyé à Bruno Conv (bruno@conversation-test.fr) — « Parcel »");
+    const second = await stageIn(mail, "EMAIL");
+    check(first === "Mail 1" && second === "Mail 2", "mail : « Mail 2 » prévu pour un contact qui n'a rien reçu → Mail 1, puis Mail 2 une fois un mail envoyé (cycle précédent et réponses ignorés)", JSON.stringify([first, second]));
+
+    await prisma.calendarEntry.update({ where: { id: mail.id }, data: { status: "CANCELLED" } });
+    const li = await task(c, "LINKEDIN", { contact: bruno, cycleStage: "LINKEDIN_2", notes: "Envoyer le message LinkedIn (demande acceptée)" });
+    const liFirst = await stageIn(li, "LINKEDIN");
+    const note = (content, date) => prisma.interaction.create({ data: { companyId: c.id, contactId: bruno.id, type: "NOTE", subject: "LinkedIn", content, date } });
+    await note("En attente d'acceptation", day(-2));
+    await note("En attente d'acceptation", day(-1)); // revérification : la demande ne compte qu'une fois
+    const liSecond = await stageIn(li, "LINKEDIN");
+    await note("Message envoyé", day(-1));
+    const liThird = await stageIn(li, "LINKEDIN");
+    check(liFirst === "LinkedIn 1" && liSecond === "LinkedIn 2" && liThird === "LinkedIn 3", "LinkedIn : étape d'après la demande de connexion (une fois) et les messages envoyés", JSON.stringify([liFirst, liSecond, liThird]));
   }
 
   console.log("Ma journée : agenda du jour en frise, objectifs Sales seuls, prochaines actions par canal");

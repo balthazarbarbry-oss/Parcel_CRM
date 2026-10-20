@@ -1,4 +1,4 @@
-import { addDays } from "date-fns";
+import { addDays, startOfDay } from "date-fns";
 import type { CalendarEntryType, PipelineStatus, Volet } from "@/generated/prisma";
 import { prisma } from "@/lib/prisma";
 import { addWorkdays, workday } from "@/lib/dates";
@@ -229,4 +229,43 @@ export async function settleSchema(companyId: string, base: Omit<CycleBase, "com
   const resumed = await resumeLanes(company, { companyId, ...base }, undo);
   if (resumed.length) return [`le schéma reprend : ${resumed.map((r) => `${stageLabel(r.stage)} le ${r.date.toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" })}`).join(", ")}`];
   return [await pauseCycle(company, { companyId, ...base }, "fin du schéma sans réponse", undo)];
+}
+
+/**
+ * Ce que l'historique compte comme envoyé (résultat noté dans le cockpit ou les Listes, action express, mail détecté dans Gmail, mail
+ * envoyé depuis le CRM) : un mail, un message LinkedIn, la demande de connexion (elle porte le message 1).
+ */
+const SENT_MAIL_PREFIX = "Mail envoyé";
+const SENT_LINKEDIN = /^Message (LinkedIn )?envoyé/;
+const LINKEDIN_REQUEST = /^(Demande de connexion LinkedIn envoyée|En attente d'acceptation)/;
+
+/**
+ * Étape réelle des tâches mail et LinkedIn du schéma, d'après la conversation avec leur contact depuis J0 (pas d'après la tâche, qui suit
+ * le rythme de l'entreprise) : rien d'envoyé à ce contact → Mail 1 / LinkedIn 1, un mail envoyé → Mail 2 (relance 1)…, la dernière étape au
+ * plus. La demande de connexion compte pour LinkedIn 1, une seule fois. Les appels et les tâches hors schéma ne sont pas dans la réponse.
+ */
+export async function conversationStages(tasks: { id: string; companyId: string; contactId: string | null; stage: CycleStage | null }[]): Promise<Map<string, CycleStage>> {
+  const out = new Map<string, CycleStage>();
+  const lanes = tasks.filter((t) => t.stage && stageDef(t.stage).channel !== "CALL");
+  if (!lanes.length) return out;
+  const companyIds = [...new Set(lanes.map((t) => t.companyId))];
+  const [companies, rows] = await Promise.all([
+    prisma.company.findMany({ where: { id: { in: companyIds } }, select: { id: true, cycleStartedAt: true } }),
+    prisma.interaction.findMany({
+      where: { companyId: { in: companyIds }, OR: [{ type: "EMAIL", content: { startsWith: SENT_MAIL_PREFIX } }, { type: "NOTE", subject: "LinkedIn" }] },
+      select: { companyId: true, contactId: true, type: true, content: true, date: true },
+    }),
+  ]);
+  const j0 = new Map(companies.map((c) => [c.id, c.cycleStartedAt ? startOfDay(c.cycleStartedAt).getTime() : 0]));
+  for (const t of lanes) {
+    const channel = stageDef(t.stage!).channel;
+    const mine = rows.filter((r) => r.companyId === t.companyId && r.contactId === t.contactId && r.date.getTime() >= (j0.get(t.companyId) ?? 0));
+    const sent =
+      channel === "EMAIL"
+        ? mine.filter((r) => r.type === "EMAIL").length
+        : mine.filter((r) => SENT_LINKEDIN.test(r.content)).length + Number(mine.some((r) => LINKEDIN_REQUEST.test(r.content)));
+    const lane = laneStages(channel);
+    out.set(t.id, lane[Math.min(sent, lane.length - 1)].key);
+  }
+  return out;
 }

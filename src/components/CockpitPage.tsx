@@ -19,7 +19,8 @@ import { DOCS_TEMPLATE, withBuiltinTemplates } from "@/lib/stageTemplates";
 import { ensureDayPlan } from "@/lib/dayPlan";
 import { priorityRank, skippedRecently, stageRank } from "@/lib/priority";
 import { dayShuffle } from "@/lib/dayShuffle";
-import { stageLabel, stageOfEntry } from "@/lib/salesCycle";
+import { isCycleStage, mailFollowUp, stageDef, stageLabel, stageOfEntry } from "@/lib/salesCycle";
+import { conversationStages } from "@/lib/cycleEngine";
 import { isProspectStatus } from "@/lib/labels";
 import { dayStats } from "@/lib/stats";
 import { contactedChannels } from "@/lib/contactHistory";
@@ -164,11 +165,22 @@ export async function CockpitPage({
     })
   );
   // Le compte de points de « Ma journée » continue dans le cockpit (sa propre file uniquement).
-  const [stats, contacted, dayGoal, slots] = await Promise.all([
+  const [stats, contacted, dayGoal, slots, convo] = await Promise.all([
     mode === "prospect" && user && !restricted ? dayStats(user.uid) : null,
     contactedChannels(entries.map((e) => e.company.id)),
     mode === "prospect" && user ? todayObjective(user).catch(() => null) : null,
     mode === "prospect" ? getCallSlots() : [],
+    // Mail 1, relance 1… et LinkedIn 1, 2… : d'après ce qui a vraiment été envoyé au contact visé (historique), pas d'après la tâche.
+    mode === "prospect"
+      ? conversationStages(
+          entries
+            .filter((e) => isProspectStatus(e.company.status) && (isCycleStage(e.cycleStage) || !e.notes))
+            .map((e) => {
+              const all = sortContacts(e.company.contacts);
+              return { id: e.id, companyId: e.company.id, contactId: (e.contact ?? pickForChannel(all, channel) ?? all[0])?.id ?? null, stage: stageOfEntry(e) };
+            })
+        )
+      : new Map<string, never>(),
   ]);
   const todayStart = startOfDay(new Date()).getTime();
   const nowMs = new Date().getTime();
@@ -196,11 +208,12 @@ export async function CockpitPage({
         linkedin: c.linkedin,
         isDecisionMaker: c.isDecisionMaker,
       });
+      const conv = convo.get(e.id);
       return {
         id: e.id,
         type: e.type,
-        followUpNumber: e.followUpNumber,
-        stage: mode === "prospect" && isProspectStatus(e.company.status) ? stageLabel(stageOfEntry(e)) : null,
+        followUpNumber: conv && stageDef(conv).channel === "EMAIL" ? mailFollowUp(conv) : e.followUpNumber,
+        stage: mode === "prospect" && isProspectStatus(e.company.status) ? stageLabel(conv ?? stageOfEntry(e)) : null,
         overdue: e.date.getTime() < todayStart,
         date: e.date.toISOString(),
         notes: e.notes,

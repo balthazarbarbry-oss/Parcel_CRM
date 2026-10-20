@@ -7,7 +7,8 @@ import { categoryOf, GENERAL_CATEGORY } from "@/lib/shopCategory";
 import { sectorNames } from "@/lib/sectors";
 import { getSectorExtras } from "@/lib/sectorSettings";
 import { eligibleFor, pickForChannel, sortContacts } from "@/lib/contactPlan";
-import { firstStage, isSnoozed, stageDef, stageIndex, stageOfEntry, type CycleStage, type Reach } from "@/lib/salesCycle";
+import { firstStage, isCycleStage, isSnoozed, stageDef, stageIndex, stageOfEntry, type CycleStage, type Reach } from "@/lib/salesCycle";
+import { conversationStages } from "@/lib/cycleEngine";
 import { hasNamedDecider, personalMail, tierRank, type Tier } from "@/lib/tierRules";
 import { visitsFromRank } from "@/lib/relevanceScore";
 import { competitorsOf } from "@/lib/competitors";
@@ -32,6 +33,8 @@ export type CycleRow = {
   competitors: string[];
   /** Étape en cours : celle de la prochaine tâche du schéma, sinon la première faisable (null : ni numéro, ni adresse, ni profil). */
   stage: CycleStage | null;
+  /** Mail ou message à envoyer au contact visé, d'après ce qu'il a déjà reçu (Mail 1 tant que rien n'est parti) ; sinon l'étape. */
+  step: CycleStage | null;
   /** Canaux du schéma joignables pour cette fiche (selon son niveau et ses contacts). */
   reach: Reach;
   /** Prochaine tâche d'appel ou de mail (absente : jamais prospectée, à démarrer). */
@@ -72,7 +75,10 @@ export async function loadCycleRows(opts: { userId: string; scope: "mine" | "all
   ]);
   const names = sectorNames(extras);
   const end = endOfDay(new Date()).getTime();
-  return companies.map((c) => {
+  // Tâches mail et LinkedIn du schéma : le message à envoyer d'après la conversation avec le contact visé (voir conversationStages) ;
+  // l'étape, elle, reste celle du schéma de l'entreprise (colonnes du tableau Cycle, ordre des listes).
+  const convoTasks: Parameters<typeof conversationStages>[0] = [];
+  const rows = companies.map((c): CycleRow => {
     const task = c.calendarEntries[0] ?? null;
     // Même règle que le schéma : B sans appels, C hors schéma, A en mail seulement vers une personne nommée.
     const can = {
@@ -82,6 +88,7 @@ export async function loadCycleRows(opts: { userId: string; scope: "mine" | "all
     };
     const stage = task ? stageOfEntry(task) : firstStage(can);
     const who = (task?.contactId && c.contacts.find((k) => k.id === task.contactId)) || (stage ? pickForChannel(c.contacts, stageDef(stage).channel) : null) || sortContacts(c.contacts)[0];
+    if (task && (isCycleStage(task.cycleStage) || !task.notes)) convoTasks.push({ id: task.id, companyId: c.id, contactId: who?.id ?? null, stage });
     return {
       id: c.id,
       name: c.name,
@@ -97,6 +104,7 @@ export async function loadCycleRows(opts: { userId: string; scope: "mine" | "all
       products: c.productCount,
       competitors: competitorsOf(c.tags),
       stage,
+      step: stage,
       reach: can,
       task: task && { id: task.id, date: task.date, type: task.type, notes: task.notes, followUpNumber: task.followUpNumber, ownerId: task.ownerId },
       due: c.tier !== "C" && !isSnoozed(c.snoozedUntil) && stage !== null && (!task || task.date.getTime() <= end),
@@ -104,6 +112,9 @@ export async function loadCycleRows(opts: { userId: string; scope: "mine" | "all
       contact: who ? { name: who.name, role: who.role, phone: who.phone ?? who.phone2, email: who.email ?? who.email2 } : null,
     };
   });
+  const convo = await conversationStages(convoTasks);
+  for (const r of rows) if (r.task && convo.has(r.task.id)) r.step = convo.get(r.task.id)!;
+  return rows;
 }
 
 /**
