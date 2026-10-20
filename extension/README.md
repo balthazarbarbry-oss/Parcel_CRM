@@ -2,6 +2,7 @@
 
 - **Profil** : ajoute en un clic le profil LinkedIn ouvert au CRM (nom, poste, entreprise actuelle rattachée à la fiche existante, ou nouvelle fiche à classer dans Tri).
 - **Changement de poste** : sur un profil déjà dans le CRM, signale un changement d'entreprise (la personne suit sa nouvelle entreprise, l'ancienne fiche arrête de la prospecter et le contact suivant prend le relais) ou un nouveau poste.
+- **Relation proche** : sur un profil, « Ajouter à mes relations » crée une fiche personne dans l'onglet Relations du CRM (nom, poste, entreprise en texte, LinkedIn), sans prospecter son entreprise ; visible de toi seul, jamais en double.
 - **Page entreprise** : bouton « Importer les décideurs » sur l'onglet *Personnes* — les personnes affichées sont listées, les décideurs cochés d'office, et ajoutées en une fois (jamais de doublon).
 
 ## Installation (mode développeur)

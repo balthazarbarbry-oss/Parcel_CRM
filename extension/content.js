@@ -154,6 +154,7 @@
     .btn { width: 100%; padding: 10px; border: 0; border-radius: 10px; background: #0a1029; color: #fff; font-weight: 700; font-size: 14px; cursor: pointer; }
     .btn:disabled { opacity: .6; cursor: default; }
     .btn.green { background: #059669; }
+    .btn.light { background: #fff; color: #0a1029; border: 1.5px solid #0a1029; }
     .link { color: #1e40af; font-weight: 700; text-decoration: none; }
     .muted { color: #64748b; font-size: 12px; }
     .ok { padding: 10px; border-radius: 10px; background: #ecfdf5; color: #065f46; font-weight: 600; }
@@ -219,10 +220,40 @@
       const base = await crmBase();
       panel(`
         <div class="ok">✓ ${esc(r.existing.name)} est déjà dans le CRM (${esc(r.existing.companyName)}).</div>
-        <a class="link" target="_blank" rel="noopener" href="${esc(base)}/companies/${esc(r.existing.companyId)}">Ouvrir la fiche →</a>`);
+        <a class="link" target="_blank" rel="noopener" href="${esc(base)}/companies/${esc(r.existing.companyId)}">Ouvrir la fiche →</a>
+        ${relationBlock(r.relation, base)}`);
+      bindRelation(() => ({ ...data, name: r.existing.name }));
       return;
     }
-    form(data, r.matches || []);
+    form(data, r.matches || [], r.relation, await crmBase());
+  }
+
+  // ---------- Relation proche : une fiche personne (onglet Relations du CRM), sans prospecter son entreprise ----------
+
+  const relationBlock = (relation, base) =>
+    relation
+      ? `<div class="ok">✓ Déjà dans tes relations · <a class="link" target="_blank" rel="noopener" href="${esc(base)}/relations/${esc(relation.id)}">Ouvrir →</a></div>`
+      : `<button class="btn light" type="button" data-relation>♡ Ajouter à mes relations</button>
+         <p class="muted" style="margin:0">Relation proche : une fiche pour la personne, sans prospecter son entreprise.</p>`;
+
+  /** Bouton « Ajouter à mes relations » : `read` donne nom, poste, entreprise, email, téléphone au moment du clic. */
+  function bindRelation(read) {
+    const btn = root.querySelector("[data-relation]");
+    if (!btn) return;
+    btn.addEventListener("click", async () => {
+      const d = read();
+      btn.disabled = true;
+      btn.textContent = "Ajout…";
+      const r = await api("/api/extension/relation", "POST", { profile: d.profile, name: d.name, role: d.role, company: d.companyName, email: d.email, phone: d.phone });
+      if (r.ok || r.duplicate) {
+        btn.nextElementSibling?.remove();
+        btn.outerHTML = `<div class="ok">✓ ${esc(r.ok ? `${d.name} ajouté à tes relations 🎉` : r.error)} · <a class="link" target="_blank" rel="noopener" href="${esc(r.url)}">Ouvrir →</a></div>`;
+      } else {
+        btn.disabled = false;
+        btn.textContent = "♡ Ajouter à mes relations";
+        btn.insertAdjacentHTML("beforebegin", `<div class="err">${esc(r.error || "Échec de l'ajout")}</div>`);
+      }
+    });
   }
 
   async function crmBase() {
@@ -234,7 +265,7 @@
     }
   }
 
-  function form(data, matches) {
+  function form(data, matches, relation, base) {
     const missing = !data.name;
     const preselect = matches.find((m) => m.sameLinkedin) || matches.find((m) => m.sameName) || matches.find((m) => m.best) || null;
     const optionHtml = (list, chosen) =>
@@ -263,10 +294,19 @@
           <input type="text" name="newName" placeholder="Nom de l'entreprise" value="${esc(data.companyName)}" ${preselect ? 'style="display:none"' : ""}>
         </div>
       </div>
-      <button class="btn" type="button">Ajouter au CRM</button>
+      <button class="btn" type="button" data-add>Ajouter au CRM</button>
+      ${relationBlock(relation, base)}
       <p class="muted">Ce que tu vois sur le profil, rien de plus. Corrige si besoin avant d'ajouter.</p>`);
 
     const $ = (s) => root.querySelector(s);
+    bindRelation(() => ({
+      profile: data.profile,
+      name: $('input[name="name"]').value,
+      role: $('input[name="role"]').value,
+      companyName: data.companyName,
+      email: $('input[name="email"]').value,
+      phone: $('input[name="phone"]').value,
+    }));
     $(".more").addEventListener("click", () => {
       $(".extra").style.display = "flex";
       $(".more").style.display = "none";
@@ -296,8 +336,8 @@
         bindRadios();
       }, 300);
     });
-    $(".btn").addEventListener("click", async () => {
-      const btn = $(".btn");
+    $("[data-add]").addEventListener("click", async () => {
+      const btn = $("[data-add]");
       const choice = root.querySelector('input[name="co"]:checked')?.value;
       const body = {
         profile: data.profile,

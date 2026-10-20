@@ -9,6 +9,7 @@ export function ExtensionSetup({ crmUrl, active }: { crmUrl: string; active: { c
         <p className="text-sm text-slate-600 mt-1">
           Sur un profil LinkedIn, le bouton « Ajouter au CRM » reprend le nom, le poste et l&apos;entreprise affichés, te propose l&apos;entreprise du CRM
           qui correspond (ou en crée une, à classer dans Tri) et ajoute le contact en un clic. Un profil déjà dans le CRM est signalé, jamais recréé.
+          « Ajouter à mes relations » en fait plutôt une relation proche (onglet Relations) : une fiche pour la personne, sans prospecter son entreprise.
         </p>
       </div>
       <ol className="list-decimal pl-5 text-sm text-slate-700 flex flex-col gap-1">

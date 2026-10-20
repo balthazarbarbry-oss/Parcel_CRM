@@ -27,6 +27,9 @@ export async function GET(request: Request) {
       })
     : null;
 
+  // Déjà dans les relations proches de la personne connectée ?
+  const relation = slug ? await prisma.relation.findFirst({ where: { ownerId: user.id, linkedin: { contains: `/in/${slug}`, mode: "insensitive" } }, select: { id: true } }) : null;
+
   // Rapprochement tolérant (accents, forme juridique, mots en plus, page LinkedIn, site) : voir lib/companyMatch.
   const found = await matchCompanies({ name: companyName, linkedinUrl: companyUrl ?? sp.get("companyUrl"), limit: 6 });
   const ranked = found.map((m, i) => ({
@@ -62,6 +65,7 @@ export async function GET(request: Request) {
   return extJson({
     ok: true,
     existing: existing ? { id: existing.id, name: existing.name, role: existing.role, companyId: existing.company.id, companyName: existing.company.name, jobChange, roleChange } : null,
+    relation,
     matches: ranked.filter((m) => !existing || m.id !== existing.company.id),
   });
 }

@@ -577,6 +577,16 @@ async function main() {
     const newCo = fresh.ok ? await prisma.company.findUnique({ where: { id: fresh.companyId }, include: { contacts: true } }) : null;
     check(fresh.created && newCo && newCo.relevance === null && newCo.linkedin === "https://www.linkedin.com/company/neuveext" && newCo.contacts[0].isPrimary, "nouvelle entreprise créée non classée (passe par Tri), contact principal", JSON.stringify(fresh));
 
+    // Relation proche : le profil (même déjà contact d'une entreprise) devient une fiche personne de son seul propriétaire.
+    const rel = await ext("relation", { method: "POST", body: JSON.stringify({ profile: "https://www.linkedin.com/in/claire-ext-123/", name: "Claire Ext", role: "CEO", company: "Ext Shop" }) });
+    const relBody = await rel.json();
+    const relRow = await prisma.relation.findFirst({ where: { linkedin: "https://www.linkedin.com/in/claire-ext-123" }, include: { owner: true } });
+    check(rel.status === 200 && relBody.url?.includes(`/relations/${relRow?.id}`) && relRow.owner.name === "balthazar" && relRow.company === "Ext Shop" && relRow.role === "CEO", "relation ajoutée depuis l'extension (fiche personne, entreprise en texte)", JSON.stringify(relBody));
+    const relDup = await ext("relation", { method: "POST", body: JSON.stringify({ profile: "https://linkedin.com/in/claire-ext-123", name: "Claire Ext" }) });
+    const relLook = await (await ext(`lookup?${new URLSearchParams({ profile: "https://www.linkedin.com/in/claire-ext-123" })}`)).json();
+    check(relDup.status === 409 && relLook.relation?.id === relRow.id && relLook.existing, "relation : pas de doublon, déjà-relation signalée à l'ouverture du profil");
+    await prisma.relation.delete({ where: { id: relRow.id } });
+
     const rev = await act("revokeMyExtensionToken");
     check(rev.ok && (await ext("me")).status === 401, "clé révoquée : plus utilisable");
   }
