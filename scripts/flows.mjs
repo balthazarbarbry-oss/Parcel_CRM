@@ -985,7 +985,7 @@ async function main() {
     const c = await company("Regles", { status: "DEMO_SCHEDULED" });
     await act("updateCompanyStatus", c.id, "TESTING");
     const created = await waitFor(() => prisma.calendarEntry.findFirst({ where: { companyId: c.id, notes: "Envoyer la proposition", status: "PLANNED" } }));
-    const trace = await prisma.interaction.findFirst({ where: { companyId: c.id, subject: "Automatisation" } });
+    const trace = await waitFor(() => prisma.interaction.findFirst({ where: { companyId: c.id, subject: "Automatisation" } }));
     check(!!created && created.type === "EMAIL" && created.ownerId === owner.id && sameDay(created.date, workday(1)) && !!trace, "règle : la tâche se crée seule à J+1 ouvré, avec une note « 🤖 » sur la fiche", JSON.stringify(created));
     // Deux règles qui se renvoient la balle : l'enchaînement s'arrête (deux niveaux au plus).
     await act("createRule", form({ name: "Ping", when: "STATUS_CHANGED|PILOT_2", action: "SET_STATUS", status: "DEPLOYMENT" }));
@@ -2631,6 +2631,15 @@ async function main() {
     });
     const onWeekend = planned.filter((e) => weekend(new Date(e.date)));
     check(planned.length > 0 && onWeekend.length === 0, `${planned.length} tâche(s) à venir créées par les scénarios, aucune le week-end`, JSON.stringify(onWeekend.map((e) => [ymd(new Date(e.date)), e.type, e.followUpNumber, e.company.name, e.notes?.slice(0, 40)])));
+  }
+
+  console.log("Ma journée : agenda du jour en frise, objectifs Sales seuls, prochaines actions par canal");
+  {
+    const home = (await fetch(`${BASE}/`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    check(
+      home.includes('data-testid="day-timeline"') && !home.includes("Idées CRM") && ["Cold call", "LinkedIn", "Mailing"].every((l) => home.includes(`${l} <span`)),
+      "Ma journée : frise de l'agenda, plus d'Idées CRM ni de Tech/Admin, une colonne par canal"
+    );
   }
 
   console.log("Relations proches : une fiche par personne, journal des échanges, prochain contact, visible de son seul propriétaire");

@@ -25,6 +25,9 @@ import { ENTRY_IN_PIPELINE, IN_PIPELINE, POOLS } from "@/lib/companyFilters";
 import { ensureDayPlan } from "@/lib/dayPlan";
 import { dailyAutoMerge } from "@/lib/autoMerge";
 import { SpaceNav } from "@/components/SpaceNav";
+import { DayTimeline } from "@/components/DayTimeline";
+import { CHANNEL_ENTRY_TYPES } from "@/lib/outcomes";
+import { LANES, LANE_LABELS, stageLabel, stageOfEntry } from "@/lib/salesCycle";
 
 export const dynamic = "force-dynamic";
 
@@ -149,26 +152,29 @@ export default async function Home() {
   // Doublons certains fusionnés une fois par jour (Entreprises › Doublons pour régler ou désactiver).
   await dailyAutoMerge().catch((e) => console.error("Fusion automatique des doublons", e));
 
-  const [statusGroups, toContactMine, toCallAll, upcomingEntries, weekly, freeObjectives] = await Promise.all([
+  const [statusGroups, toContactMine, toCallAll, upcomingEntries, weekly] = await Promise.all([
     // Les entreprises de pertinence « Peu » (archivées) sont hors pipeline : elles ne comptent pas dans les chiffres.
     prisma.company.groupBy({ by: ["status"], _count: true, where: IN_PIPELINE }),
     // « À contacter » / « À appeler » : les prospects d'avant le call de démo qui ont au moins un email / un numéro (« À contacter » = les miens).
     user ? prisma.company.count({ where: { AND: [POOLS.TO_CONTACT, { assignedToId: user.uid }] } }) : Promise.resolve(0),
     prisma.company.count({ where: POOLS.TO_CALL }),
-    prisma.calendarEntry.findMany({
-      // Prospection seulement : ni démos, ni entreprises déjà passées en démo (elles sont dans Clients). Les tâches sans entreprise (Tech, Admin) restent.
-      where: {
-        status: "PLANNED",
-        date: { gte: startOfToday() },
-        type: { not: "DEMO" },
-        AND: [ENTRY_IN_PIPELINE, { OR: [{ companyId: null }, { company: { is: { status: { in: PRE_DEMO_STATUSES } } } }] }],
-      },
-      orderBy: { date: "asc" },
-      take: 24,
-      include: { company: true, contact: true },
-    }),
+    // Prospection Sales par canal (appels, LinkedIn, mails) : pas les entreprises déjà passées en démo (elles sont dans Clients).
+    Promise.all(
+      LANES.map((ch) => {
+        const where = {
+          status: "PLANNED" as const,
+          volet: "SALES" as const,
+          date: { gte: startOfToday() },
+          type: { in: [...CHANNEL_ENTRY_TYPES[ch]] },
+          AND: [ENTRY_IN_PIPELINE, { company: { is: { status: { in: PRE_DEMO_STATUSES } } } }],
+        };
+        return Promise.all([
+          prisma.calendarEntry.findMany({ where, orderBy: { date: "asc" }, take: UPCOMING_PER_POLE, include: { company: true, contact: true } }),
+          prisma.calendarEntry.count({ where }),
+        ]).then(([entries, total]) => ({ ch, entries, total }));
+      })
+    ),
     goalsWithProgress("WEEK", now),
-    prisma.productObjective.findMany({ where: { volet: { in: ["TECH", "ADMIN"] } }, orderBy: { createdAt: "desc" } }),
   ]);
 
   const byStatus = Object.fromEntries(statusGroups.map((g) => [g.status, g._count])) as Partial<Record<PipelineStatus, number>>;
@@ -188,6 +194,8 @@ export default async function Home() {
           + Nouvelle entreprise
         </Link>
       </div>
+
+      {user && <DayTimeline userId={user.uid} />}
 
       {user && <NowPanel userId={user.uid} />}
 
@@ -252,20 +260,8 @@ export default async function Home() {
             Gérer les objectifs →
           </Link>
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {voletOrder.map((v) => {
-            const goals = weekly.goals.filter((g) => g.volet === v);
-            return (
-              <div key={v} className={`rounded-md border p-4 ${voletColors[v].border}`}>
-                <VoletBadge volet={v} className="mb-3" />
-                <ObjectivesPanel volet={v} goals={goals} freeObjectives={freeObjectives.filter((o) => o.volet === v)} />
-              </div>
-            );
-          })}
-        </div>
+        <ObjectivesPanel volet="SALES" goals={weekly.goals.filter((g) => g.volet === "SALES")} freeObjectives={[]} />
       </section>
-
-      <SuggestionBox />
 
       <section className="rounded-xl border border-slate-200 bg-white">
         <div className="px-5 py-4 border-b border-black/10 flex items-center justify-between">
@@ -275,12 +271,12 @@ export default async function Home() {
           </Link>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-black/10">
-          {voletOrder.map((v) => {
-            const all = upcomingEntries.filter((e) => e.volet === v);
-            const entries = all.slice(0, UPCOMING_PER_POLE);
+          {upcomingEntries.map(({ ch, entries, total }) => {
             return (
-              <div key={v} className="p-4 flex flex-col gap-3">
-                <VoletBadge volet={v} />
+              <div key={ch} className="p-4 flex flex-col gap-3">
+                <span className="text-sm font-semibold text-slate-900">
+                  {LANE_LABELS[ch]} <span className="font-normal text-slate-500">· {total}</span>
+                </span>
                 {entries.length === 0 ? (
                   <p className="text-xs text-slate-500">Rien de planifié.</p>
                 ) : (
@@ -292,17 +288,17 @@ export default async function Home() {
                             {format(entry.date, hasTime(entry.type) ? "dd/MM HH:mm" : "dd/MM")}
                           </span>
                           <span className="shrink-0 rounded-full bg-blue-50 text-blue-900 text-xs px-2 py-0.5 text-center">
-                            {calendarEntryTypeLabels[entry.type]}
+                            {stageLabel(stageOfEntry(entry)) ?? calendarEntryTypeLabels[entry.type]}
                           </span>
                         </div>
                         <EntryName entry={entry} />
                         {entry.contact && <span className="text-xs text-slate-500">— {entry.contact.name}</span>}
                       </li>
                     ))}
-                    {all.length > entries.length && (
+                    {total > entries.length && (
                       <li>
-                        <Link href="/calendar" className="text-xs font-medium text-slate-600 hover:text-slate-900 hover:underline">
-                          + {all.length - entries.length} autre(s) dans l&apos;agenda →
+                        <Link href={`/prospecter?canal=${ch}`} className="text-xs font-medium text-slate-600 hover:text-slate-900 hover:underline">
+                          + {total - entries.length} autre(s) dans Prospecter →
                         </Link>
                       </li>
                     )}
@@ -312,7 +308,7 @@ export default async function Home() {
             );
           })}
         </div>
-        {upcomingEntries.length === 0 && (
+        {upcomingEntries.every((l) => l.total === 0) && (
           <p className="px-5 py-6 text-sm text-slate-500 border-t border-black/10">
             Aucune action planifiée. Ajoute des créneaux depuis l&apos;{" "}
             <Link href="/calendar" className="underline">
