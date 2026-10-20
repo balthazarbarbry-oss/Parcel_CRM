@@ -1141,11 +1141,16 @@ async function main() {
   check(overview.includes("SmokeSuivi Client") && !overview.includes("SmokeSuivi Prospect") && overview.includes("Call de démo planifié"), "Suivre : affiche directement tous les clients par étape", "Suivre : vue d'ensemble incorrecte");
   check(!/Appels\s*<span/.test(overview) && !overview.includes("Ma file") && !overview.includes("Toute l&#x27;équipe") && !overview.includes("Mes clients"), "Suivre : ni files Appels / Mails / LinkedIn, ni « ma file / équipe »", "Suivre : files ou choix ma file / équipe encore affichés");
   check(!/Appels\s*<span/.test(inSuivre) && !inSuivre.includes("Ma file") && inSuivre.includes("Tous les clients"), "Clients (cockpit d'une action) : sans onglets ni choix d'équipe, avec retour aux clients", "Suivre : cockpit avec onglets");
-  // Barre du haut en espaces : Ma journée, Listes, Clients, Pilotage, Entreprises (Prospecter et Tri en boutons d'action).
+  // Barre du haut : icônes des outils à gauche (dont le Pilotage), puis les espaces Ma journée, Listes, Clients, Relations, Entreprises (Prospecter et Tri en boutons d'action).
   const navHtml = flatHtml((await get("/", admin)).html);
   const tabs = [...navHtml.matchAll(/<nav aria-label="Pages"[\s\S]*?<\/nav>/g)][0]?.[0] ?? "";
-  const tabOrder = ["Ma journée", "Listes", "Clients", "Pilotage", "Entreprises"].map((t) => tabs.indexOf(`>${t}`));
-  check(tabOrder.every((at, i) => at > -1 && (i === 0 || at > tabOrder[i - 1])) && /href="\/suivre[^"]*"/.test(tabs), "barre du haut : espaces Ma journée, Listes, Clients, Pilotage, Entreprises", "barre du haut : bouton « Clients » absent");
+  const tabOrder = ["Ma journée", "Listes", "Clients", "Relations", "Entreprises"].map((t) => tabs.indexOf(`>${t}`));
+  const pilotage = tabs.indexOf('aria-label="Pilotage"');
+  check(
+    tabOrder.every((at, i) => at > -1 && (i === 0 || at > tabOrder[i - 1])) && /href="\/suivre[^"]*"/.test(tabs) && pilotage > -1 && pilotage < tabOrder[0] && !tabs.includes(">Pilotage"),
+    "barre du haut : icônes à gauche (Pilotage compris), puis Ma journée, Listes, Clients, Relations, Entreprises",
+    "barre du haut : ordre des icônes et des onglets incorrect"
+  );
   await page("/suivre", restricted, ["Clients"]);
 
   // Aujourd'hui : « Démarrer » ouvre le cockpit de prospection ; les clients en suivi ont leur propre carte (un jour de semaine)

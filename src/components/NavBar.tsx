@@ -3,7 +3,7 @@ import { HeaderHeight } from "@/components/HeaderHeight";
 import { cookies } from "next/headers";
 import { logout } from "@/app/auth-actions";
 import { SESSION_COOKIE, verifySessionToken } from "@/lib/session";
-import { CalendarDays, History, LogOut, Puzzle, Settings } from "lucide-react";
+import { CalendarDays, ChartLine, History, LogOut, Puzzle, Settings } from "lucide-react";
 import { NavModes, NavTabs } from "@/components/NavLinks";
 import { MailboxSyncer } from "@/components/MailboxSyncer";
 import { NotificationCenter } from "@/components/NotificationCenter";
@@ -21,7 +21,7 @@ import { ShortcutsHelp } from "@/components/ShortcutsHelp";
 import { getCallSlots } from "@/lib/callSlotSettings";
 import type { Slot } from "@/lib/callSlots";
 
-// Quatre espaces (Ma journée, Listes, Clients, Pilotage) plus les Entreprises ; chaque espace a sa sous-navigation (SpaceNav).
+// Espaces (Ma journée, Listes, Clients, Relations) plus les Entreprises ; le Pilotage est une icône des outils. Chaque espace a sa sous-navigation (SpaceNav).
 // L'Admin est un onglet de Gestion : seul un profil restreint (sans Gestion) garde son lien direct.
 // Les Sales (profils restreints) arrivent sur les Listes (« / » les y envoie) : leur journée est sur /mon-suivi.
 const linksFor = (isAdmin: boolean, followReplies: number, relationsDue: number) => [
@@ -40,7 +40,6 @@ const linksFor = (isAdmin: boolean, followReplies: number, relationsDue: number)
     badge: relationsDue,
     title: relationsDue > 0 ? `${relationsDue} relation(s) à recontacter` : "Relations proches : une fiche par personne",
   },
-  { href: "/semaine", label: "Pilotage", match: ["/semaine", "/tableau-de-bord", "/cycle", "/pnl"] },
   { href: "/companies", label: "Entreprises" },
   ...(isAdmin ? [] : [{ href: "/admin", label: "Admin" }]),
 ];
@@ -115,22 +114,24 @@ export async function NavBar() {
   return (
     <header className="sticky top-0 z-10 bg-[#0a1029] text-white shadow-sm">
       <HeaderHeight />
-      {/* Grand écran : la marque, les onglets des pages, puis les outils et les modes de travail à droite. Écran plus étroit : les onglets passent sur une seconde ligne. */}
+      {/* Grand écran, sur une ligne : la marque, les outils en icônes (la recherche aussi), les onglets des pages, puis les modes de travail. Écran plus étroit : outils et onglets passent sur une seconde ligne. */}
       <div className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2 sm:px-6 sm:py-3 2xl:flex-nowrap">
         <Link href="/" className="order-1 flex shrink-0 items-center gap-2.5" aria-label="Parcel CRM, tableau de bord">
           <Brand />
         </Link>
         {/* Téléphone : onglets et outils sur une seule ligne qui défile, pour laisser la place à la page. */}
         <nav aria-label="Pages" className="order-3 flex w-full items-center gap-1 max-md:-mx-4 max-md:w-[calc(100%+2rem)] max-md:flex-nowrap max-md:overflow-x-auto max-md:px-4 md:flex-wrap 2xl:order-2 2xl:w-auto 2xl:flex-1">
-          <NavTabs links={linksFor(isAdmin, followReplyCount, relationsDue)} />
-          {/* Outils (recherche, notifications, messages, agenda, historique, gestion) : à droite de la barre d'onglets. */}
-          <div aria-label="Outils" role="toolbar" data-testid="tools-bar" className="ml-auto flex items-center gap-0.5">
+          {/* Outils (recherche, notifications, messages, agenda, pilotage, historique, gestion) à gauche, onglets des pages à droite. */}
+          <div aria-label="Outils" role="toolbar" data-testid="tools-bar" className="flex items-center gap-0.5">
             <PaletteButton />
             <ShortcutsHelp />
             <NotificationCenter />
             <MessagesLink className={iconLink} />
             <Link href="/calendar" title="Agenda" aria-label="Agenda" className={iconLink}>
               <CalendarDays aria-hidden className="h-5 w-5" />
+            </Link>
+            <Link href="/semaine" title="Pilotage : semaine, tableau de bord, cycle de vente, P&L" aria-label="Pilotage" className={iconLink}>
+              <ChartLine aria-hidden className="h-5 w-5" />
             </Link>
             <Link href="/historique" title="Historique de toute l'équipe" aria-label="Historique" className={iconLink}>
               <History aria-hidden className="h-5 w-5" />
@@ -144,6 +145,9 @@ export async function NavBar() {
                 <Puzzle aria-hidden className="h-5 w-5" />
               </Link>
             )}
+          </div>
+          <div className="ml-auto flex items-center gap-1">
+            <NavTabs links={linksFor(isAdmin, followReplyCount, relationsDue)} />
           </div>
         </nav>
         <div className="order-2 flex flex-wrap items-center justify-end gap-2 2xl:order-3 2xl:shrink-0">

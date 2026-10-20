@@ -41,8 +41,8 @@ export function PaletteButton() {
       className="flex h-9 items-center gap-2 rounded-lg bg-white/10 px-3 text-sm text-blue-100/80 transition-colors hover:bg-white/15 hover:text-white"
     >
       <Search aria-hidden className="h-4 w-4" />
-      <span className="hidden lg:inline">Rechercher</span>
-      <kbd className="hidden rounded border border-white/20 px-1.5 text-xs font-medium lg:inline">⌘K</kbd>
+      <span className="hidden lg:inline 2xl:hidden">Rechercher</span>
+      <kbd className="hidden rounded border border-white/20 px-1.5 text-xs font-medium lg:inline 2xl:hidden">⌘K</kbd>
     </button>
   );
 }
