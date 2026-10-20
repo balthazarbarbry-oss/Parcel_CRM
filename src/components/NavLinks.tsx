@@ -22,7 +22,7 @@ export function NavTabs({ links }: { links: Tab[] }) {
           <>
             {link.label}
             {!!link.badge && <span className="rounded-full bg-emerald-500 px-1.5 text-xs font-bold text-white">{link.badge}</span>}
-            {active && <span aria-hidden className="absolute inset-x-3 -bottom-[13px] h-0.5 rounded-full bg-white" />}
+            {active && <span aria-hidden className="absolute inset-x-3 bottom-1 h-0.5 rounded-full bg-white" />}
           </>
         );
         return link.href === "/companies" ? (
@@ -61,14 +61,16 @@ export function NavModes({ modes }: { modes: Mode[] }) {
           <Link
             key={m.key}
             href={m.href}
-            title={m.title}
+            title={m.title ?? m.label}
+            aria-label={m.label}
             aria-current={active ? "page" : undefined}
             className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors sm:h-9 sm:px-3 sm:text-sm ${m.className} ${
               active ? "ring-2 ring-white ring-offset-2 ring-offset-[#0a1029]" : ""
             }`}
           >
             {ICONS[m.key]}
-            {m.label}
+            {/* Téléphone : l'icône seule, pour laisser la place aux onglets des pages sur la même ligne. */}
+            <span className="hidden sm:inline">{m.label}</span>
             {!!m.badge && <span className={`ml-0.5 rounded-full px-1.5 text-xs font-bold ${m.badgeClass ?? "bg-emerald-400 text-emerald-950"}`}>{m.badge}</span>}
           </Link>
         );

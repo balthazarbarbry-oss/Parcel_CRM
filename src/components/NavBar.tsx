@@ -51,8 +51,8 @@ function Brand() {
     <>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src="/logo-white.png" alt="" className="h-8 w-auto" />
-      <span className="text-xl font-semibold tracking-tight">Parcel</span>
-      <span className="rounded-md bg-white/10 px-1.5 py-0.5 text-xs font-semibold uppercase tracking-wide text-blue-100">CRM</span>
+      <span className="hidden text-xl font-semibold tracking-tight sm:inline">Parcel</span>
+      <span className="hidden rounded-md bg-white/10 px-1.5 py-0.5 text-xs font-semibold uppercase tracking-wide text-blue-100 sm:inline">CRM</span>
     </>
   );
 }
@@ -114,56 +114,56 @@ export async function NavBar() {
   return (
     <header className="sticky top-0 z-10 bg-[#0a1029] text-white shadow-sm">
       <HeaderHeight />
-      {/* Grand écran, sur une ligne : la marque, les outils en icônes (la recherche aussi), les onglets des pages, puis les modes de travail. Écran plus étroit : outils et onglets passent sur une seconde ligne. */}
-      <div className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2 sm:px-6 sm:py-3 2xl:flex-nowrap">
-        <Link href="/" className="order-1 flex shrink-0 items-center gap-2.5" aria-label="Parcel CRM, tableau de bord">
-          <Brand />
-        </Link>
-        {/* Téléphone : onglets et outils sur une seule ligne qui défile, pour laisser la place à la page. */}
-        <nav aria-label="Pages" className="order-3 flex w-full items-center gap-1 max-md:-mx-4 max-md:w-[calc(100%+2rem)] max-md:flex-nowrap max-md:overflow-x-auto max-md:px-4 md:flex-wrap 2xl:order-2 2xl:w-auto 2xl:flex-1">
-          {/* Outils (recherche, notifications, messages, agenda, pilotage, historique, gestion) à gauche, onglets des pages à droite. */}
-          <div aria-label="Outils" role="toolbar" data-testid="tools-bar" className="flex items-center gap-0.5">
-            <PaletteButton />
-            <ShortcutsHelp />
-            <NotificationCenter />
-            <MessagesLink className={iconLink} />
-            <Link href="/calendar" title="Agenda" aria-label="Agenda" className={iconLink}>
-              <CalendarDays aria-hidden className="h-5 w-5" />
-            </Link>
-            <Link href="/semaine" title="Pilotage : semaine, tableau de bord, cycle de vente, P&L" aria-label="Pilotage" className={iconLink}>
-              <ChartLine aria-hidden className="h-5 w-5" />
-            </Link>
-            <Link href="/historique" title="Historique de toute l'équipe" aria-label="Historique" className={iconLink}>
-              <History aria-hidden className="h-5 w-5" />
-            </Link>
-            {isAdmin ? (
-              <Link href="/gestion" title="Gestion" aria-label="Gestion" className={iconLink}>
-                <Settings aria-hidden className="h-5 w-5" />
-              </Link>
-            ) : (
-              <Link href="/extension" title="Extension LinkedIn : installation et clé" aria-label="Extension LinkedIn" className={iconLink}>
-                <Puzzle aria-hidden className="h-5 w-5" />
-              </Link>
-            )}
-          </div>
-          <div className="ml-auto flex items-center gap-1">
+      {/* Toujours deux niveaux, quelle que soit la largeur : en haut la marque, les onglets des pages puis les modes de travail (Tri,
+          Prospecter) et le compte ; en bas la recherche et les outils en icônes. Sur un écran étroit, les onglets défilent. */}
+      <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-1.5 px-4 py-2 sm:px-6">
+        <div className="flex items-center gap-3">
+          <Link href="/" className="flex shrink-0 items-center gap-2.5" aria-label="Parcel CRM, tableau de bord">
+            <Brand />
+          </Link>
+          <nav aria-label="Pages" className="ml-auto flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none]">
             <NavTabs links={linksFor(isAdmin, followReplyCount, relationsDue)} />
+          </nav>
+          <div className="flex shrink-0 items-center gap-2">
+            <CallSlotPill slots={slots} callsToday={callsToday} />
+            <NavModes modes={modes} />
+            <div className="ml-1 flex items-center gap-2 whitespace-nowrap border-l border-white/15 pl-3 text-sm text-blue-100">
+              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-white/15 text-xs font-bold text-white" aria-hidden>
+                {session.displayName.charAt(0).toUpperCase()}
+              </span>
+              <span className="hidden sm:inline">{session.displayName}</span>
+              <form action={logout}>
+                <button title="Déconnexion" aria-label="Déconnexion" className="flex h-8 w-8 items-center justify-center rounded-lg text-blue-100/80 hover:bg-white/10 hover:text-white">
+                  <LogOut aria-hidden className="h-4 w-4" />
+                </button>
+              </form>
+            </div>
           </div>
-        </nav>
-        <div className="order-2 flex flex-wrap items-center justify-end gap-2 2xl:order-3 2xl:shrink-0">
-          <CallSlotPill slots={slots} callsToday={callsToday} />
-          <NavModes modes={modes} />
-          <div className="ml-1 flex items-center gap-2 whitespace-nowrap border-l border-white/15 pl-3 text-sm text-blue-100">
-            <span className="flex h-7 w-7 items-center justify-center rounded-full bg-white/15 text-xs font-bold text-white" aria-hidden>
-              {session.displayName.charAt(0).toUpperCase()}
-            </span>
-            <span className="hidden sm:inline">{session.displayName}</span>
-            <form action={logout}>
-              <button title="Déconnexion" aria-label="Déconnexion" className="flex h-8 w-8 items-center justify-center rounded-lg text-blue-100/80 hover:bg-white/10 hover:text-white">
-                <LogOut aria-hidden className="h-4 w-4" />
-              </button>
-            </form>
-          </div>
+        </div>
+        {/* Outils : recherche, raccourcis, notifications, messages, agenda, pilotage, historique, gestion. */}
+        <div aria-label="Outils" role="toolbar" data-testid="tools-bar" className="flex items-center gap-0.5">
+          <PaletteButton />
+          <ShortcutsHelp />
+          <NotificationCenter />
+          <MessagesLink className={iconLink} />
+          <Link href="/calendar" title="Agenda" aria-label="Agenda" className={iconLink}>
+            <CalendarDays aria-hidden className="h-5 w-5" />
+          </Link>
+          <Link href="/semaine" title="Pilotage : semaine, tableau de bord, cycle de vente, P&L" aria-label="Pilotage" className={iconLink}>
+            <ChartLine aria-hidden className="h-5 w-5" />
+          </Link>
+          <Link href="/historique" title="Historique de toute l'équipe" aria-label="Historique" className={iconLink}>
+            <History aria-hidden className="h-5 w-5" />
+          </Link>
+          {isAdmin ? (
+            <Link href="/gestion" title="Gestion" aria-label="Gestion" className={iconLink}>
+              <Settings aria-hidden className="h-5 w-5" />
+            </Link>
+          ) : (
+            <Link href="/extension" title="Extension LinkedIn : installation et clé" aria-label="Extension LinkedIn" className={iconLink}>
+              <Puzzle aria-hidden className="h-5 w-5" />
+            </Link>
+          )}
         </div>
       </div>
       {hasGmailAccess(mailAccount) && <MailboxSyncer />}
