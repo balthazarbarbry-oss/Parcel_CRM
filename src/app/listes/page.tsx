@@ -6,7 +6,6 @@ import { currentUser } from "@/lib/currentUser";
 import { byCycleOrder, categoryCounts, loadCycleRows, lookalikes, type CycleRow } from "@/lib/cycleData";
 import { CycleListTable, type ListRow } from "@/components/CycleListTable";
 import { LaunchListSession } from "@/components/LaunchListSession";
-import { companyRelevanceColors, companyRelevanceLabels } from "@/lib/labels";
 import { stageDef, stageLabel } from "@/lib/salesCycle";
 import { rerouteDueFor } from "@/lib/reroute";
 import { refreshTiers } from "@/lib/tier";
@@ -36,7 +35,7 @@ function toListRow(r: CycleRow, like?: { client: string } | null): ListRow {
     tier: r.tier,
     namedDecider: r.namedDecider,
     lookalike: like?.client ?? null,
-    relevance: r.relevance ? { label: companyRelevanceLabels[r.relevance], className: `${companyRelevanceColors[r.relevance].bg} ${companyRelevanceColors[r.relevance].text}` } : null,
+    relevance: r.relevance,
     stage: r.stage,
     step: r.step,
     stageLabel: stageLabel(r.step),

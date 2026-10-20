@@ -9,6 +9,8 @@ import { REFUSAL_REASONS, type UndoToken } from "@/lib/outcomes";
 import type { CycleStage } from "@/lib/salesCycle";
 import { cleanHref, formatPhone, shortUrl } from "@/lib/format";
 import { TIER_COLORS, TIER_HINTS, type Tier } from "@/lib/tierRules";
+import { RelevanceSelect } from "@/components/RelevanceSelect";
+import type { CompanyRelevance } from "@/generated/prisma";
 
 export type ListRow = {
   id: string;
@@ -20,7 +22,7 @@ export type ListRow = {
   namedDecider: boolean;
   /** Le client auquel elle ressemble (liste « Comme nos clients »). */
   lookalike?: string | null;
-  relevance: { label: string; className: string } | null;
+  relevance: CompanyRelevance | null;
   stage: CycleStage | null;
   /** Message à envoyer d'après ce que le contact a déjà reçu (LinkedIn 1 : la demande de connexion). */
   step: CycleStage | null;
@@ -127,7 +129,8 @@ export function CycleListTable({ rows, showCategory }: { rows: ListRow[]; showCa
                   Décideur à trouver
                 </span>
               )}
-              {r.relevance && <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${r.relevance.className}`}>{r.relevance.label}</span>}
+              {/* Pertinence modifiable ici : « Peu » archive la fiche, « Non évaluée » la renvoie dans Tri (elle quitte alors la liste). */}
+              <RelevanceSelect companyId={r.id} relevance={r.relevance} table />
               {r.stageLabel && (
                 <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${r.channel === "CALL" ? "bg-violet-100 text-violet-900" : r.channel === "LINKEDIN" ? "bg-sky-100 text-sky-900" : "bg-red-50 text-red-800"}`}>
                   {r.stageLabel}

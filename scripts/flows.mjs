@@ -805,6 +805,9 @@ async function main() {
     const get = async (path) => (await fetch(`${BASE}${path}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
     const listeHtml = await get(`/listes?liste=${encodeURIComponent("ZZ Cycle")}`);
     check(listeHtml.includes(c.name) && listeHtml.includes(`data-company="${c.id}" data-stage="COLD_CALL"`) && listeHtml.includes("À démarrer"), "Listes : jamais prospectée, elle attend dans la liste de son secteur", listeHtml.slice(0, 0));
+    // Pertinence modifiable depuis la ligne de la liste (même action que la fiche).
+    const rowAt = listeHtml.indexOf(`data-company="${c.id}"`);
+    check(/<select[^>]*aria-label="Pertinence"/.test(listeHtml.slice(rowAt, listeHtml.indexOf("</li>", rowAt))), "Listes : pertinence modifiable sur la ligne de l'entreprise");
 
     // Départ depuis la liste (J0) : appel 1, LinkedIn 1 et mail 1 le même jour ; l'appel 1 sans réponse → appel 2 à J+1, l'autre contact.
     const r1 = await act("recordCycleOutcome", c.id, "NO_ANSWER");
