@@ -45,15 +45,19 @@ export function isSmallShop(c: Pick<ScoreRow, "monthlyVisits" | "trafficRank" | 
   return c.productCount != null && c.productCount < SMALL_PRODUCTS && (c.avgPrice == null || c.avgPrice < 150);
 }
 
+/** « Extrêmement » et « Très » pertinente : toujours en A (le classement d'une personne prime sur la taille et le score). */
+export const isTopRelevance = (r: CompanyRelevance | null | undefined) => r === "EXTREMELY" || r === "VERY";
+
 /**
- * Le classement du Tri (fait par une personne, aidée du score) décide d'abord : « Extrêmement » et « Très » en A, « Moyennement » en B ;
- * une petite boutique passe en C quoi qu'il arrive, un très bon score remonte en A, un « Moyennement » au score faible (données connues) descend en C.
+ * Le classement du Tri (fait par une personne, aidée du score) décide d'abord : « Extrêmement » et « Très » en A, même une petite boutique ;
+ * sinon une petite boutique passe en C, un très bon score remonte en A, « Moyennement » reste en B, sauf au score faible (données connues) : C.
  */
 export function tierOf(c: TierInput): { tier: Tier; score: number; small: boolean } {
   const { score, confidence } = suggestionFor(c);
   const small = isSmallShop(c);
+  if (isTopRelevance(c.relevance)) return { tier: "A", score, small };
   if (small) return { tier: "C", score, small };
-  if (c.relevance === "EXTREMELY" || c.relevance === "VERY" || score >= A_SCORE) return { tier: "A", score, small };
+  if (score >= A_SCORE) return { tier: "A", score, small };
   // Score faible faute de données (catalogue, trafic inconnus) : la fiche reste en B, on ne l'écarte pas sur un manque d'information.
   if (c.relevance === "MEDIUM" && score < C_SCORE && confidence !== "low") return { tier: "C", score, small };
   return { tier: "B", score, small };
@@ -63,8 +67,9 @@ export function tierOf(c: TierInput): { tier: Tier; score: number; small: boolea
 export function tierReason(c: TierInput): string {
   const { tier, score, small } = tierOf(c);
   const visits = c.monthlyVisits ?? (c.trafficRank != null ? visitsFromRank(c.trafficRank) : null);
+  if (isTopRelevance(c.relevance)) return c.relevance === "EXTREMELY" ? "classée « Extrêmement » dans le Tri" : "classée « Très » dans le Tri";
   if (small) return visits != null && visits < SMALL_VISITS ? `petite boutique (~${visits.toLocaleString("fr-FR")} visites par mois)` : `petit catalogue (${c.productCount} produits)`;
-  if (tier === "A") return c.relevance === "EXTREMELY" ? "classée « Extrêmement » dans le Tri" : c.relevance === "VERY" ? "classée « Très » dans le Tri" : `score de pertinence ${score}`;
+  if (tier === "A") return `score de pertinence ${score}`;
   if (tier === "C") return `« Moyennement » et score de pertinence ${score}`;
   return c.relevance === "MEDIUM" ? "classée « Moyennement » dans le Tri" : "pas encore classée dans le Tri";
 }

@@ -2297,12 +2297,18 @@ async function main() {
     const visible = (h) => h.replace(/<!-- -->/g, "").replace(/<script[\s\S]*?<\/script>/g, "");
     const a = await company("Niveau A", { relevance: "VERY", status: "TO_CALL" });
     const b = await company("Niveau B", { relevance: "MEDIUM", sector: "Sport & outdoor", productCount: 500, monthlyVisits: 30000, contacts: [{ name: "Bruno Bee", phone: "06 21 21 21 21", email: "bruno@niveaub.fr", isPrimary: true }] });
-    const c = await company("Niveau C", { relevance: "VERY", cms: "SHOPIFY", monthlyVisits: 2000, contacts: [{ name: "Contact", email: "contact@niveauc.fr", isPrimary: true }] });
+    const c = await company("Niveau C", { relevance: "MEDIUM", cms: "SHOPIFY", monthlyVisits: 2000, contacts: [{ name: "Contact", email: "contact@niveauc.fr", isPrimary: true }] });
+    // « Très » ou « Extrêmement » : A même pour une petite boutique, et tout de suite quand on la classe (même après un niveau choisi à la main).
+    const topSmall = await company("Niveau A petite", { relevance: "EXTREMELY", cms: "SHOPIFY", monthlyVisits: 2000 });
+    const promoted = await company("Niveau A promue", { relevance: "MEDIUM", tier: "B", tierLocked: true, tierAt: new Date() });
+    await act("updateCompanyRelevance", promoted.id, "VERY");
     const bCall = await task(b, "CALL", { cycleStage: "COLD_CALL" });
     const cMail = await task(c, "EMAIL", { cycleStage: "MAIL_1" });
     const html = visible(await fetch(`${BASE}/listes?who=all&liste=jour`, { headers: { cookie } }).then((r) => r.text()));
     const tiers = Object.fromEntries((await prisma.company.findMany({ where: { id: { in: [a.id, b.id, c.id] } }, select: { id: true, tier: true } })).map((x) => [x.id, x.tier]));
     check(tiers[a.id] === "A" && tiers[b.id] === "B" && tiers[c.id] === "C", "niveaux calculés : « Très » → A, « Moyennement » → B, petite boutique (2 000 visites) → C", JSON.stringify(Object.values(tiers)));
+    const tops = await prisma.company.findMany({ where: { id: { in: [topSmall.id, promoted.id] } }, select: { name: true, tier: true, tierLocked: true } });
+    check(tops.every((x) => x.tier === "A" && !x.tierLocked), "« Extrêmement » / « Très » → A, même petite boutique, et dès qu'on la classe ainsi", JSON.stringify(tops));
     const after = await prisma.calendarEntry.findMany({ where: { id: { in: [bCall.id, cMail.id] } }, select: { id: true, status: true } });
     check(after.every((e) => e.status === "CANCELLED"), "B : son Cold call prévu est annulé (mails seulement) ; C : ses étapes prévues sont annulées", JSON.stringify(after));
     check(html.includes('data-testid="tier-counts"') && !html.includes(c.name), "Listes : effectifs A/B/C, aucune fiche C dans les listes");
@@ -2322,7 +2328,7 @@ async function main() {
     const d = await act("findCompanyDecider", generic.id);
     const boss = await prisma.contact.findFirst({ where: { companyId: generic.id, isDecisionMaker: true } });
     check(d.ok && d.result?.name === "Oriana Peel" && boss?.role === "Gérant", "dirigeant trouvé dans l'annuaire et ajouté comme décideur", JSON.stringify([d.result, boss?.name]));
-    await prisma.company.deleteMany({ where: { id: { in: [a.id, b.id, c.id, generic.id] } } });
+    await prisma.company.deleteMany({ where: { id: { in: [a.id, b.id, c.id, generic.id, topSmall.id, promoted.id] } } });
   }
 
   console.log("Pas intéressé : motif en un clic (« Perdu », motif noté ; contact suivant si mauvaise personne)");
@@ -2402,7 +2408,7 @@ async function main() {
     const savedVars = await prisma.setting.findUnique({ where: { key: `myVars:${owner.id}` } });
     await prisma.setting.upsert({ where: { key: `myVars:${owner.id}` }, create: { key: `myVars:${owner.id}`, value: JSON.stringify({ "Lien Calendly": "https://calendly.test/demo" }) }, update: { value: JSON.stringify({ ...(savedVars ? JSON.parse(savedVars.value) : {}), "Lien Calendly": "https://calendly.test/demo" }) } });
     await act("setAutoSequence", form({ on: "on", sender: "" }));
-    const shop = await company("Petit Shopify", { relevance: "VERY", cms: "SHOPIFY", monthlyVisits: 1500, website: "http://localhost:54331", contacts: [{ name: "Contact", email: "contact@petitshopify.fr", isPrimary: true }] });
+    const shop = await company("Petit Shopify", { relevance: "MEDIUM", cms: "SHOPIFY", monthlyVisits: 1500, website: "http://localhost:54331", contacts: [{ name: "Contact", email: "contact@petitshopify.fr", isPrimary: true }] });
     await act("refreshTiers");
     await fetch("http://localhost:54330/__control/reset", { method: "POST" }).catch(() => {});
     const run1 = await act("runAutoSequence");

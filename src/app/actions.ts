@@ -33,7 +33,7 @@ import {
 } from "@/lib/outcomes";
 import { readCompanyFile, toNumber } from "@/lib/companyImport";
 import { parseTargets } from "@/lib/templateTarget";
-import { isSmallShop, isTier, tierFor } from "@/lib/tierRules";
+import { isSmallShop, isTier, isTopRelevance, tierFor } from "@/lib/tierRules";
 import { setTier } from "@/lib/tier";
 import { findDecider } from "@/lib/decider";
 import { personalizeCompany } from "@/lib/pitchVars";
@@ -454,6 +454,7 @@ export async function triSetRelevance(companyId: string, relevance: string) {
   if (!(await currentUser())) throw new Error("Non connecté");
   const value = COMPANY_RELEVANCES.includes(relevance as CompanyRelevance) ? (relevance as CompanyRelevance) : null;
   await prisma.company.update({ where: { id: companyId }, data: { relevance: value } });
+  await topRelevanceToA(companyId, value);
 }
 
 /**
@@ -770,7 +771,13 @@ const COMPANY_RELEVANCES: CompanyRelevance[] = ["EXTREMELY", "VERY", "MEDIUM", "
 export async function updateCompanyRelevance(companyId: string, relevance: string) {
   const value = COMPANY_RELEVANCES.includes(relevance as CompanyRelevance) ? (relevance as CompanyRelevance) : null;
   await prisma.company.update({ where: { id: companyId }, data: { relevance: value } });
+  await topRelevanceToA(companyId, value);
   refreshAll();
+}
+
+/** Classée « Très » ou « Extrêmement » : en A tout de suite (même si un autre niveau avait été choisi à la main avant ce classement). */
+async function topRelevanceToA(companyId: string, relevance: CompanyRelevance | null) {
+  if (isTopRelevance(relevance)) await setTier(companyId, null);
 }
 
 // ---------- Groupes : une fiche de groupe réunit plusieurs marques (un seul niveau) ----------
