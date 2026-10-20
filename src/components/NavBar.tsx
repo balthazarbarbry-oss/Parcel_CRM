@@ -15,7 +15,7 @@ import { REPLY_NOTE_PREFIX } from "@/lib/outcomes";
 import type { Prisma } from "@/generated/prisma";
 import { ENTRY_IN_PIPELINE } from "@/lib/companyFilters";
 import { ENTRY_FOLLOW, ENTRY_PROSPECTING } from "@/lib/followUp";
-import { startOfDay } from "date-fns";
+import { endOfDay, startOfDay } from "date-fns";
 import { CallSlotPill } from "@/components/CallSlotPill";
 import { ShortcutsHelp } from "@/components/ShortcutsHelp";
 import { getCallSlots } from "@/lib/callSlotSettings";
@@ -24,7 +24,7 @@ import type { Slot } from "@/lib/callSlots";
 // Quatre espaces (Ma journée, Listes, Clients, Pilotage) plus les Entreprises ; chaque espace a sa sous-navigation (SpaceNav).
 // L'Admin est un onglet de Gestion : seul un profil restreint (sans Gestion) garde son lien direct.
 // Les Sales (profils restreints) arrivent sur les Listes (« / » les y envoie) : leur journée est sur /mon-suivi.
-const linksFor = (isAdmin: boolean, followReplies: number) => [
+const linksFor = (isAdmin: boolean, followReplies: number, relationsDue: number) => [
   { href: isAdmin ? "/" : "/mon-suivi", label: "Ma journée", match: isAdmin ? ["/", "/today"] : ["/mon-suivi", "/today"] },
   { href: "/listes", label: "Listes" },
   {
@@ -33,6 +33,12 @@ const linksFor = (isAdmin: boolean, followReplies: number) => [
     match: ["/suivre"],
     badge: followReplies,
     title: followReplies > 0 ? `${followReplies} réponse(s) de clients à traiter` : "Clients : démo planifiée et étapes d'après",
+  },
+  {
+    href: "/relations",
+    label: "Relations",
+    badge: relationsDue,
+    title: relationsDue > 0 ? `${relationsDue} relation(s) à recontacter` : "Relations proches : une fiche par personne",
   },
   { href: "/semaine", label: "Pilotage", match: ["/semaine", "/tableau-de-bord", "/cycle", "/pnl"] },
   { href: "/companies", label: "Entreprises" },
@@ -74,18 +80,20 @@ export async function NavBar() {
   let followReplyCount = 0;
   let slots: Slot[] = [];
   let callsToday = 0;
+  let relationsDue = 0;
   try {
     // Réponses de prospects détectées dans Gmail et pas encore traitées : celles des prospects vont à « Prospecter », celles des clients en suivi à « Suivre ».
     const replies = (scope: Prisma.CalendarEntryWhereInput) =>
       prisma.calendarEntry.count({
         where: { status: "PLANNED", type: "EMAIL", notes: { startsWith: REPLY_NOTE_PREFIX }, OR: [{ ownerId: session.uid }, { ownerId: null }], AND: [ENTRY_IN_PIPELINE, scope] },
       });
-    [mailAccount, replyCount, followReplyCount, slots, callsToday] = await Promise.all([
+    [mailAccount, replyCount, followReplyCount, slots, callsToday, relationsDue] = await Promise.all([
       getGoogleAccount(session.uid, "MAIL"),
       replies(ENTRY_PROSPECTING),
       replies(ENTRY_FOLLOW),
       getCallSlots(),
       prisma.calendarEntry.count({ where: { ownerId: session.uid, status: "DONE", type: "CALL", completedAt: { gte: startOfDay(new Date()) } } }),
+      prisma.relation.count({ where: { ownerId: session.uid, nextContactAt: { lte: endOfDay(new Date()) } } }),
     ]);
   } catch (e) {
     console.error("Barre de navigation : données facultatives indisponibles", e);
@@ -114,7 +122,7 @@ export async function NavBar() {
         </Link>
         {/* Téléphone : onglets et outils sur une seule ligne qui défile, pour laisser la place à la page. */}
         <nav aria-label="Pages" className="order-3 flex w-full items-center gap-1 max-md:-mx-4 max-md:w-[calc(100%+2rem)] max-md:flex-nowrap max-md:overflow-x-auto max-md:px-4 md:flex-wrap 2xl:order-2 2xl:w-auto 2xl:flex-1">
-          <NavTabs links={linksFor(isAdmin, followReplyCount)} />
+          <NavTabs links={linksFor(isAdmin, followReplyCount, relationsDue)} />
           {/* Outils (recherche, notifications, messages, agenda, historique, gestion) : à droite de la barre d'onglets. */}
           <div aria-label="Outils" role="toolbar" data-testid="tools-bar" className="ml-auto flex items-center gap-0.5">
             <PaletteButton />

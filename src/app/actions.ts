@@ -4334,3 +4334,72 @@ export async function applyLinkedinJobChange(input: {
   await settle();
   return { ok: true, companyId, created, newContactId: fresh.id };
 }
+
+// ---------- Relations proches ----------
+
+/** Relation du connecté (jamais celle d'un autre). */
+async function myRelation(id: string) {
+  const me = await currentUser();
+  if (!me) throw new Error("Connecte-toi");
+  const relation = await prisma.relation.findFirst({ where: { id, ownerId: me.uid } });
+  if (!relation) throw new Error("Relation introuvable");
+  return relation;
+}
+
+/** « 2026-11-03 » (champ date) → ce jour-là à 9 h ; vide → aucune date. */
+const dayInput = (v: FormDataEntryValue | null) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v ?? "")) ? new Date(`${v}T09:00:00`) : null);
+
+function relationFields(formData: FormData) {
+  const name = String(formData.get("name") ?? "").trim();
+  if (!name) throw new Error("Le nom est obligatoire");
+  return {
+    name,
+    kind: emptyToNull(formData.get("kind")),
+    company: emptyToNull(formData.get("company")),
+    role: emptyToNull(formData.get("role")),
+    email: emptyToNull(formData.get("email")),
+    phone: emptyToNull(formData.get("phone")),
+    linkedin: emptyToNull(formData.get("linkedin")),
+    notes: emptyToNull(formData.get("notes")),
+    nextContactAt: dayInput(formData.get("nextContactAt")),
+  };
+}
+
+export async function createRelation(formData: FormData) {
+  const me = await currentUser();
+  if (!me) throw new Error("Connecte-toi");
+  const relation = await prisma.relation.create({ data: { ...relationFields(formData), ownerId: me.uid } });
+  revalidatePath("/relations");
+  redirect(`/relations/${relation.id}`);
+}
+
+export async function updateRelation(id: string, formData: FormData) {
+  await myRelation(id);
+  await prisma.relation.update({ where: { id }, data: relationFields(formData) });
+  refreshAll();
+}
+
+/** Échange noté (appel, café, message…) : en tête du journal, date du dernier échange, et prochaine prise de nouvelles si choisie. */
+export async function logRelationExchange(id: string, formData: FormData) {
+  const relation = await myRelation(id);
+  const text = String(formData.get("text") ?? "").trim();
+  const days = Number(formData.get("nextIn"));
+  if (!text && !days) return;
+  const now = new Date();
+  const log = Array.isArray(relation.log) ? relation.log : [];
+  await prisma.relation.update({
+    where: { id },
+    data: {
+      ...(text ? { log: [{ at: now.toISOString(), text }, ...log], lastContactAt: now } : {}),
+      ...(days > 0 ? { nextContactAt: dayInput(format(addDays(now, days), "yyyy-MM-dd")) } : {}),
+    },
+  });
+  refreshAll();
+}
+
+export async function deleteRelation(id: string) {
+  await myRelation(id);
+  await prisma.relation.delete({ where: { id } });
+  refreshAll();
+  redirect("/relations");
+}

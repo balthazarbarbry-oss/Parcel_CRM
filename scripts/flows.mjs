@@ -2633,6 +2633,30 @@ async function main() {
     check(planned.length > 0 && onWeekend.length === 0, `${planned.length} tâche(s) à venir créées par les scénarios, aucune le week-end`, JSON.stringify(onWeekend.map((e) => [ymd(new Date(e.date)), e.type, e.followUpNumber, e.company.name, e.notes?.slice(0, 40)])));
   }
 
+  console.log("Relations proches : une fiche par personne, journal des échanges, prochain contact, visible de son seul propriétaire");
+  {
+    const get = async (path, c = cookie) => {
+      const res = await fetch(`${BASE}${path}`, { headers: { cookie: c } });
+      return { status: res.status, html: (await res.text()).replace(/<!-- -->/g, "") };
+    };
+    const created = await act("createRelation", form({ name: `${PREFIX}Julie Réseau`, kind: "Investisseur", company: "Fonds Test", nextContactAt: ymd(day(0)) }));
+    const id = created.redirect?.split("/").pop();
+    const list = await get("/relations");
+    check(created.ok && id && list.html.includes(`${PREFIX}Julie Réseau`) && list.html.includes("Investisseur") && list.html.includes("1 à recontacter"), "relation créée, listée et signalée à recontacter le jour venu", JSON.stringify(created));
+    const nav = await get("/listes");
+    check(/href="\/relations"[^>]*>[\s\S]{0,200}?>1</.test(nav.html), "barre du haut : onglet Relations avec le nombre à recontacter");
+    await act("logRelationExchange", id, form({ text: "Café : intéressée par un pilote", nextIn: "30" }));
+    const r = await prisma.relation.findUnique({ where: { id } });
+    const inDays = Math.round((new Date(r.nextContactAt) - day(0)) / 86_400_000);
+    check(r.log.length === 1 && r.log[0].text.startsWith("Café") && r.lastContactAt && inDays >= 29 && inDays <= 31, "échange noté : en tête du journal, dernier échange daté, prochain contact dans un mois", JSON.stringify([r.log, inDays]));
+    const fiche = await get(`/relations/${id}`);
+    check(fiche.html.includes("intéressée par un pilote") && fiche.html.includes("Fonds Test"), "fiche : journal et coordonnées affichés");
+    const other = await get(`/relations/${id}`, await sessionCookie("alexis"));
+    check(other.status === 404 && !(await get("/relations", await sessionCookie("alexis"))).html.includes(`${PREFIX}Julie`), "un autre utilisateur ne voit pas la relation");
+    await act("deleteRelation", id);
+    check(!(await prisma.relation.findUnique({ where: { id } })), "relation supprimée");
+  }
+
   if (savedCadence) await prisma.setting.update({ where: { key: "cadence" }, data: { value: savedCadence.value } });
   else await prisma.setting.deleteMany({ where: { key: "cadence" } });
 

@@ -548,6 +548,7 @@ model User {
   sharedEntries        CalendarEntry[] @relation("EntryParticipants")
   activities           Activity[]
   mailAssets           MailAsset[]
+  relations            Relation[]
 }
 
 /// Congés et indisponibilités d'une personne (dates incluses, AAAA-MM-JJ).
@@ -672,4 +673,31 @@ model MailAsset {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, kind])
+}
+
+/// Relation proche (réseau personnel) : une personne suivie pour elle-même, hors prospection de son entreprise. Visible de son seul propriétaire.
+model Relation {
+  id            String    @id @default(cuid())
+  name          String
+  /// Lien avec la personne : ami, ancien collègue, investisseur…
+  kind          String?
+  /// Entreprise et poste, en texte libre (l'entreprise n'a pas à être dans le CRM).
+  company       String?
+  role          String?
+  email         String?
+  phone         String?
+  linkedin      String?
+  notes         String?
+  /// Échanges notés depuis la fiche, du plus récent au plus ancien : [{ at, text }].
+  log           Json      @default("[]")
+  lastContactAt DateTime?
+  /// Prochaine prise de nouvelles : signalée dans la barre du haut le jour venu.
+  nextContactAt DateTime?
+  ownerId       String
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId, nextContactAt])
 }
