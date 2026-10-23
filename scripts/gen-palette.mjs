@@ -16,8 +16,8 @@ const NEUTRALS = new Set(["slate", "gray", "zinc", "neutral", "stone", "mauve", 
 /** Clair : part de saturation gardée par nuance (les teintes pâles restent telles quelles). */
 const LIGHT_CHROMA = { 300: 0.88, 400: 0.8, 500: 0.74, 600: 0.74, 700: 0.78, 800: 0.82, 900: 0.86, 950: 0.88 };
 /** Part de saturation gardée par famille, dans les deux modes : accents presque gris, couleurs de sens adoucies, le reste entre les deux. */
-const FAMILY_CHROMA = { blue: 0.3, indigo: 0.25, violet: 0.25, purple: 0.25, sky: 0.3, red: 0.6, rose: 0.5, amber: 0.55, orange: 0.5, yellow: 0.5, emerald: 0.55, green: 0.55 };
-const DEFAULT_FAMILY_CHROMA = 0.4;
+const FAMILY_CHROMA = { blue: 0.5, indigo: 0.45, violet: 0.45, purple: 0.45, sky: 0.5, red: 0.8, rose: 0.7, amber: 0.75, orange: 0.7, yellow: 0.7, emerald: 0.75, green: 0.75 };
+const DEFAULT_FAMILY_CHROMA = 0.6;
 /** Les teintes pâles (fonds des pastilles) gardent un peu plus de couleur, pour rester distinctes. */
 const familyChroma = (family, shade) => Math.min(1, (FAMILY_CHROMA[family] ?? DEFAULT_FAMILY_CHROMA) * (shade <= 200 ? 1.6 : 1));
 /** Gris : presque sans teinte. */
@@ -55,7 +55,7 @@ for (const [family, shades] of Object.entries(palette)) {
     const from = shades[inv(shade)];
     const d = neutral
       ? { l: DARK_NEUTRAL_L[shade], c: from.c * NEUTRAL_CHROMA * 0.5, h: from.h }
-      : { l: DARK_L[shade], c: Math.min(from.c * (shade <= 200 ? 0.5 : 0.6) * familyChroma(family, shade), 0.12), h: from.h };
+      : { l: DARK_L[shade], c: Math.min(from.c * (shade <= 200 ? 0.5 : 0.6) * familyChroma(family, shade), 0.14), h: from.h };
     dark.push(`  --color-${family}-${shade}: ${fmt(d)};`);
   }
 }
