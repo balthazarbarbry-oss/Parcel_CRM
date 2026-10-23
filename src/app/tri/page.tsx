@@ -60,6 +60,8 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
       competitors: competitorsOf(c.tags),
       // Recherche Pappers / annuaire (onglet « À contacter ») : pas encore faite, faite avec SIREN, ou faite sans rien trouver (à compléter à la main).
       registry: c.registryCheckedAt ? (c.siren ? "found" : "none") : null,
+      // Mentions légales du site : pas encore lues, email ou téléphone trouvé, ou rien (à chercher à la main).
+      legal: c.legalFound === null ? null : c.legalFound ? "found" : "none",
       siren: c.siren,
       // Fiche sans pertinence : ce que le score Parcel propose (onglet « À contacter » : déjà classée, rien à proposer).
       suggestion: mode === "contacts" ? undefined : suggestionFor(c),

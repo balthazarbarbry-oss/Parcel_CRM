@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
-import { triAddContact, triAddNote, triCompleteFromRegistry, triDeleteCompany, triNoMoreContacts, triRestoreCompany, triSaveContactDetail, triSetRelevance, type TriContact } from "@/app/actions";
+import { triAddContact, triAddNote, triCompleteFiche, triDeleteCompany, triNoMoreContacts, triRestoreCompany, triSaveContactDetail, triSetRelevance, type TriContact } from "@/app/actions";
 import { CompetitorDialog } from "@/components/CompetitorDialog";
 import { CompanyFacts, type CompanyFactsData } from "@/components/ProspectInfo";
 import { TRI_EMAILS, TRI_MOBILES, type TriMode } from "@/lib/triQueueShared";
@@ -29,6 +29,8 @@ export type TriItem = {
   suggestion?: Suggestion;
   /** Recherche Pappers / annuaire (onglet « À contacter ») : pas encore faite (null), SIREN trouvé, ou rien trouvé (à compléter à la main). */
   registry?: "found" | "none" | null;
+  /** Mentions légales du site : pas encore lues (null), email ou téléphone trouvé, ou rien trouvé (à chercher à la main). */
+  legal?: "found" | "none" | null;
   siren?: string | null;
 };
 
@@ -145,34 +147,58 @@ function QuickField({ onSave, placeholder, label }: { onSave: (value: string) =>
  */
 const FILLED: Record<string, string> = { siren: "SIREN", legalName: "raison sociale", naf: "NAF", sector: "secteur", size: "effectif", address: "adresse", city: "ville", revenue: "CA" };
 const pappersSearch = (q: string) => `https://www.pappers.fr/recherche?q=${encodeURIComponent(q)}`;
+const warn = "rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900";
 
-/** Résultat de la recherche Pappers / annuaire sur la carte « À contacter » : rien trouvé = à compléter à la main. */
-function RegistryNote({ item, result }: { item: TriItem; result?: string[] | "error" }) {
-  if (item.registry === "none")
+/**
+ * Résultats sur la carte « À contacter » : mentions légales du site (contact « Contact ») puis Pappers / annuaire.
+ * Rien trouvé = à compléter à la main, signalé en orange.
+ */
+function CompletionNote({ item, result }: { item: TriItem; result?: string[] | "error" }) {
+  if (item.legal == null || item.registry == null)
     return (
-      <p data-testid="registry-none" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-        <span className="font-semibold">Pappers : rien trouvé</span> — fiche à compléter à la main (SIREN, dirigeant, contacts).{" "}
-        <a href={pappersSearch(item.name)} target="_blank" rel="noopener noreferrer" className="font-semibold underline">
-          Chercher sur Pappers ↗
-        </a>
+      <p className="text-xs text-slate-500" role="status">
+        {result === "error" ? "Recherche impossible pour l'instant (nouvel essai au prochain passage)." : "Lecture des mentions légales et recherche Pappers en cours…"}
       </p>
     );
-  if (item.registry === "found") {
-    const added = Array.isArray(result) ? result.map((f) => FILLED[f] ?? (f.startsWith("dirigeant") ? f : null)).filter(Boolean) : [];
-    return (
-      <p data-testid="registry-found" className="text-xs text-slate-500">
-        ✓ Pappers : SIREN {item.siren}
-        {added.length ? ` · ajouté : ${added.join(", ")}` : ""} ·{" "}
-        <a href={pappersSearch(item.siren ?? item.name)} target="_blank" rel="noopener noreferrer" className="underline hover:text-slate-700">
-          voir ↗
-        </a>
-      </p>
-    );
-  }
+  const added = Array.isArray(result) ? result.map((f) => FILLED[f] ?? (f.startsWith("dirigeant") ? f : null)).filter(Boolean) : [];
   return (
-    <p className="text-xs text-slate-500" role="status">
-      {result === "error" ? "Recherche Pappers impossible pour l'instant (nouvel essai au prochain passage)." : "Recherche Pappers en cours…"}
-    </p>
+    <div className="flex flex-col gap-1.5">
+      {item.legal === "none" ? (
+        <p data-testid="legal-none" className={warn}>
+          <span className="font-semibold">Mentions légales : aucun email ni téléphone trouvé</span> — à chercher à la main
+          {item.facts.companyWebsite && (
+            <>
+              {" "}
+              sur{" "}
+              <a href={cleanHref(item.facts.companyWebsite)} target="_blank" rel="noopener noreferrer" className="font-semibold underline">
+                le site ↗
+              </a>
+            </>
+          )}
+          .
+        </p>
+      ) : (
+        <p data-testid="legal-found" className="text-xs text-slate-500">
+          ✓ Mentions légales : {Array.isArray(result) && result.includes("contact") ? "contact « Contact » ajouté (email / numéro généraux)" : "coordonnées générales déjà sur la fiche"}
+        </p>
+      )}
+      {item.registry === "none" ? (
+        <p data-testid="registry-none" className={warn}>
+          <span className="font-semibold">Pappers : rien trouvé</span> — fiche à compléter à la main (SIREN, dirigeant).{" "}
+          <a href={pappersSearch(item.name)} target="_blank" rel="noopener noreferrer" className="font-semibold underline">
+            Chercher sur Pappers ↗
+          </a>
+        </p>
+      ) : (
+        <p data-testid="registry-found" className="text-xs text-slate-500">
+          ✓ Pappers : SIREN {item.siren}
+          {added.length ? ` · ajouté : ${added.join(", ")}` : ""} ·{" "}
+          <a href={pappersSearch(item.siren ?? item.name)} target="_blank" rel="noopener noreferrer" className="underline hover:text-slate-700">
+            voir ↗
+          </a>
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -195,31 +221,32 @@ export function TriSession({ mode, items, total, competitorOptions, canDelete = 
   const current = queue[0] ?? null;
   const done = initial - queue.length;
 
-  // « À contacter » : recherche Pappers / annuaire sur la fiche affichée et les deux suivantes (déjà prêtes quand on y arrive), une seule fois par fiche.
+  // « À contacter » : mentions légales puis Pappers / annuaire sur la fiche affichée et les deux suivantes (déjà prêtes quand on y arrive), une fois par fiche.
   const started = useRef(new Set<string>());
   const [lookups, setLookups] = useState<Record<string, string[] | "error">>({});
   const [bulk, setBulk] = useState(false);
   const lookup = useCallback((id: string): Promise<void> => {
     if (started.current.has(id)) return Promise.resolve();
     started.current.add(id);
-    return triCompleteFromRegistry(id).then(
+    return triCompleteFiche(id).then(
       (r) => {
-        setQueue((q) => q.map((c) => (c.id === id ? { ...c, registry: r.registry, siren: r.siren, contacts: r.contacts, facts: { ...c.facts, ...r.facts } } : c)));
+        setQueue((q) => q.map((c) => (c.id === id ? { ...c, registry: r.registry, legal: r.legal, siren: r.siren, contacts: r.contacts, facts: { ...c.facts, ...r.facts } } : c)));
         setLookups((l) => ({ ...l, [id]: r.filled }));
       },
       () => setLookups((l) => ({ ...l, [id]: "error" }))
     );
   }, []);
-  const upcoming = mode === "contacts" ? queue.slice(0, 3).filter((c) => c.registry === null).map((c) => c.id).join(",") : "";
+  const pending = (c: TriItem) => c.registry == null || c.legal == null;
+  const upcoming = mode === "contacts" ? queue.slice(0, 3).filter(pending).map((c) => c.id).join(",") : "";
   useEffect(() => {
     for (const id of upcoming.split(",").filter(Boolean)) void lookup(id);
   }, [upcoming, lookup]);
-  const unchecked = mode === "contacts" ? queue.filter((c) => c.registry === null && lookups[c.id] !== "error").length : 0;
+  const unchecked = mode === "contacts" ? queue.filter((c) => pending(c) && lookups[c.id] !== "error").length : 0;
 
   /** Toute la sélection (filtres pertinence, secteur…) : 3 recherches à la fois. */
   async function completeAll() {
     setBulk(true);
-    const ids = queue.filter((c) => c.registry === null).map((c) => c.id);
+    const ids = queue.filter(pending).map((c) => c.id);
     const next = (): Promise<void> => {
       const id = ids.shift();
       return id ? lookup(id).then(next) : Promise.resolve();
@@ -479,7 +506,7 @@ export function TriSession({ mode, items, total, competitorOptions, canDelete = 
           data-testid="registry-bulk"
           className="self-start rounded-md border border-black/15 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
         >
-          {bulk ? `Recherche Pappers… ${unchecked} restante(s)` : `Compléter via Pappers les ${unchecked} fiches de cette sélection`}
+          {bulk ? `Mentions légales et Pappers… ${unchecked} restante(s)` : `Compléter les ${unchecked} fiches de cette sélection (mentions légales + Pappers)`}
         </button>
       )}
 
@@ -529,7 +556,7 @@ export function TriSession({ mode, items, total, competitorOptions, canDelete = 
                 {current.facts.companySector && <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">{current.facts.companySector}</span>}
                 {current.facts.companyCms && <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">{current.facts.companyCms}</span>}
               </div>
-              {mode === "contacts" && <RegistryNote item={current} result={lookups[current.id]} />}
+              {mode === "contacts" && <CompletionNote item={current} result={lookups[current.id]} />}
               <div className="flex flex-wrap items-center gap-2">
                 {current.facts.companyWebsite && (
                   <a

@@ -1,6 +1,9 @@
 import { prisma } from "@/lib/prisma";
 import { lookupSiren, type SirenLookup } from "@/lib/entreprisesApi";
 import { findSiren } from "@/lib/sirenFinder";
+import { readLegalNotice } from "@/lib/legalNotice";
+import { base as triBase } from "@/lib/triQueue";
+import { LEGAL_ROLE } from "@/lib/triQueueShared";
 import { looksLikeUrl, nameFromDomain } from "@/lib/dedupe";
 import { analyzeSite, readSitePage } from "@/lib/siteAnalysis";
 import { OTHER_SECTOR, sectorNames, standardizeSector } from "@/lib/sectors";
@@ -36,7 +39,7 @@ async function fillFromRegistry(f: SirenLookup["fields"], fill: Fill) {
  * officiel), puis l'annuaire des entreprises : champs vides remplis, dirigeants (personnes, 2 au plus) ajoutés comme décideurs.
  * La fiche est notée « cherchée » ; sans SIREN, elle affiche qu'il faut la compléter à la main. Annuaire en erreur à la lecture du SIREN : rien n'est noté (nouvel essai plus tard).
  */
-export async function completeFromRegistry(id: string): Promise<{ found: boolean; filled: string[] }> {
+export async function completeFromRegistry(id: string, opts: { siteRead?: boolean } = {}): Promise<{ found: boolean; filled: string[] }> {
   const c = await prisma.company.findUnique({ where: { id }, include: { contacts: { select: { name: true, isPrimary: true } } } });
   if (!c) return { found: false, filled: [] };
   const data: Prisma.CompanyUpdateInput = { registryCheckedAt: new Date() };
@@ -49,7 +52,8 @@ export async function completeFromRegistry(id: string): Promise<{ found: boolean
   };
   let siren = c.siren?.replace(/\s/g, "") || null;
   if (!siren) {
-    siren = (await findSiren(c.website, [c.name, c.legalName ?? ""]))?.siren ?? null;
+    // Mentions légales déjà lues (completeFromSite) : on ne relit pas le site, on cherche par le nom.
+    siren = (await findSiren(opts.siteRead ? null : c.website, [c.name, c.legalName ?? ""]))?.siren ?? null;
     if (siren) {
       data.siren = siren;
       filled.push("siren");
@@ -68,6 +72,73 @@ export async function completeFromRegistry(id: string): Promise<{ found: boolean
   }
   await prisma.company.update({ where: { id }, data });
   return { found: !!siren, filled };
+}
+
+const digitsOf = (p: string) => p.replace(/\D/g, "").replace(/^33/, "0");
+
+/**
+ * Fiche « À contacter » : lit les mentions légales du site (readLegalNotice). L'email et le numéro généraux trouvés vont sur un contact « Contact »
+ * (poste « Mentions légales », complété s'il existe déjà), sans doublon avec les coordonnées déjà sur la fiche ; le SIREN est noté s'il manque.
+ * La fiche garde la trace du résultat (legalFound) : rien trouvé = à chercher à la main. Elle reste dans « À contacter » (LEGAL_ROLE ne compte pas).
+ */
+export async function completeFromSite(id: string): Promise<{ found: boolean; filled: string[] }> {
+  const c = await prisma.company.findUnique({ where: { id }, include: { contacts: true } });
+  if (!c) return { found: false, filled: [] };
+  const notice = c.website ? await readLegalNotice(c.website).catch(() => null) : null;
+  const found = !!notice && notice.emails.length + notice.phones.length > 0;
+  const data: Prisma.CompanyUpdateInput = { legalFound: found };
+  const filled: string[] = [];
+  if (notice?.siren && !c.siren?.trim()) {
+    data.siren = notice.siren;
+    filled.push("siren");
+  }
+  const knownEmails = new Set(c.contacts.flatMap((k) => [k.email, k.email2]).filter((e): e is string => !!e?.trim()).map((e) => e.trim().toLowerCase()));
+  const knownPhones = new Set(c.contacts.flatMap((k) => [k.phone, k.phone2]).filter((p): p is string => !!p?.trim()).map(digitsOf));
+  const emails = (notice?.emails ?? []).filter((e) => !knownEmails.has(e));
+  const phones = (notice?.phones ?? []).filter((p) => !knownPhones.has(digitsOf(p)));
+  if (emails.length || phones.length) {
+    const legal = c.contacts.find((k) => k.role === LEGAL_ROLE);
+    // Cases libres du contact « Contact » (2 emails, 2 numéros), remplies dans l'ordre.
+    const slots = (have: (string | null)[], add: string[]) => {
+      const out = [...have];
+      for (const v of add) {
+        const i = out.findIndex((x) => !x?.trim());
+        if (i >= 0) out[i] = v;
+      }
+      return out;
+    };
+    const [email, email2] = slots([legal?.email ?? null, legal?.email2 ?? null], emails);
+    const [phone, phone2] = slots([legal?.phone ?? null, legal?.phone2 ?? null], phones);
+    if (legal) await prisma.contact.update({ where: { id: legal.id }, data: { email, email2, phone, phone2 } });
+    else await prisma.contact.create({ data: { companyId: id, name: "Contact", role: LEGAL_ROLE, email, email2, phone, phone2, isPrimary: !c.contacts.some((k) => k.isPrimary) } });
+    filled.push("contact");
+  }
+  await prisma.company.update({ where: { id }, data });
+  return { found, filled };
+}
+
+/**
+ * Chaque nuit : les fiches « À contacter » dont les mentions légales n'ont jamais été lues (les plus pertinentes d'abord), 5 à la fois jusqu'à `untilMs` :
+ * mentions légales puis Pappers / annuaire.
+ */
+export async function completeToContact({ untilMs }: { untilMs: number }) {
+  let done = 0;
+  while (Date.now() < untilMs) {
+    const rows = await prisma.$queryRawUnsafe<{ id: string }[]>(
+      `SELECT c."id" FROM "Company" c WHERE ${triBase("contacts", "any")} AND c."legalFound" IS NULL
+       ORDER BY CASE c."relevance" WHEN 'EXTREMELY' THEN 0 WHEN 'VERY' THEN 1 ELSE 2 END, c."createdAt" ASC LIMIT 5`
+    );
+    if (!rows.length) break;
+    await Promise.all(
+      rows.map(async (r) => {
+        // Une erreur ne doit pas faire repasser la fiche en boucle : elle est notée « rien trouvé ».
+        await completeFromSite(r.id).catch(() => prisma.company.update({ where: { id: r.id }, data: { legalFound: false } }));
+        await completeFromRegistry(r.id, { siteRead: true }).catch(() => null);
+      })
+    );
+    done += rows.length;
+  }
+  return done;
 }
 
 /**

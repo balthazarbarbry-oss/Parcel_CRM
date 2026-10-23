@@ -8,7 +8,7 @@ import { syncMailbox } from "@/app/actions";
 import { ensureDayPlan } from "@/lib/dayPlan";
 import { dailyAutoMerge } from "@/lib/autoMerge";
 import { alertAdmins } from "@/lib/alerts";
-import { enrichPending } from "@/lib/enrich";
+import { completeToContact, enrichPending } from "@/lib/enrich";
 import { leaveOn, sweepLeaves } from "@/lib/leaves";
 import { isOffDay } from "@/lib/dates";
 import { isSmtpConfigured, sendMail } from "@/lib/mail";
@@ -19,7 +19,7 @@ import { sweepDead } from "@/lib/deadContacts";
 // Accessibles au harnais de test (/api/test/action) : aperçus des mails, enrichissement d'un lot.
 export { buildDailyDigest, buildMondayReport, sendMondayReport } from "@/lib/reports";
 export { fillSessions } from "@/lib/dayPlan";
-export { enrichPending } from "@/lib/enrich";
+export { enrichPending, completeToContact } from "@/lib/enrich";
 
 /**
  * Tâches planifiées, appelées par les routes /api/cron/* (rythmes dans vercel.json) : le CRM tourne seul, même quand personne
@@ -88,8 +88,13 @@ export async function morningRoutine() {
 
 /** Chaque nuit (vercel.json). */
 export async function frequentJobs() {
+  const t0 = Date.now();
   // Fiches importées pas encore complétées : la nuit, jusqu'à ~3 minutes, 12 à la fois.
-  return { mail: await syncAllMailboxes(), enriched: await enrichPending({ batch: 12, untilMs: Date.now() + 180_000 }) };
+  const mail = await syncAllMailboxes();
+  const enriched = await enrichPending({ batch: 12, untilMs: t0 + 180_000 });
+  // Puis les fiches « À contacter » : mentions légales et Pappers, avec le temps qui reste (la tâche a 5 minutes en tout).
+  const toContact = await completeToContact({ untilMs: t0 + 240_000 }).catch((e) => ({ error: (e as Error).message }));
+  return { mail, enriched, toContact };
 }
 
 // Tâches lancées aussi une à une (harnais de test, diagnostic).

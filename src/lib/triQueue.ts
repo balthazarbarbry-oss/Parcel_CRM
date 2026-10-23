@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { companyCmsLabels } from "@/lib/labels";
 import { FOLLOW_STATUSES } from "@/lib/followUp";
-import { CONTACTS_OK_PREFIX, TRI_EMAILS, TRI_MOBILES, type TriGap, type TriOrder, type TriView } from "@/lib/triQueueShared";
+import { CONTACTS_OK_PREFIX, LEGAL_ROLE, TRI_EMAILS, TRI_MOBILES, type TriGap, type TriOrder, type TriView } from "@/lib/triQueueShared";
 import { suggestionFor, type ScoreRow } from "@/lib/relevanceScoreRow";
 import { GENERAL_CATEGORY, categoryOf } from "@/lib/shopCategory";
 import { getSectorExtras } from "@/lib/sectorSettings";
@@ -19,9 +19,11 @@ import { sectorNames } from "@/lib/sectors";
 export type TriFilters = { mode: TriView; sector?: string; status?: string; cms?: string; /** Onglet À contacter : EXTREMELY, VERY ou MEDIUM. */ relevance?: string; gap: TriGap; /** Onglets Shopify, PrestaShop et Autres : croissant par défaut. */ order?: TriOrder };
 
 // Adresses email distinctes de la fiche (un même email sur deux contacts ne compte qu'une fois).
-const EMAILS = `(SELECT COUNT(DISTINCT LOWER(BTRIM(v.e))) FROM "Contact" k, LATERAL (VALUES (k."email"), (k."email2")) v(e) WHERE k."companyId" = c."id" AND COALESCE(BTRIM(v.e), '') <> '')`;
+// Le contact « Contact » des mentions légales (adresse et numéro généraux) ne compte pas : on cherche encore une vraie personne.
+const NOT_LEGAL = `COALESCE(k."role", '') <> '${LEGAL_ROLE}'`;
+const EMAILS = `(SELECT COUNT(DISTINCT LOWER(BTRIM(v.e))) FROM "Contact" k, LATERAL (VALUES (k."email"), (k."email2")) v(e) WHERE k."companyId" = c."id" AND ${NOT_LEGAL} AND COALESCE(BTRIM(v.e), '') <> '')`;
 // Mobiles 06/07 : même règle que isMobileNumber (contactPlan.ts) — chiffres seuls, préfixe 0, 33, +33 ou 0033, puis 6 ou 7 et au moins 7 chiffres.
-const MOBILES = `(SELECT COUNT(*) FROM "Contact" k, LATERAL (VALUES (k."phone"), (k."phone2")) v(p) WHERE k."companyId" = c."id" AND regexp_replace(COALESCE(v.p, ''), '[^0-9+]', '', 'g') ~ '^(\\+33|0033|33|0)[67][0-9]{7,}')`;
+const MOBILES = `(SELECT COUNT(*) FROM "Contact" k, LATERAL (VALUES (k."phone"), (k."phone2")) v(p) WHERE k."companyId" = c."id" AND ${NOT_LEGAL} AND regexp_replace(COALESCE(v.p, ''), '[^0-9+]', '', 'g') ~ '^(\\+33|0033|33|0)[67][0-9]{7,}')`;
 
 // Jamais contactée, sur aucun canal : mêmes règles que NEVER_CONTACTED (companyFilters.ts) — prospect « À contacter / À appeler », aucune tâche de prospection
 // prévue ou faite, aucun appel / mail / rendez-vous / message LinkedIn ou WhatsApp noté. Exclut donc « Perdu », « En attente » et les clients en suivi.

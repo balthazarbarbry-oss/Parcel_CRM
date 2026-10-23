@@ -1527,7 +1527,7 @@ async function main() {
     await prisma.company.deleteMany({ where: { name: { in: ["Casambu", `${PREFIX}Introuvable Zq`] } } });
     const known = await prisma.company.create({ data: { name: "Casambu", relevance: "VERY", status: "TO_CONTACT", contacts: { create: [{ name: "Standard", phone: "0145000000", isPrimary: true }] } } });
     const unknown = await prisma.company.create({ data: { name: `${PREFIX}Introuvable Zq`, relevance: "MEDIUM", status: "TO_CONTACT" } });
-    const a = await act("triCompleteFromRegistry", known.id);
+    const a = await act("triCompleteFiche", known.id);
     const after = await prisma.company.findUnique({ where: { id: known.id }, include: { contacts: true } });
     const bosses = after.contacts.filter((c) => c.isDecisionMaker).map((c) => c.name);
     check(
@@ -1535,9 +1535,9 @@ async function main() {
       "fiche trouvée : SIREN, ville et dirigeant (personne, pas la holding) ajoutés, contacts existants gardés",
       JSON.stringify([a, after.siren, after.city, bosses])
     );
-    const again = await act("triCompleteFromRegistry", known.id);
+    const again = await act("triCompleteFiche", known.id);
     check(again.ok && (await prisma.contact.count({ where: { companyId: known.id } })) === 2, "deuxième recherche : pas de dirigeant en double");
-    const b = await act("triCompleteFromRegistry", unknown.id);
+    const b = await act("triCompleteFiche", unknown.id);
     const miss = await prisma.company.findUnique({ where: { id: unknown.id } });
     check(b.ok && b.result.registry === "none" && miss.registryCheckedAt && !miss.siren, "fiche introuvable : notée « rien trouvé » (à compléter à la main)", JSON.stringify(b));
     const fiche = await fetch(`${BASE}/companies/${unknown.id}`, { headers: { cookie } }).then((r) => r.text());
@@ -1545,6 +1545,38 @@ async function main() {
     const tri = await fetch(`${BASE}/tri?mode=contacts&relevance=MEDIUM`, { headers: { cookie } }).then((r) => r.text());
     check(tri.includes('data-testid="tri-relevance-filter"') && tri.includes(`${PREFIX}Introuvable Zq`) && !tri.includes(">Casambu<"), "À contacter : filtre par pertinence (Moyennement seulement)");
     await prisma.company.deleteMany({ where: { id: { in: [known.id, unknown.id] } } });
+  }
+
+  console.log("À contacter : mentions légales du site → contact « Contact » (email, numéro) et SIREN ; la fiche reste à contacter ; rien trouvé signalé");
+  {
+    await prisma.company.deleteMany({ where: { name: { startsWith: `${PREFIX}Mentions` } } });
+    const mk = (k, website) => prisma.company.create({ data: { name: `${PREFIX}Mentions ${k}`, website, relevance: "VERY", status: "TO_CONTACT" } });
+    const [w, p, v] = await Promise.all([mk("Woo", "http://localhost:54332"), mk("Presta", "http://localhost:54333"), mk("Vide", "http://localhost:54331")]);
+    const rw = await act("triCompleteFiche", w.id);
+    const woo = await prisma.company.findUnique({ where: { id: w.id }, include: { contacts: true } });
+    const legal = woo.contacts.find((c) => c.role === "Mentions légales");
+    check(
+      rw.ok && rw.result.legal === "found" && legal?.name === "Contact" && legal.email === "contact@casambu.fr" && legal.phone === "01 23 45 67 89" && !legal.email2 && !legal.phone2 && woo.siren === "900315151" && woo.legalFound === true,
+      "mentions légales : contact « Contact » avec l'email et le numéro de l'éditeur (pas ceux de l'hébergeur), SIREN noté",
+      JSON.stringify([rw.result?.legal, legal, woo.siren])
+    );
+    const again = await act("triCompleteFiche", w.id);
+    check(again.ok && (await prisma.contact.count({ where: { companyId: w.id, role: "Mentions légales" } })) === 1 && (await prisma.contact.count({ where: { companyId: w.id } })) === woo.contacts.length, "deuxième passage : aucun doublon");
+    const rp = await act("triCompleteFiche", p.id);
+    const presta = await prisma.contact.findFirst({ where: { companyId: p.id, role: "Mentions légales" } });
+    check(rp.ok && presta?.email === "bonjour@velo-passion.fr" && presta.phone === "06 12 34 56 78", "email masqué par Cloudflare retrouvé, mobile au format 06", JSON.stringify(presta));
+    const rv = await act("triCompleteFiche", v.id);
+    const vide = await prisma.company.findUnique({ where: { id: v.id }, include: { contacts: true } });
+    check(rv.ok && rv.result.legal === "none" && vide.legalFound === false && vide.contacts.length === 0, "site sans email ni numéro : rien créé, noté « rien trouvé »");
+    const fiche = await fetch(`${BASE}/companies/${v.id}`, { headers: { cookie } }).then((r) => r.text());
+    check(fiche.includes('data-testid="legal-none"'), "fiche entreprise : « Mentions légales : aucun email ni téléphone trouvé »");
+    const triAll = await fetch(`${BASE}/tri?mode=contacts`, { headers: { cookie } }).then((r) => r.text());
+    const triPhone = await fetch(`${BASE}/tri?mode=contacts&gap=phone`, { headers: { cookie } }).then((r) => r.text());
+    check(
+      [w, p, v].every((c) => triAll.includes(c.name)) && triPhone.includes(p.name),
+      "les fiches restent dans « À contacter » (le 06 des mentions légales ne compte pas : il manque toujours un mobile de personne)"
+    );
+    await prisma.company.deleteMany({ where: { id: { in: [w.id, p.id, v.id] } } });
   }
 
   console.log("Import d'une liste de sites e-commerce : fiches créées, SIREN retrouvé (mentions légales, annuaire, Pappers), fiches complétées");

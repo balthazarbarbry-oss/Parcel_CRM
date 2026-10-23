@@ -61,7 +61,11 @@ function woo(req, res) {
   const url = new URL(req.url, "http://x");
   if (url.pathname === "/mentions-legales") {
     res.writeHead(200, { "content-type": "text/html" });
-    return res.end(`<html><body><h1>Mentions légales</h1><p>Société au capital de 1 000 €, RCS Paris 900 315 151. Tél : 01 23 45 67 89.</p></body></html>`);
+    // Éditeur (gardé) puis hébergeur (écarté : son email et son numéro ne sont pas ceux de la boutique).
+    return res.end(
+      `<html><body><h1>Mentions légales</h1><h2>Éditeur</h2><p>Société au capital de 1 000 €, RCS Paris 900 315 151. Tél : 01 23 45 67 89. Email : <a href="mailto:contact@casambu.fr">contact@casambu.fr</a></p>` +
+        `<h2>Hébergement</h2><p>OVH SAS, 2 rue Kellermann, 59100 Roubaix. Tél : 09 72 10 10 07. Écrire à support@ovh.com</p></body></html>`
+    );
   }
   if (url.pathname === "/wp-json/wc/store/v1/products") {
     res.writeHead(200, { "content-type": "application/json", "x-wp-total": "57" });
@@ -75,6 +79,11 @@ function presta(port) {
   return (req, res) => {
     const url = new URL(req.url, "http://x");
     const base = `http://localhost:${port}`;
+    // Mentions légales : email masqué par Cloudflare et mobile, sans SIREN (celui de la boutique se trouve par Pappers).
+    if (url.pathname === "/mentions-legales") {
+      res.writeHead(200, { "content-type": "text/html" });
+      return res.end(`<html><body><h1>Mentions légales</h1><p>Contact : <a href="/cdn-cgi/l/email-protection" class="__cf_email__" data-cfemail="42202d2c282d37300234272e2d6f322331312b2d2c6c2430">[email protected]</a> · +33 6 12 34 56 78</p></body></html>`);
+    }
     if (url.pathname === "/sitemap.xml") {
       res.writeHead(200, { "content-type": "application/xml" });
       return res.end(`<?xml version="1.0"?><sitemapindex><sitemap><loc>${base}/sitemap_pages.xml</loc></sitemap><sitemap><loc>${base}/sitemap_products_1.xml</loc></sitemap></sitemapindex>`);

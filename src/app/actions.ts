@@ -68,7 +68,7 @@ import { autoMergeAll, mergeInto } from "@/lib/autoMerge";
 import { hashPassword } from "@/lib/auth";
 import { domainOf, normalizeName } from "@/lib/dedupe";
 import { hasRealName, pickForChannel, sortContacts } from "@/lib/contactPlan";
-import { completeFromRegistry } from "@/lib/enrich";
+import { completeFromRegistry, completeFromSite } from "@/lib/enrich";
 import { REPORT_TO, SECTION_TITLES, buildWeekReport, getExtras, reportTitle, updateExtras, weekKey } from "@/lib/weekReport";
 import { reportPdf } from "@/lib/reportPdf";
 import { PNL_START, isMonthKey } from "@/lib/pnl";
@@ -598,18 +598,21 @@ export async function triAddNote(companyId: string, text: string): Promise<strin
 }
 
 /**
- * « À contacter » : recherche Pappers / annuaire sur la fiche (voir completeFromRegistry). Renvoie de quoi mettre la carte à jour :
- * trouvé ou non (à compléter à la main), contacts et infos de la fiche.
+ * « À contacter » : mentions légales du site (contact « Contact », SIREN) puis Pappers / annuaire (voir completeFromSite, completeFromRegistry).
+ * Renvoie de quoi mettre la carte à jour : trouvé ou non (à compléter à la main) pour chacun, contacts et infos de la fiche.
  */
-export async function triCompleteFromRegistry(companyId: string) {
+export async function triCompleteFiche(companyId: string) {
   if (!(await currentUser())) throw new Error("Non connecté");
-  const { found, filled } = await completeFromRegistry(companyId);
+  const site = await completeFromSite(companyId);
+  // L'annuaire en panne ne doit pas faire perdre ce que les mentions légales ont donné : la recherche Pappers repassera.
+  const registry = await completeFromRegistry(companyId, { siteRead: true }).catch(() => null);
   const c = await prisma.company.findUnique({ where: { id: companyId }, include: { contacts: true } });
   if (!c) throw new Error("Entreprise introuvable");
   return {
-    registry: found ? ("found" as const) : ("none" as const),
+    registry: registry ? (registry.found ? ("found" as const) : ("none" as const)) : null,
+    legal: site.found ? ("found" as const) : ("none" as const),
     siren: c.siren,
-    filled,
+    filled: [...site.filled, ...(registry?.filled ?? [])],
     contacts: sortContacts(c.contacts).map(triContact),
     facts: { companySector: c.sector, companyCity: c.city, companySize: c.size, companyRevenue: c.revenue },
   };

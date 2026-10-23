@@ -359,6 +359,21 @@ export default async function CompanyDetailPage({
                 )}
               </div>
             )}
+            {company.legalFound === false && (
+              <p className="text-sm text-amber-800" data-testid="legal-none">
+                <span className="font-semibold">Mentions légales : aucun email ni téléphone trouvé</span> — à chercher à la main
+                {company.website && (
+                  <>
+                    {" "}
+                    sur{" "}
+                    <a href={cleanHref(company.website)} target="_blank" rel="noopener noreferrer" className="font-semibold underline">
+                      le site ↗
+                    </a>
+                  </>
+                )}
+                .
+              </p>
+            )}
             {company.registryCheckedAt && !company.siren && (
               <p className="text-sm text-amber-800" data-testid="registry-none">
                 <span className="font-semibold">Pappers : rien trouvé</span> — à compléter à la main (SIREN, dirigeant).{" "}

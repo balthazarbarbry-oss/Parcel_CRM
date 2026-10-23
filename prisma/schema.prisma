@@ -190,6 +190,8 @@ model Company {
   shopCategoryAt   DateTime?
   /// Recherche Pappers / annuaire faite depuis « À contacter » (vide : jamais faite). Faite sans SIREN trouvé : fiche à compléter à la main.
   registryCheckedAt DateTime?
+  /// Mentions légales du site lues depuis « À contacter » : vrai = email ou téléphone trouvé, faux = rien trouvé (à chercher à la main), vide = pas encore lues.
+  legalFound       Boolean?
   status           PipelineStatus    @default(TO_CONTACT)
   firstContactDate DateTime?
   assignedToId     String?

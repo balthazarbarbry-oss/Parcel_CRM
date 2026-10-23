@@ -34,7 +34,7 @@ export function sirenInText(html: string): string | null {
 }
 
 /** Pages où se trouvent les mentions légales (liens du site, puis adresses habituelles Shopify / WordPress). */
-function legalPages(origin: string, homeHtml: string): string[] {
+export function legalPages(origin: string, homeHtml: string): string[] {
   const linked = [...homeHtml.matchAll(/<a[^>]+href=["']([^"'#]+)["'][^>]*>([\s\S]*?)<\/a>/gi)]
     .filter(([, href, label]) => /mention|legal|l[ée]gal|cgv|conditions/i.test(`${href} ${label}`))
     .map(([, href]) => {
