@@ -233,6 +233,8 @@ export function Cockpit({
   day = null,
   laterDay = null,
   subNav = null,
+  embedded = false,
+  hideCmsFilter = false,
   owner = null,
   filters = { cms: null, rel: [] },
   dayGoal = null,
@@ -248,8 +250,12 @@ export function Cockpit({
   day?: string | null;
   /** Session d'un jour à venir : ses étapes ne s'ouvrent que ce jour-là (le cycle ne s'avance jamais) ; la file montre aujourd'hui. */
   laterDay?: string | null;
-  /** Sous-navigation sous l'en-tête (Mails : étape Mail 1, Relance 1… et secteur). */
+  /** Sous-navigation sous l'en-tête (Mails : étapes Mail 1, Relance 1…). */
   subNav?: React.ReactNode;
+  /** Posé dans une page qui a sa propre colonne à gauche (Mails : secteurs et plateformes) : pas de pleine largeur. */
+  embedded?: boolean;
+  /** La plateforme se choisit dans la colonne de gauche : pas de puces « Plateforme » ici. */
+  hideCmsFilter?: boolean;
   /** File d'un collègue précis (id), quand « Aujourd'hui » était filtré sur lui. */
   owner?: string | null;
   /** Page d'où le cockpit est servi (« Prospecter » ou « Suivre ») et ce qu'il traite : prospects, ou clients en suivi (démo et après). */
@@ -810,7 +816,7 @@ export function Cockpit({
     .sort((a, b) => Number(b.key === channelFirst) - Number(a.key === channelFirst));
 
   return (
-    <div className="mx-[calc(50%-50vw)] px-4 sm:px-6">
+    <div className={embedded ? "min-w-0" : "mx-[calc(50%-50vw)] px-4 sm:px-6"}>
       <div className="max-w-[1400px] mx-auto flex flex-col gap-4 lg:h-[calc(100dvh-var(--header-h,7rem)-3.5rem)] lg:min-h-[28rem] lg:gap-3">
         <header className="flex items-center justify-between flex-wrap gap-3">
           <div className="flex items-center gap-4 flex-wrap">
@@ -930,6 +936,7 @@ export function Cockpit({
         {subNav}
 
         <nav className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm" aria-label="Filtres de la session" data-testid="cockpit-filters">
+          {!hideCmsFilter && (
           <span className="flex flex-wrap items-center gap-1.5">
             <span className="font-semibold text-slate-600">Plateforme</span>
             {([[null, "Toutes"], ...COCKPIT_CMS] as const).map(([v, label]) => (
@@ -944,6 +951,7 @@ export function Cockpit({
               </Link>
             ))}
           </span>
+          )}
           <span className="flex flex-wrap items-center gap-1.5">
             <span className="font-semibold text-slate-600">Pertinence</span>
             <Link

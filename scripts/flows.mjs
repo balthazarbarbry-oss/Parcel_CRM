@@ -1978,7 +1978,8 @@ async function main() {
     const bad = await page("&cms=N%27IMPORTE%20QUOI&rel=PEU,LOW");
     check(names(bad) === Object.keys(fx).sort().join(","), "valeurs de filtre inconnues : ignorées (pas de file vide)", names(bad));
     const chips = await page("&cms=PRESTASHOP&rel=EXTREMELY");
-    check(/data-filter="cms:PRESTASHOP"[^>]*aria-current="true"|aria-current="true"[^>]*data-filter="cms:PRESTASHOP"/.test(chips), "la plateforme choisie est mise en avant");
+    // Mails : la plateforme se choisit dans la colonne de gauche (comme les secteurs).
+    check(/aria-current="page"[^>]*data-cms="PRESTASHOP"|data-cms="PRESTASHOP"[^>]*aria-current="page"/.test(chips), "la plateforme choisie est mise en avant (colonne de gauche)");
     check(chips.includes("cms=PRESTASHOP&amp;rel=EXTREMELY,VERY") && chips.includes("canal=LINKEDIN&amp;who=all&amp;cms=PRESTASHOP&amp;rel=EXTREMELY"), "ajouter une pertinence et changer de canal gardent les filtres");
     // La mise en file des meilleurs prospects respecte les filtres.
     const before = await prisma.calendarEntry.count({ where: { companyId: fx.wixTop.id } });
@@ -2738,6 +2739,9 @@ async function main() {
     check(board.includes('data-view="mails"') && colMail1.includes(`${PREFIX}Par Etape`) && board.includes(">Relance 1"), "Cycle de vente › Cycle des mails : une colonne par mail (Mail 1, Relance 1…)");
     const steps = await html(`/prospecter?canal=EMAIL&who=all&etape=MAIL_1`);
     check(steps.includes('data-testid="mail-steps"') && /data-step="MAIL_1"[^>]*>Mail 1/.test(steps) && steps.includes(`${PREFIX}Par Etape`), "Prospecter › Mails : envoi par étape (Mail 1, Relance 1…) et par secteur");
+    check(steps.includes('data-testid="mail-side"') && steps.includes('data-sector="Sport &amp; outdoor"') && steps.includes('data-cms="SHOPIFY"') && !steps.includes('data-filter="cms:'), "Prospecter › Mails : secteurs et plateformes dans la colonne de gauche (plus de puces « Plateforme »)");
+    const otherCms = await html(`/prospecter?canal=EMAIL&who=all&etape=MAIL_1&cms=SHOPIFY`);
+    check(!otherCms.includes(`${PREFIX}Par Etape</`), "Prospecter › Mails : la plateforme choisie à gauche filtre la file");
     const onlyRelance = await html(`/prospecter?canal=EMAIL&who=all&etape=MAIL_4`);
     check(!onlyRelance.includes(`${PREFIX}Par Etape</`), "Prospecter › Mails : l'étape choisie ne montre que ses mails");
   }

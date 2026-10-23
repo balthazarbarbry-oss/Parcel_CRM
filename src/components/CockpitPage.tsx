@@ -28,7 +28,7 @@ import { conversationStages } from "@/lib/cycleEngine";
 import { isProspectStatus } from "@/lib/labels";
 import { dayStats } from "@/lib/stats";
 import { contactedChannels } from "@/lib/contactHistory";
-import { cockpitEntryWhere, parseCockpitFilters } from "@/lib/cockpitFilters";
+import { COCKPIT_CMS, cockpitEntryWhere, parseCockpitFilters, type CockpitCms } from "@/lib/cockpitFilters";
 import { refreshTiers } from "@/lib/tier";
 import { rerouteDueFor } from "@/lib/reroute";
 import { tierRank } from "@/lib/tierRules";
@@ -107,12 +107,15 @@ export async function CockpitPage({
     ...(session ? { companyId: { in: session.companyIds } } : {}),
   };
 
+  // Mails : toutes les plateformes sont chargées, la plateforme choisie se filtre ensuite (la colonne de gauche compte chacune).
+  const mailSide = channel === "EMAIL" && mode === "prospect";
+  const dueAnyCms = { ...due, AND: [...queueAnd, ...cockpitEntryWhere(filters, { cms: false })] };
   const [rawEntries, counts, unratedHidden, templates, mailAccount, calendarAccount] = await Promise.all([
     prisma.calendarEntry.findMany({
       // La tâche ouverte exprès (« Traiter » depuis Aujourd'hui, la fiche ou le calendrier) est toujours là, même prévue plus tard ou chez un collègue.
       where: {
         OR: [
-          { ...due, type: { in: [...CHANNEL_ENTRY_TYPES[channel]] }, ...notStopped(channel) },
+          { ...(mailSide ? dueAnyCms : due), type: { in: [...CHANNEL_ENTRY_TYPES[channel]] }, ...notStopped(channel) },
           // Seul le responsable est levé, et la date pour une tâche hors cycle (rappel promis, suite choisie) : une étape du cycle ne s'ouvre
           // jamais avant son jour. Les règles de la file (« Peu », contact arrêté, page Prospecter / Clients) restent.
           ...(sp.focus
@@ -300,61 +303,95 @@ export async function CockpitPage({
         // À égalité : mélange du jour (stable pendant la journée, différent le lendemain) pour ne pas retrouver toujours les mêmes en tête.
         dayShuffle(a.id, today) - dayShuffle(b.id, today)
     );
-  // Mails : choix de l'étape (Mail 1, Relance 1…) et du secteur ; chaque puce dit combien il en reste.
-  const etape = channel === "EMAIL" && MAIL_STEPS.includes(sp.etape as (typeof MAIL_STEPS)[number]) ? (sp.etape as (typeof MAIL_STEPS)[number]) : null;
-  const secteur = channel === "EMAIL" && sp.secteur && [...sectorOf.values()].includes(sp.secteur) ? sp.secteur : null;
-  const keep = (i: CockpitItem, by: { step?: boolean; sector?: boolean }) =>
+  // Mails : étape (Mail 1, Relance 1…) en grand au-dessus de la file, secteur et plateforme à gauche (comme les Listes), chacun avec son compte.
+  const etape = mailSide && MAIL_STEPS.includes(sp.etape as (typeof MAIL_STEPS)[number]) ? (sp.etape as (typeof MAIL_STEPS)[number]) : null;
+  const secteur = mailSide && sp.secteur && [...sectorOf.values()].includes(sp.secteur) ? sp.secteur : null;
+  const cmsOf = (i: CockpitItem): CockpitCms =>
+    i.company.cms === "SHOPIFY" || i.company.cms === "PRESTASHOP" || i.company.cms === "WOOCOMMERCE" ? i.company.cms : "OTHER";
+  const keep = (i: CockpitItem, by: { step?: boolean; sector?: boolean; cms?: boolean }) =>
     i.id === sp.focus ||
-    ((!by.step || !etape || mailStep.get(i.id) === MAIL_STEPS.indexOf(etape)) && (!by.sector || !secteur || sectorOf.get(i.id) === secteur));
-  const items = allItems.filter((i) => keep(i, { step: true, sector: true }));
-  const mailNavHref = (p: { etape?: string | null; secteur?: string | null }) => {
+    ((!by.step || !etape || mailStep.get(i.id) === MAIL_STEPS.indexOf(etape)) &&
+      (!by.sector || !secteur || sectorOf.get(i.id) === secteur) &&
+      (!by.cms || !mailSide || !filters.cms || cmsOf(i) === filters.cms));
+  const items = allItems.filter((i) => keep(i, { step: true, sector: true, cms: true }));
+  const mailNavHref = (p: { etape?: string | null; secteur?: string | null; cms?: string | null }) => {
     const q = new URLSearchParams({ canal: "EMAIL" });
-    for (const k of ["who", "owner", "session", "cms", "rel", "jour"] as const) if (sp[k]) q.set(k, sp[k]!);
+    for (const k of ["who", "owner", "session", "rel", "jour"] as const) if (sp[k]) q.set(k, sp[k]!);
     const e = p.etape === undefined ? etape : p.etape;
     const sc = p.secteur === undefined ? secteur : p.secteur;
+    const cm = p.cms === undefined ? filters.cms : p.cms;
     if (e) q.set("etape", e);
     if (sc) q.set("secteur", sc);
-    return `${mode === "follow" ? "/suivre" : "/prospecter"}?${q}`;
+    if (cm) q.set("cms", cm);
+    return `/prospecter?${q}`;
   };
-  const chipCls = (on: boolean) => `rounded-full border px-3 py-1 text-sm font-medium ${on ? "border-red-700 bg-red-600 text-white" : "border-black/10 bg-white text-slate-700 hover:bg-slate-50"}`;
-  const stepCounts = MAIL_STEPS.map((k, i) => ({ k, n: allItems.filter((it) => keep(it, { sector: true }) && mailStep.get(it.id) === i).length }));
-  const sectorCounts = [...new Set(allItems.filter((it) => keep(it, { step: true })).map((it) => sectorOf.get(it.id)!))]
-    .map((name) => ({ name, n: allItems.filter((it) => keep(it, { step: true }) && sectorOf.get(it.id) === name).length }))
-    .sort((a, b) => b.n - a.n);
-  const mailNav =
-    channel === "EMAIL" && mode === "prospect" && allItems.length > 0 ? (
-      <div className="flex flex-col gap-1.5" data-testid="mail-steps">
-        <nav aria-label="Étape des mails" className="flex flex-wrap items-center gap-1.5">
-          <span className="mr-1 text-xs font-bold uppercase tracking-wide text-slate-500">Envoyer par étape</span>
-          <Link href={mailNavHref({ etape: null })} className={chipCls(!etape)}>
-            Toutes
+  const stepCounts = MAIL_STEPS.map((k, i) => ({ k, n: allItems.filter((it) => keep(it, { sector: true, cms: true }) && mailStep.get(it.id) === i).length }));
+  const bySector = allItems.filter((it) => keep(it, { step: true, cms: true }));
+  const sectorCounts = [...new Set(bySector.map((it) => sectorOf.get(it.id)!))]
+    .map((name) => ({ name, n: bySector.filter((it) => sectorOf.get(it.id) === name).length }))
+    .sort((a, b) => b.n - a.n || a.name.localeCompare(b.name, "fr"));
+  const byCms = allItems.filter((it) => keep(it, { step: true, sector: true }));
+  const sideLink = (on: boolean) =>
+    `flex shrink-0 items-center justify-between gap-2 rounded-lg px-3 py-1.5 ${on ? "bg-blue-950 font-semibold text-white" : "text-slate-700 hover:bg-slate-100"}`;
+  const count = (on: boolean, n: number) => <span className={on ? "text-blue-200" : "text-slate-400"}>{n}</span>;
+  const mailSteps = mailSide ? (
+    <nav aria-label="Étape des mails" className="grid grid-cols-2 gap-2 sm:grid-cols-5" data-testid="mail-steps">
+      {[{ k: null, label: "Toutes", n: allItems.filter((it) => keep(it, { sector: true, cms: true })).length }, ...stepCounts.map(({ k, n }) => ({ k, label: MAIL_STEP_LABELS[k], n }))].map(
+        ({ k, label, n }) => (
+          <Link
+            key={k ?? "all"}
+            href={mailNavHref({ etape: k })}
+            aria-current={etape === k ? "page" : undefined}
+            data-step={k ?? "all"}
+            className={`flex items-center justify-between gap-2 rounded-xl border-2 px-4 py-3 text-base font-bold whitespace-nowrap transition-colors xl:text-lg ${
+              etape === k ? "border-red-600 bg-red-600 text-white shadow-sm" : "border-red-100 bg-white text-slate-900 hover:border-red-300"
+            }`}
+          >
+            {label}
+            <span className={`text-2xl tabular-nums ${etape === k ? "text-white" : n ? "text-red-600" : "text-slate-300"}`}>{n}</span>
           </Link>
-          {stepCounts.map(({ k, n }) => (
-            <Link key={k} href={mailNavHref({ etape: k })} className={chipCls(etape === k)} data-step={k}>
-              {MAIL_STEP_LABELS[k]} <span className="opacity-70">{n}</span>
-            </Link>
-          ))}
-        </nav>
-        {sectorCounts.length > 1 && (
-          <nav aria-label="Secteur" className="flex flex-wrap items-center gap-1.5">
-            <span className="mr-1 text-xs font-bold uppercase tracking-wide text-slate-500">Secteur</span>
-            <Link href={mailNavHref({ secteur: null })} className={chipCls(!secteur)}>
-              Tous
-            </Link>
-            {sectorCounts.map(({ name, n }) => (
-              <Link key={name} href={mailNavHref({ secteur: name })} className={chipCls(secteur === name)}>
-                {name} <span className="opacity-70">{n}</span>
-              </Link>
-            ))}
-          </nav>
-        )}
-      </div>
-    ) : null;
+        )
+      )}
+    </nav>
+  ) : null;
+  const mailAside = mailSide ? (
+    <nav
+      aria-label="Secteurs et plateformes"
+      className="flex gap-1 self-start rounded-xl border border-slate-200 bg-white p-2 text-sm max-xl:w-full max-xl:overflow-x-auto xl:sticky xl:top-[calc(var(--header-h,7rem)+1rem)] xl:max-h-[calc(100dvh-var(--header-h,7rem)-2rem)] xl:flex-col xl:overflow-y-auto"
+      data-testid="mail-side"
+    >
+      <p className="px-3 pb-1 text-xs font-semibold uppercase tracking-wide text-slate-500 max-xl:hidden">Secteur</p>
+      <Link href={mailNavHref({ secteur: null })} aria-current={!secteur ? "page" : undefined} className={sideLink(!secteur)}>
+        <span className="truncate">Tous les secteurs</span>
+        {count(!secteur, bySector.length)}
+      </Link>
+      {sectorCounts.map(({ name, n }) => (
+        <Link key={name} href={mailNavHref({ secteur: name })} aria-current={secteur === name ? "page" : undefined} className={sideLink(secteur === name)} data-sector={name}>
+          <span className="truncate">{name}</span>
+          {count(secteur === name, n)}
+        </Link>
+      ))}
+      <p className="mt-3 px-3 pb-1 text-xs font-semibold uppercase tracking-wide text-slate-500 max-xl:hidden">Plateforme</p>
+      <span className="mx-1 w-px shrink-0 bg-slate-200 xl:hidden" aria-hidden />
+      <Link href={mailNavHref({ cms: null })} aria-current={!filters.cms ? "page" : undefined} className={sideLink(!filters.cms)}>
+        <span className="truncate">Toutes les plateformes</span>
+        {count(!filters.cms, byCms.length)}
+      </Link>
+      {COCKPIT_CMS.map(([v, label]) => (
+        <Link key={v} href={mailNavHref({ cms: v })} aria-current={filters.cms === v ? "page" : undefined} className={sideLink(filters.cms === v)} data-cms={v}>
+          <span className="truncate">{label}</span>
+          {count(filters.cms === v, byCms.filter((it) => cmsOf(it) === v).length)}
+        </Link>
+      ))}
+    </nav>
+  ) : null;
 
-  return (
+  const cockpit = (
     <Cockpit
       key={`${mode}-${channel}-${who}-${sp.session ?? ""}-${filters.cms ?? ""}-${filters.rel.join(",")}-${etape ?? ""}-${secteur ?? ""}`}
-      subNav={mailNav}
+      subNav={mailSteps}
+      embedded={mailSide}
+      hideCmsFilter={mailSide}
       filters={filters}
       mode={mode}
       day={customDay}
@@ -396,5 +433,15 @@ export async function CockpitPage({
       favoriteTemplateId={user ? await getFavoriteTemplate(user.uid) : null}
       session={session ? { id: sp.session!, total: session.companyIds.length, skipped: session.skipped, fromLists: !!session.fromLists } : null}
     />
+  );
+  if (!mailAside) return cockpit;
+  // Mails : secteurs et plateformes dans une colonne à gauche, la file à droite.
+  return (
+    <div className="mx-[calc(50%-50vw)] px-4 sm:px-6">
+      <div className="mx-auto grid max-w-[1680px] gap-4 xl:grid-cols-[15rem_minmax(0,1fr)]">
+        {mailAside}
+        {cockpit}
+      </div>
+    </div>
   );
 }
