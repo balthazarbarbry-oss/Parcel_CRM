@@ -75,6 +75,7 @@ const channels: { key: TemplateChannel; label: string; hint: string }[] = [
   { key: "EMAIL", label: "Email", hint: "Objet + message, utilisable depuis la fiche entreprise." },
   { key: "LINKEDIN", label: "LinkedIn", hint: "Message de connexion ou de relance à copier-coller." },
   { key: "CALL", label: "Call", hint: "Script d'appel et trame de questions." },
+  { key: "WHATSAPP", label: "WhatsApp", hint: "Message unique (sans relance) envoyé à J+1 aux fiches A, vers un 06 / 07 : il s'ouvre pré-rempli dans WhatsApp. Range-le à l'étape « WhatsApp »." },
 ];
 
 const input = "border border-black/15 rounded-md px-3 py-2 text-sm";
@@ -225,7 +226,8 @@ export default async function GestionPage({
               <div>
                 <h2 className="font-medium text-lg">Cycle de vente</h2>
                 <p className="text-sm text-slate-600 mt-1">
-                  Le schéma de prospection de toute l&apos;équipe : dès J0, trois canaux en parallèle, chacun avec ses étapes datées depuis J0 (jours ouvrés).
+                  Le schéma de prospection de toute l&apos;équipe : dès J0, les canaux en parallèle, chacun avec ses étapes datées depuis J0 (jours ouvrés). Une étape ne
+                  s&apos;avance jamais (ni depuis une liste, ni depuis une session), et jamais deux messages le même jour à la même personne sur un canal : le second attend le lendemain.
                   Le CRM pose l&apos;étape suivante tout seul d&apos;après le résultat de chaque appel, mail ou message. Pages Listes (par secteur) et Cycle.
                 </p>
               </div>
@@ -247,16 +249,20 @@ export default async function GestionPage({
               <ul className="list-disc pl-5 text-sm text-slate-700 flex flex-col gap-1">
                 <li>Pas de réponse, mail ou message envoyé : l&apos;étape suivante du même canal, à sa date. Les contacts d&apos;une entreprise alternent d&apos;une étape à l&apos;autre.</li>
                 <li>
-                  Les canaux dépendent les uns des autres : quand on a quelqu&apos;un au téléphone, les mails et LinkedIn s&apos;arrêtent. Ils ne reprennent que s&apos;il ne répond
+                  Les canaux dépendent les uns des autres : quand on a quelqu&apos;un au téléphone, les mails, LinkedIn et WhatsApp s&apos;arrêtent. Ils ne reprennent que s&apos;il ne répond
                   plus (rappel sans réponse) ; s&apos;il demande un mail au téléphone, seul part le mail « Après appel », puis un rappel à J+{STAND_BY_DAYS}.
                 </li>
                 <li>
                   Réponse sur n&apos;importe quel canal : intéressé avec démo → « {MEETING_LABEL} » (Call de démo planifié) ; intéressé sans date → « En attente » {STAND_BY_DAYS} jours puis relance ;
                   pas intéressé → « Perdu » (motif noté ; mauvaise personne → même étape avec le contact suivant).
                 </li>
-                <li>Sans aucune réponse à la fin des trois canaux : pause de {SNOOZE_DAYS / 7} semaines, puis le schéma repart (nouveau J0) avec les contacts suivants.</li>
                 <li>
-                  Niveaux : <strong>A</strong> (Tri « Extrêmement » ou « Très », ou score ≥ {A_SCORE}) les trois canaux, mails seulement à une personne nommée (le dirigeant est cherché tout seul) ;{" "}
+                  WhatsApp : un seul message à J+1, pour les fiches A, vers un portable (06 / 07), sans relance. Sa réponse se note sur la fiche (« Réponse WhatsApp reçue ») et
+                  agit comme les autres : intéressé → démo ou « En attente », pas intéressé → « Perdu », et les autres canaux s&apos;arrêtent.
+                </li>
+                <li>Sans aucune réponse à la fin des canaux : pause de {SNOOZE_DAYS / 7} semaines, puis le schéma repart (nouveau J0) avec les contacts suivants.</li>
+                <li>
+                  Niveaux : <strong>A</strong> (Tri « Extrêmement » ou « Très », ou score ≥ {A_SCORE}) tous les canaux dont WhatsApp, mails seulement à une personne nommée (le dirigeant est cherché tout seul) ;{" "}
                   <strong>B</strong> (« Moyennement ») mails et LinkedIn ; <strong>C</strong> (moins de {SMALL_VISITS.toLocaleString("fr-FR")} visites par mois, ou « Moyennement » sous {C_SCORE}) hors prospection.
                 </li>
                 <li>Modèles : chaque modèle a son étape (Mail 1 à 4, LinkedIn 1 à 3…) et ses fonctions visées ; le cockpit propose celui de l&apos;étape et du poste du contact (Gestion › Modèles).</li>
@@ -843,7 +849,9 @@ export default async function GestionPage({
                       placeholder={
                         activeChannel.key === "CALL"
                           ? "Bonjour, [Mon prénom] de Parcel. Je souhaiterais parler à [Nom prospect]…"
-                          : "Bonjour [Prénom],\n\nJ'ai découvert [Entreprise]…\n\n[Signature]"
+                          : activeChannel.key === "WHATSAPP"
+                            ? "Bonjour [Prénom], c'est [Mon prénom] de Parcel. J'ai essayé de vous joindre hier au sujet de [Entreprise]…"
+                            : "Bonjour [Prénom],\n\nJ'ai découvert [Entreprise]…\n\n[Signature]"
                       }
                       help={
                         <p className="text-xs text-slate-500">

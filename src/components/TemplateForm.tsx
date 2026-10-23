@@ -17,7 +17,7 @@ export function TemplateForm({
   help,
 }: {
   action: (formData: FormData) => void | Promise<void>;
-  channel: "CALL" | "EMAIL" | "LINKEDIN";
+  channel: "CALL" | "EMAIL" | "LINKEDIN" | "WHATSAPP";
   volet: string;
   placeholder: string;
   sample: TemplateVars;

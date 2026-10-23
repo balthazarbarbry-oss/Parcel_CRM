@@ -9,6 +9,7 @@ const CHANNELS: { channel: Channel; label: string; className: string }[] = [
   { channel: "CALL", label: "📞 Lancer les appels", className: "bg-violet-600 text-white hover:bg-violet-700" },
   { channel: "EMAIL", label: "✉ Lancer les mails", className: "bg-red-600 text-white hover:bg-red-700" },
   { channel: "LINKEDIN", label: "in Lancer LinkedIn", className: "bg-blue-950 text-white hover:bg-blue-900" },
+  { channel: "WHATSAPP", label: "🟢 Lancer WhatsApp", className: "bg-green-600 text-white hover:bg-green-700" },
 ];
 
 /** Lance la prospection de la liste canal par canal : le cockpit s'ouvre sur ces entreprises seulement (session de prospection). */

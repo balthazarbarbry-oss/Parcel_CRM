@@ -1,7 +1,7 @@
 import type { PipelineStatus } from "@/generated/prisma";
 import { stageOutcomesFor } from "@/lib/stagePlaybook";
 
-export type Channel = "CALL" | "EMAIL" | "LINKEDIN";
+export type Channel = "CALL" | "EMAIL" | "LINKEDIN" | "WHATSAPP";
 
 export type OutcomeKey =
   | "NO_ANSWER"
@@ -62,6 +62,14 @@ export const OUTCOMES: Record<Channel, OutcomeDef[]> = {
     { key: "NOT_FOUND", label: "Profil introuvable", tone: "dark", hint: "LinkedIn arrêté pour lui, contact suivant" },
     { key: "SENT", label: "Message envoyé", tone: "info", hint: "Message suivant du schéma (J+3, J+7)" },
     { key: "PENDING_ACCEPT", label: "En attente d'acceptation", tone: "waiting", hint: "Revérifier dans quelques jours, arrêt après 2 semaines" },
+    { key: "TALKED", label: "Répondu, à suivre", tone: "neutral", input: "next", hint: "Tu choisis la suite : rappel, mail, doc…" },
+    { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Passe en « Perdu » (motif en un clic)" },
+  ],
+  // Un seul message, sans relance : la réponse (intéressé, pas intéressé, à suivre) se note ici ou plus tard sur la fiche.
+  WHATSAPP: [
+    { key: "INTERESTED", label: "Répondu, intéressé", tone: "positive", input: "demo", hint: "Démo planifiée, ou « En attente » sans date" },
+    { key: "NOT_FOUND", label: "Pas sur WhatsApp", tone: "dark", hint: "WhatsApp arrêté pour ce numéro" },
+    { key: "SENT", label: "Message envoyé", tone: "info", hint: "Pas de relance : sa réponse se note sur la fiche" },
     { key: "TALKED", label: "Répondu, à suivre", tone: "neutral", input: "next", hint: "Tu choisis la suite : rappel, mail, doc…" },
     { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Passe en « Perdu » (motif en un clic)" },
   ],
@@ -194,13 +202,14 @@ export const outcomesForTask = (channel: Channel, notes: string | null | undefin
   return stage.length ? stage : OUTCOMES[channel];
 };
 
-export const CHANNEL_LABELS: Record<Channel, string> = { CALL: "Appels", EMAIL: "Mails", LINKEDIN: "LinkedIn" };
+export const CHANNEL_LABELS: Record<Channel, string> = { CALL: "Appels", EMAIL: "Mails", LINKEDIN: "LinkedIn", WHATSAPP: "WhatsApp" };
 
 /** Types de tâches du calendrier traités par chaque canal du cockpit. */
 export const CHANNEL_ENTRY_TYPES = {
   CALL: ["CALL"],
   EMAIL: ["EMAIL", "FOLLOW_UP"],
   LINKEDIN: ["LINKEDIN"],
+  WHATSAPP: ["WHATSAPP"],
 } as const;
 
 /** Actions express du cockpit, utilisables quel que soit le canal en cours. */
@@ -242,5 +251,5 @@ export type UndoToken = {
 export type ActionResult = { summary: string; undo: UndoToken; meetLink?: string | null };
 
 export function isChannel(v: unknown): v is Channel {
-  return v === "CALL" || v === "EMAIL" || v === "LINKEDIN";
+  return v === "CALL" || v === "EMAIL" || v === "LINKEDIN" || v === "WHATSAPP";
 }

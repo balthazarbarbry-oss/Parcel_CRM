@@ -1,4 +1,4 @@
-import { addDays, startOfDay } from "date-fns";
+import { addDays, endOfDay, startOfDay } from "date-fns";
 import type { CalendarEntryType, PipelineStatus, Volet } from "@/generated/prisma";
 import { prisma } from "@/lib/prisma";
 import { addWorkdays, workday } from "@/lib/dates";
@@ -19,7 +19,7 @@ export type CycleCompany = TierInput & { id: string; name: string; tier: string 
 export type CycleBase = { companyId: string; ownerId: string | null; volet: Volet };
 
 /** Tâches de prospection (tous canaux). */
-export const PROSPECTING_TYPES: CalendarEntryType[] = ["CALL", "EMAIL", "LINKEDIN", "FOLLOW_UP"];
+export const PROSPECTING_TYPES: CalendarEntryType[] = ["CALL", "EMAIL", "LINKEDIN", "FOLLOW_UP", "WHATSAPP"];
 /** Statuts où le schéma tourne (« En attente » compris : une entreprise réveillée reprend son schéma). */
 export const SEQUENCE_STATUSES: PipelineStatus[] = ["TO_CONTACT", "TO_CALL", "ON_HOLD"];
 
@@ -35,11 +35,15 @@ export const dayAt = (offsetDays: number, hour = 9) => dayDate(workday(addWorkda
 export const cyclePool = <T extends PlanContact>(company: CycleCompany, contacts: T[], channel: CycleChannel) =>
   tierFor(company) === "A" && channel === "EMAIL" ? contacts.filter((c) => personalMail(c, company.name)) : contacts;
 
-/** Canaux joignables (au moins un contact avec la donnée, canal pas arrêté), selon le niveau : B sans appels, C hors schéma, A mails nominatifs. */
+/**
+ * Canaux joignables (au moins un contact avec la donnée, canal pas arrêté), selon le niveau : B sans appels, C hors schéma, A mails nominatifs ;
+ * WhatsApp pour les A seulement, vers un 06 / 07.
+ */
 export const cycleReach = (company: CycleCompany, contacts: PlanContact[]): Reach => {
   const tier = tierFor(company);
   return {
     CALL: tier !== "B" && tier !== "C" && contacts.some((c) => eligibleFor(c, "CALL")),
+    WHATSAPP: tier === "A" && contacts.some((c) => eligibleFor(c, "WHATSAPP")),
     EMAIL: tier !== "C" && cyclePool(company, contacts, "EMAIL").some((c) => eligibleFor(c, "EMAIL")),
     LINKEDIN: tier !== "C" && contacts.some((c) => eligibleFor(c, "LINKEDIN")),
   };
@@ -99,7 +103,7 @@ export function laneDate(j0: Date, stage: CycleStage, now = new Date()) {
 }
 
 /**
- * Départ du schéma (J0 = `at`) : la première étape de chaque canal joignable, le même jour (appel 1, LinkedIn 1, mail 1).
+ * Départ du schéma (J0 = `at`) : la première étape de chaque canal joignable à son jour (appel 1, LinkedIn 1, mail 1 à J0 ; WhatsApp à J+1).
  * `channels` : seulement ceux-là (une file de nouveaux prospects d'un canal). Renvoie les étapes posées.
  */
 export async function startSchema(
@@ -114,7 +118,9 @@ export async function startSchema(
   await prisma.company.update({ where: { id: company.id }, data: { cycleStartedAt: at } });
   company.cycleStartedAt = at;
   for (const stage of stages) {
-    await addCycleTask(base, stage, at, { contactId: await cycleContact(company, company.contacts, stageDef(stage).channel), notes: opts.notes ?? undefined, undo: opts.undo });
+    const day = stageDef(stage).day;
+    const date = day ? dayDate(workday(addWorkdays(at, day)), at.getHours()) : at;
+    await addCycleTask(base, stage, date, { contactId: await cycleContact(company, company.contacts, stageDef(stage).channel), notes: opts.notes ?? undefined, undo: opts.undo });
   }
   return stages;
 }
@@ -162,7 +168,8 @@ export function j0For(date: Date, stage: CycleStage) {
 export async function resumeLanes(company: CycleCompany & { contacts: PlanContact[] }, base: CycleBase, undo?: UndoToken): Promise<{ stage: CycleStage; date: Date }[]> {
   const can = cycleReach(company, company.contacts);
   const done = await prisma.calendarEntry.findMany({
-    where: { companyId: company.id, status: "DONE", type: { in: PROSPECTING_TYPES }, ...(company.cycleStartedAt ? { date: { gte: company.cycleStartedAt } } : {}) },
+    // Depuis le jour du J0 (une étape faite ce jour-là compte, même à une heure d'avant le départ).
+    where: { companyId: company.id, status: "DONE", type: { in: PROSPECTING_TYPES }, ...(company.cycleStartedAt ? { date: { gte: startOfDay(company.cycleStartedAt) } } : {}) },
     select: { type: true, followUpNumber: true, cycleStage: true, notes: true },
   });
   const j0 = company.cycleStartedAt ?? new Date();
@@ -238,6 +245,36 @@ export async function settleSchema(companyId: string, base: Omit<CycleBase, "com
 const SENT_MAIL_PREFIX = "Mail envoyé";
 const SENT_LINKEDIN = /^Message (LinkedIn )?envoyé/;
 const LINKEDIN_REQUEST = /^(Demande de connexion LinkedIn envoyée|En attente d'acceptation)/;
+const SENT_WHATSAPP = /^Message (WhatsApp )?envoyé/;
+
+/**
+ * Contacts qui ont déjà reçu aujourd'hui un message sur un canal (mail envoyé ou réponse, message ou demande LinkedIn, WhatsApp) :
+ * clés « contactId:canal » (contactId vide pour un échange sans contact). Jamais deux messages le même jour à la même personne.
+ */
+export async function messagedToday(companyIds: string[], now = new Date()): Promise<Set<string>> {
+  const out = new Set<string>();
+  if (!companyIds.length) return out;
+  const rows = await prisma.interaction.findMany({
+    where: { companyId: { in: companyIds }, date: { gte: startOfDay(now), lte: endOfDay(now) }, OR: [{ type: "EMAIL" }, { subject: { in: ["LinkedIn", "WhatsApp"] } }] },
+    select: { contactId: true, type: true, subject: true, content: true },
+  });
+  for (const r of rows) {
+    const channel =
+      r.subject === "LinkedIn"
+        ? SENT_LINKEDIN.test(r.content) || LINKEDIN_REQUEST.test(r.content)
+          ? "LINKEDIN"
+          : null
+        : r.subject === "WhatsApp"
+          ? SENT_WHATSAPP.test(r.content)
+            ? "WHATSAPP"
+            : null
+          : r.type === "EMAIL" && (r.content.startsWith(SENT_MAIL_PREFIX) || r.content.startsWith("J'ai répondu"))
+            ? "EMAIL"
+            : null;
+    if (channel) out.add(`${r.contactId ?? ""}:${channel}`);
+  }
+  return out;
+}
 
 /**
  * Étape réelle des tâches mail et LinkedIn du schéma, d'après la conversation avec leur contact depuis J0 (pas d'après la tâche, qui suit

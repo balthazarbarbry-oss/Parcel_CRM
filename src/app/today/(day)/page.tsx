@@ -41,7 +41,7 @@ const otherTypes: CalendarEntryType[] = ["VISIT", "OTHER"];
 /** Lignes affichées par rubrique (les autres passent une par une dans la session), et maximum avec « Tout afficher ». */
 const LANE_ROWS = 10;
 const OVERDUE_MAX = 500;
-const SESSION_CHANNEL: Record<string, string> = { mail: "EMAIL", call: "CALL", linkedin: "LINKEDIN" };
+const SESSION_CHANNEL: Record<string, string> = { mail: "EMAIL", call: "CALL", linkedin: "LINKEDIN", whatsapp: "WHATSAPP" };
 const SESSION_ROWS = 40;
 
 export default async function TodayPage({
@@ -236,7 +236,7 @@ export default async function TodayPage({
   }
   const fixed = [...byLane.get("fixed")!, ...timedEntries].sort((a, b) => a.date.getTime() - b.date.getTime());
   const lanes = LANE_ORDER.filter((l) => l !== "fixed").map((l) => ({ lane: l, entries: byLane.get(l)! }));
-  const perChannel = (["CALL", "EMAIL", "LINKEDIN"] as const).map((c) => {
+  const perChannel = (["CALL", "WHATSAPP", "EMAIL", "LINKEDIN"] as const).map((c) => {
     const rows = dueEntries.filter((e) => channelOf(e.type) === c);
     const def = sessions.find((d) => SESSION_CHANNEL[d.key] === c)!;
     return { channel: c, def, total: rows.length, late: rows.filter((e) => e.date < dayStart).length };
@@ -275,7 +275,7 @@ export default async function TodayPage({
         unratedHidden={unratedHidden}
       />
 
-      <nav aria-label="Par canal" className="grid gap-3 sm:grid-cols-3">
+      <nav aria-label="Par canal" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {perChannel.map(({ channel, def, total, late }) => (
           <Link
             key={channel}
@@ -546,10 +546,11 @@ function dayHref(day: Date, who: string, volet: Volet | "all") {
   return `/today?${params.toString()}`;
 }
 
-const CHANNEL_DOT: Record<"CALL" | "EMAIL" | "LINKEDIN", { cls: string; label: string }> = {
+const CHANNEL_DOT: Record<"CALL" | "EMAIL" | "LINKEDIN" | "WHATSAPP", { cls: string; label: string }> = {
   CALL: { cls: "bg-violet-100 text-violet-800", label: "Appel" },
   EMAIL: { cls: "bg-red-100 text-red-800", label: "Mail" },
   LINKEDIN: { cls: "bg-orange-100 text-orange-800", label: "LinkedIn" },
+  WHATSAPP: { cls: "bg-green-100 text-green-800", label: "WhatsApp" },
 };
 
 function TaskRow({

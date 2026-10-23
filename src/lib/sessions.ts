@@ -12,6 +12,7 @@ export const sessions: SessionDef[] = [
   { key: "mail", title: "Mail", types: ["EMAIL", "FOLLOW_UP"], header: "bg-red-500", minutesPerTask: 1 },
   { key: "call", title: "Cold call", types: ["CALL"], header: "bg-violet-500", minutesPerTask: 5 },
   { key: "linkedin", title: "LinkedIn", types: ["LINKEDIN"], header: "bg-orange-500", minutesPerTask: 1 },
+  { key: "whatsapp", title: "WhatsApp", types: ["WHATSAPP"], header: "bg-green-600", minutesPerTask: 1 },
 ];
 
 export function formatDuration(minutes: number) {

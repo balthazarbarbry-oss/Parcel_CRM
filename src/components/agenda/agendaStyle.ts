@@ -16,6 +16,7 @@ const SESSION_CARD: Record<string, Tone> = {
   CALL: { card: "border-violet-500 bg-violet-50 text-violet-950 hover:bg-violet-100", dot: "bg-violet-500", chip: "bg-violet-100 text-violet-900", label: "Session de prospection" },
   EMAIL: { card: "border-rose-500 bg-rose-50 text-rose-950 hover:bg-rose-100", dot: "bg-rose-500", chip: "bg-rose-100 text-rose-900", label: "Session mailing" },
   LINKEDIN: { card: "border-orange-500 bg-orange-50 text-orange-950 hover:bg-orange-100", dot: "bg-orange-500", chip: "bg-orange-100 text-orange-900", label: "Session LinkedIn" },
+  WHATSAPP: { card: "border-green-600 bg-green-50 text-green-950 hover:bg-green-100", dot: "bg-green-600", chip: "bg-green-100 text-green-900", label: "Session WhatsApp" },
 };
 
 export const LEGEND: Tone[] = [TONES.DEMO, TONES.VISIT, TONES.OTHER, SESSION_CARD.CALL, TONES.callback, TONES.external];
@@ -34,12 +35,14 @@ export const SESSION_TONE: Record<string, { pill: string; bar: string; dot: stri
   call: { pill: "bg-violet-50 text-violet-900 ring-violet-200 hover:bg-violet-100", bar: "bg-violet-500", dot: "bg-violet-500", canal: "CALL", emoji: "📞" },
   mail: { pill: "bg-rose-50 text-rose-900 ring-rose-200 hover:bg-rose-100", bar: "bg-rose-500", dot: "bg-rose-500", canal: "EMAIL", emoji: "✉️" },
   linkedin: { pill: "bg-orange-50 text-orange-900 ring-orange-200 hover:bg-orange-100", bar: "bg-orange-500", dot: "bg-orange-500", canal: "LINKEDIN", emoji: "in" },
+  whatsapp: { pill: "bg-green-50 text-green-900 ring-green-200 hover:bg-green-100", bar: "bg-green-600", dot: "bg-green-600", canal: "WHATSAPP", emoji: "🟢" },
 };
 
 export const BLOCK_TONE: Record<string, { cls: string; btn: string; label: string }> = {
   CALL: { cls: "border-violet-300 bg-violet-50/70 text-violet-900", btn: "bg-violet-600 hover:bg-violet-700", label: "Session d'appels" },
   EMAIL: { cls: "border-rose-300 bg-rose-50/70 text-rose-900", btn: "bg-rose-600 hover:bg-rose-700", label: "Session de mails" },
   LINKEDIN: { cls: "border-orange-300 bg-orange-50/70 text-orange-900", btn: "bg-orange-600 hover:bg-orange-700", label: "Session LinkedIn" },
+  WHATSAPP: { cls: "border-green-300 bg-green-50/70 text-green-900", btn: "bg-green-600 hover:bg-green-700", label: "Session WhatsApp" },
 };
 
 /** Couleur de chaque personne (pastille d'initiale), dans l'ordre des comptes. */

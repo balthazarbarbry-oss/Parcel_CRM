@@ -15,17 +15,19 @@ export async function contactedChannels(companyIds: string[]): Promise<Map<strin
     set.add(c);
     out.set(id, set);
   };
-  const [done, interactions, linkedin] = await Promise.all([
+  const [done, interactions, linkedin, whatsapp] = await Promise.all([
     prisma.calendarEntry.groupBy({
       by: ["companyId", "type"],
-      where: { companyId: { in: ids }, status: "DONE", type: { in: ["CALL", "EMAIL", "FOLLOW_UP", "LINKEDIN"] } },
+      where: { companyId: { in: ids }, status: "DONE", type: { in: ["CALL", "EMAIL", "FOLLOW_UP", "LINKEDIN", "WHATSAPP"] } },
     }),
     prisma.interaction.groupBy({ by: ["companyId", "type"], where: { companyId: { in: ids }, type: { in: ["CALL", "EMAIL"] } } }),
     prisma.interaction.groupBy({ by: ["companyId"], where: { companyId: { in: ids }, subject: "LinkedIn" } }),
+    prisma.interaction.groupBy({ by: ["companyId"], where: { companyId: { in: ids }, subject: "WhatsApp" } }),
   ]);
-  for (const d of done) add(d.companyId, d.type === "CALL" ? "CALL" : d.type === "LINKEDIN" ? "LINKEDIN" : "EMAIL");
+  for (const d of done) add(d.companyId, d.type === "CALL" ? "CALL" : d.type === "LINKEDIN" ? "LINKEDIN" : d.type === "WHATSAPP" ? "WHATSAPP" : "EMAIL");
   for (const i of interactions) add(i.companyId, i.type === "CALL" ? "CALL" : "EMAIL");
   for (const l of linkedin) add(l.companyId, "LINKEDIN");
+  for (const w of whatsapp) add(w.companyId, "WHATSAPP");
   return new Map([...out].map(([k, v]) => [k, [...v]]));
 }
 
@@ -33,11 +35,14 @@ export async function contactedChannels(companyIds: string[]): Promise<Map<strin
  * Dernier contact avec chaque personne de l'entreprise sur un canal (tâche faite, appel ou mail noté), en ms par identifiant de contact.
  * Une trace sans contact précis compte pour le contact de tête (`leadId`).
  */
-export async function lastContactByContact(companyId: string, channel: "CALL" | "EMAIL" | "LINKEDIN", leadId: string | null): Promise<Map<string, number>> {
+export async function lastContactByContact(companyId: string, channel: Channel, leadId: string | null): Promise<Map<string, number>> {
   const [entries, interactions] = await Promise.all([
     prisma.calendarEntry.findMany({ where: { companyId, status: "DONE", type: { in: [...CHANNEL_ENTRY_TYPES[channel]] } }, select: { contactId: true, completedAt: true, date: true } }),
     // LinkedIn : les échanges sont notés comme des notes « LinkedIn ».
-    prisma.interaction.findMany({ where: channel === "LINKEDIN" ? { companyId, subject: "LinkedIn" } : { companyId, type: channel }, select: { contactId: true, date: true } }),
+    prisma.interaction.findMany({
+      where: channel === "LINKEDIN" ? { companyId, subject: "LinkedIn" } : channel === "WHATSAPP" ? { companyId, subject: "WhatsApp" } : { companyId, type: channel },
+      select: { contactId: true, date: true },
+    }),
   ]);
   const last = new Map<string, number>();
   const note = (contactId: string | null, at: Date) => {

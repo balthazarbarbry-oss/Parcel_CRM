@@ -15,7 +15,7 @@ import { EventDrawer } from "./EventDrawer";
 import { QuickCreate } from "./QuickCreate";
 
 export type AgendaDay = { key: string; weekday: string; short: string; dayNum: number; isToday: boolean; inMonth: boolean; sessions: BoardSession[] };
-export type AgendaBlock = { channel: "CALL" | "EMAIL" | "LINKEDIN"; dayKey: string; startMin: number; endMin: number; count: number };
+export type AgendaBlock = { channel: "CALL" | "EMAIL" | "LINKEDIN" | "WHATSAPP"; dayKey: string; startMin: number; endMin: number; count: number };
 export type AgendaPerson = { id: string; name: string; color: string };
 
 type Props = {

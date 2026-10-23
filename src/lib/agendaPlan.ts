@@ -9,10 +9,10 @@ export type Busy = { start: Date; end: Date };
 export type Block = { channel: Channel; start: Date; end: Date; count: number };
 
 /** Minutes par tâche (mêmes estimations que les sessions d'Aujourd'hui). */
-export const MINUTES_PER_TASK: Record<Channel, number> = { CALL: 5, EMAIL: 1, LINKEDIN: 1 };
+export const MINUTES_PER_TASK: Record<Channel, number> = { CALL: 5, EMAIL: 1, LINKEDIN: 1, WHATSAPP: 1 };
 const MAX_BLOCK_MIN = 90;
 const MIN_BLOCK_MIN = 15;
-const ORDER: Channel[] = ["CALL", "EMAIL", "LINKEDIN"];
+const ORDER: Channel[] = ["CALL", "WHATSAPP", "EMAIL", "LINKEDIN"];
 
 const roundUp = (d: Date, minutes = 5) => new Date(Math.ceil(d.getTime() / (minutes * 60_000)) * minutes * 60_000);
 

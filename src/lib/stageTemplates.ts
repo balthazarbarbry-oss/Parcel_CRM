@@ -23,7 +23,8 @@ const NAME: Record<Family, string> = {
   REACTIVATION: "Réactivation",
 };
 
-const BUILTIN: Record<Family, Record<Channel, { subject: string; body: string }>> = {
+/** WhatsApp : les mêmes messages courts que LinkedIn. */
+const BUILTIN: Record<Family, Record<Exclude<Channel, "WHATSAPP">, { subject: string; body: string }>> = {
   FOLLOW_UP: {
     EMAIL: {
       subject: "Relance : [Entreprise] × Parcel",
@@ -139,6 +140,16 @@ const BUILTIN: Record<Family, Record<Channel, { subject: string; body: string }>
 const FAMILIES = Object.keys(BUILTIN) as Family[];
 const idOf = (family: Family, channel: Channel) => `builtin:${family}:${channel}`;
 
+/** Message WhatsApp de prospection par défaut (étape « WhatsApp » du schéma), tant que tu n'as pas écrit le tien dans Gestion › Modèles. */
+export const WHATSAPP_TEMPLATE_ID = "builtin:WHATSAPP_1:WHATSAPP";
+export const WHATSAPP_TEMPLATE: BuiltinTemplate & { stage: string } = {
+  id: WHATSAPP_TEMPLATE_ID,
+  name: "WhatsApp (modèle par défaut)",
+  subject: "",
+  stage: "WHATSAPP_1",
+  body: "Bonjour [Prénom], c'est [Mon prénom] de Parcel. J'ai essayé de vous joindre hier au sujet de [Entreprise] : Parcel ajoute à votre boutique un conseiller IA qui aide vos clients à choisir le bon produit. Auriez-vous 15 minutes cette semaine pour que je vous montre ? Bonne journée !",
+};
+
 /**
  * Mail d'envoi de documentation, après un appel où le prospect est intéressé sans vouloir de démo tout de suite.
  * À part des modèles d'étape : il n'est proposé que pour cette tâche (ou choisi par son identifiant).
@@ -154,16 +165,19 @@ export const DOCS_TEMPLATE: BuiltinTemplate = {
 /** Modèle par défaut correspondant à un identifiant « builtin:… » (null pour un modèle enregistré dans Gestion). */
 export function builtinTemplate(id: string | null | undefined): BuiltinTemplate | null {
   if (id === DOCS_TEMPLATE_ID) return DOCS_TEMPLATE;
-  const m = id?.match(/^builtin:([A-Z_]+):(CALL|EMAIL|LINKEDIN)$/);
+  if (id === WHATSAPP_TEMPLATE_ID) return WHATSAPP_TEMPLATE;
+  const m = id?.match(/^builtin:([A-Z_]+):(CALL|EMAIL|LINKEDIN|WHATSAPP)$/);
   if (!m) return null;
   const family = m[1] as Family;
   const channel = m[2] as Channel;
-  const t = BUILTIN[family]?.[channel];
+  const t = BUILTIN[family]?.[channel === "WHATSAPP" ? "LINKEDIN" : channel];
   return t ? { id: idOf(family, channel), name: `${NAME[family]} (modèle par défaut)`, ...t } : null;
 }
 
 /** Tes modèles, complétés des modèles par défaut des familles pour lesquelles tu n'en as pas encore. */
-export function withBuiltinTemplates<T extends { name: string }>(channel: Channel, own: T[]): (T | BuiltinTemplate)[] {
+export function withBuiltinTemplates<T extends { name: string; stage?: string | null }>(channel: Channel, own: T[]): (T | BuiltinTemplate)[] {
   const extra = FAMILIES.filter((family) => !own.some((t) => FAMILY_PATTERN[family].test(t.name))).map((family) => builtinTemplate(idOf(family, channel))!);
-  return [...own, ...extra];
+  // WhatsApp : le message de prospection par défaut, tant qu'aucun de tes modèles n'est rangé à l'étape « WhatsApp ».
+  const prospect = channel === "WHATSAPP" && !own.some((t) => t.stage === "WHATSAPP_1") ? [WHATSAPP_TEMPLATE] : [];
+  return [...own, ...prospect, ...extra];
 }

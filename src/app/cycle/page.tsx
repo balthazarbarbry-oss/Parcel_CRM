@@ -6,7 +6,8 @@ import { prisma } from "@/lib/prisma";
 import { currentUser } from "@/lib/currentUser";
 import { byCycleOrder, categoryCounts, loadCycleRows } from "@/lib/cycleData";
 import { refreshTiers } from "@/lib/tier";
-import { CYCLE, MEETING_LABEL } from "@/lib/salesCycle";
+import { CYCLE, MAIL_STEPS, MAIL_STEP_LABELS, MEETING_LABEL, stageOfEntry } from "@/lib/salesCycle";
+import { conversationStages } from "@/lib/cycleEngine";
 import { IN_PIPELINE } from "@/lib/companyFilters";
 import { categoryOf } from "@/lib/shopCategory";
 import { sectorNames } from "@/lib/sectors";
@@ -22,8 +23,10 @@ const chip = (on: boolean) =>
 type Card = { id: string; name: string; category: string; when: string; late: boolean; contact: string | null };
 
 /** Cycle de vente : une colonne par étape (Cold call → … → Meeting booké), les entreprises prospectées dedans ; tous les secteurs ou un seul. */
-export default async function CyclePage({ searchParams }: { searchParams: Promise<{ secteur?: string; who?: string }> }) {
+export default async function CyclePage({ searchParams }: { searchParams: Promise<{ secteur?: string; who?: string; vue?: string }> }) {
   const sp = await searchParams;
+  // « Cycle des mails » : une colonne par mail (Mail 1, Relance 1, 2, 3), d'après ce que chaque contact a déjà reçu.
+  const vue = sp.vue === "mails" ? "mails" : "tout";
   const user = await currentUser();
   if (!user) redirect("/login");
   const restricted = user.role === "RESTRICTED";
@@ -59,7 +62,14 @@ export default async function CyclePage({ searchParams }: { searchParams: Promis
     ...CYCLE.map((s) => ({
       key: s.key,
       label: s.label,
-      tone: s.channel === "CALL" ? "border-violet-300 bg-violet-50 text-violet-950" : s.channel === "LINKEDIN" ? "border-sky-300 bg-sky-50 text-sky-950" : "border-red-200 bg-red-50 text-red-900",
+        tone:
+        s.channel === "CALL"
+          ? "border-violet-300 bg-violet-50 text-violet-950"
+          : s.channel === "LINKEDIN"
+            ? "border-sky-300 bg-sky-50 text-sky-950"
+            : s.channel === "WHATSAPP"
+              ? "border-green-300 bg-green-50 text-green-950"
+              : "border-red-200 bg-red-50 text-red-900",
       cards: active
         .filter((r) => r.stage === s.key && inSector(r))
         .sort(byCycleOrder)
@@ -76,11 +86,51 @@ export default async function CyclePage({ searchParams }: { searchParams: Promis
     })),
     { key: "MEETING", label: MEETING_LABEL, tone: "border-emerald-300 bg-emerald-50 text-emerald-950", cards: meetingCards.filter(inSector) },
   ];
-  const href = (p: { secteur?: string | null; who?: string }) => {
+
+  // Cycle des mails : le prochain mail prévu de chaque entreprise, rangé selon ce que son contact a déjà reçu (Mail 1 tant que rien n'est parti).
+  const mailColumns: typeof columns = [];
+  if (vue === "mails") {
+    const shown = active.filter(inSector);
+    const byId = new Map(shown.map((r) => [r.id, r]));
+    const [tasks, lastSent] = await Promise.all([
+      prisma.calendarEntry.findMany({
+        where: { companyId: { in: [...byId.keys()] }, status: "PLANNED", type: { in: ["EMAIL", "FOLLOW_UP"] }, OR: [{ cycleStage: { in: MAIL_STEPS } }, { cycleStage: null, notes: null }] },
+        orderBy: [{ date: "asc" }, { createdAt: "asc" }],
+        select: { id: true, date: true, companyId: true, contactId: true, cycleStage: true, followUpNumber: true, notes: true, type: true, contact: { select: { name: true } } },
+      }),
+      prisma.interaction.groupBy({ by: ["companyId"], where: { companyId: { in: [...byId.keys()] }, type: "EMAIL", content: { startsWith: "Mail envoyé" } }, _max: { date: true } }),
+    ]);
+    const next = new Map<string, (typeof tasks)[number]>();
+    for (const t of tasks) if (t.companyId && !next.has(t.companyId)) next.set(t.companyId, t);
+    const step = await conversationStages([...next.values()].map((t) => ({ id: t.id, companyId: t.companyId!, contactId: t.contactId, stage: stageOfEntry(t) })));
+    const sentAt = new Map(lastSent.map((l) => [l.companyId, l._max.date]));
+    for (const key of MAIL_STEPS) {
+      const cards = [...next.values()]
+        .filter((t) => (step.get(t.id) ?? stageOfEntry(t)) === key)
+        .sort((a, b) => a.date.getTime() - b.date.getTime())
+        .map((t): Card => {
+          const r = byId.get(t.companyId!)!;
+          const late = t.date.getTime() < todayStart;
+          const last = sentAt.get(t.companyId!);
+          return {
+            id: r.id,
+            name: r.name,
+            category: r.category,
+            when: `${late ? "En retard · " : ""}${format(t.date, "EEE d MMM", { locale: fr })}${last ? ` · dernier mail le ${format(last, "d MMM", { locale: fr })}` : ""}`,
+            late,
+            contact: t.contact?.name ?? null,
+          };
+        });
+      mailColumns.push({ key, label: MAIL_STEP_LABELS[key], tone: "border-red-200 bg-red-50 text-red-900", cards });
+    }
+  }
+  const board = vue === "mails" ? mailColumns : columns;
+  const href = (p: { secteur?: string | null; who?: string; vue?: string }) => {
     const q = new URLSearchParams();
     const s = p.secteur === undefined ? secteur : p.secteur;
     if (s) q.set("secteur", s);
     if ((p.who ?? scope) === "all") q.set("who", "all");
+    if ((p.vue ?? vue) === "mails") q.set("vue", "mails");
     return `/cycle${q.size ? `?${q}` : ""}`;
   };
 
@@ -111,6 +161,16 @@ export default async function CyclePage({ searchParams }: { searchParams: Promis
         </div>
       </header>
 
+      <nav aria-label="Vue" className="flex flex-wrap items-center gap-1.5" data-testid="cycle-views">
+        <Link href={href({ vue: "tout" })} className={chip(vue === "tout")}>Tout le cycle</Link>
+        <Link href={href({ vue: "mails" })} className={chip(vue === "mails")}>✉ Cycle des mails</Link>
+        {vue === "mails" && (
+          <Link href="/prospecter?canal=EMAIL" className="ml-1 text-sm font-semibold text-blue-800 hover:underline">
+            Envoyer par étape dans Prospecter → Mails
+          </Link>
+        )}
+      </nav>
+
       <nav aria-label="Secteurs" className="flex flex-wrap items-center gap-1.5" data-testid="cycle-sectors">
         <Link href={href({ secteur: null })} className={chip(!secteur)}>Tous les secteurs</Link>
         {sectors.map((s) => (
@@ -121,8 +181,8 @@ export default async function CyclePage({ searchParams }: { searchParams: Promis
       </nav>
 
       <div className="overflow-x-auto pb-2">
-        <ol className="grid min-w-[1100px] grid-cols-6 gap-3" data-testid="cycle-board">
-          {columns.map((col) => (
+        <ol className={`grid gap-3 ${vue === "mails" ? "min-w-[760px] grid-cols-4" : "min-w-[1100px] grid-cols-6"}`} data-testid="cycle-board" data-view={vue}>
+          {board.map((col) => (
             <li key={col.key} className="flex min-w-0 flex-col gap-2" data-column={col.key}>
               <div className={`flex items-center justify-between rounded-lg border px-3 py-2 text-sm font-bold ${col.tone}`}>
                 {col.label} <span className="font-semibold opacity-70">{col.cards.length}</span>

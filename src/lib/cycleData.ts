@@ -45,7 +45,7 @@ export type CycleRow = {
   contact: { name: string; role: string | null; phone: string | null; email: string | null } | null;
 };
 
-const CYCLE_TYPES = ["CALL", "EMAIL", "FOLLOW_UP", "LINKEDIN"] as const;
+const CYCLE_TYPES = ["CALL", "EMAIL", "FOLLOW_UP", "LINKEDIN", "WHATSAPP"] as const;
 const relevanceRank = (r: CompanyRelevance | null) => (r ? companyRelevanceOrder.indexOf(r) : companyRelevanceOrder.length);
 
 /**
@@ -85,6 +85,7 @@ export async function loadCycleRows(opts: { userId: string; scope: "mine" | "all
       CALL: c.tier !== "B" && c.tier !== "C" && c.contacts.some((k) => eligibleFor(k, "CALL")),
       EMAIL: c.tier !== "C" && c.contacts.some((k) => eligibleFor(k, "EMAIL") && (c.tier !== "A" || personalMail(k, c.name))),
       LINKEDIN: c.tier !== "C" && c.contacts.some((k) => eligibleFor(k, "LINKEDIN")),
+      WHATSAPP: c.tier === "A" && c.contacts.some((k) => eligibleFor(k, "WHATSAPP")),
     };
     const stage = task ? stageOfEntry(task) : firstStage(can);
     const who = (task?.contactId && c.contacts.find((k) => k.id === task.contactId)) || (stage ? pickForChannel(c.contacts, stageDef(stage).channel) : null) || sortContacts(c.contacts)[0];

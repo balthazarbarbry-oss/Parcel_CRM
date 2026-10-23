@@ -59,7 +59,7 @@ import type { PitchVars } from "@/lib/pitchTypes";
 import { PersonalizeButton } from "@/components/PersonalizeButton";
 import { nextSlot, slotAt, type Slot } from "@/lib/callSlots";
 import { isCycleStage, stageLabel, stageNamePattern } from "@/lib/salesCycle";
-import { DOCS_TEMPLATE_ID } from "@/lib/stageTemplates";
+import { DOCS_TEMPLATE_ID, WHATSAPP_TEMPLATE_ID } from "@/lib/stageTemplates";
 import { LinkedinIcon, MailIcon, PhoneIcon, SmsIcon, VideoIcon, WhatsappIcon } from "@/components/ChannelIcons";
 import { COCKPIT_CMS, COCKPIT_RELEVANCE, cockpitFilterQuery, type CockpitFilters } from "@/lib/cockpitFilters";
 import {
@@ -231,6 +231,8 @@ export function Cockpit({
   basePath = "/prospecter",
   mode = "prospect",
   day = null,
+  laterDay = null,
+  subNav = null,
   owner = null,
   filters = { cms: null, rel: [] },
   dayGoal = null,
@@ -244,6 +246,10 @@ export function Cockpit({
   filters?: CockpitFilters;
   /** Jour choisi depuis « Aujourd'hui » (yyyy-MM-dd) quand ce n'est pas aujourd'hui : la file va jusqu'à ce jour. */
   day?: string | null;
+  /** Session d'un jour à venir : ses étapes ne s'ouvrent que ce jour-là (le cycle ne s'avance jamais) ; la file montre aujourd'hui. */
+  laterDay?: string | null;
+  /** Sous-navigation sous l'en-tête (Mails : étape Mail 1, Relance 1… et secteur). */
+  subNav?: React.ReactNode;
   /** File d'un collègue précis (id), quand « Aujourd'hui » était filtré sur lui. */
   owner?: string | null;
   /** Page d'où le cockpit est servi (« Prospecter » ou « Suivre ») et ce qu'il traite : prospects, ou clients en suivi (démo et après). */
@@ -345,7 +351,8 @@ export function Cockpit({
   // Tâche « envoyer la documentation » (appel intéressé sans démo) : le modèle de documentation (le tien, sinon celui du CRM) est proposé.
   const docsTask = channel === "EMAIL" && current?.notes === DOCS_NOTE;
   const channelTemplates = templates[channel].filter(
-    (t) => !t.id.startsWith("builtin:") || stageFamilies.some((f) => t.id.startsWith(`builtin:${f}:`)) || (docsTask && t.id === DOCS_TEMPLATE_ID)
+    (t) =>
+      !t.id.startsWith("builtin:") || stageFamilies.some((f) => t.id.startsWith(`builtin:${f}:`)) || (docsTask && t.id === DOCS_TEMPLATE_ID) || t.id === WHATSAPP_TEMPLATE_ID
   );
   // Poste du contact : le modèle proposé est celui écrit pour sa fonction (et le CMS de la boutique), et l'accroche et les questions des modèles
   // ([Accroche poste], [Questions poste]) s'y adaptent.
@@ -407,7 +414,8 @@ export function Cockpit({
     call: phone ? `tel:${phone.replace(/\s/g, "")}` : null,
     mail: email ? gmailComposeUrl({ to: email, subject: mailSubject, body: mailBody, authuser: gmailAccountEmail }) : null,
     linkedin: current ? (current.contact?.linkedin ?? current.company.linkedin ?? linkedinSearch) : null,
-    whatsapp: whatsappUrl(mobile ?? phone, shortMessage),
+    // WhatsApp : seulement vers un portable ; dans l'onglet WhatsApp, le message du modèle de l'étape, sinon le message court.
+    whatsapp: whatsappUrl(mobile, channel === "WHATSAPP" && template ? fillTemplate(template.body, vars) : shortMessage),
     sms: mobile ? `sms:${mobile.replace(/\s/g, "")}?&body=${encodeURIComponent(shortMessage)}` : null,
   };
 
@@ -542,6 +550,10 @@ export function Cockpit({
     const firstSent = () => outcomes.find((o) => (o as Partial<StageOutcomeDef>).effect?.sent);
     if (kind === "EMAIL" && channel === "EMAIL") {
       const def = replyTask ? pickOutcome("REPLIED") : (pickOutcome("SENT") ?? firstSent());
+      return def ? submit(def) : runExpress(kind);
+    }
+    if (channel === "WHATSAPP" && kind === "WHATSAPP") {
+      const def = pickOutcome("SENT") ?? firstSent();
       return def ? submit(def) : runExpress(kind);
     }
     if (channel === "LINKEDIN" && (kind === "LINKEDIN" || kind === "LINKEDIN_INVITE")) {
@@ -781,7 +793,7 @@ export function Cockpit({
     `${basePath}?canal=${c}${w === "all" ? "&who=all" : ""}${owner ? `&owner=${owner}` : ""}${day ? `&jour=${day}` : ""}${session ? `&session=${session.id}` : ""}${cockpitFilterQuery(f)}`;
   const filtered = filters.cms !== null || filters.rel.length > 0;
 
-  const channelFirst = channel === "EMAIL" ? "M" : channel === "LINKEDIN" ? "L" : "C";
+  const channelFirst = channel === "EMAIL" ? "M" : channel === "LINKEDIN" ? "L" : channel === "WHATSAPP" ? "W" : "C";
   const express = (
     current
       ? [
@@ -838,6 +850,11 @@ export function Cockpit({
             )}
           </div>
           <div className="flex items-center gap-4 text-sm text-slate-500">
+            {laterDay && (
+              <span className="rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1 text-amber-950" data-testid="later-day">
+                Les étapes du <strong>{format(new Date(`${laterDay}T00:00`), "EEEE d MMMM", { locale: fr })}</strong> s&apos;ouvrent ce jour-là : voici celles d&apos;aujourd&apos;hui
+              </span>
+            )}
             {day && (
               <span className="flex items-center gap-2 rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1 text-amber-950">
                 Tâches jusqu&apos;au <strong className="capitalize">{format(new Date(`${day}T00:00`), "EEEE d MMMM", { locale: fr })}</strong>
@@ -855,7 +872,7 @@ export function Cockpit({
             <span>
               <strong className="text-slate-900">{queue.length}</strong> à traiter · <strong className="text-slate-900">{processed}</strong> traité(s)
             </span>
-            {mode === "prospect" && dayGoal && channel !== "LINKEDIN" && (channel === "CALL" ? dayGoal.calls : dayGoal.mails) > 0 && (
+            {mode === "prospect" && dayGoal && (channel === "CALL" || channel === "EMAIL") && (channel === "CALL" ? dayGoal.calls : dayGoal.mails) > 0 && (
               <span
                 className="rounded-full bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-950 ring-1 ring-inset ring-blue-200 tabular-nums"
                 title="Objectif du jour, calculé d'après tes taux réels pour tenir ton objectif de démos de la semaine (page Semaine)"
@@ -910,6 +927,7 @@ export function Cockpit({
             <span className="font-mono text-slate-700" title="Durée de la session">{timer}</span>
           </div>
         </header>
+        {subNav}
 
         <nav className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm" aria-label="Filtres de la session" data-testid="cockpit-filters">
           <span className="flex flex-wrap items-center gap-1.5">
@@ -991,7 +1009,7 @@ export function Cockpit({
         <div className="flex items-center gap-3" aria-label="Avancement de la file">
           <div className="h-3 flex-1 overflow-hidden rounded-full bg-slate-200 lg:h-2">
             <div
-              className={`h-full rounded-full transition-all duration-500 ${channel === "CALL" ? "bg-violet-600" : channel === "EMAIL" ? "bg-red-600" : "bg-blue-950"}`}
+              className={`h-full rounded-full transition-all duration-500 ${channel === "CALL" ? "bg-violet-600" : channel === "EMAIL" ? "bg-red-600" : channel === "WHATSAPP" ? "bg-green-600" : "bg-blue-950"}`}
               style={{ width: `${processed + queue.length > 0 ? (processed / (processed + queue.length)) * 100 : 0}%` }}
             />
           </div>
@@ -1316,7 +1334,7 @@ export function Cockpit({
                     <div className="flex flex-col gap-1">
                       {phone ? (
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className={`${channel === "CALL" ? "text-3xl" : "text-xl"} font-bold tracking-tight tabular-nums`}>{phone}</span>
+                          <span className={`${channel === "CALL" || channel === "WHATSAPP" ? "text-3xl" : "text-xl"} font-bold tracking-tight tabular-nums`}>{phone}</span>
                           <button type="button" onClick={() => flash("phone", phone)} className="rounded-md border border-black/15 px-2.5 py-1 text-sm hover:bg-slate-50">
                             {copied === "phone" ? "Copié" : "Copier"}
                           </button>
@@ -1370,9 +1388,10 @@ export function Cockpit({
                               {o.isDecisionMaker && <span className={`${pill} bg-amber-100 text-amber-800 ml-1.5`}>Décideur</span>}
                               {channel === "LINKEDIN" && <span className={`text-xs ml-1.5 ${o.linkedin ? "text-blue-700" : "text-slate-400"}`}>{o.linkedin ? "profil LinkedIn" : "pas de profil"}</span>}
                               {channel === "CALL" && !o.phone && !o.phone2 && <span className="text-xs text-slate-400 ml-1.5">pas de numéro</span>}
+                              {channel === "WHATSAPP" && !isMobileNumber(o.phone) && !isMobileNumber(o.phone2) && <span className="text-xs text-slate-400 ml-1.5">pas de portable</span>}
                               {o.stoppedHere ? (
                                 <span className="text-xs text-slate-500 ml-1.5" title="Profil introuvable, pas intéressé ou demande non acceptée en 2 semaines (ou adresse / numéro invalide)">
-                                  {({ CALL: "Appel", EMAIL: "Mail", LINKEDIN: "LinkedIn" } as const)[channel]} arrêté
+                                  {({ CALL: "Appel", EMAIL: "Mail", LINKEDIN: "LinkedIn", WHATSAPP: "WhatsApp" } as const)[channel]} arrêté
                                 </span>
                               ) : (
                                 o.stopped && <span className="text-xs text-slate-500 ml-1.5">arrêté sur un autre canal</span>
@@ -1612,9 +1631,20 @@ export function Cockpit({
                       {fillTemplateNodes(template.body, vars)}
                     </div>
                     {channel !== "CALL" && (
-                      <button type="button" onClick={() => flash("body", fillTemplate(template.body, vars))} className="self-start rounded-md border border-black/15 px-3 py-1.5 text-sm hover:bg-slate-50">
-                        {copied === "body" ? "Message copié" : "Copier le message"}
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {/* WhatsApp : le message part pré-rempli vers le portable ; au retour, « Message envoyé » (↵) note l'étape. */}
+                        {channel === "WHATSAPP" &&
+                          (hrefs.whatsapp ? (
+                            <button type="button" onClick={() => launch("WHATSAPP")} className="rounded-md bg-green-600 px-4 py-2 text-sm font-semibold text-white hover:bg-green-700" data-testid="open-whatsapp">
+                              Ouvrir WhatsApp avec ce message <Kbd dark>W</Kbd>
+                            </button>
+                          ) : (
+                            <span className="text-sm font-medium text-red-600">Pas de portable (06 / 07) : WhatsApp impossible pour ce contact</span>
+                          ))}
+                        <button type="button" onClick={() => flash("body", fillTemplate(template.body, vars))} className="rounded-md border border-black/15 px-3 py-1.5 text-sm hover:bg-slate-50">
+                          {copied === "body" ? "Message copié" : "Copier le message"}
+                        </button>
+                      </div>
                     )}
                   </>
                 ) : (

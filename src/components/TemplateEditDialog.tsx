@@ -7,9 +7,9 @@ import { TEMPLATE_HELP, fillTemplateNodes, type TemplateVars } from "@/lib/templ
 import { RichEditor, type RichEditorHandle } from "@/components/RichEditor";
 import { TemplateTargetFields } from "@/components/TemplateTargetFields";
 
-type Channel = "CALL" | "EMAIL" | "LINKEDIN";
+type Channel = "CALL" | "EMAIL" | "LINKEDIN" | "WHATSAPP";
 
-const CHANNEL_NAME: Record<Channel, string> = { EMAIL: "mail", LINKEDIN: "message LinkedIn", CALL: "script d'appel" };
+const CHANNEL_NAME: Record<Channel, string> = { EMAIL: "mail", LINKEDIN: "message LinkedIn", CALL: "script d'appel", WHATSAPP: "message WhatsApp" };
 const field = "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm";
 
 /**

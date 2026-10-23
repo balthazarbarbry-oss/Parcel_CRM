@@ -5,7 +5,7 @@ import { LogActionDialog } from "@/components/LogActionDialog";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { logWhatsappMessage } from "@/app/actions";
-import { hasRealName, whatsappUrl } from "@/lib/contactPlan";
+import { hasRealName, isMobileNumber, whatsappUrl } from "@/lib/contactPlan";
 import { fillTemplate, fillTemplateNodes, templateVarsFrom } from "@/lib/templateVars";
 import { gmailComposeUrl } from "@/lib/gmailCompose";
 import { GoogleMeetButton } from "@/components/SessionRunner";
@@ -70,6 +70,7 @@ export function QuickLaunch({
   canEditTemplates = false,
   favoriteTemplateId = null,
   primary = null,
+  whatsappTemplate = null,
 }: {
   companyId: string;
   company: CompanyFactsData & { name: string };
@@ -101,24 +102,48 @@ export function QuickLaunch({
   /** ★ Modèle de mail favori de l'utilisateur. */
   favoriteTemplateId?: string | null;
   /** Canal de la prochaine étape (cycle ou tâche prévue) : son bouton est le bouton principal, les autres restent discrets. */
-  primary?: Channel | null;
+  primary?: Channel | "WHATSAPP" | null;
+  /** Message WhatsApp de prospection (modèle de l'étape « WhatsApp », le tien ou celui par défaut), rempli pour le contact au moment d'ouvrir. */
+  whatsappTemplate?: string | null;
 }) {
   const [editingTemplate, setEditingTemplate] = useState(false);
   // Contact ciblé par canal (message ou invitation LinkedIn, appel, mail) : par défaut le meilleur contact du canal, sinon celui qu'on choisit.
   const [targeted, setTargeted] = useState<Partial<Record<Channel, string>>>({});
   const [open, setOpen] = useState<Channel | null>(null);
   const [logging, setLogging] = useState(false);
-  // WhatsApp : canal manuel ouvert dès qu'un contact a un numéro (mobile d'abord). On ouvre la conversation, puis on demande si le message est parti pour le noter.
+  // WhatsApp : vers un portable (06 / 07) seulement. On ouvre la conversation avec le message du modèle, puis on demande si le message est
+  // parti pour le noter (l'étape WhatsApp du cycle due aujourd'hui est alors faite ; un seul message, pas de relance).
   const router = useRouter();
   const [waAsked, setWaAsked] = useState<{ contactId: string; name: string } | null>(null);
   const [waNoted, setWaNoted] = useState(false);
   const [waPending, startWa] = useTransition();
-  const waContact = (contacts.length ? contacts : defaultContact ? [defaultContact] : []).find((c) => c.phones.some((p) => whatsappUrl(p)));
-  const waPhone = waContact?.phones.find((p) => whatsappUrl(p)) ?? null;
+  const waContact = (contacts.length ? contacts : defaultContact ? [defaultContact] : []).find((c) => c.phones.some((p) => isMobileNumber(p)));
+  const waPhone = waContact?.phones.find((p) => isMobileNumber(p)) ?? null;
   function openWhatsapp() {
     if (!waContact || !waPhone) return;
     const first = hasRealName(waContact.name) ? waContact.name.trim().split(/\s+/)[0] : "";
-    const text = `Bonjour${first ? ` ${first}` : ""}, ${meName ? `${meName} de Parcel` : "Parcel"}. J'ai essayé de vous joindre au sujet de ${company.name} : quand seriez-vous disponible pour un court échange ?`;
+    const text = whatsappTemplate
+      ? fillTemplate(
+          whatsappTemplate,
+          templateVarsFrom({
+            contactName: waContact.name,
+            contactRole: waContact.role,
+            contactEmail: waContact.email,
+            contactPhone: waPhone,
+            companyName: company.name,
+            city: company.companyCity,
+            sector: company.companySector,
+            website: company.companyWebsite,
+            productCount: extraVars?.productCount,
+            cms: extraVars?.cms,
+            competitors: company.companyCompetitors,
+            demoUrl,
+            pitch,
+            meName,
+            custom: myVars,
+          })
+        )
+      : `Bonjour${first ? ` ${first}` : ""}, ${meName ? `${meName} de Parcel` : "Parcel"}. J'ai essayé de vous joindre au sujet de ${company.name} : quand seriez-vous disponible pour un court échange ?`;
     window.open(whatsappUrl(waPhone, text)!, "_blank", "noopener,noreferrer");
     setWaNoted(false);
     setWaAsked({ contactId: waContact.id, name: waContact.name });
@@ -289,8 +314,16 @@ export function QuickLaunch({
           </button>
         ))}
         {waPhone && (
-          <button type="button" onClick={openWhatsapp} title="Écrire sur WhatsApp (message pré-rempli, touche W)" aria-label="Écrire sur WhatsApp" className={secondary} data-testid="quick-whatsapp">
-            <span className="text-emerald-600">
+          <button
+            type="button"
+            onClick={openWhatsapp}
+            title="Écrire sur WhatsApp (message pré-rempli, touche W)"
+            aria-label="Écrire sur WhatsApp"
+            className={primary === "WHATSAPP" ? `${buttonBase} h-10 px-5 bg-green-600 hover:bg-green-700` : secondary}
+            data-testid="quick-whatsapp"
+            data-primary={primary === "WHATSAPP" ? "1" : undefined}
+          >
+            <span className={primary === "WHATSAPP" ? "" : "text-emerald-600"}>
               <WhatsappIcon />
             </span>
             WhatsApp
@@ -319,7 +352,7 @@ export function QuickLaunch({
       )}
       {waNoted && (
         <p role="status" className="rounded-xl border border-green-200 bg-green-50 px-4 py-2 text-sm text-green-900">
-          ✓ Message WhatsApp noté sur la fiche. Aucune relance automatique : WhatsApp se lance à la main.
+          ✓ Message WhatsApp noté sur la fiche (étape WhatsApp du cycle faite). Pas de relance : quand il répond, « Réponse WhatsApp reçue ».
         </p>
       )}
       {logging && (

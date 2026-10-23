@@ -57,6 +57,8 @@ export function eligibleFor(c: PlanContact, channel: Channel): boolean {
   if (c.stoppedChannels.includes(channel)) return false;
   if (channel === "CALL") return !!(c.phone || c.phone2);
   if (channel === "EMAIL") return !!(c.email || c.email2);
+  // WhatsApp : seulement un portable (06 / 07).
+  if (channel === "WHATSAPP") return isMobileNumber(c.phone) || isMobileNumber(c.phone2);
   return !!c.linkedin || hasRealName(c.name);
 }
 

@@ -194,6 +194,7 @@ export const calendarEntryTypeLabels: Record<CalendarEntryType, string> = {
   VISIT: "Visite",
   FOLLOW_UP: "Relance",
   OTHER: "Autre",
+  WHATSAPP: "WhatsApp",
 };
 
 /** Nom d'une tâche : son entreprise, ou son titre quand elle n'en a pas (ex. une tâche de Management ajoutée au calendrier). */
@@ -217,6 +218,7 @@ export const calendarEntryTypeColors: Record<CalendarEntryType, { bg: string; te
   VISIT: { bg: "bg-emerald-600", text: "text-white" },
   FOLLOW_UP: { bg: "bg-amber-500", text: "text-slate-900" },
   OTHER: { bg: "bg-slate-600", text: "text-white" },
+  WHATSAPP: { bg: "bg-green-600", text: "text-white" },
 };
 
 export const calendarEntryStatusLabels: Record<CalendarEntryStatus, string> = {

@@ -14,10 +14,11 @@ import { ENTRY_FOLLOW, ENTRY_PROSPECTING, isFollowStatus } from "@/lib/followUp"
 import { todayObjective } from "@/lib/weekly";
 import { getCallSlots } from "@/lib/callSlotSettings";
 
-const CHANNELS: { key: "CALL" | "EMAIL" | "LINKEDIN"; label: string; verb: string; types: CalendarEntryType[]; className: string }[] = [
+const CHANNELS: { key: "CALL" | "EMAIL" | "LINKEDIN" | "WHATSAPP"; label: string; verb: string; types: CalendarEntryType[]; className: string }[] = [
   { key: "CALL", label: "Appels", verb: "Démarrer les appels", types: ["CALL"], className: "bg-violet-600 hover:bg-violet-700" },
   { key: "EMAIL", label: "Mails", verb: "Démarrer les mails", types: ["EMAIL", "FOLLOW_UP"], className: "bg-red-600 hover:bg-red-700" },
   { key: "LINKEDIN", label: "LinkedIn", verb: "Démarrer LinkedIn", types: ["LINKEDIN"], className: "bg-blue-950 hover:bg-blue-900" },
+  { key: "WHATSAPP", label: "WhatsApp", verb: "Démarrer WhatsApp", types: ["WHATSAPP"], className: "bg-green-600 hover:bg-green-700" },
 ];
 
 /** Jour off (week-end, jour férié, congé, journée non travaillée chaque semaine) : ni prospection ni tâches ce jour-là. */
@@ -62,7 +63,7 @@ export async function NowPanel({ userId, restricted = false }: { userId: string;
   const scoped = (scope: Prisma.CalendarEntryWhereInput): Prisma.CalendarEntryWhereInput => ({ ...mine, AND: [ENTRY_IN_PIPELINE, scope] });
   const dueWhere = (scope: Prisma.CalendarEntryWhereInput): Prisma.CalendarEntryWhereInput => ({
     status: "PLANNED",
-    type: { in: ["CALL", "EMAIL", "FOLLOW_UP", "LINKEDIN"] },
+    type: { in: ["CALL", "EMAIL", "FOLLOW_UP", "LINKEDIN", "WHATSAPP"] },
     date: { lte: end },
     ...scoped(scope),
   });
@@ -86,7 +87,7 @@ export async function NowPanel({ userId, restricted = false }: { userId: string;
     prisma.calendarEntry.findMany({ where: dueWhere(ENTRY_FOLLOW), select: { type: true, date: true, notes: true } }),
     // Rappels promis à heure fixe aujourd'hui (repérés ensuite d'après leur marque).
     prisma.calendarEntry.findMany({
-      where: { status: "PLANNED", type: { in: ["CALL", "EMAIL", "FOLLOW_UP", "LINKEDIN"] }, date: { gte: start, lte: end }, ...scoped({}) },
+      where: { status: "PLANNED", type: { in: ["CALL", "EMAIL", "FOLLOW_UP", "LINKEDIN", "WHATSAPP"] }, date: { gte: start, lte: end }, ...scoped({}) },
       orderBy: { date: "asc" },
       take: 200,
       include: { company: { select: { id: true, name: true, status: true } }, contact: { select: { name: true } } },
@@ -228,7 +229,7 @@ export async function NowPanel({ userId, restricted = false }: { userId: string;
             pour continuer à prospecter.
           </p>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             {perChannel.map((c) => (
               <Link
                 key={c.key}
@@ -252,7 +253,7 @@ export async function NowPanel({ userId, restricted = false }: { userId: string;
       {perFollow.some((c) => c.total > 0) && (
         <div className="flex flex-col gap-2">
           <h3 className="text-xs font-bold uppercase tracking-wide text-sky-700">Clients (démo et après)</h3>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             {perFollow.map((c) => (
               <Link
                 key={c.key}

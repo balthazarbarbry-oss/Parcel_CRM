@@ -47,6 +47,8 @@ enum CalendarEntryType {
   VISIT
   FOLLOW_UP
   OTHER
+  /// Message WhatsApp de prospection (un seul, vers un 06/07, sans relance).
+  WHATSAPP
 }
 
 enum CalendarEntryStatus {
@@ -325,6 +327,7 @@ enum TemplateChannel {
   EMAIL
   LINKEDIN
   CALL
+  WHATSAPP
 }
 
 model EmailTemplate {

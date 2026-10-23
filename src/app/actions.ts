@@ -1274,10 +1274,7 @@ export async function createEmailTemplate(formData: FormData) {
   const subject = String(formData.get("subject") ?? "").trim();
   const body = String(formData.get("body") ?? "").trim();
   const raw = String(formData.get("channel") ?? "EMAIL");
-  const channel = (["EMAIL", "LINKEDIN", "CALL"].includes(raw) ? raw : "EMAIL") as
-    | "EMAIL"
-    | "LINKEDIN"
-    | "CALL";
+  const channel = (["EMAIL", "LINKEDIN", "CALL", "WHATSAPP"].includes(raw) ? raw : "EMAIL") as "EMAIL" | "LINKEDIN" | "CALL" | "WHATSAPP";
   const volet = parseVolet(formData.get("volet"));
   if (!name || !body) throw new Error("Nom et contenu sont obligatoires");
   if (channel === "EMAIL" && !subject) throw new Error("L'objet est obligatoire pour un email");
@@ -1296,7 +1293,7 @@ export async function saveTemplate(input: { id?: string; channel: string; name: 
   const name = String(input.name ?? "").trim();
   const subject = String(input.subject ?? "").trim();
   const body = String(input.body ?? "").trim();
-  const channel = (["EMAIL", "LINKEDIN", "CALL"].includes(input.channel) ? input.channel : "EMAIL") as "EMAIL" | "LINKEDIN" | "CALL";
+  const channel = (["EMAIL", "LINKEDIN", "CALL", "WHATSAPP"].includes(input.channel) ? input.channel : "EMAIL") as "EMAIL" | "LINKEDIN" | "CALL" | "WHATSAPP";
   if (!name || !body) throw new Error("Nom et contenu sont obligatoires");
   if (channel === "EMAIL" && !subject) throw new Error("L'objet est obligatoire pour un email");
   // Fonctions et CMS visés : gardés tels quels quand l'éditeur ne les envoie pas.
@@ -1512,7 +1509,7 @@ async function agendaEntryFor(entryId: string) {
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^\d{2}:\d{2}$/;
-const PROSPECT_ENTRY_TYPES: CalendarEntryType[] = ["CALL", "EMAIL", "LINKEDIN", "FOLLOW_UP"];
+const PROSPECT_ENTRY_TYPES: CalendarEntryType[] = ["CALL", "EMAIL", "LINKEDIN", "FOLLOW_UP", "WHATSAPP"];
 
 /**
  * Agenda : déplacer une tâche à un jour et, si on la pose sur la grille horaire, à une heure précise.
@@ -1714,9 +1711,9 @@ export async function quickAddEntry(formData: FormData) {
 // ---------- Cockpit Prospecter ----------
 
 const channelOfEntry = (type: CalendarEntryType): Channel =>
-  type === "EMAIL" || type === "FOLLOW_UP" ? "EMAIL" : type === "LINKEDIN" ? "LINKEDIN" : "CALL";
+  type === "EMAIL" || type === "FOLLOW_UP" ? "EMAIL" : type === "LINKEDIN" ? "LINKEDIN" : type === "WHATSAPP" ? "WHATSAPP" : "CALL";
 
-const CHANNEL_TYPES: Record<Channel, CalendarEntryType[]> = { CALL: ["CALL"], EMAIL: ["EMAIL", "FOLLOW_UP"], LINKEDIN: ["LINKEDIN"] };
+const CHANNEL_TYPES: Record<Channel, CalendarEntryType[]> = { CALL: ["CALL"], EMAIL: ["EMAIL", "FOLLOW_UP"], LINKEDIN: ["LINKEDIN"], WHATSAPP: ["WHATSAPP"] };
 
 function dateFromForm(formData: FormData, fallbackDays: number, fallbackHour: number) {
   const dateStr = String(formData.get("date") ?? "");
@@ -1739,7 +1736,7 @@ function dayAt(offsetDays: number, hour = 9) {
 
 /** Demande de connexion LinkedIn sans réponse depuis plus de 2 semaines : on arrête LinkedIn pour ce contact. */
 const PENDING_ACCEPT_DAYS = 14;
-const CHANNEL_NAME: Record<Channel, string> = { CALL: "appel", EMAIL: "mail", LINKEDIN: "LinkedIn" };
+const CHANNEL_NAME: Record<Channel, string> = { CALL: "appel", EMAIL: "mail", LINKEDIN: "LinkedIn", WHATSAPP: "WhatsApp" };
 
 /** Tâches du schéma de prospection (appels, LinkedIn, mails). */
 const CYCLE_TYPES = PROSPECTING_TYPES;
@@ -2152,7 +2149,12 @@ async function currentCycleTask(companyId: string) {
 }
 
 /** Résultats possibles depuis une ligne des Listes, selon l'étape (appel ou mail). Meeting et rédaction du mail passent par le cockpit (openCycleTask). */
-const LIST_OUTCOMES: Record<Channel, string[]> = { CALL: ["NO_ANSWER", "WANTS_MAIL", "NOT_INTERESTED"], EMAIL: ["SENT", "NOT_INTERESTED"], LINKEDIN: ["SENT", "INVITE_SENT", "NOT_INTERESTED"] };
+const LIST_OUTCOMES: Record<Channel, string[]> = {
+  CALL: ["NO_ANSWER", "WANTS_MAIL", "NOT_INTERESTED"],
+  EMAIL: ["SENT", "NOT_INTERESTED"],
+  LINKEDIN: ["SENT", "INVITE_SENT", "NOT_INTERESTED"],
+  WHATSAPP: ["SENT", "NOT_INTERESTED"],
+};
 
 /** Résultat noté depuis une ligne des Listes : même moteur que le cockpit (étape suivante du cycle, pause, annulation possible). */
 export async function recordCycleOutcome(companyId: string, outcome: string, note = "", reason = ""): Promise<ActionResult> {
@@ -2209,6 +2211,8 @@ async function processOutcome(
   ctx.at = source.at;
   const { entry } = ctx;
   if (entry.status !== "PLANNED") throw new Error("Cette tâche a déjà été traitée");
+  // Une étape du cycle (J+2, J+5…) ne se fait jamais avant son jour, quel que soit l'écran (Listes, cockpit, fiche).
+  if (isCycleStage(entry.cycleStage) && entry.date > endOfDay(new Date())) throw new Error(`Cette étape est prévue le ${dayLabel(entry.date)} : le cycle ne s'avance pas.`);
   const channel = channelOfEntry(entry.type);
   const def = [...outcomesForTask(channel, entry.notes), ...OUTCOMES[channel], ...LEGACY_OUTCOMES].find((o) => o.key === outcome);
   if (!def) throw new Error("Résultat invalide");
@@ -2234,7 +2238,7 @@ async function processOutcome(
     ctx,
     interactionType,
     note ? `${label} — ${note}` : label,
-    channel === "LINKEDIN" ? "LinkedIn" : null
+    channel === "LINKEDIN" ? "LinkedIn" : channel === "WHATSAPP" ? "WhatsApp" : null
   );
 
   // Un mail envoyé depuis une tâche ordinaire répond aussi à une réponse de prospect restée à traiter sur la même fiche.
@@ -2395,7 +2399,7 @@ async function processOutcome(
               .map((e) => e.cycleStage)
               .filter(isCycleStage)
           : [];
-        if (ctx.contact) await stopContactChannels(ctx, ["CALL", "EMAIL", "LINKEDIN"]);
+        if (ctx.contact) await stopContactChannels(ctx, ["CALL", "EMAIL", "LINKEDIN", "WHATSAPP"]);
         const others = await prisma.contact.findMany({ where: { companyId: entry.companyId } });
         const can = cycleReach(entry.company, others);
         // Ses étapes prévues sur les autres canaux reprennent aussi, avec un autre contact joignable.
@@ -2450,17 +2454,19 @@ async function processOutcome(
       break;
     }
     case "NOT_FOUND": {
-      await stopContactChannels(ctx, ["LINKEDIN"]);
-      summary.push(`LinkedIn arrêté pour ${ctx.contact?.name ?? "ce contact"}`);
-      // Même étape LinkedIn avec un autre contact du schéma, s'il y en a un.
+      // Profil LinkedIn introuvable, ou numéro absent de WhatsApp : ce canal s'arrête pour ce contact.
+      const lane = channel === "WHATSAPP" ? "WHATSAPP" : "LINKEDIN";
+      await stopContactChannels(ctx, [lane]);
+      summary.push(`${lane === "WHATSAPP" ? "WhatsApp" : "LinkedIn"} arrêté pour ${ctx.contact?.name ?? "ce contact"}`);
+      // Même étape avec un autre contact du schéma, s'il y en a un.
       const others = await prisma.contact.findMany({ where: { companyId: entry.companyId } });
-      if (stage && cycleReach(entry.company, others).LINKEDIN) {
-        const contactId = await cycleContact(entry.company, others, "LINKEDIN", { exclude: [entry.id] });
+      if (stage && cycleReach(entry.company, others)[lane]) {
+        const contactId = await cycleContact(entry.company, others, lane, { exclude: [entry.id] });
         await addCycleTask(ctx.base, stage, dayAt(1), { contactId, undo: ctx.undo });
         summary.push(`${stageLabel(stage)} demain avec ${others.find((c) => c.id === contactId)?.name ?? "un autre contact"}`);
       }
       // Profil introuvable : plus jamais proposé, sur aucune fiche.
-      const deadKey = await markDead("LINKEDIN", ctx.contact?.linkedin, { by: ctx.me?.displayName, reason: "Profil introuvable" });
+      const deadKey = lane === "LINKEDIN" ? await markDead("LINKEDIN", ctx.contact?.linkedin, { by: ctx.me?.displayName, reason: "Profil introuvable" }) : null;
       if (deadKey) (ctx.undo.deadKeys ??= []).push(deadKey);
       await continueSequence(ctx, summary);
       break;
@@ -2661,17 +2667,42 @@ export async function recordCompanyOutcome(companyId: string, channel: string, o
   }
 }
 
-/** Note sur la fiche qu'un message WhatsApp vient d'être envoyé (depuis la fiche, sans tâche en cours). Pas de relance automatique : WhatsApp reste un canal manuel. */
+/**
+ * Message WhatsApp envoyé depuis la fiche : l'étape WhatsApp du cycle prévue aujourd'hui (ou en retard) est terminée « Message envoyé »
+ * (un seul message, pas de relance) ; sans étape due, simple note sur la fiche.
+ */
 export async function logWhatsappMessage(companyId: string, contactId: string | null): Promise<void> {
   await blockIfRestricted();
   const user = await currentUser();
   const company = await prisma.company.findUnique({ where: { id: companyId }, select: { id: true } });
   if (!company) throw new Error("Entreprise introuvable");
+  const due = await prisma.calendarEntry.findFirst({ where: { companyId, status: "PLANNED", type: "WHATSAPP", date: { lte: endOfDay(new Date()) } }, orderBy: { date: "asc" } });
+  if (due) {
+    await processOutcome(due.id, "SENT", new FormData());
+    return;
+  }
   const contact = contactId ? await prisma.contact.findFirst({ where: { id: contactId, companyId }, select: { id: true } }) : null;
   await prisma.interaction.create({
     data: { companyId, contactId: contact?.id ?? null, type: "NOTE", subject: "WhatsApp", content: "Message WhatsApp envoyé", authorName: user?.displayName, authorId: user?.uid ?? null },
   });
   await settle();
+}
+
+/**
+ * Le prospect a répondu sur WhatsApp (après le message, sans relance) : une tâche « Réponse reçue » ouvre le cockpit WhatsApp sur lui pour noter
+ * la suite (intéressé : démo ou « En attente » ; pas intéressé : « Perdu » ; à suivre), qui agit sur son statut et sur les autres canaux.
+ */
+export async function openWhatsappReply(companyId: string) {
+  const me = await currentUser();
+  if (!me) throw new Error("Non connecté");
+  const last = await prisma.interaction.findFirst({ where: { companyId, subject: "WhatsApp" }, orderBy: { date: "desc" }, select: { contactId: true } });
+  const open = await prisma.calendarEntry.findFirst({ where: { companyId, status: "PLANNED", type: "WHATSAPP", notes: { startsWith: REPLY_NOTE_PREFIX } }, select: { id: true } });
+  const task =
+    open ??
+    (await prisma.calendarEntry.create({
+      data: { companyId, contactId: last?.contactId ?? null, ownerId: me.uid, type: "WHATSAPP", date: new Date(), volet: "SALES", notes: `${REPLY_NOTE_PREFIX} sur WhatsApp : note sa réponse` },
+    }));
+  redirect(`/prospecter?canal=WHATSAPP&who=all&focus=${task.id}`);
 }
 
 /**
@@ -2686,12 +2717,14 @@ export async function logExpressAction(entryId: string, kind: string, formData: 
 
   switch (kind as ExpressKind) {
     case "EMAIL":
-    case "LINKEDIN": {
-      const channel = kind as "EMAIL" | "LINKEDIN";
-      label = channel === "EMAIL" ? "Mail envoyé" : "Message LinkedIn envoyé";
-      await logInteraction(ctx, channel === "EMAIL" ? "EMAIL" : "NOTE", label, channel === "LINKEDIN" ? "LinkedIn" : null);
+    case "LINKEDIN":
+    case "WHATSAPP": {
+      const channel = kind as "EMAIL" | "LINKEDIN" | "WHATSAPP";
+      label = channel === "EMAIL" ? "Mail envoyé" : channel === "LINKEDIN" ? "Message LinkedIn envoyé" : "Message WhatsApp envoyé";
+      await logInteraction(ctx, channel === "EMAIL" ? "EMAIL" : "NOTE", label, channel === "LINKEDIN" ? "LinkedIn" : channel === "WHATSAPP" ? "WhatsApp" : null);
+      // Seule l'étape due (aujourd'hui ou en retard) de ce canal est faite : une étape prévue plus tard (J+2, J+5…) ne s'avance jamais.
       const planned = await prisma.calendarEntry.findFirst({
-        where: { companyId: ctx.entry.companyId, status: "PLANNED", type: { in: CHANNEL_TYPES[channel] } },
+        where: { companyId: ctx.entry.companyId, status: "PLANNED", type: { in: CHANNEL_TYPES[channel] }, date: { lte: endOfDay(new Date()) } },
         orderBy: { date: "asc" },
       });
       // La tâche prévue de ce canal est faite : un mail du cycle fait passer à l'étape suivante (LinkedIn ne se relance plus tout seul).
@@ -2714,10 +2747,9 @@ export async function logExpressAction(entryId: string, kind: string, formData: 
       await continueSequence(ctx, summary);
       break;
     }
-    case "WHATSAPP":
     case "SMS":
-      label = kind === "WHATSAPP" ? "Message WhatsApp envoyé" : "SMS envoyé";
-      await logInteraction(ctx, "NOTE", label, kind === "WHATSAPP" ? "WhatsApp" : "SMS");
+      label = "SMS envoyé";
+      await logInteraction(ctx, "NOTE", label, "SMS");
       summary.push("noté sur la fiche");
       break;
     case "MEET_NOW": {
@@ -3881,10 +3913,10 @@ export type StartSessionResult =
   | { ok: false; error: string };
 
 /**
- * Lance une session de prospection (mails, LinkedIn ou cold call) avec des entreprises choisies dans la liste :
- * chacune reçoit une tâche du canal pour aujourd'hui (une tâche déjà prévue est ramenée à aujourd'hui et reprise, jamais dupliquée),
- * puis le cockpit s'ouvre sur ce lot d'entreprises seulement, les plus pertinentes d'abord.
- * Les entreprises sans email (mails) ou sans numéro (appels), et les clients, sont écartés avec la raison.
+ * Lance une session de prospection (mails, LinkedIn, WhatsApp ou cold call) avec des entreprises choisies dans la liste, sans jamais
+ * casser leur cycle (J, J+2…) : une étape due aujourd'hui est reprise ; une étape prévue plus tard attend son jour (elle n'est jamais
+ * avancée) ; une entreprise jamais prospectée démarre son schéma (J0 aujourd'hui). Puis le cockpit s'ouvre sur ce lot seulement.
+ * Les entreprises sans email (mails), sans numéro (appels), sans portable ou hors niveau A (WhatsApp), et les clients, sont écartés avec la raison.
  */
 export async function startProspectSession(target: BulkTarget, channelRaw: string, opts: { claim?: boolean } = {}): Promise<StartSessionResult> {
   const user = await currentUser();
@@ -3918,6 +3950,8 @@ export async function startProspectSession(target: BulkTarget, channelRaw: strin
     else if (channel === "CALL" && !pickForChannel(c.contacts, "CALL")) skipped.push({ name: c.name, reason: "aucun numéro" });
     else if (channel === "EMAIL" && !pickForChannel(cyclePool(c, c.contacts, "EMAIL"), "EMAIL"))
       skipped.push({ name: c.name, reason: tierFor(c) === "A" ? "niveau A sans adresse d'une personne nommée" : "aucun email" });
+    else if (channel === "WHATSAPP" && tierFor(c) !== "A") skipped.push({ name: c.name, reason: "WhatsApp réservé au niveau A" });
+    else if (channel === "WHATSAPP" && !pickForChannel(c.contacts, "WHATSAPP")) skipped.push({ name: c.name, reason: "aucun portable (06 / 07)" });
     else if (eligible.length >= SESSION_MAX) overflow++;
     else eligible.push(c);
   }
@@ -3927,54 +3961,62 @@ export async function startProspectSession(target: BulkTarget, channelRaw: strin
   }
 
   const types = [...CHANNEL_ENTRY_TYPES[channel]];
-  const eligibleIds = eligible.map((c) => c.id);
+  let eligibleIds = eligible.map((c) => c.id);
   // Lancée depuis les Listes : les entreprises sans responsable reviennent à celui qui les prospecte (deux Sales n'appellent pas la même).
   if (opts.claim) await prisma.company.updateMany({ where: { id: { in: eligibleIds }, assignedToId: null }, data: { assignedToId: user.uid } });
-  const [planned, done] = await Promise.all([
+  const [planned, started] = await Promise.all([
     prisma.calendarEntry.findMany({ where: { companyId: { in: eligibleIds }, status: "PLANNED", type: { in: types } }, orderBy: { date: "asc" } }),
-    prisma.calendarEntry.groupBy({ by: ["companyId"], where: { companyId: { in: eligibleIds }, status: "DONE", type: { in: types } }, _count: true }),
+    // Déjà dans un cycle (une étape prévue ou faite, sur n'importe quel canal) : le cycle décide ; sinon le schéma démarre.
+    prisma.calendarEntry.groupBy({ by: ["companyId"], where: { companyId: { in: eligibleIds }, status: { in: ["PLANNED", "DONE"] }, type: { in: PROSPECTING_TYPES } }, _count: true }),
   ]);
   const firstPlanned = new Map<string, (typeof planned)[number]>();
   for (const e of planned) if (e.companyId && !firstPlanned.has(e.companyId)) firstPlanned.set(e.companyId, e);
-  const doneCount = new Map(done.map((d) => [d.companyId, d._count]));
+  const inCycle = new Set(started.map((d) => d.companyId));
 
   const today9 = new Date();
   today9.setHours(9, 0, 0, 0);
   const endToday = endOfDay(new Date());
-  const type = channel as CalendarEntryType;
   let pulled = 0;
-  const toCreate: Prisma.CalendarEntryCreateManyInput[] = [];
+  let created = 0;
+  const waiting = new Set<string>();
   for (const c of eligible) {
     const existing = firstPlanned.get(c.id);
     if (existing) {
-      // Déjà prévue : on la reprend et on la ramène à aujourd'hui si elle était plus tard.
-      const data: Prisma.CalendarEntryUpdateInput = {};
-      if (existing.date > endToday) data.date = today9;
-      if (existing.ownerId !== user.uid) data.owner = { connect: { id: user.uid } };
-      if (Object.keys(data).length) {
-        await prisma.calendarEntry.update({ where: { id: existing.id }, data });
+      // Étape prévue plus tard (J+2, J+5…) : elle attend son jour, la session ne l'avance jamais.
+      if (existing.date > endToday) {
+        skipped.push({ name: c.name, reason: `prochaine étape le ${dayLabel(existing.date)} (le cycle ne s'avance pas)` });
+        waiting.add(c.id);
+        continue;
+      }
+      if (existing.ownerId !== user.uid) {
+        await prisma.calendarEntry.update({ where: { id: existing.id }, data: { owner: { connect: { id: user.uid } } } });
         pulled++;
       }
       continue;
     }
-    const already = doneCount.get(c.id) ?? 0;
-    toCreate.push({
-      companyId: c.id,
-      contactId: (pickForChannel(channel === "EMAIL" ? cyclePool(c, c.contacts, "EMAIL") : c.contacts, channel) ?? sortContacts(c.contacts)[0])?.id ?? null,
-      type,
-      date: today9,
-      ownerId: user.uid,
-      volet: "SALES",
-      // Déjà contactée sur ce canal : Mail 2, Mail 3 (ou nouvel essai d'appel) plutôt qu'un premier contact.
-      followUpNumber: Math.min(already, 2),
-      notes: channel === "LINKEDIN" ? (already > 0 ? LINKEDIN_MESSAGE_NOTE : LINKEDIN_REQUEST_NOTE) : null,
-    });
+    if (inCycle.has(c.id)) {
+      skipped.push({ name: c.name, reason: "rien de prévu sur ce canal aujourd'hui : elle suit son cycle" });
+      waiting.add(c.id);
+      continue;
+    }
+    // Jamais prospectée : le schéma démarre aujourd'hui (J0) sur chaque canal joignable.
+    const stages = await startSchema(c, { companyId: c.id, ownerId: user.uid, volet: "SALES" }, today9);
+    if (stages.some((st) => stageDef(st).channel === channel && stageDef(st).day === 0)) created++;
+    else {
+      skipped.push({ name: c.name, reason: `schéma démarré : ${stages.map(stageLabel).join(", ") || "aucun canal joignable"}` });
+      waiting.add(c.id);
+    }
   }
-  for (const part of chunk(toCreate)) await prisma.calendarEntry.createMany({ data: part });
+  eligibleIds = eligibleIds.filter((id) => !waiting.has(id));
+  if (!eligibleIds.length) {
+    await settle();
+    const why = [...new Set(skipped.map((s) => s.reason.replace(/ le .*$/, "")))].slice(0, 3).join(", ");
+    return { ok: false, error: `Rien à faire aujourd'hui sur ce canal pour ces entreprises (${why}).` };
+  }
 
   const sessionId = await saveProspectSession({ userId: user.uid, channel, companyIds: eligibleIds, skipped: skipped.slice(0, 40), fromLists: !!opts.claim });
   await settle();
-  return { ok: true, sessionId, channel, count: eligible.length, created: toCreate.length, pulled, skipped: skipped.length, overflow };
+  return { ok: true, sessionId, channel, count: eligibleIds.length, created, pulled, skipped: skipped.length, overflow };
 }
 
 export async function bulkUpdateStatus(target: BulkTarget, status: PipelineStatus) {
@@ -4008,7 +4050,7 @@ export async function bulkPlanTasks(
   let ids = await resolveTarget(target);
   // Tâches de prospection : jamais pour une entreprise « non classifiée » (elle n'apparaîtrait pas dans Prospecter ; à classer d'abord dans Tri).
   let skipped = 0;
-  if (["CALL", "EMAIL", "LINKEDIN", "FOLLOW_UP"].includes(options.type)) {
+  if (["CALL", "EMAIL", "LINKEDIN", "FOLLOW_UP", "WHATSAPP"].includes(options.type)) {
     const unrated = new Set<string>();
     for (const part of chunk(ids)) {
       const rows = await prisma.company.findMany({ where: { id: { in: part }, relevance: null, status: { notIn: FOLLOW_STATUSES } }, select: { id: true } });
@@ -4016,6 +4058,17 @@ export async function bulkPlanTasks(
     }
     skipped = unrated.size;
     if (skipped) ids = ids.filter((id) => !unrated.has(id));
+  }
+  // Une entreprise qui a déjà une étape de prospection prévue suit son cycle (J, J+2…) : pas de tâche en plus, ni d'étape avancée.
+  let inCycle = 0;
+  if (PROSPECTING_TYPES.includes(options.type)) {
+    const busy = new Set<string>();
+    for (const part of chunk(ids)) {
+      const rows = await prisma.calendarEntry.findMany({ where: { companyId: { in: part }, status: "PLANNED", type: { in: PROSPECTING_TYPES } }, select: { companyId: true } });
+      for (const r of rows) if (r.companyId) busy.add(r.companyId);
+    }
+    inCycle = busy.size;
+    if (inCycle) ids = ids.filter((id) => !busy.has(id));
   }
   const perDay = Math.max(1, Math.floor(options.perDay) || 25);
   const timed = hasTime(options.type);
@@ -4040,7 +4093,7 @@ export async function bulkPlanTasks(
   });
   for (const part of chunk(data)) await prisma.calendarEntry.createMany({ data: part });
   await settle();
-  return { created: data.length, days: days.length, skipped };
+  return { created: data.length, days: days.length, skipped, inCycle };
 }
 
 export async function bulkDelete(target: BulkTarget) {

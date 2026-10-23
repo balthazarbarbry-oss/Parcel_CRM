@@ -7,7 +7,7 @@ import { CYCLE } from "@/lib/salesCycle";
  * Étape du schéma, cases « fonctions » et « CMS » d'un modèle (champs `stage`, `roles` et `cms` du formulaire) : rien de coché = pour tous.
  * `channel` : seules les étapes de ce canal sont proposées.
  */
-export function TemplateTargetFields({ roles = [], cms = [], stage = null, channel }: Targeted & { channel?: "CALL" | "EMAIL" | "LINKEDIN" }) {
+export function TemplateTargetFields({ roles = [], cms = [], stage = null, channel }: Targeted & { channel?: "CALL" | "EMAIL" | "LINKEDIN" | "WHATSAPP" }) {
   const box = "inline-flex items-center gap-1.5 text-sm text-slate-700";
   return (
     <fieldset className="flex flex-col gap-2 rounded-lg border border-slate-200 p-3" data-testid="template-targets">

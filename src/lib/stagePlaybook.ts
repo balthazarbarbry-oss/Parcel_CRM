@@ -51,12 +51,14 @@ const FIRST: Record<Channel, Play> = {
   CALL: { kind: "first", pill: "Appel", label: "Lancer un cold call", title: "Appel", family: "FIRST", send: "", threaded: false },
   EMAIL: { kind: "first", pill: "Mail", label: "Envoyer un mail", title: "Mail", family: "FIRST", send: "Envoyer mail", threaded: false },
   LINKEDIN: { kind: "first", pill: "Message", label: "Envoyer un message LinkedIn", title: "Message LinkedIn", family: "FIRST", send: "", threaded: false },
+  WHATSAPP: { kind: "first", pill: "WhatsApp", label: "Envoyer un message WhatsApp", title: "Message WhatsApp", family: "FIRST", send: "", threaded: false },
 };
 
 const RELANCE: Record<Channel, Play> = {
   CALL: { kind: "relance", pill: "Relance appel", label: "Relancer par téléphone", title: "Relance d'appel", family: "FOLLOW_UP", send: "", threaded: false },
   EMAIL: { kind: "relance", pill: "Relance mail", label: "Relancer par mail", title: "Relance par mail", family: "FOLLOW_UP", send: "Envoyer la relance", threaded: true },
   LINKEDIN: { kind: "relance", pill: "Relance LinkedIn", label: "Relancer sur LinkedIn", title: "Relance LinkedIn", family: "FOLLOW_UP", send: "", threaded: false },
+  WHATSAPP: { kind: "relance", pill: "Relance WhatsApp", label: "Relancer sur WhatsApp", title: "Relance WhatsApp", family: "FOLLOW_UP", send: "", threaded: false },
 };
 
 const stage = (
@@ -69,7 +71,13 @@ const stage = (
   also?: TemplateFamily[]
 ): Play => ({ kind: "stage", pill, label, title, family, send, threaded, ...(also ? { also } : {}) });
 
-const STAGE_PLAYS: Record<StageStatus, Record<Channel, Play>> = {
+/** WhatsApp, à chaque étape client : le même message que LinkedIn, envoyé sur WhatsApp. */
+const whatsappLike = (p: Record<Exclude<Channel, "WHATSAPP">, Play>): Record<Channel, Play> => ({
+  ...p,
+  WHATSAPP: { ...p.LINKEDIN, label: p.LINKEDIN.label.replace(/LinkedIn/g, "WhatsApp"), title: p.LINKEDIN.title.replace(/LinkedIn/g, "WhatsApp") },
+});
+
+const STAGE_PLAYS_BASE: Record<StageStatus, Record<Exclude<Channel, "WHATSAPP">, Play>> = {
   DEMO_SCHEDULED: {
     CALL: stage("Appel de confirmation", "Appeler pour confirmer la démo", "Confirmer la démo par téléphone", "DEMO_CONFIRM"),
     EMAIL: stage("Mail de confirmation", "Envoyer un mail de confirmation de la démo", "Confirmer la démo par mail", "DEMO_CONFIRM", "Envoyer la confirmation", true),
@@ -112,6 +120,8 @@ const STAGE_PLAYS: Record<StageStatus, Record<Channel, Play>> = {
   },
 };
 
+const STAGE_PLAYS = Object.fromEntries(Object.entries(STAGE_PLAYS_BASE).map(([k, v]) => [k, whatsappLike(v)])) as Record<StageStatus, Record<Channel, Play>>;
+
 /** Phrase d'orientation affichée en haut du panneau, propre à l'étape. */
 export const STAGE_GOALS: Record<StageStatus, string> = {
   DEMO_SCHEDULED: "Démo planifiée : envoie l'invitation, relance et précise si besoin, puis note « Démo réalisée » (séduit : « En attente de test »).",
@@ -145,7 +155,7 @@ export type StageEffect = {
    * Prochaine tâche (relance ou rappel), à la date choisie quand le résultat demande une date.
    * `unique` : rien n'est créé si la même tâche est déjà prévue.
    */
-  next?: { type: "CALL" | "EMAIL" | "LINKEDIN"; days: number; note: string; relance?: boolean; unique?: boolean };
+  next?: { type: "CALL" | "EMAIL" | "LINKEDIN" | "WHATSAPP"; days: number; note: string; relance?: boolean; unique?: boolean };
   /** Démo : « done » la marque réalisée, « schedule » en planifie une, « reschedule » remplace la démo prévue, « cancel » l'annule. */
   demo?: "done" | "schedule" | "reschedule" | "cancel";
   /** Affaire tranchée (signée ou perdue) : les tâches de prospection et de démo encore prévues sont annulées. */
@@ -166,14 +176,14 @@ const o = (key: `ST_${string}`, label: string, tone: OutcomeDef["tone"], hint: s
   effect,
 });
 
-const TYPE = { CALL: "CALL", EMAIL: "EMAIL", LINKEDIN: "LINKEDIN" } as const;
+const TYPE = { CALL: "CALL", EMAIL: "EMAIL", LINKEDIN: "LINKEDIN", WHATSAPP: "WHATSAPP" } as const;
 
 const noAnswer = (note: string, days = 2) =>
   o("ST_NO_ANSWER", "Pas de réponse", "warning", `Rappel dans ${days} jour${days > 1 ? "s" : ""}`, { next: { type: "CALL", days, note } });
 const lost = (label = "Plus intéressé") => o("ST_LOST", label, "negative", "Passe en « Perdu » (tâches restantes annulées)", { status: "LOST", closing: true }, "reason");
 const deployed = () => o("ST_DEPLOYED", "Déployé 🎉", "positive", "Passe en « Déployé » (tâches restantes annulées)", { status: "DEPLOYMENT", closing: true });
 /** Client chaud, mais pas un sujet tout de suite : « En veille », réveil à la date choisie (il reste dans Clients, sans alerte). */
-const onHold = (T: "CALL" | "EMAIL" | "LINKEDIN", note: string) =>
+const onHold = (T: "CALL" | "EMAIL" | "LINKEDIN" | "WHATSAPP", note: string) =>
   o("ST_LATER_HOLD", "Pas le moment : en veille", "warning", "Passe en « En veille (chaud) » + réveil à la date choisie", { status: "STANDBY", next: { type: T, days: 30, note } }, "callback");
 
 /**
@@ -240,7 +250,7 @@ function stageList(status: StageStatus, channel: Channel): StageOutcomeDef[] {
     case "TESTING": {
       // Étape flottante : pas de séquence imposée. Chaque action demande le prochain contact (une seule tâche suivante prévue à la fois).
       const label = call ? "Point fait" : channel === "EMAIL" ? "Mail de suivi envoyé" : "Message de suivi envoyé";
-      const next = (type: "CALL" | "EMAIL" | "LINKEDIN", days: number, note: string): StageEffect => ({ next: { type, days, note } });
+      const next = (type: "CALL" | "EMAIL" | "LINKEDIN" | "WHATSAPP", days: number, note: string): StageEffect => ({ next: { type, days, note } });
       return [
         ...(call
           ? [
@@ -301,7 +311,7 @@ function stageList(status: StageStatus, channel: Channel): StageOutcomeDef[] {
 }
 
 const STAGE_OUTCOMES = Object.fromEntries(
-  STAGE_STATUSES.map((status) => [status, Object.fromEntries((["CALL", "EMAIL", "LINKEDIN"] as const).map((c) => [c, stageList(status as StageStatus, c)]))])
+  STAGE_STATUSES.map((status) => [status, Object.fromEntries((["CALL", "EMAIL", "LINKEDIN", "WHATSAPP"] as const).map((c) => [c, stageList(status as StageStatus, c)]))])
 ) as Record<StageStatus, Record<Channel, StageOutcomeDef[]>>;
 
 /** Résultats propres à l'étape (liste vide pendant la prospection, où ce sont les résultats classiques qui s'appliquent). */

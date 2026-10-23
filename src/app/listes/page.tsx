@@ -12,6 +12,7 @@ import { refreshTiers } from "@/lib/tier";
 import { todayObjective } from "@/lib/weekly";
 import { getCallSlots } from "@/lib/callSlotSettings";
 import { TIER_COLORS, TIER_HINTS, TIER_LABELS, TIERS } from "@/lib/tierRules";
+import type { Channel } from "@/lib/outcomes";
 
 export const dynamic = "force-dynamic";
 
@@ -69,7 +70,7 @@ export default async function ListesPage({ searchParams }: { searchParams: Promi
   const likeRows = due.filter((r) => like.has(r.id)).sort((a, b) => like.get(b.id)!.score - like.get(a.id)!.score || byCycleOrder(a, b));
   const liste =
     sp.liste === TODAY || (sp.liste === LIKE && likeRows.length) || sectors.some((s) => s.category === sp.liste) ? sp.liste! : todays.length || !sectors.length ? TODAY : sectors[0].category;
-  const canal = sp.canal === "CALL" || sp.canal === "EMAIL" ? sp.canal : null;
+  const canal = sp.canal === "CALL" || sp.canal === "EMAIL" || sp.canal === "LINKEDIN" || sp.canal === "WHATSAPP" ? sp.canal : null;
   const inList = liste === LIKE ? likeRows : (liste === TODAY ? todays : due.filter((r) => r.category === liste)).sort(byCycleOrder);
   const shown = inList.filter((r) => !canal || (r.stage && stageDef(r.stage).channel === canal));
   const waiting = liste === TODAY || liste === LIKE ? 0 : rows.filter((r) => r.category === liste && !r.due && !r.snoozedUntil && r.stage && r.tier !== "C").length;
@@ -83,9 +84,9 @@ export default async function ListesPage({ searchParams }: { searchParams: Promi
     return `/listes?${q}`;
   };
   // Lancer la liste par canal : les trois canaux tournent en parallèle, chaque bouton prend les fiches joignables sur son canal.
-  const idsAt = (c: "CALL" | "EMAIL" | "LINKEDIN") => inList.filter((r) => r.reach[c]).map((r) => r.id);
-  const count = (c: "CALL" | "EMAIL") => idsAt(c).length;
-  const launchIds = { CALL: idsAt("CALL"), EMAIL: idsAt("EMAIL"), LINKEDIN: idsAt("LINKEDIN") };
+  const idsAt = (c: Channel) => inList.filter((r) => r.reach[c]).map((r) => r.id);
+  const count = (c: Channel) => idsAt(c).length;
+  const launchIds = { CALL: idsAt("CALL"), EMAIL: idsAt("EMAIL"), LINKEDIN: idsAt("LINKEDIN"), WHATSAPP: idsAt("WHATSAPP") };
 
   return (
     <div className="flex flex-col gap-4">
@@ -177,6 +178,8 @@ export default async function ListesPage({ searchParams }: { searchParams: Promi
             <Link href={href({ canal: null })} className={chip(!canal)}>Tout {inList.length}</Link>
             <Link href={href({ canal: "CALL" })} className={chip(canal === "CALL")}>Appels {count("CALL")}</Link>
             <Link href={href({ canal: "EMAIL" })} className={chip(canal === "EMAIL")}>Mails {count("EMAIL")}</Link>
+            <Link href={href({ canal: "LINKEDIN" })} className={chip(canal === "LINKEDIN")}>LinkedIn {count("LINKEDIN")}</Link>
+            <Link href={href({ canal: "WHATSAPP" })} className={chip(canal === "WHATSAPP")}>WhatsApp {count("WHATSAPP")}</Link>
           </div>
           <LaunchListSession ids={launchIds} />
           {(waiting > 0 || paused > 0) && (

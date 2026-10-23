@@ -2,10 +2,10 @@ import type { CalendarEntryType, PipelineStatus } from "@/generated/prisma";
 import { isFollowStatus } from "@/lib/followUp";
 
 /** Tâches qui se traitent dans le cockpit (un résultat à noter, avec son automatisation) ; les autres se cochent simplement « Fait ». */
-export const COCKPIT_TYPES: CalendarEntryType[] = ["CALL", "EMAIL", "FOLLOW_UP", "LINKEDIN"];
+export const COCKPIT_TYPES: CalendarEntryType[] = ["CALL", "EMAIL", "FOLLOW_UP", "LINKEDIN", "WHATSAPP"];
 
-export const channelOf = (type: CalendarEntryType): "CALL" | "EMAIL" | "LINKEDIN" =>
-  type === "EMAIL" || type === "FOLLOW_UP" ? "EMAIL" : type === "LINKEDIN" ? "LINKEDIN" : "CALL";
+export const channelOf = (type: CalendarEntryType): "CALL" | "EMAIL" | "LINKEDIN" | "WHATSAPP" =>
+  type === "EMAIL" || type === "FOLLOW_UP" ? "EMAIL" : type === "LINKEDIN" ? "LINKEDIN" : type === "WHATSAPP" ? "WHATSAPP" : "CALL";
 
 /**
  * Lien « Traiter » d'une tâche : le cockpit (Prospecter, ou Clients pour un client en suivi) ouvert sur cette tâche, avec les mêmes résultats

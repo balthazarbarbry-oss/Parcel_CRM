@@ -27,7 +27,7 @@ export type ListRow = {
   /** Message à envoyer d'après ce que le contact a déjà reçu (LinkedIn 1 : la demande de connexion). */
   step: CycleStage | null;
   stageLabel: string | null;
-  channel: "CALL" | "EMAIL" | "LINKEDIN" | null;
+  channel: "CALL" | "EMAIL" | "LINKEDIN" | "WHATSAPP" | null;
   /** « Aujourd'hui », « En retard (lun. 13 oct.) », « À démarrer »… */
   when: string;
   late: boolean;
@@ -132,7 +132,7 @@ export function CycleListTable({ rows, showCategory }: { rows: ListRow[]; showCa
               {/* Pertinence modifiable ici : « Peu » archive la fiche, « Non évaluée » la renvoie dans Tri (elle quitte alors la liste). */}
               <RelevanceSelect companyId={r.id} relevance={r.relevance} table />
               {r.stageLabel && (
-                <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${r.channel === "CALL" ? "bg-violet-100 text-violet-900" : r.channel === "LINKEDIN" ? "bg-sky-100 text-sky-900" : "bg-red-50 text-red-800"}`}>
+                <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${r.channel === "CALL" ? "bg-violet-100 text-violet-900" : r.channel === "LINKEDIN" ? "bg-sky-100 text-sky-900" : r.channel === "WHATSAPP" ? "bg-green-100 text-green-900" : "bg-red-50 text-red-800"}`}>
                   {r.stageLabel}
                   {r.channel === "CALL" && r.tries > 0 ? ` · essai ${r.tries + 1}` : ""}
                 </span>
@@ -177,6 +177,16 @@ export function CycleListTable({ rows, showCategory }: { rows: ListRow[]; showCa
                   <button type="button" disabled={pending} onClick={() => outcome(r, "SENT")} className={TONES.plain}>Mail envoyé</button>
                   <button type="button" disabled={pending} onClick={() => open(r)} className={TONES.meeting}>Meeting</button>
                   <button type="button" disabled={pending} onClick={() => setRefusing(refusing === r.id ? null : r.id)} aria-expanded={refusing === r.id} className={TONES.no} title="Choisis le motif : l'entreprise passe en Perdu (mauvaise personne : contact suivant)">Pas intéressé</button>
+                </>
+              )}
+              {r.channel === "WHATSAPP" && (
+                <>
+                  <button type="button" disabled={pending} onClick={() => open(r)} className={TONES.mail} title="Ouvre WhatsApp dans le cockpit (message du modèle pré-rempli)">🟢 Ouvrir</button>
+                  <button type="button" disabled={pending} onClick={() => outcome(r, "SENT")} className={TONES.plain} title="Un seul message, sans relance">
+                    Message envoyé
+                  </button>
+                  <button type="button" disabled={pending} onClick={() => open(r)} className={TONES.meeting}>Meeting</button>
+                  <button type="button" disabled={pending} onClick={() => setRefusing(refusing === r.id ? null : r.id)} aria-expanded={refusing === r.id} className={TONES.no} title="Choisis le motif : l'entreprise passe en Perdu">Pas intéressé</button>
                 </>
               )}
               {r.channel === "LINKEDIN" && (

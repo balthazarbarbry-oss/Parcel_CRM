@@ -41,7 +41,8 @@ export function DayHero({
   const total = done + remaining;
   const pct = total ? Math.round((done / total) * 100) : 100;
   const addedTotal = plan ? plan.added.CALL + plan.added.EMAIL + plan.added.LINKEDIN : 0;
-  const dueTotal = plan ? plan.due.CALL + plan.due.EMAIL + plan.due.LINKEDIN : 0;
+  // Journées préparées avant WhatsApp : pas de compte WhatsApp enregistré.
+  const dueTotal = plan ? plan.due.CALL + plan.due.EMAIL + plan.due.LINKEDIN + (plan.due.WHATSAPP ?? 0) : 0;
 
   function fill(channel: "CALL" | "EMAIL" | "LINKEDIN", count: number) {
     startTransition(async () => {

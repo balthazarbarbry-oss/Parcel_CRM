@@ -18,7 +18,7 @@ export const CALENDLY_SIGNING_KEY = "calendly-signing-key";
 export const CALENDLY_SUBSCRIPTION_KEY = "calendly-subscription";
 const API = process.env.CALENDLY_API_BASE || "https://api.calendly.com";
 
-const PROSPECTING: CalendarEntryType[] = ["CALL", "EMAIL", "LINKEDIN", "FOLLOW_UP"];
+const PROSPECTING: CalendarEntryType[] = ["CALL", "EMAIL", "LINKEDIN", "FOLLOW_UP", "WHATSAPP"];
 const BEFORE_DEMO: PipelineStatus[] = ["TO_CONTACT", "TO_CALL", "ON_HOLD", "STANDBY", "LOST"];
 // Boîtes personnelles : leur domaine ne dit rien de l'entreprise.
 const FREE_MAIL = /^(gmail|googlemail|hotmail|outlook|live|msn|yahoo|ymail|icloud|me|mac|aol|orange|wanadoo|free|sfr|neuf|laposte|bbox|numericable|gmx|protonmail|proton)\./i;

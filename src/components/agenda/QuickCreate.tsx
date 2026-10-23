@@ -20,8 +20,13 @@ const KINDS: { key: Kind; label: string; emoji: string; on: string }[] = [
   { key: "OTHER", label: "Partenaire / autre", emoji: "🤝", on: "bg-indigo-600 text-white ring-indigo-600" },
   { key: "SESSION", label: "Prospection", emoji: "🎯", on: "bg-violet-600 text-white ring-violet-600" },
 ];
-const CHANNEL_ON: Record<Channel, string> = { CALL: "bg-violet-600 text-white ring-violet-600", EMAIL: "bg-rose-600 text-white ring-rose-600", LINKEDIN: "bg-orange-500 text-white ring-orange-500" };
-const CHANNEL_SHORT: Record<Channel, string> = { CALL: "Cold call", EMAIL: "Mailing", LINKEDIN: "LinkedIn" };
+const CHANNEL_ON: Record<Channel, string> = {
+  CALL: "bg-violet-600 text-white ring-violet-600",
+  EMAIL: "bg-rose-600 text-white ring-rose-600",
+  LINKEDIN: "bg-orange-500 text-white ring-orange-500",
+  WHATSAPP: "bg-green-600 text-white ring-green-600",
+};
+const CHANNEL_SHORT: Record<Channel, string> = { CALL: "Cold call", EMAIL: "Mailing", LINKEDIN: "LinkedIn", WHATSAPP: "WhatsApp" };
 
 const field = "w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-100";
 

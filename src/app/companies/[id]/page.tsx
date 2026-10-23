@@ -22,6 +22,7 @@ import {
   addCompanyTag,
   removeCompanyTag,
   resumeContact,
+  openWhatsappReply,
 } from "@/app/actions";
 import { DoneButton } from "@/components/StatusButtons";
 import { treatHref } from "@/lib/treat";
@@ -52,7 +53,9 @@ import { CHANNEL_ENTRY_TYPES, type Channel } from "@/lib/outcomes";
 import { channelPipeline } from "@/lib/channelPipeline";
 import { ChannelPipelineCard, CycleStrip } from "@/components/ChannelPipelineCard";
 import { awaitsAddress } from "@/lib/deadContacts";
-import { withBuiltinTemplates } from "@/lib/stageTemplates";
+import { WHATSAPP_TEMPLATE, withBuiltinTemplates } from "@/lib/stageTemplates";
+import { bestTemplate } from "@/lib/templateTarget";
+import { roleFamilyOf } from "@/lib/rolePitch";
 import { LinkedText } from "@/components/LinkedText";
 import { CopyButton } from "@/components/CopyButton";
 import { LinkedinIcon, MailIcon, PhoneIcon, WhatsappIcon } from "@/components/ChannelIcons";
@@ -94,6 +97,7 @@ const NEXT_TONE: Record<CalendarEntryType, string> = {
   VISIT: "border-emerald-200 bg-emerald-50 text-emerald-800",
   FOLLOW_UP: "border-amber-200 bg-amber-50 text-amber-800",
   OTHER: "border-slate-200 bg-slate-50 text-slate-700",
+  WHATSAPP: "border-green-200 bg-green-50 text-green-800",
 };
 
 const input = field;
@@ -107,7 +111,7 @@ export default async function CompanyDetailPage({
 }) {
   const { id } = await params;
 
-  const [company, templates, linkedinTemplates, callTemplates, users, user] = await Promise.all([
+  const [company, templates, linkedinTemplates, callTemplates, users, user, whatsappTemplates] = await Promise.all([
     prisma.company.findUnique({
       where: { id },
       include: {
@@ -149,9 +153,13 @@ export default async function CompanyDetailPage({
     prisma.emailTemplate.findMany({ where: { channel: "CALL" }, orderBy: { name: "asc" } }),
     prisma.user.findMany({ orderBy: { createdAt: "asc" } }),
     currentUser(),
+    prisma.emailTemplate.findMany({ where: { channel: "WHATSAPP", stage: "WHATSAPP_1" }, orderBy: { createdAt: "desc" } }),
   ]);
 
   if (!company) notFound();
+  // Message WhatsApp de prospection : le tien écrit pour la fonction du contact (et le CMS), sinon celui par défaut.
+  const waContact = sortContacts(company.contacts).find((c) => isMobileNumber(c.phone) || isMobileNumber(c.phone2));
+  const whatsappTemplate = (bestTemplate(whatsappTemplates, roleFamilyOf(waContact?.role), company.cms, !!company.demoUrl) ?? WHATSAPP_TEMPLATE).body;
   const reach = reachOf(company.contacts);
 
   // Passerelles vers le reste du CRM : mêmes contacts ailleurs, clients du même secteur, messages de l'équipe sur la fiche.
@@ -200,8 +208,9 @@ export default async function CompanyDetailPage({
     awaitsAddress: await awaitsAddress(company.id),
     whatsapp: {
       hasNumber: company.contacts.some((c) => phonesOf(c).some((p) => whatsappUrl(p))),
-      sent: company.interactions.filter((i) => i.subject === "WhatsApp").map((i) => i.date),
+      sent: company.interactions.filter((i) => i.subject === "WhatsApp" && /^Message (WhatsApp )?envoyé/.test(i.content)).map((i) => i.date),
     },
+    tierA: tierFor(company) === "A",
   });
   const asQuick = (c: (typeof company.contacts)[number] | null | undefined) =>
     c
@@ -249,7 +258,7 @@ export default async function CompanyDetailPage({
     ];
     return times.sort((a, b) => b.at.getTime() - a.at.getTime())[0] ?? null;
   };
-  const channelLabels: Record<Channel, string> = { CALL: "Appel", EMAIL: "Mail", LINKEDIN: "LinkedIn" };
+  const channelLabels: Record<Channel, string> = { CALL: "Appel", EMAIL: "Mail", LINKEDIN: "LinkedIn", WHATSAPP: "WhatsApp" };
 
   // Prochaine étape : la prochaine tâche prévue, sinon l'étape du cycle à démarrer ; son canal devient le bouton principal.
   const qualified = !!company.relevance && company.relevance !== "LOW";
@@ -491,6 +500,7 @@ export default async function CompanyDetailPage({
               mailDrafts={hasGmailAccess(mailAccount)}
               myVars={await getMyVars(user?.uid)}
               primary={nextChannel}
+              whatsappTemplate={whatsappTemplate}
             />
 
             <div id="taches" className="flex scroll-mt-32 flex-col gap-2 border-t border-slate-100 pt-3">
@@ -1024,6 +1034,14 @@ export default async function CompanyDetailPage({
           </Section>
 
           <ChannelPipelineCard pipeline={pipeline} />
+          {/* WhatsApp : un seul message, sans relance. Sa réponse se note ici : elle agit sur le statut et sur les autres canaux. */}
+          {pipeline.prospect && (pipeline.channels.find((c) => c.channel === "WHATSAPP")?.attempts ?? 0) > 0 && (
+            <form action={openWhatsappReply.bind(null, company.id)}>
+              <button className={`${btn("secondary", "sm")} w-full`} data-testid="whatsapp-reply">
+                <WhatsappIcon className="h-4 w-4 text-emerald-600" /> Réponse WhatsApp reçue
+              </button>
+            </form>
+          )}
         </aside>
       </div>
     </div>

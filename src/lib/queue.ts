@@ -9,15 +9,15 @@ import type { Channel } from "@/lib/outcomes";
 import { startSchema } from "@/lib/cycleEngine";
 import { workday } from "@/lib/dates";
 
-const QUEUE_TYPE: Record<Channel, CalendarEntryType> = { EMAIL: "EMAIL", LINKEDIN: "LINKEDIN", CALL: "CALL" };
+const QUEUE_TYPE: Record<Channel, CalendarEntryType> = { EMAIL: "EMAIL", LINKEDIN: "LINKEDIN", CALL: "CALL", WHATSAPP: "WHATSAPP" };
 
 /**
  * Met en file les meilleurs prospects (pertinence puis score) d'un canal pour un utilisateur, à la date donnée. Renvoie le nombre ajouté.
  * `only` : conditions en plus (plateforme, pertinence choisies dans la session de prospection).
  */
 export async function enqueueCandidates(channel: Channel, userId: string, count: number, date: Date, only: Prisma.CompanyWhereInput[] = []) {
-  // LinkedIn ne fait plus partie du cycle de vente : pas de nouveaux prospects posés tout seuls (toujours possible à la main).
-  if (count <= 0 || channel === "LINKEDIN") return 0;
+  // LinkedIn et WhatsApp ne font pas entrer de nouveaux prospects (WhatsApp est l'étape J+1 du schéma des fiches A).
+  if (count <= 0 || channel === "LINKEDIN" || channel === "WHATSAPP") return 0;
   date = workday(date); // jamais de prospection posée un samedi ou un dimanche
   const type = QUEUE_TYPE[channel];
   const where = only.length ? { AND: [queueWhere(channel, userId), ...only] } : queueWhere(channel, userId);

@@ -9,7 +9,7 @@ const SCORE_SELECT = {
 
 // Tâches que le niveau ne fait plus : étapes du cycle posées par le moteur (pas les rappels promis, réponses, mails demandés…).
 const PROSPECT_STATUSES = ["TO_CONTACT", "TO_CALL", "ON_HOLD"] as const;
-const pureCycleTasks = (ids: string[], types: ("CALL" | "EMAIL" | "FOLLOW_UP")[]): Prisma.CalendarEntryWhereInput => ({
+const pureCycleTasks = (ids: string[], types: ("CALL" | "EMAIL" | "FOLLOW_UP" | "WHATSAPP")[]): Prisma.CalendarEntryWhereInput => ({
   companyId: { in: ids },
   status: "PLANNED",
   type: { in: types },
@@ -57,8 +57,9 @@ async function applyTiers(groups: Partial<Record<Tier, string[]>>, locked?: bool
 }
 
 async function dropTasksFor(toB: string[], toC: string[]) {
-  if (toC.length) await prisma.calendarEntry.updateMany({ where: pureCycleTasks(toC, ["CALL", "EMAIL", "FOLLOW_UP"]), data: { status: "CANCELLED" } });
-  if (toB.length) await prisma.calendarEntry.updateMany({ where: pureCycleTasks(toB, ["CALL"]), data: { status: "CANCELLED" } });
+  if (toC.length) await prisma.calendarEntry.updateMany({ where: pureCycleTasks(toC, ["CALL", "EMAIL", "FOLLOW_UP", "WHATSAPP"]), data: { status: "CANCELLED" } });
+  // B : ni appels ni WhatsApp (réservés aux A).
+  if (toB.length) await prisma.calendarEntry.updateMany({ where: pureCycleTasks(toB, ["CALL", "WHATSAPP"]), data: { status: "CANCELLED" } });
 }
 
 /** Niveau choisi à la main sur la fiche (null : retour au calcul automatique). */

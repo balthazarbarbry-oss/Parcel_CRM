@@ -794,13 +794,16 @@ async function main() {
       status: "TO_CONTACT",
       sector: "ZZ Cycle",
       contacts: [
-        { name: "Ada Decideuse", email: "ada@cycle.test", phone: "06 10 20 30 40", isDecisionMaker: true, isPrimary: true },
-        { name: "Basile Second", email: "basile@cycle.test", phone: "06 10 20 30 41" },
+        // Lignes fixes : ce scénario suit les trois canaux sans WhatsApp (testé à part).
+        { name: "Ada Decideuse", email: "ada@cycle.test", phone: "01 10 20 30 40", isDecisionMaker: true, isPrimary: true },
+        { name: "Basile Second", email: "basile@cycle.test", phone: "01 10 20 30 41" },
       ],
     });
     const [ada, basile] = [c.contacts.find((k) => k.name.startsWith("Ada")), c.contacts.find((k) => k.name.startsWith("Basile"))];
     const lanes = async () => planned(c.id);
     const at = async (stage) => (await lanes()).find((e) => e.cycleStage === stage);
+    // Le temps passe : une étape prévue plus tard arrive à son jour (une étape ne se fait jamais avant).
+    const arrive = (e) => prisma.calendarEntry.update({ where: { id: e.id }, data: { date: day(0, 9) } });
     const show = (list) => JSON.stringify(list.map((e) => [e.type, e.cycleStage, ymd(e.date), e.contactId === ada.id ? "Ada" : e.contactId === basile.id ? "Basile" : e.contactId, e.notes?.slice(0, 20)]));
     const get = async (path) => (await fetch(`${BASE}${path}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
     const listeHtml = await get(`/listes?liste=${encodeURIComponent("ZZ Cycle")}`);
@@ -826,6 +829,9 @@ async function main() {
     const m2 = await at("MAIL_2");
     const li2 = await at("LINKEDIN_2");
     check(m2 && sameDay(m2.date, workday(2)) && li2 && sameDay(li2.date, workday(3)), "Mail 1 envoyé → Mail 2 à J+2 ; demande LinkedIn envoyée → LinkedIn 2 à J+3", show(await lanes()));
+    const early = await act("recordProspectOutcome", cc2.id, "NO_ANSWER", form());
+    check(!early.ok && /prévue le .* le cycle ne s'avance pas/.test(early.error ?? ""), "appel 2 (J+1) refusé aujourd'hui : une étape ne se fait jamais avant son jour", JSON.stringify(early));
+    await arrive(cc2);
     await act("recordProspectOutcome", cc2.id, "NO_ANSWER", form());
     const cc3 = await at("COLD_CALL_3");
     check(cc3 && sameDay(cc3.date, workday(3)) && cc3.contactId === ada.id, "appel 2 sans réponse → appel 3 à J+3, de nouveau la décideuse", show(await lanes()));
@@ -836,6 +842,7 @@ async function main() {
     check(col(board, "MAIL_2").includes(c.name) && !col(board, "COLD_CALL").includes(c.name), "Cycle : dans la colonne de sa prochaine étape (Mail 2)", board.slice(0, 0));
 
     // Appel 3 décroché, il veut un mail : mails et LinkedIn s'arrêtent, seul part le mail « après appel », puis rappel à J+4.
+    await arrive(cc3);
     await act("recordProspectOutcome", cc3.id, "WANTS_MAIL", form());
     all = await lanes();
     const afterCall = all.find((e) => e.type === "EMAIL");
@@ -848,6 +855,7 @@ async function main() {
     );
     // Il ne répond plus au rappel : les canaux reprennent là où ils s'étaient arrêtés.
     await act("recordProspectOutcome", afterCall.id, "SENT", form());
+    await arrive(back);
     await act("recordProspectOutcome", back.id, "NO_ANSWER", form());
     all = await lanes();
     check(all.map((e) => e.cycleStage).sort().join() === "LINKEDIN_2,MAIL_2", "rappel sans réponse : Mail 2 et LinkedIn 2 reprennent (les appels sont finis)", show(all));
@@ -858,6 +866,7 @@ async function main() {
       if ((await prisma.company.findUnique({ where: { id: c.id } })).snoozedUntil) break;
       const next = (await lanes())[0];
       if (!next) break;
+      await arrive(next);
       last = await act("recordProspectOutcome", next.id, "SENT", form());
     }
     const done = await prisma.company.findUnique({ where: { id: c.id } });
@@ -1297,7 +1306,7 @@ async function main() {
     const wa = await company("Wa Fiche", { status: "TO_CONTACT", relevance: "VERY", contacts: [{ name: "Wanda Test", phone: "06 12 34 56 78", email: "wanda@wa.test", isPrimary: true }] });
     const html = await page(wa);
     check(html.includes('href="https://wa.me/33612345678"') && /Écrire sur WhatsApp/.test(html), "fiche : lien WhatsApp à côté du numéro (en-tête et onglet Contacts)");
-    check(card(html).includes('data-state="Disponible"') && card(html).includes("Aucune relance automatique"), "pipeline par canal : WhatsApp « Disponible », sans relance automatique");
+    check(card(html).includes('data-state="Pas démarré"') && card(html).includes("dont WhatsApp à J+1"), "pipeline par canal : WhatsApp étape du schéma des fiches A (J+1), pas encore démarrée", card(html).slice(0, 300));
     const landline = await company("Wa Fixe", { status: "TO_CONTACT", relevance: "VERY", contacts: [{ name: "Fixe Test", phone: "01 23 45 67 89", isPrimary: true }] });
     check((await page(landline)).includes('href="https://wa.me/33123456789"'), "numéro fixe : le lien WhatsApp est proposé aussi");
     const none = await company("Wa Sans numéro", { status: "TO_CONTACT", relevance: "VERY", contacts: [{ name: "Sans Numero", email: "sn@wa.test", isPrimary: true }] });
@@ -2534,7 +2543,11 @@ async function main() {
     const [c1, m1, d1] = await Promise.all([call, mail, dead].map((t) => prisma.calendarEntry.findUnique({ where: { id: t.id } })));
     const stagesOf = async (c) => (await planned(c.id)).map((e) => e.cycleStage).sort().join();
     check(c1.status === "CANCELLED" && (await stagesOf(mailOnly)) === "LINKEDIN_1,MAIL_1", "sans numéro : l'appel sort de la file, le schéma passe par LinkedIn et le mail", JSON.stringify([c1.status, await stagesOf(mailOnly)]));
-    check(m1.status === "CANCELLED" && (await stagesOf(phoneOnly)) === "COLD_CALL,LINKEDIN_1", "sans adresse : le mail sort de la file, le schéma passe par l'appel et LinkedIn", JSON.stringify([m1.status, await stagesOf(phoneOnly)]));
+    check(
+      m1.status === "CANCELLED" && (await stagesOf(phoneOnly)) === "COLD_CALL,LINKEDIN_1,WHATSAPP_1",
+      "sans adresse : le mail sort de la file, le schéma passe par l'appel, LinkedIn et WhatsApp (fiche A avec un 06)",
+      JSON.stringify([m1.status, await stagesOf(phoneOnly)])
+    );
     check(d1.status === "CANCELLED" && !(await planned(nothing.id)).some((e) => e.type === "CALL" || e.type === "EMAIL"), "ni numéro ni adresse : plus d'appel ni de mail (LinkedIn seulement)", JSON.stringify(d1));
     check(!page.includes(`${PREFIX}SansNumero`) && !page.includes(`${PREFIX}Injoignable`), "file Appels : aucune fiche sans numéro");
     await prisma.calendarEntry.deleteMany({ where: { companyId: { in: [mailOnly.id, phoneOnly.id, nothing.id] } } });
@@ -2653,6 +2666,80 @@ async function main() {
     });
     const onWeekend = planned.filter((e) => weekend(new Date(e.date)));
     check(planned.length > 0 && onWeekend.length === 0, `${planned.length} tâche(s) à venir créées par les scénarios, aucune le week-end`, JSON.stringify(onWeekend.map((e) => [ymd(new Date(e.date)), e.type, e.followUpNumber, e.company.name, e.notes?.slice(0, 40)])));
+  }
+
+  console.log("WhatsApp : un message à J+1 (fiches A, 06/07), sans relance ; sa réponse agit sur le statut et les autres canaux");
+  {
+    const html = async (path) => (await fetch(`${BASE}${path}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    const arrive = (e) => prisma.calendarEntry.update({ where: { id: e.id }, data: { date: new Date() } });
+    const a = await company("WhatsApp A", { status: "TO_CONTACT", contacts: [{ name: "Wendy Mobile", phone: "06 55 44 33 22", email: "wendy@wa-a.test", isPrimary: true, isDecisionMaker: true }] });
+    const b = await company("WhatsApp B", { status: "TO_CONTACT", relevance: "MEDIUM", sector: "Sport & outdoor", productCount: 500, monthlyVisits: 30000, contacts: [{ name: "Bob Mobile", phone: "06 55 44 33 23", email: "bob@wa-b.test", isPrimary: true }] });
+    const fixe = await company("WhatsApp Fixe", { status: "TO_CONTACT", contacts: [{ name: "Fanny Fixe", phone: "01 55 44 33 24", email: "fanny@wa-fixe.test", isPrimary: true }] });
+    await act("refreshTiers");
+    const wa = async (c) => await prisma.calendarEntry.findMany({ where: { companyId: c.id, type: "WHATSAPP", status: "PLANNED" } });
+    // Départ du schéma (J0) depuis les Listes : un appel sans réponse (A, fixe) ou un mail envoyé (B, sans appels).
+    await act("recordCycleOutcome", a.id, "NO_ANSWER");
+    await act("recordCycleOutcome", fixe.id, "NO_ANSWER");
+    await act("recordCycleOutcome", b.id, "SENT");
+    const [waA] = await wa(a);
+    check(waA && sameDay(waA.date, workday(1)) && waA.cycleStage === "WHATSAPP_1" && (await wa(b)).length === 0 && (await wa(fixe)).length === 0, "WhatsApp à J+1 pour la fiche A avec un 06 ; ni pour une fiche B, ni vers un fixe", JSON.stringify([waA && ymd(waA.date), (await wa(b)).length, (await wa(fixe)).length]));
+    const before = await html(`/prospecter?canal=WHATSAPP&who=all&focus=${waA.id}`);
+    check(!before.includes(`${PREFIX}WhatsApp A`), "cockpit WhatsApp : l'étape de demain ne s'ouvre pas aujourd'hui (même ouverte exprès)");
+    await arrive(waA);
+    const cockpit = await html(`/prospecter?canal=WHATSAPP&who=all&focus=${waA.id}`);
+    check(
+      cockpit.includes('data-testid="open-whatsapp"') && /data-testid="cockpit-stage"[^>]*>WhatsApp</.test(cockpit) && cockpit.includes("de Parcel. J&#x27;ai essayé de vous joindre hier au sujet de"),
+      "cockpit WhatsApp : bouton « Ouvrir WhatsApp » avec le message du modèle, étape « WhatsApp »",
+      [cockpit.includes('data-testid="open-whatsapp"'), /data-testid="cockpit-stage"[^>]*>WhatsApp</.test(cockpit)].join()
+    );
+    const sent = await act("recordProspectOutcome", waA.id, "SENT", form());
+    check(sent.ok && (await wa(a)).length === 0, "message envoyé : pas de relance WhatsApp", JSON.stringify(sent.error ?? sent.result?.summary));
+    const ficheA = await html(`/companies/${a.id}`);
+    check(ficheA.includes('data-testid="whatsapp-reply"'), "fiche : « Réponse WhatsApp reçue » une fois le message parti");
+    const reply = await act("openWhatsappReply", a.id);
+    const replyTask = await prisma.calendarEntry.findFirst({ where: { companyId: a.id, type: "WHATSAPP", status: "PLANNED" } });
+    check(reply.redirect?.includes(`canal=WHATSAPP`) && replyTask && reply.redirect.includes(replyTask.id), "réponse reçue : le cockpit WhatsApp s'ouvre sur elle", JSON.stringify(reply));
+    await act("recordProspectOutcome", replyTask.id, "NOT_INTERESTED", form({ reason: "BUDGET" }));
+    const lost = await prisma.company.findUnique({ where: { id: a.id } });
+    const left = await prisma.calendarEntry.count({ where: { companyId: a.id, status: "PLANNED", type: { in: ["CALL", "EMAIL", "LINKEDIN"] } } });
+    check(lost.status === "LOST" && left === 0, "réponse WhatsApp « pas intéressé » : « Perdu », les autres canaux s'arrêtent", JSON.stringify([lost.status, left]));
+    const listes = await html(`/listes?liste=jour&canal=WHATSAPP`);
+    check(listes.includes("WhatsApp ") && listes.includes('data-channel="WHATSAPP"'), "Listes : filtre et lancement WhatsApp");
+    const gestion = await html(`/gestion?tc=WHATSAPP&tv=SALES`);
+    check(gestion.includes("Message unique (sans relance)"), "Gestion › Modèles : onglet WhatsApp");
+  }
+
+  console.log("Cycle J+ : jamais deux messages le même jour à la même personne, jamais une étape avancée (session, liste)");
+  {
+    const html = async (path) => (await fetch(`${BASE}${path}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    const c = await company("Meme Jour", { status: "TO_CONTACT", cycleStartedAt: day(-2), contacts: [{ name: "Jules Jour", email: "jules@memejour.test", isPrimary: true }] });
+    const [jules] = c.contacts;
+    await prisma.interaction.create({ data: { companyId: c.id, contactId: jules.id, type: "EMAIL", content: "Mail envoyé", date: new Date() } });
+    const m = await task(c, "EMAIL", { contact: jules, cycleStage: "MAIL_2", followUpNumber: 1 });
+    await html("/prospecter?canal=EMAIL&who=all");
+    const moved = await prisma.calendarEntry.findUnique({ where: { id: m.id } });
+    check(sameDay(moved.date, workday(1)), "déjà un mail aujourd'hui pour ce contact : le suivant passe au prochain jour ouvré (jamais deux le même jour)", ymd(moved.date));
+
+    const later = await company("Pas Avance", { status: "TO_CONTACT", cycleStartedAt: new Date(), contacts: [{ name: "Paula Plus", email: "paula@pasavance.test", isPrimary: true }] });
+    const m2 = await task(later, "EMAIL", { cycleStage: "MAIL_2", followUpNumber: 1, date: workday(2) });
+    const s = await act("startProspectSession", { ids: [later.id] }, "EMAIL");
+    const still = await prisma.calendarEntry.findUnique({ where: { id: m2.id } });
+    check(!s.result?.ok && sameDay(still.date, workday(2)), "session de mails : une étape prévue à J+2 n'est jamais ramenée à aujourd'hui", JSON.stringify([s.result, ymd(still.date)]));
+    const fromList = await act("recordCycleOutcome", later.id, "SENT");
+    check(!fromList.ok && /le cycle ne s'avance pas|prévue plus tard/.test(fromList.error ?? ""), "Listes : « Mail envoyé » refusé sur une étape à venir", JSON.stringify(fromList));
+    const plan = await act("bulkPlanTasks", { ids: [later.id] }, { type: "EMAIL", date: ymd(day(0)), perDay: 25, skipWeekends: true });
+    check(plan.result?.created === 0 && plan.result?.inCycle === 1, "Entreprises : planifier des mails n'ajoute rien à une entreprise déjà dans son cycle", JSON.stringify(plan.result));
+
+    // Vue des mails du cycle et envoi par étape dans Prospecter › Mails.
+    const fresh = await company("Par Etape", { status: "TO_CONTACT", sector: "Sport & outdoor", contacts: [{ name: "Eva Etape", email: "eva@paretape.test", isPrimary: true }] });
+    await task(fresh, "EMAIL", { cycleStage: "MAIL_1" });
+    const board = await html(`/cycle?vue=mails&who=all`);
+    const colMail1 = board.slice(board.indexOf('data-column="MAIL_1"'), board.indexOf('data-column="MAIL_2"'));
+    check(board.includes('data-view="mails"') && colMail1.includes(`${PREFIX}Par Etape`) && board.includes(">Relance 1"), "Cycle de vente › Cycle des mails : une colonne par mail (Mail 1, Relance 1…)");
+    const steps = await html(`/prospecter?canal=EMAIL&who=all&etape=MAIL_1`);
+    check(steps.includes('data-testid="mail-steps"') && /data-step="MAIL_1"[^>]*>Mail 1/.test(steps) && steps.includes(`${PREFIX}Par Etape`), "Prospecter › Mails : envoi par étape (Mail 1, Relance 1…) et par secteur");
+    const onlyRelance = await html(`/prospecter?canal=EMAIL&who=all&etape=MAIL_4`);
+    check(!onlyRelance.includes(`${PREFIX}Par Etape</`), "Prospecter › Mails : l'étape choisie ne montre que ses mails");
   }
 
   console.log("Étape d'un mail ou d'un message LinkedIn : d'après ce qui a vraiment été envoyé au contact (historique depuis J0)");

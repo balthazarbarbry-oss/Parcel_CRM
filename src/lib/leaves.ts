@@ -10,7 +10,7 @@ import { isOffDay, workday } from "@/lib/dates";
  */
 export type LeaveLike = { start: string; end: string; fromTime: string | null; toTime: string | null; weekly: boolean };
 
-const PROSPECTING = ["CALL", "EMAIL", "LINKEDIN", "FOLLOW_UP"] as const;
+const PROSPECTING = ["CALL", "EMAIL", "LINKEDIN", "FOLLOW_UP", "WHATSAPP"] as const;
 const key = (d: Date) => format(d, "yyyy-MM-dd");
 /** Date de fin d'une indisponibilité hebdomadaire sans fin choisie. */
 export const NO_END = "9999-12-31";

@@ -277,7 +277,7 @@ export default async function Home() {
             Voir l&apos;agenda →
           </Link>
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-black/10">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 divide-y md:divide-y-0 md:divide-x divide-black/10">
           {upcomingEntries.map(({ ch, entries, total }) => {
             return (
               <div key={ch} className="p-4 flex flex-col gap-3">

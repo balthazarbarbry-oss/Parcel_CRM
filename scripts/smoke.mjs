@@ -889,18 +889,18 @@ async function main() {
   };
   for (const [status, labels] of Object.entries(stageExpect)) {
     const c = await prisma.company.create({
-      data: { name: `SmokeStage ${status}`, status, contacts: { create: [{ name: "Test Étape", email: "etape@smokestage.test", phone: "01 88 88 88 88", isPrimary: true }] } },
+      data: { name: `SmokeStage ${status}`, status, contacts: { create: [{ name: "Test Étape", email: "etape@smokestage.test", phone: "06 88 88 88 88", isPrimary: true }] } },
     });
     const found = await stageButtons(c.id);
     // Le contact a un numéro : WhatsApp s'ajoute aux trois boutons de l'étape.
     const expected = [...labels, "WhatsApp"];
-    check(JSON.stringify(found) === JSON.stringify(expected), `étape ${status} : « ${labels.join(" », « ")} » + WhatsApp (un numéro existe)`, `étape ${status} : boutons ${JSON.stringify(found)} au lieu de ${JSON.stringify(expected)}`);
+    check(JSON.stringify(found) === JSON.stringify(expected), `étape ${status} : « ${labels.join(" », « ")} » + WhatsApp (un portable existe)`, `étape ${status} : boutons ${JSON.stringify(found)} au lieu de ${JSON.stringify(expected)}`);
   }
   const relanceCo = await prisma.company.create({
     data: {
       name: "SmokeStage relance",
       status: "ON_HOLD",
-      contacts: { create: [{ name: "Test Relance", email: "relance@smokestage.test", phone: "01 77 77 77 77", isPrimary: true }] },
+      contacts: { create: [{ name: "Test Relance", email: "relance@smokestage.test", phone: "06 77 77 77 77", isPrimary: true }] },
       calendarEntries: { create: [{ type: "EMAIL", status: "DONE", date: new Date(Date.now() - 3 * 86400000), completedAt: new Date(Date.now() - 3 * 86400000) }] },
     },
   });
@@ -1167,7 +1167,11 @@ async function main() {
   if (!WEEKEND) check(todayHtml.includes("Voir les clients") && followCard.includes("SmokeSuivi Client") && !todayHtml.slice(0, todayHtml.indexOf("Voir les clients")).includes("SmokeSuivi Client"), "Aujourd'hui : le client en suivi est dans sa carte « Suivi des clients », pas dans les sessions", "Aujourd'hui : client en suivi mal placé");
   const futureDay = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
   const jourHtml = flatHtml((await get(`/prospecter?canal=CALL&who=all&jour=${futureDay}`, admin)).html);
-  check(jourHtml.includes("Tâches jusqu&#x27;au") || jourHtml.includes("Tâches jusqu'au"), "session d'un autre jour : la file va jusqu'à ce jour, avec le rappel de la date", "session d'un autre jour : indication absente");
+  check(
+    jourHtml.includes('data-testid="later-day"') && !jourHtml.includes("Tâches jusqu"),
+    "session d'un jour à venir : ses étapes ne s'ouvrent que ce jour-là (le cycle ne s'avance jamais), la file reste celle d'aujourd'hui",
+    "session d'un jour à venir : indication absente ou étapes avancées"
+  );
   await prisma.company.deleteMany({ where: { name: { startsWith: "SmokeSuivi" } } });
 
   // Dates : raccourcis Demain / Après-demain / La semaine prochaine, et aucune date de serveur figée dans les formulaires
@@ -1282,7 +1286,7 @@ async function main() {
   check(aSession.includes("SmokeLoad Mine") && !aSession.includes("SmokeLoad Unowned") && !aSession.includes("SmokeLoad Autre"), "Session d'appels lancée depuis Aujourd'hui : Alexis ne voit que ses tâches", "Session : mauvaises tâches chez Alexis");
 
   // Lecture seule pour Alexis : consulter la liste des entreprises n'écrit rien en base.
-  const cSync = await prisma.company.create({ data: { name: "SmokeLoad Sync", status: "TO_CONTACT", contacts: { create: [{ name: "Tel Charge", phone: "01 88 88 88 88", isPrimary: true }] } } });
+  const cSync = await prisma.company.create({ data: { name: "SmokeLoad Sync", status: "TO_CONTACT", contacts: { create: [{ name: "Tel Charge", phone: "06 88 88 88 88", isPrimary: true }] } } });
   const aCompanies = await timed("/companies", restricted);
   check((await prisma.company.findUniqueOrThrow({ where: { id: cSync.id } })).status === "TO_CONTACT", "Entreprises : la consultation par Alexis n'écrit rien en base", "Entreprises : Alexis a déclenché une écriture de statuts");
   check(Math.max(aToday.ms, aCal.ms, aCompanies.ms) < 5000, `chargement d'Alexis : Aujourd'hui ${aToday.ms} ms, Calendrier ${aCal.ms} ms, Entreprises ${aCompanies.ms} ms`, `chargement d'Alexis trop lent : ${aToday.ms}/${aCal.ms}/${aCompanies.ms} ms`);

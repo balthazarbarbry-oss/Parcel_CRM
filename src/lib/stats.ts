@@ -18,11 +18,11 @@ export async function dayStats(userId: string, now = new Date()): Promise<DaySta
     prisma.calendarEntry.groupBy({
       by: ["type"],
       _count: true,
-      where: { ownerId: userId, status: "DONE", completedAt: { gte: today }, type: { in: ["CALL", "EMAIL", "FOLLOW_UP", "LINKEDIN"] } },
+      where: { ownerId: userId, status: "DONE", completedAt: { gte: today }, type: { in: ["CALL", "EMAIL", "FOLLOW_UP", "LINKEDIN", "WHATSAPP"] } },
     }),
     prisma.calendarEntry.count({ where: { ownerId: userId, type: "DEMO", createdAt: { gte: today }, status: { not: "CANCELLED" } } }),
     prisma.calendarEntry.findMany({
-      where: { ownerId: userId, status: "DONE", completedAt: { gte: since, lt: today }, type: { in: ["CALL", "EMAIL", "FOLLOW_UP", "LINKEDIN"] } },
+      where: { ownerId: userId, status: "DONE", completedAt: { gte: since, lt: today }, type: { in: ["CALL", "EMAIL", "FOLLOW_UP", "LINKEDIN", "WHATSAPP"] } },
       select: { completedAt: true },
     }),
   ]);

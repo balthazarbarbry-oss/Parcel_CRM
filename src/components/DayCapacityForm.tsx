@@ -21,7 +21,8 @@ const CHANNELS = [
 export function DayCapacityForm({ capacity }: { capacity: { hours: number; mix: Mix; auto: boolean; dayStart: string; dayEnd: string } }) {
   const router = useRouter();
   const [hours, setHours] = useState(String(capacity.hours));
-  const [mix, setMix] = useState<Record<keyof Mix, string>>({ CALL: String(capacity.mix.CALL), EMAIL: String(capacity.mix.EMAIL), LINKEDIN: String(capacity.mix.LINKEDIN) });
+  // WhatsApp n'a pas de part : c'est l'étape J+1 des fiches A, pas un canal qui fait entrer de nouveaux prospects.
+  const [mix, setMix] = useState<Record<"CALL" | "EMAIL" | "LINKEDIN", string>>({ CALL: String(capacity.mix.CALL), EMAIL: String(capacity.mix.EMAIL), LINKEDIN: String(capacity.mix.LINKEDIN) });
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [pending, start] = useTransition();
 

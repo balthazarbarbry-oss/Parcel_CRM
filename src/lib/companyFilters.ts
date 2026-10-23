@@ -119,7 +119,7 @@ export function statusWhere(status: FilterStatus): Prisma.CompanyWhereInput {
  */
 export const NEVER_CONTACTED: Prisma.CompanyWhereInput = {
   status: { in: ["TO_CONTACT", "TO_CALL"] },
-  calendarEntries: { none: { type: { in: ["CALL", "EMAIL", "FOLLOW_UP", "LINKEDIN"] }, status: { in: ["PLANNED", "DONE"] } } },
+  calendarEntries: { none: { type: { in: ["CALL", "EMAIL", "FOLLOW_UP", "LINKEDIN", "WHATSAPP"] }, status: { in: ["PLANNED", "DONE"] } } },
   interactions: { none: { OR: [{ type: { in: ["CALL", "EMAIL", "MEETING"] } }, { subject: { in: ["LinkedIn", "WhatsApp"] } }] } },
 };
 

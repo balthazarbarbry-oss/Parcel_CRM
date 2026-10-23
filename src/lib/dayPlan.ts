@@ -9,7 +9,7 @@ import type { Prisma } from "@/generated/prisma";
 import { prisma } from "@/lib/prisma";
 import { busySlots } from "@/lib/google";
 import { freeSlots, MINUTES_PER_TASK, type Busy } from "@/lib/agendaPlan";
-import { CHANNELS, channelMinutes, DEFAULT_MIX, LATEST_END, LUNCH, MAX_PROSPECT_HOURS, normalizeMix, sessionCapacity, toAdd, type Mix } from "@/lib/dayRules";
+import { CHANNELS, channelMinutes, DEFAULT_MIX, LATEST_END, LUNCH, MAX_PROSPECT_HOURS, MIX_CHANNELS, normalizeMix, sessionCapacity, toAdd, type Mix } from "@/lib/dayRules";
 import { enqueueCandidates } from "@/lib/queue";
 import { CHANNEL_ENTRY_TYPES, isFixedTime, isReplyTask, type Channel } from "@/lib/outcomes";
 import { ENTRY_IN_PIPELINE, ENTRY_RATED } from "@/lib/companyFilters";
@@ -147,7 +147,7 @@ export async function daySessions(userId: string, day: Date) {
     select: { date: true, durationMin: true, session: true },
   });
   if (!rows.length) return null;
-  const minutes: Mix = { CALL: 0, EMAIL: 0, LINKEDIN: 0 };
+  const minutes: Mix = { CALL: 0, EMAIL: 0, LINKEDIN: 0, WHATSAPP: 0 };
   const start: Partial<Record<Channel, Date>> = {};
   for (const r of rows) {
     const c = r.session as Channel;
@@ -160,7 +160,9 @@ export async function daySessions(userId: string, day: Date) {
 /** Temps de chaque canal ce jour-là : la durée de ses sessions s'il en a, sinon sa part du mix dans le temps libre (hors sessions). */
 const channelBudget = (minutes: number, mix: Mix, sessions: Mix | null): Mix => {
   const share = channelMinutes(minutes, mix);
-  return sessions ? { CALL: sessions.CALL || share.CALL, EMAIL: sessions.EMAIL || share.EMAIL, LINKEDIN: sessions.LINKEDIN || share.LINKEDIN } : share;
+  return sessions
+    ? { CALL: sessions.CALL || share.CALL, EMAIL: sessions.EMAIL || share.EMAIL, LINKEDIN: sessions.LINKEDIN || share.LINKEDIN, WHATSAPP: sessions.WHATSAPP || share.WHATSAPP }
+    : share;
 };
 
 /** Tâches de prospection d'un utilisateur, avec les règles de la file (pipe, prospection, entreprise classée). */
@@ -168,14 +170,14 @@ const prospectScope = (userId: string, date: Prisma.DateTimeFilter): Prisma.Cale
   status: "PLANNED",
   ownerId: userId,
   date,
-  type: { in: ["CALL", "EMAIL", "FOLLOW_UP", "LINKEDIN"] },
+  type: { in: ["CALL", "EMAIL", "FOLLOW_UP", "LINKEDIN", "WHATSAPP"] },
   AND: [ENTRY_IN_PIPELINE, ENTRY_PROSPECTING, ENTRY_RATED],
 });
-const channelOfType = (t: string): Channel => (t === "CALL" ? "CALL" : t === "LINKEDIN" ? "LINKEDIN" : "EMAIL");
+const channelOfType = (t: string): Channel => (t === "CALL" ? "CALL" : t === "LINKEDIN" ? "LINKEDIN" : t === "WHATSAPP" ? "WHATSAPP" : "EMAIL");
 
 async function countByChannel(where: Prisma.CalendarEntryWhereInput): Promise<Record<Channel, number>> {
   const counts = await Promise.all(CHANNELS.map((c) => prisma.calendarEntry.count({ where: { ...where, type: { in: [...CHANNEL_ENTRY_TYPES[c]] } } })));
-  return { CALL: counts[0], EMAIL: counts[1], LINKEDIN: counts[2] };
+  return { CALL: counts[0], EMAIL: counts[1], LINKEDIN: counts[2], WHATSAPP: counts[3] };
 }
 
 /** Tâches de prospection dues (aujourd'hui et en retard) d'un utilisateur, par canal, avec les règles de la file. */
@@ -220,8 +222,8 @@ export async function balanceDay(userId: string, now = new Date(), capIn?: Capac
       b.date.getTime() - a.date.getTime() ||
       (b.company?.score ?? 0) - (a.company?.score ?? 0)
   );
-  const used: Record<Channel, number> = { CALL: 0, EMAIL: 0, LINKEDIN: 0 };
-  const overflow: Record<Channel, string[]> = { CALL: [], EMAIL: [], LINKEDIN: [] };
+  const used: Record<Channel, number> = { CALL: 0, EMAIL: 0, LINKEDIN: 0, WHATSAPP: 0 };
+  const overflow: Record<Channel, string[]> = { CALL: [], EMAIL: [], LINKEDIN: [], WHATSAPP: [] };
   for (const e of sorted) {
     const c = channelOfType(e.type);
     const pinned = isReplyTask(e.notes) || (isFixedTime(e) && e.date >= dayStart);
@@ -273,7 +275,8 @@ export async function ensureDayPlan(user: { uid: string; role?: string } | null,
   }
 
   const cap = await getCapacity(user.uid);
-  const lock: DayPlan = { day, due: { CALL: 0, EMAIL: 0, LINKEDIN: 0 }, added: { CALL: 0, EMAIL: 0, LINKEDIN: 0 }, freeRatio: 1, busyMinutes: 0, at: new Date().toISOString(), pending: true };
+  const none = { CALL: 0, EMAIL: 0, LINKEDIN: 0, WHATSAPP: 0 };
+  const lock: DayPlan = { day, due: none, added: none, freeRatio: 1, busyMinutes: 0, at: new Date().toISOString(), pending: true };
   try {
     if (existing) await prisma.dayPlan.update({ where: planId(user.uid, day), data: { data: lock } });
     else await prisma.dayPlan.create({ data: { userId: user.uid, day, data: lock } });
@@ -289,12 +292,13 @@ export async function ensureDayPlan(user: { uid: string; role?: string } | null,
     const due = await dueByChannel(user.uid, now);
     const date = startOfDay(now);
     date.setHours(9, 0, 0, 0);
-    const want = cap.auto ? toAdd(minutes, cap.mix, due) : { CALL: 0, EMAIL: 0, LINKEDIN: 0 };
+    const want = cap.auto ? toAdd(minutes, cap.mix, due) : { ...none };
     // Sessions posées dans l'agenda : chacune est remplie à sa capacité (même sans préparation automatique), à son heure.
+    // WhatsApp ne fait pas entrer de nouveaux prospects : c'est l'étape J+1 des fiches A, sa session traite les messages dus.
     const sessions = await daySessions(user.uid, now);
-    for (const c of CHANNELS) if (sessions?.minutes[c]) want[c] = Math.max(0, sessionCapacity(c, sessions.minutes[c]) - due[c]);
-    const added: Record<Channel, number> = { CALL: 0, EMAIL: 0, LINKEDIN: 0 };
-    for (const c of CHANNELS) added[c] = want[c] ? await enqueueCandidates(c, user.uid, want[c], sessions?.start[c] ?? date) : 0;
+    for (const c of MIX_CHANNELS) if (sessions?.minutes[c]) want[c] = Math.max(0, sessionCapacity(c, sessions.minutes[c]) - due[c]);
+    const added: Record<Channel, number> = { ...none };
+    for (const c of MIX_CHANNELS) added[c] = want[c] ? await enqueueCandidates(c, user.uid, want[c], sessions?.start[c] ?? date) : 0;
     const plan: DayPlan = { day, due, added, minutes, moved, balanced: true, ...(cap.auto ? {} : { manual: true }), freeRatio, busyMinutes: busy, at: new Date().toISOString() };
     await prisma.dayPlan.update({ where: planId(user.uid, day), data: { data: plan } });
     return cap.auto ? plan : null;
@@ -317,7 +321,7 @@ export async function fillSessions(userId: string, at: Date | string = new Date(
   await balanceDay(userId, now);
   const due = await dueByChannel(userId, now);
   let added = 0;
-  for (const c of CHANNELS) {
+  for (const c of MIX_CHANNELS) {
     const want = sessions.minutes[c] ? sessionCapacity(c, sessions.minutes[c]) - due[c] : 0;
     if (want > 0) added += await enqueueCandidates(c, userId, want, sessions.start[c]!);
   }

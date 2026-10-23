@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { endOfDay, format, startOfDay } from "date-fns";
 import { prisma } from "@/lib/prisma";
 import { getFavoriteTemplate } from "@/lib/mailAssets";
@@ -15,11 +16,14 @@ import { ENTRY_IN_PIPELINE, ENTRY_RATED } from "@/lib/companyFilters";
 import { ENTRY_FOLLOW, ENTRY_PROSPECTING } from "@/lib/followUp";
 import { competitorsOf } from "@/lib/competitors";
 import { MAIL_UNKNOWN, mailRank } from "@/lib/mailKind";
-import { DOCS_TEMPLATE, withBuiltinTemplates } from "@/lib/stageTemplates";
+import { DOCS_TEMPLATE, WHATSAPP_TEMPLATE, withBuiltinTemplates } from "@/lib/stageTemplates";
 import { ensureDayPlan } from "@/lib/dayPlan";
 import { priorityRank, skippedRecently, stageRank } from "@/lib/priority";
 import { dayShuffle } from "@/lib/dayShuffle";
-import { isCycleStage, mailFollowUp, stageDef, stageLabel, stageOfEntry } from "@/lib/salesCycle";
+import { MAIL_STEPS, MAIL_STEP_LABELS, isCycleStage, mailFollowUp, stageDef, stageLabel, stageOfEntry } from "@/lib/salesCycle";
+import { categoryOf } from "@/lib/shopCategory";
+import { sectorNames } from "@/lib/sectors";
+import { getSectorExtras } from "@/lib/sectorSettings";
 import { conversationStages } from "@/lib/cycleEngine";
 import { isProspectStatus } from "@/lib/labels";
 import { dayStats } from "@/lib/stats";
@@ -55,7 +59,7 @@ export async function CockpitPage({
   searchParams,
 }: {
   mode: "prospect" | "follow";
-  searchParams: Promise<{ canal?: string; who?: string; focus?: string; session?: string; jour?: string; owner?: string; cms?: string; rel?: string }>;
+  searchParams: Promise<{ canal?: string; who?: string; focus?: string; session?: string; jour?: string; owner?: string; cms?: string; rel?: string; etape?: string; secteur?: string }>;
 }) {
   const sp = await searchParams;
   const channel: Channel = isChannel(sp.canal) ? sp.canal : "CALL";
@@ -77,9 +81,11 @@ export async function CockpitPage({
       : who === "all"
         ? {}
         : { OR: [{ ownerId: user?.uid ?? "" }, { ownerId: null }] };
-  // `jour` : les tâches jusqu'à ce jour (session lancée depuis « Aujourd'hui » sur un autre jour) ; par défaut, jusqu'à aujourd'hui.
+  // `jour` : les tâches jusqu'à ce jour (session lancée depuis « Aujourd'hui » sur un jour passé) ; jamais au-delà d'aujourd'hui :
+  // une étape du cycle (J+2, J+5…) ne s'avance jamais, elle s'ouvre le jour venu.
   const parsedDay = sp.jour && /^\d{4}-\d{2}-\d{2}$/.test(sp.jour) ? new Date(`${sp.jour}T00:00`) : null;
-  const upTo = parsedDay && !Number.isNaN(parsedDay.getTime()) ? parsedDay : new Date();
+  const upTo = parsedDay && !Number.isNaN(parsedDay.getTime()) && parsedDay < startOfDay(new Date()) ? parsedDay : new Date();
+  const futureDay = parsedDay && !Number.isNaN(parsedDay.getTime()) && parsedDay > endOfDay(new Date()) ? format(parsedDay, "yyyy-MM-dd") : null;
   const customDay = parsedDay && !Number.isNaN(parsedDay.getTime()) && format(upTo, "yyyy-MM-dd") !== format(new Date(), "yyyy-MM-dd") ? format(upTo, "yyyy-MM-dd") : null;
   // Les entreprises de pertinence « Peu » sont hors pipeline : jamais dans la file de prospection.
   // File de prospection : jamais d'entreprise « non classifiée » (à classer dans Tri) ; la tâche ouverte exprès (?focus=) reste accessible.
@@ -107,12 +113,14 @@ export async function CockpitPage({
       where: {
         OR: [
           { ...due, type: { in: [...CHANNEL_ENTRY_TYPES[channel]] }, ...notStopped(channel) },
-          // Seuls la date et le responsable sont levés : les règles de la file (« Peu », contact arrêté, page Prospecter / Clients) restent.
+          // Seul le responsable est levé, et la date pour une tâche hors cycle (rappel promis, suite choisie) : une étape du cycle ne s'ouvre
+          // jamais avant son jour. Les règles de la file (« Peu », contact arrêté, page Prospecter / Clients) restent.
           ...(sp.focus
             ? [
                 {
                   id: sp.focus,
                   status: "PLANNED" as const,
+                  OR: [{ cycleStage: null }, { date: { lte: endOfDay(new Date()) } }],
                   type: { in: [...CHANNEL_ENTRY_TYPES[channel]] },
                   ...notStopped(channel),
                   AND: [ENTRY_IN_PIPELINE, mode === "follow" ? ENTRY_FOLLOW : ENTRY_PROSPECTING],
@@ -136,7 +144,7 @@ export async function CockpitPage({
       },
     }),
     Promise.all(
-      (["CALL", "EMAIL", "LINKEDIN"] as const).map((c) =>
+      (["CALL", "EMAIL", "LINKEDIN", "WHATSAPP"] as const).map((c) =>
         prisma.calendarEntry.count({ where: { ...due, type: { in: [...CHANNEL_ENTRY_TYPES[c]] }, ...notStopped(c) } })
       )
     ),
@@ -191,7 +199,19 @@ export async function CockpitPage({
   const mailRanks = new Map<string, number>();
   // File d'appels : mobile d'abord, puis la ligne d'une personne nommée, puis le standard.
   const phoneRanks = new Map<string, number>();
-  const items: CockpitItem[] = entries
+  // Étape de chaque mail du schéma (0 : Mail 1, 1 : Relance 1…) et secteur de l'entreprise : la file de mails s'envoie par étape et par secteur.
+  const mailStep = new Map<string, number>();
+  if (channel === "EMAIL") for (const e of entries) {
+    const st = convo.get(e.id);
+    if (st && (MAIL_STEPS as string[]).includes(st)) mailStep.set(e.id, MAIL_STEPS.indexOf(st as (typeof MAIL_STEPS)[number]));
+  }
+  const sectorNamesList = channel === "EMAIL" ? sectorNames(await getSectorExtras()) : [];
+  const sectorOf = new Map(
+    channel === "EMAIL"
+      ? entries.map((e) => [e.id, categoryOf({ name: e.company.name, website: e.company.website, tags: e.company.tags, sector: e.company.sector, shopCategory: e.company.shopCategory }, sectorNamesList).category])
+      : []
+  );
+  const allItems: CockpitItem[] = entries
     .map((e) => {
       const all = sortContacts(e.company.contacts);
       const contact = e.contact ?? pickForChannel(all, channel) ?? all[0] ?? null;
@@ -265,6 +285,8 @@ export async function CockpitPage({
         stageRank(a.company.status) - stageRank(b.company.status) ||
         // Ordre de la journée : réponses, échanges en cours, appels à retenter, relances, nouveaux.
         priorityRank(a, nowMs) - priorityRank(b, nowMs) ||
+        // File de mails : tous les Mail 1, puis les Relance 1, 2, 3 (d'après ce que chaque contact a déjà reçu).
+        (mailStep.get(a.id) ?? 9) - (mailStep.get(b.id) ?? 9) ||
         Number(skippedIds.has(a.id)) - Number(skippedIds.has(b.id)) ||
         // Niveau A (gros potentiel) avant B ; appels : mobiles et lignes directes avant les standards.
         tierRank(a.company.tier) - tierRank(b.company.tier) ||
@@ -278,19 +300,71 @@ export async function CockpitPage({
         // À égalité : mélange du jour (stable pendant la journée, différent le lendemain) pour ne pas retrouver toujours les mêmes en tête.
         dayShuffle(a.id, today) - dayShuffle(b.id, today)
     );
+  // Mails : choix de l'étape (Mail 1, Relance 1…) et du secteur ; chaque puce dit combien il en reste.
+  const etape = channel === "EMAIL" && MAIL_STEPS.includes(sp.etape as (typeof MAIL_STEPS)[number]) ? (sp.etape as (typeof MAIL_STEPS)[number]) : null;
+  const secteur = channel === "EMAIL" && sp.secteur && [...sectorOf.values()].includes(sp.secteur) ? sp.secteur : null;
+  const keep = (i: CockpitItem, by: { step?: boolean; sector?: boolean }) =>
+    i.id === sp.focus ||
+    ((!by.step || !etape || mailStep.get(i.id) === MAIL_STEPS.indexOf(etape)) && (!by.sector || !secteur || sectorOf.get(i.id) === secteur));
+  const items = allItems.filter((i) => keep(i, { step: true, sector: true }));
+  const mailNavHref = (p: { etape?: string | null; secteur?: string | null }) => {
+    const q = new URLSearchParams({ canal: "EMAIL" });
+    for (const k of ["who", "owner", "session", "cms", "rel", "jour"] as const) if (sp[k]) q.set(k, sp[k]!);
+    const e = p.etape === undefined ? etape : p.etape;
+    const sc = p.secteur === undefined ? secteur : p.secteur;
+    if (e) q.set("etape", e);
+    if (sc) q.set("secteur", sc);
+    return `${mode === "follow" ? "/suivre" : "/prospecter"}?${q}`;
+  };
+  const chipCls = (on: boolean) => `rounded-full border px-3 py-1 text-sm font-medium ${on ? "border-red-700 bg-red-600 text-white" : "border-black/10 bg-white text-slate-700 hover:bg-slate-50"}`;
+  const stepCounts = MAIL_STEPS.map((k, i) => ({ k, n: allItems.filter((it) => keep(it, { sector: true }) && mailStep.get(it.id) === i).length }));
+  const sectorCounts = [...new Set(allItems.filter((it) => keep(it, { step: true })).map((it) => sectorOf.get(it.id)!))]
+    .map((name) => ({ name, n: allItems.filter((it) => keep(it, { step: true }) && sectorOf.get(it.id) === name).length }))
+    .sort((a, b) => b.n - a.n);
+  const mailNav =
+    channel === "EMAIL" && mode === "prospect" && allItems.length > 0 ? (
+      <div className="flex flex-col gap-1.5" data-testid="mail-steps">
+        <nav aria-label="Étape des mails" className="flex flex-wrap items-center gap-1.5">
+          <span className="mr-1 text-xs font-bold uppercase tracking-wide text-slate-500">Envoyer par étape</span>
+          <Link href={mailNavHref({ etape: null })} className={chipCls(!etape)}>
+            Toutes
+          </Link>
+          {stepCounts.map(({ k, n }) => (
+            <Link key={k} href={mailNavHref({ etape: k })} className={chipCls(etape === k)} data-step={k}>
+              {MAIL_STEP_LABELS[k]} <span className="opacity-70">{n}</span>
+            </Link>
+          ))}
+        </nav>
+        {sectorCounts.length > 1 && (
+          <nav aria-label="Secteur" className="flex flex-wrap items-center gap-1.5">
+            <span className="mr-1 text-xs font-bold uppercase tracking-wide text-slate-500">Secteur</span>
+            <Link href={mailNavHref({ secteur: null })} className={chipCls(!secteur)}>
+              Tous
+            </Link>
+            {sectorCounts.map(({ name, n }) => (
+              <Link key={name} href={mailNavHref({ secteur: name })} className={chipCls(secteur === name)}>
+                {name} <span className="opacity-70">{n}</span>
+              </Link>
+            ))}
+          </nav>
+        )}
+      </div>
+    ) : null;
 
   return (
     <Cockpit
-      key={`${mode}-${channel}-${who}-${sp.session ?? ""}-${filters.cms ?? ""}-${filters.rel.join(",")}`}
+      key={`${mode}-${channel}-${who}-${sp.session ?? ""}-${filters.cms ?? ""}-${filters.rel.join(",")}-${etape ?? ""}-${secteur ?? ""}`}
+      subNav={mailNav}
       filters={filters}
       mode={mode}
       day={customDay}
+      laterDay={futureDay}
       owner={sp.owner ?? null}
       basePath={mode === "follow" ? "/suivre" : "/prospecter"}
       channel={channel}
       who={who}
       canSeeAll={!restricted}
-      counts={{ CALL: counts[0], EMAIL: counts[1], LINKEDIN: counts[2] }}
+      counts={{ CALL: counts[0], EMAIL: counts[1], LINKEDIN: counts[2], WHATSAPP: counts[3] }}
       unratedHidden={unratedHidden}
       dayPoints={stats?.points ?? null}
       dayGoal={dayGoal}
@@ -304,8 +378,15 @@ export async function CockpitPage({
               CALL: withBuiltinTemplates("CALL", pick(templates, "CALL")),
               EMAIL: [...withBuiltinTemplates("EMAIL", pick(templates, "EMAIL")), DOCS_TEMPLATE],
               LINKEDIN: withBuiltinTemplates("LINKEDIN", pick(templates, "LINKEDIN")),
+              WHATSAPP: withBuiltinTemplates("WHATSAPP", pick(templates, "WHATSAPP")),
             }
-          : { CALL: pick(templates, "CALL"), EMAIL: [...pick(templates, "EMAIL"), DOCS_TEMPLATE], LINKEDIN: pick(templates, "LINKEDIN") }
+          : {
+              CALL: pick(templates, "CALL"),
+              EMAIL: [...pick(templates, "EMAIL"), DOCS_TEMPLATE],
+              LINKEDIN: pick(templates, "LINKEDIN"),
+              // WhatsApp : le message par défaut tant que tu n'as pas rangé le tien à l'étape « WhatsApp ».
+              WHATSAPP: pick(templates, "WHATSAPP").some((t) => t.stage === "WHATSAPP_1") ? pick(templates, "WHATSAPP") : [...pick(templates, "WHATSAPP"), WHATSAPP_TEMPLATE],
+            }
       }
       googleReady={Boolean(calendarAccount)}
       meName={user?.displayName ?? ""}
