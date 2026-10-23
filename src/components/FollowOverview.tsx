@@ -129,9 +129,6 @@ export async function FollowOverview() {
                       </div>
                       {next?.notes && <p className="line-clamp-2 text-xs text-slate-500">{next.notes}</p>}
                       <div className="flex flex-wrap items-center gap-2 pt-1">
-                        <Link href={`/companies/${c.id}`} className="rounded-md border border-black/15 px-2.5 py-1 text-xs font-medium hover:bg-slate-50">
-                          Fiche →
-                        </Link>
                         {channelType && due && (
                           <Link href={`/suivre?canal=${channelType}&focus=${next!.id}`} className="rounded-md bg-sky-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-sky-700">
                             Traiter maintenant

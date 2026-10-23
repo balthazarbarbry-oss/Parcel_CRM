@@ -7,12 +7,10 @@ import { prisma } from "@/lib/prisma";
 import { REPLY_NOTE_PREFIX, isFixedTime, isReplyTask } from "@/lib/outcomes";
 import { treatHref } from "@/lib/treat";
 import { LinkedText } from "@/components/LinkedText";
-import { BriefButton } from "@/components/BriefButton";
 import type { CalendarEntryType, Prisma } from "@/generated/prisma";
 import { ENTRY_IN_PIPELINE, ENTRY_RATED } from "@/lib/companyFilters";
 import { ENTRY_FOLLOW, ENTRY_PROSPECTING, isFollowStatus } from "@/lib/followUp";
 import { todayObjective } from "@/lib/weekly";
-import { getCallSlots } from "@/lib/callSlotSettings";
 
 const CHANNELS: { key: "CALL" | "EMAIL" | "LINKEDIN" | "WHATSAPP"; label: string; verb: string; types: CalendarEntryType[]; className: string }[] = [
 // Carte sobre : fond de carte, filet et chiffre à la couleur du canal (la même partout dans le CRM).
@@ -70,9 +68,8 @@ export async function NowPanel({ userId, restricted = false }: { userId: string;
     ...scoped(scope),
   });
 
-  const [goal, slots, demosAll, repliesAll, due, dueFollow, timedAll] = await Promise.all([
+  const [goal, demosAll, repliesAll, due, dueFollow, timedAll] = await Promise.all([
     prisma.user.findUnique({ where: { id: userId }, select: { displayName: true } }).then((u) => (u ? todayObjective({ uid: userId, displayName: u.displayName }).catch(() => null) : null)),
-    getCallSlots(),
     prisma.calendarEntry.findMany({
       where: { status: "PLANNED", type: "DEMO", date: { gte: start, lte: end }, ...mine },
       orderBy: { date: "asc" },
@@ -125,17 +122,12 @@ export async function NowPanel({ userId, restricted = false }: { userId: string;
         </span>
       </div>
 
-      {(goal && goal.calls + goal.mails > 0) || slots.length > 0 ? (
+      {goal && goal.calls + goal.mails > 0 ? (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg bg-white px-4 py-2.5 text-sm ring-1 ring-inset ring-violet-100" data-testid="now-goal">
           {goal && goal.calls + goal.mails > 0 && (
             <span>
               <span aria-hidden>🎯 </span>
               <strong>Objectif du jour :</strong> {goal.callsDone} / {goal.calls} appels · {goal.mailsDone} / {goal.mails} mails
-            </span>
-          )}
-          {slots.length > 0 && (
-            <span className="text-slate-600">
-              📞 Créneaux d&apos;appels : {slots.map((s) => `${s.start}–${s.end}`).join(", ")}
             </span>
           )}
           <Link href="/semaine" className="ml-auto text-sm font-semibold text-blue-800 hover:underline">
@@ -159,7 +151,6 @@ export async function NowPanel({ userId, restricted = false }: { userId: string;
                   {d.notes && <LinkedText text={d.notes} className="text-sm text-slate-600" />}
                 </div>
                 <span className="flex items-center gap-2">
-                  <BriefButton companyId={d.company.id} />
                   <Link href={`/companies/${d.company.id}`} className="rounded-md border border-black/15 px-3 py-1.5 text-sm font-medium hover:bg-slate-50">
                     Préparer la démo
                   </Link>

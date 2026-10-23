@@ -74,7 +74,7 @@ async function main() {
 
   console.log("Pages (admin)");
   await page("/", admin, ["Suivi"]);
-  const all = await page("/companies", admin, ["Entreprises"]);
+  const all = await page("/companies", admin, ["Pipeline"]);
   await page("/companies?view=pipeline", admin, ["Pipeline"]);
   await page(`/companies/${company.id}`, admin, [company.name, "Décideur"]);
   await page("/today", admin);
@@ -546,7 +546,7 @@ async function main() {
   check(classify?.model === "claude-opus-5-5" && classify.output_config?.format?.type === "json_schema" && classify.fallbacks === "default", "IA : réponse JSON imposée (sorties structurées), modèle de secours activé", JSON.stringify(classify).slice(0, 300));
   const brief = await job("generateCompanyBrief", aiCo2.id);
   check(brief.ok && brief.result.includes("SmokeGmail IA"), "brief IA de la fiche", JSON.stringify(brief).slice(0, 200));
-  check((await get(`/companies/${aiCo2.id}`, admin)).html.includes("Brief IA"), "fiche entreprise : bouton « Brief IA »");
+  check(!(await get(`/companies/${aiCo2.id}`, admin)).html.includes("Brief IA"), "fiche entreprise : plus de bouton « Brief IA »", "fiche entreprise : bouton « Brief IA » encore affiché");
 
   // Envoi direct depuis le CRM : aperçu du modèle (liens Calendly et Shopify déjà dedans), envoi par Gmail, mail noté et relance planifiée.
   console.log("Envoi direct depuis le CRM (modèle avec liens)");
@@ -1145,18 +1145,19 @@ async function main() {
   // Barre du haut, toujours sur deux niveaux : en haut les onglets des pages juste avant Tri et Prospecter ; en bas les outils en icônes (Pilotage compris).
   const navHtml = flatHtml((await get("/", admin)).html);
   const tabs = [...navHtml.matchAll(/<nav aria-label="Pages"[\s\S]*?<\/nav>/g)][0]?.[0] ?? "";
-  const tabOrder = ["Ma journée", "Listes", "Clients", "Relations", "Entreprises"].map((t) => tabs.indexOf(`>${t}`));
+  const tabOrder = ["Ma journée", "Listes", "Clients", "Relations"].map((t) => tabs.indexOf(`>${t}`));
   const navPos = (needle) => navHtml.indexOf(needle);
   const toolsAt = navPos('data-testid="tools-bar"');
   check(
     tabOrder.every((x, i) => x > -1 && (i === 0 || x > tabOrder[i - 1])) &&
       /href="\/suivre[^"]*"/.test(tabs) &&
       !tabs.includes("Pilotage") &&
+      !tabs.includes(">Entreprises") &&
       navPos('<nav aria-label="Pages"') < navPos('aria-label="Tri"') &&
       navPos('aria-label="Tri"') < navPos('aria-label="Prospecter"') &&
       navPos('aria-label="Prospecter"') < toolsAt &&
       navHtml.indexOf('aria-label="Pilotage"', toolsAt) > -1,
-    "barre du haut : onglets Ma journée, Listes, Clients, Relations, Entreprises avant Tri et Prospecter ; outils (Pilotage compris) au second niveau",
+    "barre du haut : onglets Ma journée, Listes, Clients, Relations (plus d'Entreprises) avant Tri et Prospecter ; outils (Pilotage compris) au second niveau",
     "barre du haut : ordre des onglets, des boutons et des outils incorrect"
   );
   await page("/suivre", restricted, ["Clients"]);
@@ -1193,7 +1194,7 @@ async function main() {
   const pos = ["SmokeOrdre C Extreme", "SmokeOrdre A Tres", "SmokeOrdre B Tres"].map((n) => tri.indexOf(n));
   const items = tri.match(/"name":"SmokeOrdre [^"]+"/g) ?? [];
   check(items.join("|") === '"name":"SmokeOrdre C Extreme deux contacts"|"name":"SmokeOrdre A Tres sans contact"|"name":"SmokeOrdre B Tres un contact"' || (pos.every((x) => x > -1) && pos[0] < pos[1] && pos[1] < pos[2]), "Tri : pertinence d'abord, puis le moins de contacts", `Tri : ordre incorrect (${items.join(" | ")} / ${pos.join(",")})`);
-  check(tri.includes("Ouvrir la fiche client") && tri.includes("Utilise un concurrent") && tri.includes("✎ Note"), "Tri : titre cliquable, case « concurrent » et bouton « Note »", "Tri : titre cliquable / concurrent / note absents");
+  check(tri.includes("Ouvrir la fiche complète") && tri.includes("Utilise un concurrent") && tri.includes("✎ Note"), "Tri : titre cliquable, case « concurrent » et bouton « Note »", "Tri : titre cliquable / concurrent / note absents");
   const orderCompany = await prisma.company.findFirstOrThrow({ where: { name: "SmokeOrdre A Tres sans contact" } });
   await prisma.company.update({ where: { id: orderCompany.id }, data: { tags: ["concurrent:iAdvize"] } });
   const ficheConcurrent = flatHtml((await get(`/companies/${orderCompany.id}`, admin)).html);
@@ -1232,8 +1233,8 @@ async function main() {
 
   console.log("Profil restreint");
   const landing = await get("/", restricted);
-  check(landing.status === 307 || landing.status === 308, "profil restreint : « / » ouvre les Listes à prospecter", `« / » → ${landing.status}`);
-  await page("/listes", restricted, ["Listes à prospecter", "Tâches du jour"]);
+  check(landing.status === 307 || landing.status === 308, "profil restreint : « / » ouvre les Listes (Prospection)", `« / » → ${landing.status}`);
+  await page("/listes", restricted, ["Prospection", "Cycle de vente", "Pipeline"]);
   await page("/cycle", restricted, ["Cycle de vente", "Meeting booké"]);
   await page("/mon-suivi", restricted, ["Ma journée", WEEKEND ? WEEKEND_NOTE : "À faire maintenant"]);
   await page("/prospecter", restricted, ["Prospecter"]);

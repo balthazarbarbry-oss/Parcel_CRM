@@ -16,7 +16,7 @@ import { sectorNames } from "@/lib/sectors";
  * Ordre : les plus pertinentes d'abord, puis celles qui ont le moins de contacts (les plus pertinentes sans contact en tête), puis le score.
  * Requêtes SQL fixes et paramétrées (le nombre d'emails / de mobiles se compte en base, jamais en chargeant toutes les fiches).
  */
-export type TriFilters = { mode: TriView; sector?: string; status?: string; cms?: string; gap: TriGap; /** Onglets Shopify, PrestaShop et Autres : croissant par défaut. */ order?: TriOrder };
+export type TriFilters = { mode: TriView; sector?: string; status?: string; cms?: string; /** Onglet À contacter : EXTREMELY, VERY ou MEDIUM. */ relevance?: string; gap: TriGap; /** Onglets Shopify, PrestaShop et Autres : croissant par défaut. */ order?: TriOrder };
 
 // Adresses email distinctes de la fiche (un même email sur deux contacts ne compte qu'une fois).
 const EMAILS = `(SELECT COUNT(DISTINCT LOWER(BTRIM(v.e))) FROM "Contact" k, LATERAL (VALUES (k."email"), (k."email2")) v(e) WHERE k."companyId" = c."id" AND COALESCE(BTRIM(v.e), '') <> '')`;
@@ -69,6 +69,10 @@ const byStatus = (status?: string) => (status && STATUS_SQL[status] ? `AND (${ST
 /** Plateforme : une valeur de la liste fixe (jamais collée telle quelle), ou « none » pour les fiches sans plateforme. */
 const byCms = (cms?: string) => (cms === "none" ? `AND c."cms" IS NULL` : cms && Object.hasOwn(companyCmsLabels, cms) ? `AND c."cms" = '${cms}'` : "");
 
+/** Pertinence : une valeur de la liste fixe (jamais collée telle quelle). */
+const RELEVANCES = ["EXTREMELY", "VERY", "MEDIUM"];
+const byRelevance = (r?: string) => (r && RELEVANCES.includes(r) ? `AND c."relevance" = '${r}'` : "");
+
 const ORDER_BY_RELEVANCE = `CASE c."relevance" WHEN 'EXTREMELY' THEN 0 WHEN 'VERY' THEN 1 WHEN 'MEDIUM' THEN 2 ELSE 3 END,
          (SELECT COUNT(*) FROM "Contact" k WHERE k."companyId" = c."id") ASC, c."score" DESC NULLS LAST, c."name" ASC`;
 
@@ -116,7 +120,15 @@ async function triCandidatesPresta(f: TriFilters, limit: number) {
     ),
     prisma.$queryRawUnsafe<{ n: number }[]>(`SELECT COUNT(*)::int AS n FROM "Company" c WHERE ${where} ${byScope}`, scope),
   ]);
-  return { ids: picked.slice(0, Math.max(1, Math.floor(limit))).map((r) => r.id), total: picked.length, sectors, statuses, all: all[0]?.n ?? 0, platforms: [] as { cms: string; n: number }[] };
+  return {
+    ids: picked.slice(0, Math.max(1, Math.floor(limit))).map((r) => r.id),
+    total: picked.length,
+    sectors,
+    statuses,
+    all: all[0]?.n ?? 0,
+    platforms: [] as { cms: string; n: number }[],
+    relevances: [] as { relevance: string; n: number }[],
+  };
 }
 
 export async function triCandidates(f: TriFilters, limit = 200) {
@@ -125,42 +137,50 @@ export async function triCandidates(f: TriFilters, limit = 200) {
   const sector = f.sector ?? null;
   const status = byStatus(f.status);
   const cms = byCms(f.cms);
+  const rel = byRelevance(f.relevance);
   const order = ORDER_BY_RELEVANCE;
   // Onglets Shopify et Autres : classés par score de pertinence Parcel, croissant par défaut (le score se calcule en code : on lit les données des fiches, au plus 5 000).
   const scored = f.mode === "shopify" || f.mode === "autres";
-  const [rows, sectors, statuses, all, platforms] = await Promise.all([
+  const [rows, sectors, statuses, all, platforms, relevances] = await Promise.all([
     scored
       ? prisma.$queryRawUnsafe<(ScoreRow & { id: string; total: number })[]>(
           `SELECT c."id", COUNT(*) OVER()::int AS total, c."name", c."sector", c."tags", c."website", c."productCount", c."avgPrice", c."monthlyVisits", c."cms"::text AS "cms", c."revenue", c."revenueYear", c."trafficRank", c."shopCategory", c."size"
-           FROM "Company" c WHERE ${where} ${bySector(1)} ${status} ${cms} ORDER BY ${order} LIMIT 5000`,
+           FROM "Company" c WHERE ${where} ${bySector(1)} ${status} ${cms} ${rel} ORDER BY ${order} LIMIT 5000`,
           sector
         )
       : prisma.$queryRawUnsafe<{ id: string; total: number }[]>(
-          `SELECT c."id", COUNT(*) OVER()::int AS total FROM "Company" c WHERE ${where} ${bySector(1)} ${status} ${cms}
+          `SELECT c."id", COUNT(*) OVER()::int AS total FROM "Company" c WHERE ${where} ${bySector(1)} ${status} ${cms} ${rel}
            ORDER BY ${order}
            LIMIT ${Math.max(1, Math.floor(limit))}`,
           sector
         ),
     // Effectifs affichés à gauche : chaque groupe est compté avec l'autre filtre appliqué (sauf le sien).
     prisma.$queryRawUnsafe<{ sector: string; n: number }[]>(
-      `SELECT c."sector" AS sector, COUNT(*)::int AS n FROM "Company" c WHERE ${where} AND c."sector" IS NOT NULL ${status} ${cms}
+      `SELECT c."sector" AS sector, COUNT(*)::int AS n FROM "Company" c WHERE ${where} AND c."sector" IS NOT NULL ${status} ${cms} ${rel}
        GROUP BY c."sector" ORDER BY n DESC, c."sector" ASC LIMIT 80`
     ),
     prisma.$queryRawUnsafe<{ status: string; n: number }[]>(
-      `SELECT 'NONE' AS status, COUNT(*)::int AS n FROM "Company" c WHERE ${where} ${bySector(1)} ${cms} AND (${STATUS_SQL.NONE})
-       UNION ALL SELECT 'TO_CONTACT', COUNT(*)::int FROM "Company" c WHERE ${where} ${bySector(1)} ${cms} AND (${STATUS_SQL.TO_CONTACT})
-       UNION ALL SELECT 'TO_CALL', COUNT(*)::int FROM "Company" c WHERE ${where} ${bySector(1)} ${cms} AND (${STATUS_SQL.TO_CALL})
-       UNION ALL SELECT c."status"::text, COUNT(*)::int FROM "Company" c WHERE ${where} ${bySector(1)} ${cms} AND NOT (${PROSPECT}) GROUP BY c."status"`,
+      `SELECT 'NONE' AS status, COUNT(*)::int AS n FROM "Company" c WHERE ${where} ${bySector(1)} ${cms} ${rel} AND (${STATUS_SQL.NONE})
+       UNION ALL SELECT 'TO_CONTACT', COUNT(*)::int FROM "Company" c WHERE ${where} ${bySector(1)} ${cms} ${rel} AND (${STATUS_SQL.TO_CONTACT})
+       UNION ALL SELECT 'TO_CALL', COUNT(*)::int FROM "Company" c WHERE ${where} ${bySector(1)} ${cms} ${rel} AND (${STATUS_SQL.TO_CALL})
+       UNION ALL SELECT c."status"::text, COUNT(*)::int FROM "Company" c WHERE ${where} ${bySector(1)} ${cms} ${rel} AND NOT (${PROSPECT}) GROUP BY c."status"`,
       sector
     ),
-    prisma.$queryRawUnsafe<{ n: number }[]>(`SELECT COUNT(*)::int AS n FROM "Company" c WHERE ${where} ${bySector(1)} ${cms}`, sector),
+    prisma.$queryRawUnsafe<{ n: number }[]>(`SELECT COUNT(*)::int AS n FROM "Company" c WHERE ${where} ${bySector(1)} ${cms} ${rel}`, sector),
     prisma.$queryRawUnsafe<{ cms: string; n: number }[]>(
-      `SELECT COALESCE(c."cms"::text, 'none') AS cms, COUNT(*)::int AS n FROM "Company" c WHERE ${where} ${bySector(1)} ${status} GROUP BY 1 ORDER BY n DESC`,
+      `SELECT COALESCE(c."cms"::text, 'none') AS cms, COUNT(*)::int AS n FROM "Company" c WHERE ${where} ${bySector(1)} ${status} ${rel} GROUP BY 1 ORDER BY n DESC`,
       sector
     ),
+    // Pertinences (onglet À contacter) : comptées avec les autres filtres, sauf la pertinence.
+    f.mode === "contacts"
+      ? prisma.$queryRawUnsafe<{ relevance: string; n: number }[]>(
+          `SELECT c."relevance"::text AS relevance, COUNT(*)::int AS n FROM "Company" c WHERE ${where} ${bySector(1)} ${status} ${cms} GROUP BY 1`,
+          sector
+        )
+      : [],
   ]);
   const ranked = scored ? rows.map((r) => ({ id: r.id, score: suggestionFor(r as unknown as ScoreRow).score })).sort((a, b) => (f.order === "desc" ? -1 : 1) * (a.score - b.score)).slice(0, Math.max(1, Math.floor(limit))) : rows;
-  return { ids: ranked.map((r) => r.id), total: rows[0]?.total ?? 0, sectors, statuses, all: all[0]?.n ?? 0, platforms };
+  return { ids: ranked.map((r) => r.id), total: rows[0]?.total ?? 0, sectors, statuses, all: all[0]?.n ?? 0, platforms, relevances };
 }
 
 /** Nombre de fiches de chaque onglet, sans aucun filtre (pastilles des onglets) : c'est aussi le « Tous » de la liste quand aucun filtre n'est choisi. */

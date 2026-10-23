@@ -47,7 +47,6 @@ import { preferredChannel } from "@/lib/contactPref";
 import Link from "next/link";
 import { ShareButton } from "@/components/ShareButton";
 import { AiMailButton } from "@/components/AiMailButton";
-import { BriefButton } from "@/components/BriefButton";
 import { hasRealName, isMobileNumber, phonesOf, pickForChannel, sortContacts, whatsappUrl } from "@/lib/contactPlan";
 import { CHANNEL_ENTRY_TYPES, type Channel } from "@/lib/outcomes";
 import { channelPipeline } from "@/lib/channelPipeline";
@@ -61,6 +60,8 @@ import { CopyButton } from "@/components/CopyButton";
 import { LinkedinIcon, MailIcon, PhoneIcon, WhatsappIcon } from "@/components/ChannelIcons";
 import { cleanHref, formatPhone, shortUrl } from "@/lib/format";
 import { LastCompaniesLink } from "@/components/CompaniesListMemory";
+import { RememberRecentCompany } from "@/components/CommandPalette";
+import { StatusPill } from "@/components/StatusPill";
 import { googleCalendarUrl } from "@/lib/gcal";
 import { currentUser } from "@/lib/currentUser";
 import { getGoogleAccount, hasGmailAccess, isGoogleConfigured } from "@/lib/google";
@@ -79,6 +80,7 @@ import {
   interactionTypeLabels,
   pipelineStatusLabels,
   reachOf,
+  statusKey,
   statusName,
 } from "@/lib/labels";
 import { GroupPicker } from "@/components/GroupPicker";
@@ -264,7 +266,6 @@ export default async function CompanyDetailPage({
   const qualified = !!company.relevance && company.relevance !== "LOW";
   const tier = tierFor(company);
   const why = tierReason(company);
-  const parcelScore = tierOf(company).score;
   // Mail et LinkedIn : l'étape réelle d'après ce qui a été envoyé au contact (Mail 1 tant que rien n'est parti), comme dans le cockpit.
   const nextConv =
     next && (isCycleStage(next.cycleStage) || !next.notes)
@@ -297,11 +298,12 @@ export default async function CompanyDetailPage({
 
   return (
     <div className="flex flex-col gap-4">
+      <RememberRecentCompany id={company.id} name={company.name} />
       {/* En-tête « carte d'identité » : niveau, nom, site, où elle est, et ses chiffres clés. */}
       <header className={`${card} flex flex-col gap-4 p-5`}>
         <LastCompaniesLink className="hidden items-center gap-1 self-start text-sm font-medium text-slate-500 hover:text-slate-900 sm:inline-flex">
           <ChevronLeft aria-hidden className="h-4 w-4" />
-          Entreprises
+          Pipeline
         </LastCompaniesLink>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex min-w-0 flex-col gap-1.5">
@@ -312,19 +314,11 @@ export default async function CompanyDetailPage({
                 </span>
               )}
               <h1 className={pageTitle}>{company.name}</h1>
-              {company.website && (
-                <a href={cleanHref(company.website)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-sm font-medium text-blue-800 hover:underline" data-testid="fiche-website">
-                  {shortUrl(company.website)}
-                  <ExternalLink aria-hidden className="h-3.5 w-3.5" />
-                </a>
-              )}
-              {company.linkedin && (
-                <a href={cleanHref(company.linkedin)} target="_blank" rel="noopener noreferrer" title="Page LinkedIn de l'entreprise" aria-label="Page LinkedIn de l'entreprise" className="text-slate-500 hover:text-blue-800">
-                  <LinkedinIcon className="h-4 w-4" />
-                </a>
-              )}
+              {/* Pertinence toujours à droite du titre ; dessous l'état, le secteur et la plateforme ; puis le site. */}
+              <RelevanceSelect companyId={company.id} relevance={company.relevance} />
             </div>
-            <p className="text-sm text-slate-500">
+            <p className="flex flex-wrap items-center gap-x-1 text-sm text-slate-500">
+              <StatusPill k={statusKey(company, reach)} compact />{" "}
               {company.sector ? (
                 <Link href={listHref("sector", company.sector)} className="hover:text-slate-900 hover:underline" title="Toutes les entreprises de ce secteur">
                   {company.sector}
@@ -350,6 +344,29 @@ export default async function CompanyDetailPage({
                 <span className="font-medium text-amber-700">sans responsable</span>
               )}
             </p>
+            {(company.website || company.linkedin) && (
+              <div className="flex items-center gap-3">
+                {company.website && (
+                  <a href={cleanHref(company.website)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-sm font-medium text-blue-800 hover:underline" data-testid="fiche-website">
+                    {shortUrl(company.website)}
+                    <ExternalLink aria-hidden className="h-3.5 w-3.5" />
+                  </a>
+                )}
+                {company.linkedin && (
+                  <a href={cleanHref(company.linkedin)} target="_blank" rel="noopener noreferrer" title="Page LinkedIn de l'entreprise" aria-label="Page LinkedIn de l'entreprise" className="text-slate-500 hover:text-blue-800">
+                    <LinkedinIcon className="h-4 w-4" />
+                  </a>
+                )}
+              </div>
+            )}
+            {company.registryCheckedAt && !company.siren && (
+              <p className="text-sm text-amber-800" data-testid="registry-none">
+                <span className="font-semibold">Pappers : rien trouvé</span> — à compléter à la main (SIREN, dirigeant).{" "}
+                <a href={`https://www.pappers.fr/recherche?q=${encodeURIComponent(company.name)}`} target="_blank" rel="noopener noreferrer" className="font-semibold underline">
+                  Chercher sur Pappers ↗
+                </a>
+              </p>
+            )}
             {(company.group || company.members.length > 0) && (
               <p className="text-sm text-slate-600" data-testid="group-line">
                 🏢{" "}
@@ -392,7 +409,6 @@ export default async function CompanyDetailPage({
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <AiMailButton companyId={company.id} label="Mail IA" />
-            <BriefButton companyId={company.id} />
             <ShareButton kind="company" id={company.id} />
             <MoreMenu>
               <Link href="/companies/duplicates" role="menuitem" className="rounded-md px-3 py-2 text-slate-700 hover:bg-slate-50">
@@ -415,7 +431,7 @@ export default async function CompanyDetailPage({
           <Figure label="Prix moyen" value={company.avgPrice != null ? `${Math.round(company.avgPrice).toLocaleString("fr-FR")} €` : null} />
           <Figure label="Visites / mois" value={company.monthlyVisits != null ? `~${company.monthlyVisits.toLocaleString("fr-FR")}` : null} />
           <Figure label="Chiffre d'affaires" value={revenue} />
-          <Figure label="Pertinence" value={company.relevance ? companyRelevanceLabels[company.relevance] : null} hint={`score Parcel ${parcelScore}/100`} />
+          <Figure label="Pertinence" value={company.relevance ? companyRelevanceLabels[company.relevance] : null} />
         </dl>
       </header>
 
@@ -926,7 +942,6 @@ export default async function CompanyDetailPage({
                   {company.autoNextAt ? `, suivant le ${format(company.autoNextAt, "d MMM", { locale: fr })}` : company.autoStep >= AUTO_STEPS ? ", terminée" : ", arrêtée"}
                 </span>
               )}
-              <RelevanceSelect companyId={company.id} relevance={company.relevance} />
               <CmsSelect companyId={company.id} cms={company.cms} />
               <SourceSelect companyId={company.id} source={company.source} />
             </div>

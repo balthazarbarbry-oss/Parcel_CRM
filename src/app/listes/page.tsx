@@ -6,11 +6,11 @@ import { currentUser } from "@/lib/currentUser";
 import { byCycleOrder, categoryCounts, loadCycleRows, lookalikes, type CycleRow } from "@/lib/cycleData";
 import { CycleListTable, type ListRow } from "@/components/CycleListTable";
 import { LaunchListSession } from "@/components/LaunchListSession";
+import { SpaceNav } from "@/components/SpaceNav";
 import { stageDef, stageLabel } from "@/lib/salesCycle";
 import { rerouteDueFor } from "@/lib/reroute";
 import { refreshTiers } from "@/lib/tier";
 import { todayObjective } from "@/lib/weekly";
-import { getCallSlots } from "@/lib/callSlotSettings";
 import { TIER_COLORS, TIER_HINTS, TIER_LABELS, TIERS } from "@/lib/tierRules";
 import type { Channel } from "@/lib/outcomes";
 
@@ -61,7 +61,7 @@ export default async function ListesPage({ searchParams }: { searchParams: Promi
   await refreshTiers();
   // Tâches devenues impossibles sur leur canal (appel sans numéro, mail sans adresse) : elles changent de canal avant d'être comptées.
   await rerouteDueFor(scope === "all" ? {} : { OR: [{ ownerId: user.uid }, { ownerId: null }] });
-  const [rows, goal, slots] = await Promise.all([loadCycleRows({ userId: user.uid, scope }), todayObjective(user).catch(() => null), getCallSlots()]);
+  const [rows, goal] = await Promise.all([loadCycleRows({ userId: user.uid, scope }), todayObjective(user).catch(() => null)]);
   const tierCount = (t: string) => rows.filter((r) => r.tier === t && !r.snoozedUntil).length;
   const due = rows.filter((r) => r.due);
   const todays = due.filter((r) => r.task && (scope === "all" || !r.task.ownerId || r.task.ownerId === user.uid));
@@ -90,9 +90,10 @@ export default async function ListesPage({ searchParams }: { searchParams: Promi
 
   return (
     <div className="flex flex-col gap-4">
+      <SpaceNav space="listes" />
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Listes à prospecter</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Prospection</h1>
           <p className="text-sm text-slate-500">Une liste par secteur : les mêmes arguments d&apos;un appel à l&apos;autre. Le cycle de vente pose l&apos;étape suivante tout seul.</p>
           <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-600" data-testid="tier-counts">
             {TIERS.map((t) => (
@@ -114,9 +115,6 @@ export default async function ListesPage({ searchParams }: { searchParams: Promi
               ))}
             </nav>
           )}
-          <Link href="/cycle" className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
-            Cycle de vente →
-          </Link>
         </div>
       </header>
 
@@ -129,7 +127,6 @@ export default async function ListesPage({ searchParams }: { searchParams: Promi
           <span className="tabular-nums">
             <strong>{goal.mailsDone}</strong> / {goal.mails} mails
           </span>
-          {slots.length > 0 && <span className="text-slate-500">📞 Créneaux : {slots.map((s) => `${s.start}–${s.end}`).join(", ")}</span>}
           <Link href="/semaine" className="ml-auto font-semibold text-blue-800 hover:underline">
             Ma semaine →
           </Link>

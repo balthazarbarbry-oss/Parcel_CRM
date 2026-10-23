@@ -26,7 +26,6 @@ import { sectorNames } from "@/lib/sectors";
 import { getSectorExtras } from "@/lib/sectorSettings";
 import { conversationStages } from "@/lib/cycleEngine";
 import { isProspectStatus } from "@/lib/labels";
-import { dayStats } from "@/lib/stats";
 import { contactedChannels } from "@/lib/contactHistory";
 import { COCKPIT_CMS, cockpitEntryWhere, parseCockpitFilters, type CockpitCms } from "@/lib/cockpitFilters";
 import { refreshTiers } from "@/lib/tier";
@@ -34,7 +33,6 @@ import { rerouteDueFor } from "@/lib/reroute";
 import { tierRank } from "@/lib/tierRules";
 import { pitchOf } from "@/lib/pitchTypes";
 import { todayObjective } from "@/lib/weekly";
-import { getCallSlots } from "@/lib/callSlotSettings";
 import { hasRealName, isMobileNumber, phonesOf } from "@/lib/contactPlan";
 
 /** File LinkedIn : jamais un contact arrêté sur LinkedIn (profil introuvable, pas intéressé, demande non acceptée en 2 semaines). */
@@ -175,12 +173,9 @@ export async function CockpitPage({
       e.contactId = reachable.id;
     })
   );
-  // Le compte de points de « Ma journée » continue dans le cockpit (sa propre file uniquement).
-  const [stats, contacted, dayGoal, slots, convo] = await Promise.all([
-    mode === "prospect" && user && !restricted ? dayStats(user.uid) : null,
+  const [contacted, dayGoal, convo] = await Promise.all([
     contactedChannels(entries.map((e) => e.company.id)),
     mode === "prospect" && user ? todayObjective(user).catch(() => null) : null,
-    mode === "prospect" ? getCallSlots() : [],
     // Mail 1, relance 1… et LinkedIn 1, 2… : d'après ce qui a vraiment été envoyé au contact visé (historique), pas d'après la tâche.
     mode === "prospect"
       ? conversationStages(
@@ -403,10 +398,7 @@ export async function CockpitPage({
       canSeeAll={!restricted}
       counts={{ CALL: counts[0], EMAIL: counts[1], LINKEDIN: counts[2], WHATSAPP: counts[3] }}
       unratedHidden={unratedHidden}
-      dayPoints={stats?.points ?? null}
       dayGoal={dayGoal}
-      slots={slots}
-      streak={stats?.streak ?? 0}
       items={items}
       templates={
         // Clients en suivi : leurs modèles, complétés des modèles par défaut de chaque étape (relance de proposition, bienvenue…).

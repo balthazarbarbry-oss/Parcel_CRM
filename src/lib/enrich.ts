@@ -1,12 +1,12 @@
 import { prisma } from "@/lib/prisma";
-import { lookupSiren } from "@/lib/entreprisesApi";
+import { lookupSiren, type SirenLookup } from "@/lib/entreprisesApi";
 import { findSiren } from "@/lib/sirenFinder";
 import { looksLikeUrl, nameFromDomain } from "@/lib/dedupe";
 import { analyzeSite, readSitePage } from "@/lib/siteAnalysis";
 import { OTHER_SECTOR, sectorNames, standardizeSector } from "@/lib/sectors";
 import { inferFromSite, type PageText } from "@/lib/shopCategory";
 import { getSectorExtras } from "@/lib/sectorSettings";
-import type { Prisma } from "@/generated/prisma";
+import type { Company, Prisma } from "@/generated/prisma";
 
 const BATCH = 8;
 // Lecture de la page d'accueil seule (une requête par site) : on en traite davantage à la fois.
@@ -14,6 +14,61 @@ const CATEGORY_BATCH = 30;
 
 const departmentOf = (postalCode: string) => (/^9[78]/.test(postalCode) ? postalCode.slice(0, 3) : postalCode.slice(0, 2));
 const num = (v: string | undefined) => (v && Number.isFinite(Number(v)) ? Number(v) : undefined);
+
+type Fill = <K extends keyof Company>(key: K, value: Company[K] | undefined) => void;
+
+/** Champs de l'annuaire des entreprises reportés sur la fiche (seulement ceux qui y sont vides : voir `fill`). */
+async function fillFromRegistry(f: SirenLookup["fields"], fill: Fill) {
+  fill("legalName", f.legalName);
+  fill("naf", f.naf);
+  fill("sector", f.sector ? standardizeSector(f.sector, await getSectorExtras()) : undefined);
+  fill("size", f.size);
+  fill("address", f.address);
+  fill("postalCode", f.postalCode);
+  fill("department", f.postalCode ? departmentOf(f.postalCode) : undefined);
+  fill("city", f.city);
+  fill("revenue", num(f.revenue));
+  fill("revenueYear", f.revenueYear);
+}
+
+/**
+ * Fiche « À contacter » : recherche Pappers / annuaire. SIREN retrouvé s'il manque (mentions légales du site, Pappers si la clé est configurée, sinon l'annuaire
+ * officiel), puis l'annuaire des entreprises : champs vides remplis, dirigeants (personnes, 2 au plus) ajoutés comme décideurs.
+ * La fiche est notée « cherchée » ; sans SIREN, elle affiche qu'il faut la compléter à la main. Annuaire en erreur à la lecture du SIREN : rien n'est noté (nouvel essai plus tard).
+ */
+export async function completeFromRegistry(id: string): Promise<{ found: boolean; filled: string[] }> {
+  const c = await prisma.company.findUnique({ where: { id }, include: { contacts: { select: { name: true, isPrimary: true } } } });
+  if (!c) return { found: false, filled: [] };
+  const data: Prisma.CompanyUpdateInput = { registryCheckedAt: new Date() };
+  const filled: string[] = [];
+  const fill: Fill = (key, value) => {
+    if (value != null && value !== "" && (c[key] == null || c[key] === "")) {
+      (data as Record<string, unknown>)[key] = value;
+      filled.push(String(key));
+    }
+  };
+  let siren = c.siren?.replace(/\s/g, "") || null;
+  if (!siren) {
+    siren = (await findSiren(c.website, [c.name, c.legalName ?? ""]))?.siren ?? null;
+    if (siren) {
+      data.siren = siren;
+      filled.push("siren");
+    }
+  }
+  const found = siren ? await lookupSiren(siren) : null;
+  if (found) {
+    await fillFromRegistry(found.fields, fill);
+    const known = new Set(c.contacts.map((k) => k.name.trim().toLowerCase()));
+    const bosses = found.people.filter((p) => p.physical && !known.has(p.name.trim().toLowerCase())).slice(0, 2);
+    if (bosses.length) {
+      const hasPrimary = c.contacts.some((k) => k.isPrimary);
+      data.contacts = { create: bosses.map((b, i) => ({ name: b.name, role: b.role || "Dirigeant", isDecisionMaker: true, isPrimary: !hasPrimary && i === 0 })) };
+      filled.push(...bosses.map((b) => `dirigeant ${b.name}`));
+    }
+  }
+  await prisma.company.update({ where: { id }, data });
+  return { found: !!siren, filled };
+}
 
 /**
  * Complète une fiche toute seule : analyse du site (CMS, catalogue, réseaux), SIREN retrouvé s'il manque (mentions légales du site, Pappers
@@ -26,9 +81,9 @@ export async function enrichCompany(id: string) {
   // L'analyse du site (CMS compris) se fait ici quand il y a un site : inutile de la refaire à part.
   const data: Prisma.CompanyUpdateInput = { enrichedAt: new Date(), ...(c.website ? { cmsCheckedAt: new Date() } : {}) };
   const filled: string[] = [];
-  const fill = <K extends keyof typeof c>(key: K, value: (typeof c)[K] | undefined) => {
+  const fill: Fill = (key, value) => {
     if (value != null && value !== "" && (c[key] == null || c[key] === "")) {
-      (data as Record<string, unknown>)[key as string] = value;
+      (data as Record<string, unknown>)[key] = value;
       filled.push(String(key));
     }
   };
@@ -65,18 +120,8 @@ export async function enrichCompany(id: string) {
   if (siren) {
     const found = await lookupSiren(siren).catch(() => null);
     if (found) {
-      const f = found.fields;
-      officialName = f.name;
-      fill("legalName", f.legalName);
-      fill("naf", f.naf);
-      fill("sector", f.sector ? standardizeSector(f.sector, await getSectorExtras()) : undefined);
-      fill("size", f.size);
-      fill("address", f.address);
-      fill("postalCode", f.postalCode);
-      fill("department", f.postalCode ? departmentOf(f.postalCode) : undefined);
-      fill("city", f.city);
-      fill("revenue", num(f.revenue));
-      fill("revenueYear", f.revenueYear);
+      officialName = found.fields.name;
+      await fillFromRegistry(found.fields, fill);
       const boss = found.people[0];
       if (boss && c._count.contacts === 0) {
         data.contacts = { create: [{ name: boss.name, role: boss.role || "Dirigeant", isDecisionMaker: true, isPrimary: true }] };

@@ -19,6 +19,7 @@ import { KanbanBoard } from "@/components/KanbanBoard";
 import { CompanyFilterPanel } from "@/components/CompanyFilterPanel";
 import { CompanySearchBar } from "@/components/CompanySearchBar";
 import { RememberCompaniesUrl } from "@/components/CompaniesListMemory";
+import { SpaceNav } from "@/components/SpaceNav";
 import { ARCHIVED, FILTER_STATUS_ORDER, STAGE_STATUSES, calendarEntryTypeLabels, companyCmsLabels, companyRelevanceLabels, leadSourceLabels, hasTime, reachOf, statusLabel, type FilterStatus } from "@/lib/labels";
 import type { Prisma } from "@/generated/prisma";
 import {
@@ -318,6 +319,7 @@ export default async function CompaniesPage({
   return (
     <div className={toolPageOuter}>
     <div className={`${toolPageInner} flex flex-col gap-5`}>
+      <SpaceNav space="listes" />
       <RememberCompaniesUrl href={`/companies${currentQuery ? `?${currentQuery}` : ""}`} />
       {trashed && (
         <div className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm">
@@ -337,7 +339,7 @@ export default async function CompaniesPage({
       )}
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div className="flex items-center gap-4 flex-wrap">
-          <h1 className={pageTitle}>Entreprises</h1>
+          <h1 className={pageTitle}>Pipeline</h1>
           <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1" role="group" aria-label="Affichage">
             {(["liste", "pipeline"] as const).map((v) => (
               <Link
@@ -347,7 +349,7 @@ export default async function CompaniesPage({
                 className={`inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-sm font-semibold transition-colors ${view === v ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-900"}`}
               >
                 {v === "liste" ? <List aria-hidden className="h-4 w-4" /> : <Columns3 aria-hidden className="h-4 w-4" />}
-                {v === "liste" ? "Liste" : "Pipeline"}
+                {v === "liste" ? "Liste" : "Colonnes"}
               </Link>
             ))}
           </div>

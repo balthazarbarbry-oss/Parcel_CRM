@@ -103,7 +103,6 @@ export function KanbanBoard({
                 <span className="font-semibold text-slate-900">{card.name}</span>
                 <p className="text-xs text-slate-500 mt-0.5">
                   {[card.sector, card.city].filter(Boolean).join(" · ")}
-                  {card.score != null && <span className="ml-1 font-medium text-slate-700">· {card.score}</span>}
                 </p>
                 {card.nextTask && (
                   <p className="text-xs text-blue-800 mt-1 font-medium">

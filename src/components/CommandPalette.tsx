@@ -1,17 +1,37 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { StatusPill } from "@/components/StatusPill";
 import { Search } from "lucide-react";
-import type { StatusKey } from "@/lib/labels";
+import { companyRelevanceColors, companyRelevanceLabels, type StatusKey } from "@/lib/labels";
+import type { CompanyRelevance } from "@/generated/prisma";
 import type { SearchCompany, SearchContact } from "@/app/api/search/route";
 
 type ActionKey = "open" | "call" | "mail" | "linkedin";
 type Action = { key: ActionKey; label: string; run: () => void };
+type Group = "Récents" | "Entreprises" | "Contacts" | "Pages et actions";
 type Row =
-  | { id: string; kind: "command"; title: string; hint?: string; run: () => void }
-  | { id: string; kind: "company" | "contact"; title: string; sub: string; status?: StatusKey; actions: Action[] };
+  | { id: string; group: Group; kind: "command"; title: string; hint?: string; run: () => void }
+  | { id: string; group: Group; kind: "company" | "contact"; title: string; sub: string; status?: StatusKey; relevance?: CompanyRelevance | null; actions: Action[] };
+
+/** Dernières fiches ouvertes (sur cet appareil) : proposées dès l'ouverture de la recherche. */
+const RECENT_KEY = "crm.recentCompanies";
+type Recent = { id: string; name: string };
+const readRecent = (): Recent[] => {
+  try {
+    const v = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]");
+    return Array.isArray(v) ? v.filter((x) => x && typeof x.id === "string" && typeof x.name === "string").slice(0, 6) : [];
+  } catch {
+    return [];
+  }
+};
+/** Note une fiche ouverte (fiche entreprise, ou choisie dans la recherche). */
+export function rememberRecentCompany(id: string, name: string) {
+  try {
+    localStorage.setItem(RECENT_KEY, JSON.stringify([{ id, name }, ...readRecent().filter((r) => r.id !== id)].slice(0, 6)));
+  } catch {}
+}
 
 const OPEN_EVENT = "cmdk:open";
 
@@ -30,19 +50,26 @@ const plain = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerC
 
 const linkedinSearch = (name: string) => `https://www.linkedin.com/search/results/all/?keywords=${encodeURIComponent(name)}`;
 
-/** Bouton loupe de la barre de navigation (ouvre la palette, comme ⌘K). */
+/** Sur une fiche entreprise : elle rejoint les récents de la recherche. */
+export function RememberRecentCompany({ id, name }: { id: string; name: string }) {
+  useEffect(() => rememberRecentCompany(id, name), [id, name]);
+  return null;
+}
+
+/** Barre de recherche de la barre du haut : un grand champ (ouvre la recherche, comme ⌘K). */
 export function PaletteButton() {
   return (
     <button
       type="button"
-      title="Rechercher une entreprise ou un contact (⌘K)"
+      title="Rechercher une entreprise, un contact, un numéro ou une page (⌘K)"
       aria-label="Rechercher"
       onClick={() => window.dispatchEvent(new Event(OPEN_EVENT))}
-      className="flex h-9 items-center gap-2 rounded-lg bg-white/10 px-3 text-sm text-blue-100/80 transition-colors hover:bg-white/15 hover:text-white"
+      className="flex h-9 items-center gap-2.5 rounded-lg bg-white/10 px-3 text-sm text-blue-100/80 ring-1 ring-inset ring-white/15 transition-colors hover:bg-white/15 hover:text-white sm:w-72 lg:w-96 xl:w-[28rem]"
+      data-testid="search-bar"
     >
-      <Search aria-hidden className="h-4 w-4" />
-      <span className="hidden lg:inline">Rechercher</span>
-      <kbd className="hidden rounded border border-white/20 px-1.5 text-xs font-medium lg:inline">⌘K</kbd>
+      <Search aria-hidden className="h-4 w-4 shrink-0" />
+      <span className="hidden flex-1 truncate text-left sm:inline">Rechercher une entreprise, un contact, un numéro…</span>
+      <kbd className="hidden shrink-0 rounded border border-white/20 px-1.5 text-xs font-medium sm:inline">⌘K</kbd>
     </button>
   );
 }
@@ -113,7 +140,8 @@ export function CommandPalette({ isAdmin }: { isAdmin: boolean }) {
     };
   }, [open, searching, term]);
 
-  const go = (href: string) => {
+  const go = (href: string, recent?: Recent) => {
+    if (recent) rememberRecentCompany(recent.id, recent.name);
     close();
     router.push(href);
   };
@@ -168,13 +196,13 @@ export function CommandPalette({ isAdmin }: { isAdmin: boolean }) {
       { title: "Clients — tous par étape", keywords: "suivi clients vue ensemble", href: "/suivre?vue=tous" },
       { title: "Tableau de bord — fiches à trier, à contacter, statuts", keywords: "tableau de bord statistiques chiffres statuts pertinence plateforme suivi fiches", href: "/tableau-de-bord" },
       { title: "Tri — pertinence et contacts", keywords: "trier swipe pertinence contacts concurrent", href: "/tri" },
-      { title: "Listes à prospecter", keywords: "listes secteurs tâches du jour niveau a b c", href: "/listes" },
+      { title: "Listes — Prospection", keywords: "listes à prospecter secteurs tâches du jour niveau a b c", href: "/listes" },
       { title: "Pilotage — semaine, objectifs, taux, objections", keywords: "suivi hebdo hebdomadaire objectifs taux conversion demos refus", href: "/semaine" },
-      { title: "Cycle de vente — tableau par étape", keywords: "cycle cold call mail etapes", href: "/cycle" },
+      { title: "Listes — Cycle de vente", keywords: "cycle cold call mail etapes tableau", href: "/cycle" },
       ...(isAdmin ? [{ title: "P&L", keywords: "pnl chiffre affaires simulation clients", href: "/pnl" }] : []),
       { title: "Ma journée — toutes les tâches du jour", keywords: "aujourd'hui tâches du jour agenda", href: "/today" },
       { title: "Ma journée — maintenant", keywords: "accueil suivi quoi faire maintenant", href: isAdmin ? "/" : "/mon-suivi" },
-      { title: "Entreprises", keywords: "liste pipeline", href: "/companies" },
+      { title: "Listes — Pipeline (toutes les entreprises)", keywords: "entreprises liste pipeline colonnes", href: "/companies" },
       { title: "Nouvelle entreprise", keywords: "créer ajouter", href: "/companies/new" },
       { title: "Agenda", keywords: "calendrier démos", href: "/calendar" },
       { title: "Agenda — ma journée heure par heure", keywords: "calendrier jour planning créneaux", href: "/calendar?view=day&who=me" },
@@ -185,27 +213,34 @@ export function CommandPalette({ isAdmin }: { isAdmin: boolean }) {
       ...(isAdmin ? [{ title: "Gestion", keywords: "objectifs modèles variables utilisateurs", href: "/gestion" }] : []),
       { title: "Vérifier Gmail maintenant", keywords: "réponses mails envoyés boîte", run: syncGmail },
     ];
-    if (!verb) {
-      const t = plain(term);
-      for (const c of commands) {
-        if (t && !plain(`${c.title} ${c.keywords}`).includes(t)) continue;
-        out.push({ id: `cmd:${c.title}`, kind: "command", title: c.title, run: c.run ?? (() => go(c.href!)) });
+    // Rien de tapé : les dernières fiches ouvertes d'abord.
+    if (!term && !verb) {
+      for (const r of readRecent()) {
+        out.push({ id: `recent:${r.id}`, group: "Récents", kind: "company", title: r.name, sub: "", actions: [{ key: "open", label: "Fiche", run: () => go(`/companies/${r.id}`, r) }] });
       }
     }
     if (data && data.term === term) {
       for (const c of data.companies) {
-        const actions: Action[] = [{ key: "open", label: "Fiche", run: () => go(`/companies/${c.id}`) }];
+        const actions: Action[] = [{ key: "open", label: "Fiche", run: () => go(`/companies/${c.id}`, c) }];
         if (c.phone) actions.push({ key: "call", label: `Appeler ${c.phone}`, run: () => { close(); window.location.assign(`tel:${c.phone!.replace(/\s/g, "")}`); } });
         if (c.email) actions.push({ key: "mail", label: "Mail", run: () => draftMail(c.id) });
         actions.push({ key: "linkedin", label: "LinkedIn", run: () => { close(); window.open(c.linkedin ?? linkedinSearch(c.name), "_blank", "noopener,noreferrer"); } });
-        out.push({ id: `co:${c.id}`, kind: "company", title: c.name, sub: [c.city, c.sector].filter(Boolean).join(" · "), status: c.status as StatusKey, actions });
+        out.push({ id: `co:${c.id}`, group: "Entreprises", kind: "company", title: c.name, sub: [c.city, c.sector].filter(Boolean).join(" · "), status: c.status as StatusKey, relevance: c.relevance, actions });
       }
       for (const k of data.contacts) {
-        const actions: Action[] = [{ key: "open", label: "Fiche", run: () => go(`/companies/${k.companyId}`) }];
+        const actions: Action[] = [{ key: "open", label: "Fiche", run: () => go(`/companies/${k.companyId}`, { id: k.companyId, name: k.companyName }) }];
         if (k.phone) actions.push({ key: "call", label: `Appeler ${k.phone}`, run: () => { close(); window.location.assign(`tel:${k.phone!.replace(/\s/g, "")}`); } });
         if (k.email) actions.push({ key: "mail", label: "Mail", run: () => draftMail(k.companyId, k.id) });
         actions.push({ key: "linkedin", label: "LinkedIn", run: () => { close(); window.open(k.linkedin ?? linkedinSearch(`${k.name} ${k.companyName}`), "_blank", "noopener,noreferrer"); } });
-        out.push({ id: `ct:${k.id}`, kind: "contact", title: k.name, sub: [k.role, k.companyName].filter(Boolean).join(" · "), actions });
+        out.push({ id: `ct:${k.id}`, group: "Contacts", kind: "contact", title: k.name, sub: [k.role, k.companyName].filter(Boolean).join(" · "), actions });
+      }
+    }
+    // Pages et actions du CRM, après les fiches.
+    if (!verb) {
+      const t = plain(term);
+      for (const c of commands) {
+        if (t && !plain(`${c.title} ${c.keywords}`).includes(t)) continue;
+        out.push({ id: `cmd:${c.title}`, group: "Pages et actions", kind: "command", title: c.title, run: c.run ?? (() => go(c.href!)) });
       }
     }
     return out;
@@ -254,9 +289,11 @@ export function CommandPalette({ isAdmin }: { isAdmin: boolean }) {
         role="dialog"
         aria-modal="true"
         aria-label="Recherche et actions rapides"
-        className="w-full max-w-xl rounded-xl bg-white text-slate-900 shadow-2xl border border-black/10 overflow-hidden"
+        className="w-full max-w-2xl rounded-xl bg-white text-slate-900 shadow-2xl border border-black/10 overflow-hidden"
         onMouseDown={(e) => e.stopPropagation()}
       >
+        <div className="flex items-center gap-3 border-b border-black/10 px-4">
+        <Search aria-hidden className="h-5 w-5 shrink-0 text-slate-400" />
         <input
           ref={inputRef}
           value={query}
@@ -267,16 +304,19 @@ export function CommandPalette({ isAdmin }: { isAdmin: boolean }) {
             setStatus(null);
           }}
           onKeyDown={onKeyDown}
-          placeholder="Entreprise ou contact… (essaie « appeler maison », « mail rando », « linkedin od run »)"
-          className="w-full px-4 py-3.5 text-base outline-none border-b border-black/10"
+          placeholder="Entreprise, contact, numéro, ville, page… (essaie « appeler maison », « mail rando »)"
+          className="w-full py-4 text-lg outline-none"
           aria-label="Rechercher"
         />
-        <ul className="max-h-[50vh] overflow-y-auto py-1">
+        </div>
+        <ul className="max-h-[60vh] overflow-y-auto py-1">
           {rows.map((row, i) => {
             const selected = i === Math.min(sel, rows.length - 1);
+            const header = i === 0 || rows[i - 1].group !== row.group;
             return (
+              <Fragment key={row.id}>
+              {header && <li className="px-4 pb-1 pt-3 text-[11px] font-bold uppercase tracking-wide text-slate-400">{row.group}</li>}
               <li
-                key={row.id}
                 ref={(el) => {
                   rowRefs.current[i] = el;
                 }}
@@ -295,7 +335,14 @@ export function CommandPalette({ isAdmin }: { isAdmin: boolean }) {
                 ) : (
                   <>
                     <div className="min-w-0">
-                      <p className="font-semibold truncate">{row.title}</p>
+                      <p className="flex items-center gap-2 font-semibold">
+                        <span className="truncate">{row.title}</span>
+                        {row.relevance && (
+                          <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${companyRelevanceColors[row.relevance].bg} ${companyRelevanceColors[row.relevance].text}`}>
+                            {companyRelevanceLabels[row.relevance]}
+                          </span>
+                        )}
+                      </p>
                       <p className="text-xs text-slate-500 truncate flex items-center gap-1.5">
                         {row.status && (
                           <StatusPill k={row.status} tiny className="shrink-0" />
@@ -320,6 +367,7 @@ export function CommandPalette({ isAdmin }: { isAdmin: boolean }) {
                   </>
                 )}
               </li>
+              </Fragment>
             );
           })}
           {searching && (!data || data.term !== term) && <li className="px-4 py-3 text-sm text-slate-500">Recherche…</li>}

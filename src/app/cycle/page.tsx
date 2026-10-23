@@ -136,7 +136,7 @@ export default async function CyclePage({ searchParams }: { searchParams: Promis
 
   return (
     <div className="mx-[calc(50%-50vw)] flex flex-col gap-4 px-4 sm:px-6">
-      <SpaceNav space="pilotage" admin={!restricted} />
+      <SpaceNav space="listes" />
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Cycle de vente</h1>
@@ -155,9 +155,6 @@ export default async function CyclePage({ searchParams }: { searchParams: Promis
               ))}
             </nav>
           )}
-          <Link href="/listes" className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
-            ← Listes
-          </Link>
         </div>
       </header>
 

@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
-import { triAddContact, triAddNote, triDeleteCompany, triNoMoreContacts, triRestoreCompany, triSaveContactDetail, triSetRelevance, type TriContact } from "@/app/actions";
+import { triAddContact, triAddNote, triCompleteFromRegistry, triDeleteCompany, triNoMoreContacts, triRestoreCompany, triSaveContactDetail, triSetRelevance, type TriContact } from "@/app/actions";
 import { CompetitorDialog } from "@/components/CompetitorDialog";
 import { CompanyFacts, type CompanyFactsData } from "@/components/ProspectInfo";
 import { TRI_EMAILS, TRI_MOBILES, type TriMode } from "@/lib/triQueueShared";
@@ -27,6 +27,9 @@ export type TriItem = {
   competitors: string[];
   /** Pertinence suggérée par le score Parcel (fiches sans pertinence seulement). */
   suggestion?: Suggestion;
+  /** Recherche Pappers / annuaire (onglet « À contacter ») : pas encore faite (null), SIREN trouvé, ou rien trouvé (à compléter à la main). */
+  registry?: "found" | "none" | null;
+  siren?: string | null;
 };
 
 type Entry = { item: TriItem; kind: "relevance" | "seen" | "deleted" | "nomore"; /** Pour une fiche supprimée : de quoi la remettre en place. */ snapshot?: string };
@@ -140,6 +143,39 @@ function QuickField({ onSave, placeholder, label }: { onSave: (value: string) =>
  * Tri des fiches une par une, au geste : glisse la carte (ou touches / boutons) pour choisir la pertinence,
  * ou complète les contacts. Chaque geste est enregistré tout de suite, sans recharger la page, et s'annule.
  */
+const FILLED: Record<string, string> = { siren: "SIREN", legalName: "raison sociale", naf: "NAF", sector: "secteur", size: "effectif", address: "adresse", city: "ville", revenue: "CA" };
+const pappersSearch = (q: string) => `https://www.pappers.fr/recherche?q=${encodeURIComponent(q)}`;
+
+/** Résultat de la recherche Pappers / annuaire sur la carte « À contacter » : rien trouvé = à compléter à la main. */
+function RegistryNote({ item, result }: { item: TriItem; result?: string[] | "error" }) {
+  if (item.registry === "none")
+    return (
+      <p data-testid="registry-none" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+        <span className="font-semibold">Pappers : rien trouvé</span> — fiche à compléter à la main (SIREN, dirigeant, contacts).{" "}
+        <a href={pappersSearch(item.name)} target="_blank" rel="noopener noreferrer" className="font-semibold underline">
+          Chercher sur Pappers ↗
+        </a>
+      </p>
+    );
+  if (item.registry === "found") {
+    const added = Array.isArray(result) ? result.map((f) => FILLED[f] ?? (f.startsWith("dirigeant") ? f : null)).filter(Boolean) : [];
+    return (
+      <p data-testid="registry-found" className="text-xs text-slate-500">
+        ✓ Pappers : SIREN {item.siren}
+        {added.length ? ` · ajouté : ${added.join(", ")}` : ""} ·{" "}
+        <a href={pappersSearch(item.siren ?? item.name)} target="_blank" rel="noopener noreferrer" className="underline hover:text-slate-700">
+          voir ↗
+        </a>
+      </p>
+    );
+  }
+  return (
+    <p className="text-xs text-slate-500" role="status">
+      {result === "error" ? "Recherche Pappers impossible pour l'instant (nouvel essai au prochain passage)." : "Recherche Pappers en cours…"}
+    </p>
+  );
+}
+
 export function TriSession({ mode, items, total, competitorOptions, canDelete = false }: { mode: TriMode; items: TriItem[]; total: number; competitorOptions: string[]; canDelete?: boolean }) {
   const [queue, setQueue] = useState<TriItem[]>(items);
   const [history, setHistory] = useState<Entry[]>([]);
@@ -158,6 +194,39 @@ export function TriSession({ mode, items, total, competitorOptions, canDelete = 
 
   const current = queue[0] ?? null;
   const done = initial - queue.length;
+
+  // « À contacter » : recherche Pappers / annuaire sur la fiche affichée et les deux suivantes (déjà prêtes quand on y arrive), une seule fois par fiche.
+  const started = useRef(new Set<string>());
+  const [lookups, setLookups] = useState<Record<string, string[] | "error">>({});
+  const [bulk, setBulk] = useState(false);
+  const lookup = useCallback((id: string): Promise<void> => {
+    if (started.current.has(id)) return Promise.resolve();
+    started.current.add(id);
+    return triCompleteFromRegistry(id).then(
+      (r) => {
+        setQueue((q) => q.map((c) => (c.id === id ? { ...c, registry: r.registry, siren: r.siren, contacts: r.contacts, facts: { ...c.facts, ...r.facts } } : c)));
+        setLookups((l) => ({ ...l, [id]: r.filled }));
+      },
+      () => setLookups((l) => ({ ...l, [id]: "error" }))
+    );
+  }, []);
+  const upcoming = mode === "contacts" ? queue.slice(0, 3).filter((c) => c.registry === null).map((c) => c.id).join(",") : "";
+  useEffect(() => {
+    for (const id of upcoming.split(",").filter(Boolean)) void lookup(id);
+  }, [upcoming, lookup]);
+  const unchecked = mode === "contacts" ? queue.filter((c) => c.registry === null && lookups[c.id] !== "error").length : 0;
+
+  /** Toute la sélection (filtres pertinence, secteur…) : 3 recherches à la fois. */
+  async function completeAll() {
+    setBulk(true);
+    const ids = queue.filter((c) => c.registry === null).map((c) => c.id);
+    const next = (): Promise<void> => {
+      const id = ids.shift();
+      return id ? lookup(id).then(next) : Promise.resolve();
+    };
+    await Promise.all([next(), next(), next()]);
+    setBulk(false);
+  }
   const dir = drag.active ? direction(drag.x, drag.y) : null;
 
   function patchCurrent(id: string, fn: (contacts: TriContact[]) => TriContact[]) {
@@ -402,6 +471,17 @@ export function TriSession({ mode, items, total, competitorOptions, canDelete = 
           {total > initial ? ` · ${total} au total` : ""}
         </span>
       </div>
+      {unchecked > 3 && (
+        <button
+          type="button"
+          onClick={completeAll}
+          disabled={bulk}
+          data-testid="registry-bulk"
+          className="self-start rounded-md border border-black/15 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+        >
+          {bulk ? `Recherche Pappers… ${unchecked} restante(s)` : `Compléter via Pappers les ${unchecked} fiches de cette sélection`}
+        </button>
+      )}
 
       <div
         className="relative"
@@ -431,19 +511,25 @@ export function TriSession({ mode, items, total, competitorOptions, canDelete = 
             className="touch-none cursor-grab select-none active:cursor-grabbing"
           >
             <div className="flex flex-col gap-2 border-b border-black/5 px-6 pb-4 pt-6">
-              <div className="flex flex-wrap items-center gap-2">
-                <StatusPill k={statusOf} compact />
+              {/* Titre (lien vers la fiche complète) et pertinence à sa droite ; dessous l'état, le secteur et la plateforme ; puis le site. */}
+              <div className="flex items-start justify-between gap-3">
+                <h2 className="min-w-0 text-2xl font-bold tracking-tight text-slate-900">
+                  <Link href={`/companies/${current.id}`} target="_blank" title="Ouvrir la fiche complète" className="hover:text-blue-800 hover:underline">
+                    {current.name}
+                  </Link>
+                </h2>
                 {current.relevance && (
-                  <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${companyRelevanceColors[current.relevance].bg} ${companyRelevanceColors[current.relevance].text}`}>
+                  <span className={`mt-1 shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ${companyRelevanceColors[current.relevance].bg} ${companyRelevanceColors[current.relevance].text}`}>
                     {companyRelevanceLabels[current.relevance]}
                   </span>
                 )}
               </div>
-              <h2 className="text-2xl font-bold tracking-tight text-slate-900">
-                <Link href={`/companies/${current.id}`} target="_blank" title="Ouvrir la fiche client" className="hover:text-blue-800 hover:underline">
-                  {current.name} <span className="text-base font-medium text-slate-400">↗</span>
-                </Link>
-              </h2>
+              <div className="flex flex-wrap items-center gap-2">
+                <StatusPill k={statusOf} compact />
+                {current.facts.companySector && <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">{current.facts.companySector}</span>}
+                {current.facts.companyCms && <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">{current.facts.companyCms}</span>}
+              </div>
+              {mode === "contacts" && <RegistryNote item={current} result={lookups[current.id]} />}
               <div className="flex flex-wrap items-center gap-2">
                 {current.facts.companyWebsite && (
                   <a

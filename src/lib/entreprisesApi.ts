@@ -51,7 +51,7 @@ export type SirenLookup = {
   siren: string;
   fields: Partial<Record<"name" | "legalName" | "siren" | "naf" | "sector" | "size" | "address" | "postalCode" | "city" | "revenue" | "revenueYear", string>>;
   /** Dirigeants (personnes physiques d'abord), pour préremplir le premier contact. */
-  people: { name: string; role: string }[];
+  people: { name: string; role: string; /** Personne physique (pas une société dirigeante). */ physical: boolean }[];
 };
 
 type ApiResult = {
@@ -101,6 +101,7 @@ export async function lookupSiren(siren: string): Promise<SirenLookup | null> {
     .map((d) => ({
       name: d.type_dirigeant === "personne physique" ? tidy(`${(d.prenoms ?? "").split(/[\s,]+/)[0] ?? ""} ${d.nom ?? ""}`) : tidy(d.denomination),
       role: (d.qualite ?? "").trim(),
+      physical: d.type_dirigeant === "personne physique",
     }))
     .filter((p) => p.name);
   return { siren: r.siren, fields: Object.fromEntries(Object.entries(fields).filter(([, v]) => v)) as SirenLookup["fields"], people };

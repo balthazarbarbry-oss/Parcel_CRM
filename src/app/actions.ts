@@ -67,6 +67,7 @@ import { autoMergeAll, mergeInto } from "@/lib/autoMerge";
 import { hashPassword } from "@/lib/auth";
 import { domainOf, normalizeName } from "@/lib/dedupe";
 import { hasRealName, pickForChannel, sortContacts } from "@/lib/contactPlan";
+import { completeFromRegistry } from "@/lib/enrich";
 import { PNL_START, isMonthKey } from "@/lib/pnl";
 import { getMyVars, setMyVars } from "@/lib/myVars";
 import { startSubjectTest, stopSubjectTest } from "@/lib/subjectTest";
@@ -591,6 +592,24 @@ export async function triAddNote(companyId: string, text: string): Promise<strin
   const notes = `${company.notes?.trim() ? `${company.notes.trim()}\n` : ""}${stamp} : ${clean}`;
   await prisma.company.update({ where: { id: companyId }, data: { notes } });
   return notes;
+}
+
+/**
+ * « À contacter » : recherche Pappers / annuaire sur la fiche (voir completeFromRegistry). Renvoie de quoi mettre la carte à jour :
+ * trouvé ou non (à compléter à la main), contacts et infos de la fiche.
+ */
+export async function triCompleteFromRegistry(companyId: string) {
+  if (!(await currentUser())) throw new Error("Non connecté");
+  const { found, filled } = await completeFromRegistry(companyId);
+  const c = await prisma.company.findUnique({ where: { id: companyId }, include: { contacts: true } });
+  if (!c) throw new Error("Entreprise introuvable");
+  return {
+    registry: found ? ("found" as const) : ("none" as const),
+    siren: c.siren,
+    filled,
+    contacts: sortContacts(c.contacts).map(triContact),
+    facts: { companySector: c.sector, companyCity: c.city, companySize: c.size, companyRevenue: c.revenue },
+  };
 }
 
 // ---------- Changement de statut avec pop-up (démo planifiée, attente de test, test, pilotes) ----------

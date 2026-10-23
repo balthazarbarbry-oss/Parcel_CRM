@@ -57,7 +57,6 @@ import { AFTER_CALL_PATTERN, bestTemplate, targetLabel } from "@/lib/templateTar
 import { TIER_COLORS, TIER_HINTS, isTier } from "@/lib/tierRules";
 import type { PitchVars } from "@/lib/pitchTypes";
 import { PersonalizeButton } from "@/components/PersonalizeButton";
-import { nextSlot, slotAt, type Slot } from "@/lib/callSlots";
 import { isCycleStage, stageLabel, stageNamePattern } from "@/lib/salesCycle";
 import { DOCS_TEMPLATE_ID, WHATSAPP_TEMPLATE_ID } from "@/lib/stageTemplates";
 import { LinkedinIcon, MailIcon, PhoneIcon, SmsIcon, VideoIcon, WhatsappIcon } from "@/components/ChannelIcons";
@@ -69,7 +68,6 @@ import {
   type StatusKey,
 } from "@/lib/labels";
 import { StatusPill } from "@/components/StatusPill";
-import { BriefButton } from "@/components/BriefButton";
 import type { CalendarEntryType, CompanyCms, CompanyRelevance, InteractionType, PipelineStatus } from "@/generated/prisma";
 
 export type CockpitContact = {
@@ -134,13 +132,6 @@ export type CockpitItem = {
 
 type Template = { id: string; name: string; subject: string; body: string; roles?: string[]; cms?: string[]; stage?: string | null };
 
-/** Points d'une action (mêmes règles que « Ma journée ») : appel 3, mail ou message 1, démo décrochée +10, affaire signée +20. */
-function pointsFor(def: OutcomeDef, channel: Channel) {
-  let p = channel === "CALL" ? 3 : 1;
-  if (def.key === "INTERESTED" || def.key === "ST_REVIVED") p += 10;
-  if (def.key === "ST_DEPLOYED") p += 20;
-  return p;
-}
 const CELEBRATE: Record<string, string> = { INTERESTED: "Démo décrochée !", ST_REVIVED: "Il revient : démo planifiée !", ST_DEPLOYED: "Déployé ! 🏆", ST_PILOT_1: "Pilote lancé !", ST_DEMO_DONE: "Démo faite !" };
 type Confetto = { left: number; delay: number; emoji: string };
 type Toast = { ok: boolean; text: string; undo?: boolean; meetLink?: string | null };
@@ -225,8 +216,6 @@ export function Cockpit({
   myVars,
   favoriteTemplateId = null,
   session,
-  dayPoints = null,
-  streak = 0,
   unratedHidden = 0,
   basePath = "/prospecter",
   mode = "prospect",
@@ -238,12 +227,9 @@ export function Cockpit({
   owner = null,
   filters = { cms: null, rel: [] },
   dayGoal = null,
-  slots = [],
 }: {
   /** Objectif du jour (page Semaine) : appels et mails à faire aujourd'hui, et déjà faits ce matin. */
   dayGoal?: { calls: number; mails: number; callsDone: number; mailsDone: number } | null;
-  /** Créneaux d'appels de l'équipe (Gestion › Cycle de vente). */
-  slots?: Slot[];
   /** Plateforme et pertinence choisies pour la session (vides = tout). */
   filters?: CockpitFilters;
   /** Jour choisi depuis « Aujourd'hui » (yyyy-MM-dd) quand ce n'est pas aujourd'hui : la file va jusqu'à ce jour. */
@@ -268,8 +254,6 @@ export function Cockpit({
   /** Tâches du jour d'entreprises « non classifiées », laissées hors de la file (à classer dans Tri). */
   unratedHidden?: number;
   /** Points déjà gagnés aujourd'hui et série de jours (« Ma journée ») : le cockpit continue le compte. */
-  dayPoints?: number | null;
-  streak?: number;
   items: CockpitItem[];
   templates: Record<Channel, Template[]>;
   googleReady: boolean;
@@ -289,12 +273,7 @@ export function Cockpit({
   const [doneIds, setDoneIds] = useState<Set<string>>(new Set());
   const [skipped, setSkipped] = useState<string[]>([]);
   const [processed, setProcessed] = useState(0);
-  // Côté jeu : points du jour, combo (actions enchaînées sans passer ni reporter), points qui s'envolent, célébration d'une démo.
-  const [points, setPoints] = useState(dayPoints ?? 0);
-  const [sessionPoints, setSessionPoints] = useState(0);
-  const [combo, setCombo] = useState(0);
-  const [bestCombo, setBestCombo] = useState(0);
-  const [burst, setBurst] = useState<{ id: number; text: string } | null>(null);
+  // Une démo décrochée (ou un pilote, un déploiement) se fête d'un message à l'écran.
   const [celebration, setCelebration] = useState<{ id: number; text: string; confetti: Confetto[] } | null>(null);
   const fxSeq = useRef(0);
   const [active, setActive] = useState<OutcomeDef | null>(null);
@@ -493,20 +472,12 @@ export function Cockpit({
   }
 
   function reward(def: OutcomeDef) {
-    const gained = pointsFor(def, channel);
-    const nextCombo = combo + 1;
-    setPoints((p) => p + gained);
-    setSessionPoints((p) => p + gained);
-    setCombo(nextCombo);
-    setBestCombo((b) => Math.max(b, nextCombo));
-    const milestone = nextCombo === 5 || nextCombo === 10 || nextCombo % 20 === 0;
-    fxSeq.current += 1;
-    setBurst({ id: fxSeq.current, text: milestone ? `Combo ×${nextCombo} 🔥 +${gained}` : `+${gained}` });
     const party = CELEBRATE[def.key];
     if (party) {
+      fxSeq.current += 1;
       const emojis = ["🎉", "✨", "🎊", "⭐", "🚀"];
       const confetti = Array.from({ length: 26 }, (_, i) => ({ left: Math.random() * 100, delay: Math.random() * 0.5, emoji: emojis[i % emojis.length] }));
-      setCelebration({ id: fxSeq.current, text: `${party} +${gained}`, confetti });
+      setCelebration({ id: fxSeq.current, text: party, confetti });
     }
   }
 
@@ -612,7 +583,6 @@ export function Cockpit({
   function skip() {
     if (!current || queue.length < 2) return;
     const id = current.id;
-    setCombo(0);
     setSkipped((s) => [...s.filter((x) => x !== id), id]);
     // Mémorisé : la tâche reste derrière les autres quelques jours, même après un rechargement.
     skipEntry(id).catch(() => {});
@@ -622,7 +592,6 @@ export function Cockpit({
   function postpone() {
     if (!current) return;
     const { id, company } = current;
-    setCombo(0);
     setDoneIds((s) => new Set(s).add(id));
     dialArmed.current = true;
     resetForNext();
@@ -887,34 +856,6 @@ export function Cockpit({
                 🎯 {(channel === "CALL" ? dayGoal.callsDone : dayGoal.mailsDone) + processed} / {channel === "CALL" ? dayGoal.calls : dayGoal.mails} {channel === "CALL" ? "appels" : "mails"} aujourd&apos;hui
               </span>
             )}
-            {mode === "prospect" && channel === "CALL" && mounted && slots.length > 0 && (
-              <span className="text-xs text-slate-500" data-testid="cockpit-slot">
-                {(() => {
-                  const d = new Date(now);
-                  const cur = slotAt(slots, d);
-                  const next = cur ? null : nextSlot(slots, d);
-                  return cur ? `📞 Créneau d'appels jusqu'à ${cur.end}` : next ? `Prochain créneau d'appels à ${next.start}` : "Créneaux d'appels terminés pour aujourd'hui";
-                })()}
-              </span>
-            )}
-            {mode === "prospect" && dayPoints !== null && (
-              <span className="relative flex items-center gap-1.5">
-                <span key={`pts-${points}`} className="anim-pulse-once rounded-full bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-900 tabular-nums" title="Points du jour : appel 3, mail ou message 1, démo décrochée +10">
-                  ⭐ {points} pts
-                </span>
-                {combo >= 2 && (
-                  <span key={`combo-${combo}`} className="anim-pulse-once rounded-full bg-orange-500 px-2.5 py-1 text-xs font-bold text-white tabular-nums" title="Actions enchaînées sans passer ni reporter">
-                    🔥 ×{combo}
-                  </span>
-                )}
-                {streak > 1 && <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700" title="Jours ouvrés d'affilée avec au moins une action">{streak} j d&apos;affilée</span>}
-                {burst && (
-                  <span key={burst.id} className="anim-float-up pointer-events-none absolute -top-5 left-2 whitespace-nowrap text-sm font-black text-emerald-600">
-                    {burst.text}
-                  </span>
-                )}
-              </span>
-            )}
             {lastAction && (
               <button type="button" onClick={undoLast} className="rounded-md border border-black/15 bg-white px-2.5 py-1 text-slate-700 hover:bg-slate-50" title={`Annuler la dernière action (${lastAction.companyName})`}>
                 ↶ Annuler <Kbd>Z</Kbd>
@@ -1104,8 +1045,6 @@ export function Cockpit({
               <div className="flex flex-wrap justify-center gap-2 text-sm">
                 <span className="rounded-full bg-slate-100 px-3 py-1 font-semibold">{processed} action{processed > 1 ? "s" : ""}</span>
                 <span className="rounded-full bg-slate-100 px-3 py-1 font-semibold">⏱ {timer}</span>
-                {sessionPoints > 0 && <span className="rounded-full bg-amber-100 px-3 py-1 font-semibold text-amber-900">⭐ +{sessionPoints} pts</span>}
-                {bestCombo >= 2 && <span className="rounded-full bg-orange-100 px-3 py-1 font-semibold text-orange-900">🔥 meilleur combo ×{bestCombo}</span>}
               </div>
             )}
             {mode === "prospect" &&
@@ -1184,63 +1123,60 @@ export function Cockpit({
         ) : (
           <div className="grid grid-cols-1 items-start gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:grid-rows-[minmax(0,1fr)_auto] lg:items-stretch lg:gap-x-4 lg:gap-y-3">
             <section className="flex flex-col gap-5 rounded-2xl border border-black/10 bg-white p-5 sm:p-6 lg:row-span-2 lg:min-h-0 lg:overflow-y-auto">
+              {/* Titre (lien vers la fiche complète) et pertinence à sa droite ; puis l'état, le secteur et le CMS ; puis le site ; puis le contact. */}
               <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    {mode === "prospect" && isTier(current.company.tier) && (
-                      <span className={`${pill} ${TIER_COLORS[current.company.tier]}`} title={TIER_HINTS[current.company.tier]} data-testid="cockpit-tier">
-                        {current.company.tier}
-                      </span>
-                    )}
-                    <h2 className="text-2xl font-bold tracking-tight truncate">{current.company.name}</h2>
-                    {replyTask && <span className={`${pill} bg-emerald-600 text-white`}>Réponse reçue</span>}
-                    {current.overdue && <span className={`${pill} bg-red-100 text-red-700`}>En retard</span>}
-                    {current.stage ? (
-                      <span className={`${pill} bg-violet-100 text-violet-900`} data-testid="cockpit-stage">
-                        {current.stage}
-                        {current.type === "CALL" && current.followUpNumber > 0 ? ` · essai ${current.followUpNumber + 1}` : ""}
-                      </span>
-                    ) : (
-                      current.followUpNumber > 0 && <span className={`${pill} bg-blue-100 text-blue-800`}>Relance n°{current.followUpNumber}</span>
-                    )}
-                    {mode === "prospect" && !replyTask && (
-                      <span className={`${pill} text-white ${LANES[laneOf(current)].header}`} title={LANES[laneOf(current)].hint}>
-                        {reasonOf(current)}
-                      </span>
-                    )}
-                  </div>
-                  {current.company.website && (
-                    <a href={current.company.website} target="_blank" rel="noopener noreferrer" className="text-blue-800 hover:underline text-sm">
-                      {cleanUrl(current.company.website)} ↗
-                    </a>
+                <div className="flex min-w-0 items-center gap-2">
+                  {mode === "prospect" && isTier(current.company.tier) && (
+                    <span className={`${pill} shrink-0 ${TIER_COLORS[current.company.tier]}`} title={TIER_HINTS[current.company.tier]} data-testid="cockpit-tier">
+                      {current.company.tier}
+                    </span>
                   )}
-                  <div className="mt-2">
-                    <RelevanceSelect key={`rel-${current.company.id}`} companyId={current.company.id} relevance={current.company.relevance} large />
-                  </div>
-                </div>
-                <span className="flex shrink-0 flex-col items-end gap-2">
                   <Link
                     href={`/companies/${current.company.id}`}
                     target="_blank"
-                    className="rounded-md border border-black/15 px-3 py-1.5 text-sm hover:bg-slate-50"
+                    title="Ouvrir la fiche complète (nouvel onglet)"
+                    className="truncate text-2xl font-bold tracking-tight text-slate-900 hover:text-blue-800 hover:underline"
+                    data-testid="cockpit-company-title"
                   >
-                    Fiche complète ↗
+                    <h2 className="truncate">{current.company.name}</h2>
                   </Link>
-                  <BriefButton key={`brief-${current.company.id}`} companyId={current.company.id} />
+                </div>
+                <span className="shrink-0">
+                  <RelevanceSelect key={`rel-${current.company.id}`} companyId={current.company.id} relevance={current.company.relevance} large />
                 </span>
               </div>
 
-              <div className="flex flex-wrap gap-1.5">
+              <div className="-mt-2 flex flex-wrap items-center gap-1.5">
                 <StatusPill k={current.company.statusKey} compact />
+                {replyTask && <span className={`${pill} bg-emerald-100 text-emerald-900`}>Réponse reçue</span>}
+                {current.overdue && <span className={`${pill} bg-red-100 text-red-700`}>En retard</span>}
+                {current.stage ? (
+                  <span className={`${pill} bg-violet-100 text-violet-900`} data-testid="cockpit-stage">
+                    {current.stage}
+                    {current.type === "CALL" && current.followUpNumber > 0 ? ` · essai ${current.followUpNumber + 1}` : ""}
+                  </span>
+                ) : (
+                  current.followUpNumber > 0 && <span className={`${pill} bg-blue-100 text-blue-800`}>Relance n°{current.followUpNumber}</span>
+                )}
+                {mode === "prospect" && !replyTask && (
+                  <span className={`${pill} text-white ${LANES[laneOf(current)].header}`} title={LANES[laneOf(current)].hint}>
+                    {reasonOf(current)}
+                  </span>
+                )}
                 {current.company.sector && <span className={`${pill} bg-blue-50 text-blue-900`}>{current.company.sector}</span>}
                 <CmsSelect key={`cms-${current.company.id}`} companyId={current.company.id} cms={current.company.cms} compact />
-                {current.company.score != null && <span className={`${pill} bg-slate-100 text-slate-700`}>Score {current.company.score}</span>}
                 {current.company.competitors.map((c) => (
-                  <span key={c} className={`${pill} bg-amber-900 text-white`} title="Concurrent déjà en place chez cette entreprise">
+                  <span key={c} className={`${pill} bg-amber-100 text-amber-900`} title="Concurrent déjà en place chez cette entreprise">
                     Concurrent : {c}
                   </span>
                 ))}
               </div>
+
+              {current.company.website && (
+                <a href={current.company.website} target="_blank" rel="noopener noreferrer" className="-mt-2 self-start text-sm text-blue-800 hover:underline">
+                  {cleanUrl(current.company.website)} ↗
+                </a>
+              )}
 
               {current.notes && (
                 <p className="rounded-lg border-2 border-blue-200 bg-blue-50 px-3 py-2 text-sm font-medium text-blue-950">
@@ -1248,6 +1184,28 @@ export function Cockpit({
                 </p>
               )}
               {replyText && <p className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm text-emerald-950 whitespace-pre-wrap">{replyText}</p>}
+
+              {/* Prospecter : les 5 dernières actions sur l'entreprise, juste avant le contact (tout l'historique : colonne de droite). */}
+              {mode === "prospect" && (
+                <div className="flex flex-col gap-1.5" data-testid="cockpit-last-actions">
+                  <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Dernières actions</p>
+                  {current.history.length === 0 ? (
+                    <p className="text-sm text-slate-500">Aucune action pour l&apos;instant : premier contact.</p>
+                  ) : (
+                    <ol className="flex flex-col gap-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+                      {current.history.slice(0, 5).map((h) => (
+                        <li key={h.id} className="flex items-baseline gap-2 text-sm">
+                          <span className="w-14 shrink-0 text-xs tabular-nums text-slate-500">{format(new Date(h.date), "d MMM", { locale: fr })}</span>
+                          <span className="w-16 shrink-0 text-xs font-semibold text-slate-600">{interactionTypeLabels[h.type]}</span>
+                          <span className="min-w-0 truncate text-slate-800" title={h.content}>
+                            {h.content}
+                          </span>
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </div>
+              )}
 
               <div className="rounded-xl border border-black/10 p-4 flex flex-col gap-3">
                 {editingContact ? (

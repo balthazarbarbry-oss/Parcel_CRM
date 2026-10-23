@@ -84,8 +84,6 @@ export function DayHero({
           )}
           {stats && (
             <div className="flex flex-wrap gap-2 text-sm">
-              <Chip title="Jours ouvrés d'affilée avec au moins une action">🔥 {stats.streak} jour{stats.streak > 1 ? "s" : ""} d&apos;affilée</Chip>
-              <Chip title="Appel 3 points, mail ou message 1, démo décrochée 10">⭐ {stats.points} pts</Chip>
               <Chip>📞 {stats.calls}</Chip>
               <Chip>✉️ {stats.messages}</Chip>
               {stats.demos > 0 && <Chip>🎯 {stats.demos} démo{stats.demos > 1 ? "s" : ""}</Chip>}

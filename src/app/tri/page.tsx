@@ -13,7 +13,7 @@ import { categoryOf } from "@/lib/shopCategory";
 import { getSectorExtras } from "@/lib/sectorSettings";
 import { sectorNames } from "@/lib/sectors";
 import { getCompetitorOptions } from "@/lib/competitorSettings";
-import { ARCHIVED, FILTER_ACTIVE, FILTER_STATUS_ORDER, companyCmsLabels, filterStatusChip, filterStatusLabel, isFilterStatus } from "@/lib/labels";
+import { ARCHIVED, FILTER_ACTIVE, FILTER_STATUS_ORDER, companyCmsLabels, companyRelevanceLabels, filterStatusChip, filterStatusLabel, isFilterStatus } from "@/lib/labels";
 
 export const dynamic = "force-dynamic";
 
@@ -31,6 +31,8 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
   // Onglets classés par score : croissant par défaut (les moins bien notés d'abord), « desc » pour les mieux notés d'abord.
   const order: TriOrder = sp.order === "desc" ? "desc" : "asc";
   const status = isFilterStatus(sp.status) && sp.status !== ARCHIVED ? sp.status : undefined;
+  // Onglet « À contacter » : remplir les fiches par pertinence (et par secteur, plus bas).
+  const relevance = sp.relevance === "EXTREMELY" || sp.relevance === "VERY" || sp.relevance === "MEDIUM" ? sp.relevance : undefined;
 
   // Fiches importées pas encore complétées (site analysé, CMS détecté) : complétées pendant qu'on trie, bandeau au-dessus de la carte.
   const [pendingEnrich, totals] = await Promise.all([pendingCount(), triTotals()]);
@@ -39,7 +41,8 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
   // La plateforme est fixée par les onglets Shopify et PrestaShop : le filtre ne sert que pour « Autres » et « À contacter ».
   const cmsFilterable = mode === "autres" || mode === "contacts";
   const cms = cmsFilterable && (sp.cms === "none" || (sp.cms && Object.hasOwn(companyCmsLabels, sp.cms))) ? sp.cms : undefined;
-  const [{ ids, total, sectors, statuses, all, platforms }, competitorOptions, user] = await Promise.all([triCandidates({ mode, sector, status, cms, gap, order }), getCompetitorOptions(), currentUser()]);
+  const rel = mode === "contacts" ? relevance : undefined;
+  const [{ ids, total, sectors, statuses, all, platforms, relevances }, competitorOptions, user] = await Promise.all([triCandidates({ mode, sector, status, cms, relevance: rel, gap, order }), getCompetitorOptions(), currentUser()]);
   const categoryNames = mode === "presta" ? sectorNames(await getSectorExtras()) : [];
   const rows = ids.length
     ? await prisma.company.findMany({ where: { id: { in: ids } }, include: { contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }] } } })
@@ -55,6 +58,9 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
       relevance: c.relevance,
       linkedin: c.linkedin,
       competitors: competitorsOf(c.tags),
+      // Recherche Pappers / annuaire (onglet « À contacter ») : pas encore faite, faite avec SIREN, ou faite sans rien trouver (à compléter à la main).
+      registry: c.registryCheckedAt ? (c.siren ? "found" : "none") : null,
+      siren: c.siren,
       // Fiche sans pertinence : ce que le score Parcel propose (onglet « À contacter » : déjà classée, rien à proposer).
       suggestion: mode === "contacts" ? undefined : suggestionFor(c),
       facts: {
@@ -84,7 +90,7 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
     }));
 
   const href = (patch: Record<string, string | undefined>) => {
-    const next: Record<string, string | undefined> = { mode, gap: gap !== "any" ? gap : undefined, sector, status, cms, order: order === "desc" ? "desc" : undefined, ...patch };
+    const next: Record<string, string | undefined> = { mode, gap: gap !== "any" ? gap : undefined, sector, status, cms, relevance: rel, order: order === "desc" ? "desc" : undefined, ...patch };
     const params = new URLSearchParams();
     for (const [k, v] of Object.entries(next)) if (v) params.set(k, v);
     return `/tri${params.toString() ? `?${params.toString()}` : ""}`;
@@ -113,7 +119,7 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
           ).map(([m, text]) => (
             <Link
               key={m}
-              href={href({ mode: m, sector: undefined, status: undefined, gap: undefined, cms: undefined })}
+              href={href({ mode: m, sector: undefined, status: undefined, gap: undefined, cms: undefined, relevance: undefined })}
               className={`flex min-w-0 flex-col items-center whitespace-nowrap rounded-lg px-1 py-1.5 text-center text-xs font-semibold transition-all ${mode === m ? "bg-amber-800 text-white shadow-sm" : "text-slate-600 hover:text-slate-900"}`}
             >
               {text}
@@ -165,6 +171,27 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
                   {text}
                 </Link>
               ))}
+            </div>
+          </div>
+        )}
+
+        {mode === "contacts" && (
+          <div className="flex flex-col gap-2.5" data-testid="tri-relevance-filter">
+            <span className={sectionTitle}>Pertinence</span>
+            <div className="flex flex-wrap gap-1.5">
+              <Link href={href({ relevance: undefined })} className={`${chipBase} ${!rel ? "border-slate-800 bg-slate-800 text-white" : "border-black/10 bg-slate-50 text-slate-600 hover:bg-slate-100"}`}>
+                Toutes
+              </Link>
+              {(["EXTREMELY", "VERY", "MEDIUM"] as const).map((r) => {
+                const n = relevances.find((x) => x.relevance === r)?.n ?? 0;
+                return (
+                  (n > 0 || rel === r) && (
+                    <Link key={r} href={href({ relevance: rel === r ? undefined : r })} className={`${chipBase} ${active(rel === r, "border-black/10 bg-slate-50 text-slate-700 hover:bg-slate-100")}`}>
+                      {companyRelevanceLabels[r]} <span className="font-medium tabular-nums opacity-60">{n.toLocaleString("fr-FR")}</span>
+                    </Link>
+                  )
+                );
+              })}
             </div>
           </div>
         )}
@@ -228,7 +255,7 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
 
       <main className="min-w-0 flex-1 pb-10">
         {pendingEnrich > 0 && user?.role !== "RESTRICTED" && <EnrichProgress initialRemaining={pendingEnrich} />}
-        <TriSession key={`${mode}|${gap}|${sector ?? ""}|${status ?? ""}|${cms ?? ""}|${order}`} mode={mode === "contacts" ? "contacts" : "relevance"} items={items} total={total} competitorOptions={competitorOptions} canDelete={!!user && user.role !== "RESTRICTED"} />
+        <TriSession key={`${mode}|${gap}|${sector ?? ""}|${status ?? ""}|${cms ?? ""}|${rel ?? ""}|${order}`} mode={mode === "contacts" ? "contacts" : "relevance"} items={items} total={total} competitorOptions={competitorOptions} canDelete={!!user && user.role !== "RESTRICTED"} />
       </main>
     </div>
   );

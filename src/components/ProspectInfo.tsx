@@ -371,7 +371,6 @@ export function CompanyFacts({ data, title = "L'entreprise" }: { data: CompanyFa
     <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
       <div className="flex items-center justify-between gap-2 border-b border-slate-100 bg-slate-50 px-4 py-2">
         <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500">{title}</h3>
-        {data.companyScore != null && <span className="rounded-full bg-blue-100 px-2 py-0.5 text-xs font-bold text-blue-900">Score {data.companyScore}</span>}
       </div>
       {competitors.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 px-4 pt-3">

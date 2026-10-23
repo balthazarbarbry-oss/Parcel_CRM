@@ -15,19 +15,17 @@ import { REPLY_NOTE_PREFIX } from "@/lib/outcomes";
 import type { Prisma } from "@/generated/prisma";
 import { ENTRY_IN_PIPELINE } from "@/lib/companyFilters";
 import { ENTRY_FOLLOW, ENTRY_PROSPECTING } from "@/lib/followUp";
-import { endOfDay, startOfDay } from "date-fns";
-import { CallSlotPill } from "@/components/CallSlotPill";
+import { endOfDay } from "date-fns";
 import { ShortcutsHelp } from "@/components/ShortcutsHelp";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { getCallSlots } from "@/lib/callSlotSettings";
-import type { Slot } from "@/lib/callSlots";
 
-// Espaces (Ma journée, Listes, Clients, Relations) plus les Entreprises ; le Pilotage est une icône des outils. Chaque espace a sa sous-navigation (SpaceNav).
+// Espaces : Ma journée, Listes (prospection, cycle de vente, pipeline des entreprises), Clients, Relations ; le Pilotage est une icône des outils.
+// Chaque espace a sa sous-navigation (SpaceNav).
 // L'Admin est un onglet de Gestion : seul un profil restreint (sans Gestion) garde son lien direct.
 // Les Sales (profils restreints) arrivent sur les Listes (« / » les y envoie) : leur journée est sur /mon-suivi.
 const linksFor = (isAdmin: boolean, followReplies: number, relationsDue: number) => [
   { href: isAdmin ? "/" : "/mon-suivi", label: "Ma journée", match: isAdmin ? ["/", "/today"] : ["/mon-suivi", "/today"] },
-  { href: "/listes", label: "Listes" },
+  { href: "/listes", label: "Listes", match: ["/listes", "/cycle", "/companies"] },
   {
     href: followReplies > 0 ? "/suivre?canal=EMAIL" : "/suivre",
     label: "Clients",
@@ -41,7 +39,6 @@ const linksFor = (isAdmin: boolean, followReplies: number, relationsDue: number)
     badge: relationsDue,
     title: relationsDue > 0 ? `${relationsDue} relation(s) à recontacter` : "Relations proches : une fiche par personne",
   },
-  { href: "/companies", label: "Entreprises" },
   ...(isAdmin ? [] : [{ href: "/admin", label: "Admin" }]),
 ];
 
@@ -78,8 +75,6 @@ export async function NavBar() {
   let mailAccount: Awaited<ReturnType<typeof getGoogleAccount>> = null;
   let replyCount = 0;
   let followReplyCount = 0;
-  let slots: Slot[] = [];
-  let callsToday = 0;
   let relationsDue = 0;
   try {
     // Réponses de prospects détectées dans Gmail et pas encore traitées : celles des prospects vont à « Prospecter », celles des clients en suivi à « Suivre ».
@@ -87,12 +82,10 @@ export async function NavBar() {
       prisma.calendarEntry.count({
         where: { status: "PLANNED", type: "EMAIL", notes: { startsWith: REPLY_NOTE_PREFIX }, OR: [{ ownerId: session.uid }, { ownerId: null }], AND: [ENTRY_IN_PIPELINE, scope] },
       });
-    [mailAccount, replyCount, followReplyCount, slots, callsToday, relationsDue] = await Promise.all([
+    [mailAccount, replyCount, followReplyCount, relationsDue] = await Promise.all([
       getGoogleAccount(session.uid, "MAIL"),
       replies(ENTRY_PROSPECTING),
       replies(ENTRY_FOLLOW),
-      getCallSlots(),
-      prisma.calendarEntry.count({ where: { ownerId: session.uid, status: "DONE", type: "CALL", completedAt: { gte: startOfDay(new Date()) } } }),
       prisma.relation.count({ where: { ownerId: session.uid, nextContactAt: { lte: endOfDay(new Date()) } } }),
     ]);
   } catch (e) {
@@ -127,7 +120,6 @@ export async function NavBar() {
             <NavTabs links={linksFor(isAdmin, followReplyCount, relationsDue)} />
           </nav>
           <div className="flex shrink-0 items-center gap-2">
-            <CallSlotPill slots={slots} callsToday={callsToday} />
             <NavModes modes={modes} />
             <div className="ml-1 flex items-center gap-2 whitespace-nowrap border-l border-white/15 pl-3 text-sm text-blue-100">
               <span className="flex h-7 w-7 items-center justify-center rounded-full bg-white/15 text-xs font-bold text-white" aria-hidden>
@@ -151,7 +143,7 @@ export async function NavBar() {
           <Link href="/calendar" title="Agenda" aria-label="Agenda" className={iconLink}>
             <CalendarDays aria-hidden className="h-5 w-5" />
           </Link>
-          <Link href="/semaine" title="Pilotage : semaine, tableau de bord, cycle de vente, P&L" aria-label="Pilotage" className={iconLink}>
+          <Link href="/semaine" title="Pilotage : semaine, tableau de bord, P&L" aria-label="Pilotage" className={iconLink}>
             <ChartLine aria-hidden className="h-5 w-5" />
           </Link>
           <Link href="/historique" title="Historique de toute l'équipe" aria-label="Historique" className={iconLink}>

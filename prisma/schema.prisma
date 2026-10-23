@@ -188,6 +188,8 @@ model Company {
   shopCategory     String?
   /// Dernière lecture de la page d'accueil pour en déduire la catégorie, reconnue ou non (vide : jamais lue).
   shopCategoryAt   DateTime?
+  /// Recherche Pappers / annuaire faite depuis « À contacter » (vide : jamais faite). Faite sans SIREN trouvé : fiche à compléter à la main.
+  registryCheckedAt DateTime?
   status           PipelineStatus    @default(TO_CONTACT)
   firstContactDate DateTime?
   assignedToId     String?

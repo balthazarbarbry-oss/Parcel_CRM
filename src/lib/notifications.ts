@@ -187,7 +187,7 @@ export async function buildNotifications(user: { uid: string; role?: string }, n
         id: `recap:${day}`,
         kind: "recap",
         title: "🏁 Bilan du jour",
-        body: `${stats.actions} action${stats.actions > 1 ? "s" : ""}, ${stats.points} pts${stats.demos ? `, ${stats.demos} démo${stats.demos > 1 ? "s" : ""} décrochée${stats.demos > 1 ? "s" : ""}` : ""} · série de ${stats.streak} jour${stats.streak > 1 ? "s" : ""} 🔥`,
+        body: `${stats.actions} action${stats.actions > 1 ? "s" : ""}${stats.demos ? `, ${stats.demos} démo${stats.demos > 1 ? "s" : ""} décrochée${stats.demos > 1 ? "s" : ""}` : ""}`,
         href: "/today",
         at: now.toISOString(),
         urgent: false,

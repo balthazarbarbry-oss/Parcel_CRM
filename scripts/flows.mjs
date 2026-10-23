@@ -1476,6 +1476,31 @@ async function main() {
     cookie = saved;
   }
 
+  console.log("À contacter : recherche Pappers / annuaire sur la fiche, « rien trouvé » signalé");
+  {
+    await prisma.company.deleteMany({ where: { name: { in: ["Casambu", `${PREFIX}Introuvable Zq`] } } });
+    const known = await prisma.company.create({ data: { name: "Casambu", relevance: "VERY", status: "TO_CONTACT", contacts: { create: [{ name: "Standard", phone: "0145000000", isPrimary: true }] } } });
+    const unknown = await prisma.company.create({ data: { name: `${PREFIX}Introuvable Zq`, relevance: "MEDIUM", status: "TO_CONTACT" } });
+    const a = await act("triCompleteFromRegistry", known.id);
+    const after = await prisma.company.findUnique({ where: { id: known.id }, include: { contacts: true } });
+    const bosses = after.contacts.filter((c) => c.isDecisionMaker).map((c) => c.name);
+    check(
+      a.ok && a.result.registry === "found" && after.siren === "900315151" && after.city === "Paris" && after.registryCheckedAt && bosses.length === 1 && bosses[0] === "Oriana Peel" && !after.contacts.find((c) => c.name === "Standard").isDecisionMaker,
+      "fiche trouvée : SIREN, ville et dirigeant (personne, pas la holding) ajoutés, contacts existants gardés",
+      JSON.stringify([a, after.siren, after.city, bosses])
+    );
+    const again = await act("triCompleteFromRegistry", known.id);
+    check(again.ok && (await prisma.contact.count({ where: { companyId: known.id } })) === 2, "deuxième recherche : pas de dirigeant en double");
+    const b = await act("triCompleteFromRegistry", unknown.id);
+    const miss = await prisma.company.findUnique({ where: { id: unknown.id } });
+    check(b.ok && b.result.registry === "none" && miss.registryCheckedAt && !miss.siren, "fiche introuvable : notée « rien trouvé » (à compléter à la main)", JSON.stringify(b));
+    const fiche = await fetch(`${BASE}/companies/${unknown.id}`, { headers: { cookie } }).then((r) => r.text());
+    check(fiche.includes('data-testid="registry-none"') && fiche.includes("Chercher sur Pappers"), "fiche entreprise : « Pappers : rien trouvé » avec le lien de recherche");
+    const tri = await fetch(`${BASE}/tri?mode=contacts&relevance=MEDIUM`, { headers: { cookie } }).then((r) => r.text());
+    check(tri.includes('data-testid="tri-relevance-filter"') && tri.includes(`${PREFIX}Introuvable Zq`) && !tri.includes(">Casambu<"), "À contacter : filtre par pertinence (Moyennement seulement)");
+    await prisma.company.deleteMany({ where: { id: { in: [known.id, unknown.id] } } });
+  }
+
   console.log("Import d'une liste de sites e-commerce : fiches créées, SIREN retrouvé (mentions légales, annuaire, Pappers), fiches complétées");
   {
     const sites = ["http://localhost:54331", "http://localhost:54332", "http://localhost:54333"];
