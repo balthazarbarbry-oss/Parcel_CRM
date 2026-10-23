@@ -37,14 +37,15 @@ import { isSmallShop, isTier, isTopRelevance, tierFor } from "@/lib/tierRules";
 import { setTier } from "@/lib/tier";
 import { findDecider } from "@/lib/decider";
 import { personalizeCompany } from "@/lib/pitchVars";
-import { demoTargetKey } from "@/lib/weekly";
+import { demoTargetKey, weekOf } from "@/lib/weekly";
+import { isSmtpConfigured, sendMail } from "@/lib/mail";
 import { CALL_SLOTS_KEY, formatSlots, parseSlots } from "@/lib/callSlots";
 import { AUTO_SENDER_KEY, AUTO_SEQUENCE_KEY } from "@/lib/autoSequence";
 import { connectCalendly, disconnectCalendly } from "@/lib/calendly";
 import { ARCHIVED, calendarEntryTypeLabels, companyCmsLabels, hasTime, isFilterStatus, isProspectStatus, leadSourceOrder, pipelineStatusLabels, statusName } from "@/lib/labels";
 import { TEAM, deleteMessage, dmConv, markRead, sendMessage, type MessageRef } from "@/lib/messages";
 import { addMeetToEvent, createMeetEvent, createMeetInvite, disconnectGoogleAccount, ensureEntryMeet, getGoogleAccount, hasGmailAccess, isGoogleConfigured, listCalendars, pushEntry, removeEvent, saveReadCalendars } from "@/lib/google";
-import { GmailAuthError, getMessages, listMessageIds } from "@/lib/gmail";
+import { GmailAuthError, getMessages, listMessageIds, sendMessage as sendGmail } from "@/lib/gmail";
 import { buildDirectory, classifyMessages, type MailEvent } from "@/lib/mailEvents";
 import { deleteProductTaskFile, isStorageConfigured, uploadProductTaskFile } from "@/lib/supabaseStorage";
 import { RATED, buildWhere, pickFilters, statusWhere, type BulkTarget } from "@/lib/companyFilters";
@@ -68,6 +69,8 @@ import { hashPassword } from "@/lib/auth";
 import { domainOf, normalizeName } from "@/lib/dedupe";
 import { hasRealName, pickForChannel, sortContacts } from "@/lib/contactPlan";
 import { completeFromRegistry } from "@/lib/enrich";
+import { REPORT_TO, SECTION_TITLES, buildWeekReport, getExtras, reportTitle, updateExtras, weekKey } from "@/lib/weekReport";
+import { reportPdf } from "@/lib/reportPdf";
 import { PNL_START, isMonthKey } from "@/lib/pnl";
 import { getMyVars, setMyVars } from "@/lib/myVars";
 import { startSubjectTest, stopSubjectTest } from "@/lib/subjectTest";
@@ -610,6 +613,60 @@ export async function triCompleteFromRegistry(companyId: string) {
     contacts: sortContacts(c.contacts).map(triContact),
     facts: { companySector: c.sector, companyCity: c.city, companySize: c.size, companyRevenue: c.revenue },
   };
+}
+
+// ---------- Compte rendu de la semaine (Pilotage › Semaine › Compte rendu) ----------
+
+/** Administrateurs seulement ; la semaine est donnée par son lundi (« 2026-10-19 »). */
+async function reportWeek(week: string) {
+  const user = await currentUser();
+  if (!user || user.role === "RESTRICTED") throw new Error("Réservé aux administrateurs");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(week)) throw new Error("Semaine invalide");
+  return { user, start: weekOf(new Date(`${week}T12:00`)).start };
+}
+
+/** Note écrite à la main dans une partie du compte rendu (Tri, Prospection, Clients, notes générales) ; vide = retirée. */
+export async function saveReportNote(week: string, section: string, formData: FormData) {
+  const { start } = await reportWeek(week);
+  if (!Object.hasOwn(SECTION_TITLES, section)) throw new Error("Partie inconnue");
+  const text = String(formData.get("text") ?? "").trim().slice(0, 5000);
+  await updateExtras(start, (e) => ({ ...e, notes: { ...e.notes, [section]: text } }));
+  revalidatePath("/semaine/rapport");
+}
+
+export async function addReportImprovement(week: string, formData: FormData) {
+  const { user, start } = await reportWeek(week);
+  const text = String(formData.get("text") ?? "").trim().slice(0, 500);
+  if (!text) throw new Error("Écris l'amélioration");
+  await updateExtras(start, (e) =>
+    e.improvements.some((i) => i.text === text) ? e : { ...e, improvements: [...e.improvements, { id: crypto.randomUUID(), text, by: user.displayName, at: new Date().toISOString() }] }
+  );
+  revalidatePath("/semaine/rapport");
+}
+
+export async function removeReportImprovement(week: string, id: string) {
+  const { start } = await reportWeek(week);
+  await updateExtras(start, (e) => ({ ...e, improvements: e.improvements.filter((i) => i.id !== id) }));
+  revalidatePath("/semaine/rapport");
+}
+
+/** Envoie le compte rendu en PDF (pièce jointe) depuis la boîte Gmail de la personne connectée, sinon par le SMTP du CRM. */
+export async function sendWeekReport(week: string, formData: FormData) {
+  const { user, start } = await reportWeek(week);
+  const to = String(formData.get("to") ?? "").trim() || REPORT_TO;
+  if (!EMAIL_RE.test(to)) throw new Error("Adresse email invalide");
+  const [report, extras] = await Promise.all([buildWeekReport(start), getExtras(start)]);
+  const pdf = Buffer.from(await reportPdf(report, extras));
+  const title = reportTitle(report.start, report.end);
+  const filename = `compte-rendu-${weekKey(report.start)}.pdf`;
+  const link = `${process.env.APP_URL || "https://crm.parcel-ia.com"}/semaine/rapport?s=${weekKey(report.start)}`;
+  const body = `Bonjour,\n\nVoici le ${title.charAt(0).toLowerCase()}${title.slice(1)} (PDF en pièce jointe).\n\nÀ voir aussi dans le CRM : ${link}\n\n${user.displayName}`;
+  const account = await getGoogleAccount(user.uid, "MAIL");
+  if (hasGmailAccess(account)) await sendGmail(user.uid, { to, subject: title, body, attachments: [{ filename, mime: "application/pdf", data: pdf }] });
+  else if (isSmtpConfigured()) await sendMail({ to, subject: title, text: body, attachments: [{ filename, content: pdf, contentType: "application/pdf" }] });
+  else throw new Error("Aucune boîte mail connectée : connecte Gmail (Gestion) pour envoyer le compte rendu");
+  await updateExtras(start, (e) => ({ ...e, sent: { to, at: new Date().toISOString(), by: user.displayName } }));
+  revalidatePath("/semaine/rapport");
 }
 
 // ---------- Changement de statut avec pop-up (démo planifiée, attente de test, test, pilotes) ----------

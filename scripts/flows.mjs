@@ -1476,6 +1476,52 @@ async function main() {
     cookie = saved;
   }
 
+  console.log("Compte rendu de la semaine : Tri, Prospection, Clients, notes et améliorations à la main, PDF, envoi");
+  {
+    const week = ymd(new Date(Date.now() - ((new Date().getDay() + 6) % 7) * 86_400_000));
+    const co = await prisma.company.create({ data: { name: `${PREFIX}Compte Rendu`, status: "TO_CONTACT" } });
+    await act("triSetRelevance", co.id, "VERY");
+    const page = async () => (await fetch(`${BASE}/semaine/rapport?s=${week}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    let html = await page();
+    check(
+      ["report-tri", "report-prospection", "report-clients", "report-improvements"].every((t) => html.includes(`data-testid="${t}"`)) &&
+        html.includes("Pertinence donnée cette semaine") && !html.includes("Aucune fiche classée cette semaine.") && html.includes("Par canal") && html.includes("Grandes avancées") && html.includes("Calls reportés"),
+      "compte rendu : parties Tri (fiche classée comptée), Prospection (par canal), Clients (avancées, calls reportés), Améliorations"
+    );
+    const semaine = await fetch(`${BASE}/semaine?s=${week}`, { headers: { cookie } }).then((r) => r.text());
+    check(semaine.includes('data-testid="week-report-link"'), "Semaine : lien « Compte rendu de la semaine »");
+    const note = await act("saveReportNote", week, "prospection", form({ text: "Note test du compte rendu" }));
+    const added = await act("addReportImprovement", week, form({ text: "Amélioration test du compte rendu" }));
+    html = await page();
+    check(note.ok && added.ok && html.includes("Note test du compte rendu") && html.includes("Amélioration test du compte rendu"), "notes et améliorations ajoutées à la main, affichées dans le compte rendu");
+    const pdf = await fetch(`${BASE}/semaine/rapport/pdf?s=${week}`, { headers: { cookie } });
+    const bytes = Buffer.from(await pdf.arrayBuffer());
+    const dl = await fetch(`${BASE}/semaine/rapport/pdf?s=${week}&download=1`, { headers: { cookie } });
+    check(
+      pdf.status === 200 && pdf.headers.get("content-type") === "application/pdf" && bytes.subarray(0, 5).toString() === "%PDF-" && bytes.length > 3000 && /^attachment/.test(dl.headers.get("content-disposition") ?? ""),
+      "PDF : affiché dans le navigateur, et téléchargeable",
+      `${pdf.status} ${pdf.headers.get("content-type")} ${bytes.length}`
+    );
+    const sent = await act("sendWeekReport", week, form({ to: "vianney@parcel-ia.com" }));
+    html = await page();
+    const mail = (await fetch("http://localhost:54330/__control/sent").then((r) => r.json())).filter((m) => /^Compte rendu de la semaine/.test(m.decoded.headers.subject ?? "")).pop();
+    const file = mail?.decoded.files.find((f) => f.type === "application/pdf");
+    check(
+      sent.ok && html.includes('data-testid="report-sent"') && /vianney@parcel-ia\.com/.test(mail?.decoded.headers.to ?? "") && file?.disposition === "attachment" && file.head.startsWith("%PDF") && /^compte-rendu-.*\.pdf$/.test(file.filename),
+      "envoi à vianney@parcel-ia.com : PDF en pièce jointe, envoi noté sur le compte rendu",
+      JSON.stringify([sent, mail?.decoded.headers.to, file])
+    );
+    const bad = await act("sendWeekReport", week, form({ to: "pas-une-adresse" }));
+    check(!bad.ok, "adresse invalide refusée");
+    const setting = await prisma.setting.findUnique({ where: { key: `compte-rendu:${week}` } });
+    const imp = JSON.parse(setting.value).improvements.find((i) => i.text === "Amélioration test du compte rendu");
+    await act("removeReportImprovement", week, imp.id);
+    await act("saveReportNote", week, "prospection", form({ text: "" }));
+    html = await page();
+    check(!html.includes("Amélioration test du compte rendu") && !html.includes("Note test du compte rendu"), "amélioration retirée, note effacée");
+    await prisma.company.delete({ where: { id: co.id } });
+  }
+
   console.log("À contacter : recherche Pappers / annuaire sur la fiche, « rien trouvé » signalé");
   {
     await prisma.company.deleteMany({ where: { name: { in: ["Casambu", `${PREFIX}Introuvable Zq`] } } });

@@ -1238,6 +1238,9 @@ async function main() {
   await page("/cycle", restricted, ["Cycle de vente", "Meeting booké"]);
   await page("/mon-suivi", restricted, ["Ma journée", WEEKEND ? WEEKEND_NOTE : "À faire maintenant"]);
   await page("/prospecter", restricted, ["Prospecter"]);
+  const restrictedReport = await get("/semaine/rapport", restricted);
+  const restrictedPdf = await get("/semaine/rapport/pdf", restricted);
+  check(restrictedReport.status === 307 && restrictedPdf.status === 403, "profil restreint : pas de compte rendu de la semaine (réservé aux administrateurs)", `${restrictedReport.status} / ${restrictedPdf.status}`);
   await page(`/companies/${company.id}`, restricted, ["Pertinence", "CMS"]);
   const g = await get("/gestion", restricted);
   if (g.status === 307 || g.status === 303 || g.html.includes("NEXT_REDIRECT") || !g.html.includes("Management")) ok("/gestion inaccessible au profil restreint");

@@ -24,6 +24,8 @@ export async function sendMail(options: {
   text: string;
   /** Version mise en forme (rapports) ; `text` reste la version lisible partout. */
   html?: string;
+  /** Pièces jointes (compte rendu en PDF). */
+  attachments?: { filename: string; content: Buffer; contentType: string }[];
 }) {
   if (!isSmtpConfigured()) {
     throw new Error(
@@ -38,5 +40,6 @@ export async function sendMail(options: {
     subject: options.subject,
     text: options.text,
     html: options.html,
+    attachments: options.attachments,
   });
 }

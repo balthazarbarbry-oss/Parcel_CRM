@@ -193,6 +193,11 @@ export default async function SemainePage({ searchParams }: { searchParams: Prom
           </p>
         </div>
         <nav className="flex items-center gap-1" aria-label="Semaines">
+          {isAdmin && (
+            <Link href={`/semaine/rapport?s=${ymd(start)}`} className={`${btn("primary", "sm")} mr-2`} data-testid="week-report-link">
+              Compte rendu de la semaine
+            </Link>
+          )}
           <Link href={`/semaine?s=${ymd(subWeeks(start, 1))}`} className={btn("secondary", "sm")}>
             ‹ Précédente
           </Link>
