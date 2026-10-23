@@ -1,5 +1,5 @@
 // Génère src/app/palette.css à partir de la palette de Tailwind (node_modules/tailwindcss/theme.css), pour un rendu sobre :
-//   - gris neutres (sans teinte bleue) ; accents (bleu, violet…) presque gris, couleurs de sens (vert, rouge, ambre) adoucies ;
+//   - gris neutres (sans teinte bleue) ; les éléments en couleur gardent des teintes vives (saturation de Tailwind) ;
 //   - mode jour : blanc et gris clair ; mode nuit (html[data-theme="dark"]) : fond noir, cartes gris très sombre, teintes inversées.
 // Toutes les classes existantes (bg-white, text-slate-900, bg-violet-600…) suivent sans toucher aux composants.
 // Usage : node scripts/gen-palette.mjs  (à relancer seulement pour changer les réglages ci-dessous).
@@ -13,13 +13,12 @@ const SHADES = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950];
 const NEUTRALS = new Set(["slate", "gray", "zinc", "neutral", "stone", "mauve", "olive", "mist", "taupe"]);
 
 // Réglages (le seul endroit à toucher).
-/** Clair : part de saturation gardée par nuance (les teintes pâles restent telles quelles). */
-const LIGHT_CHROMA = { 300: 0.88, 400: 0.8, 500: 0.74, 600: 0.74, 700: 0.78, 800: 0.82, 900: 0.86, 950: 0.88 };
-/** Part de saturation gardée par famille, dans les deux modes : accents presque gris, couleurs de sens adoucies, le reste entre les deux. */
-const FAMILY_CHROMA = { blue: 0.5, indigo: 0.45, violet: 0.45, purple: 0.45, sky: 0.5, red: 0.8, rose: 0.7, amber: 0.75, orange: 0.7, yellow: 0.7, emerald: 0.75, green: 0.75 };
-const DEFAULT_FAMILY_CHROMA = 0.6;
-/** Les teintes pâles (fonds des pastilles) gardent un peu plus de couleur, pour rester distinctes. */
-const familyChroma = (family, shade) => Math.min(1, (FAMILY_CHROMA[family] ?? DEFAULT_FAMILY_CHROMA) * (shade <= 200 ? 1.6 : 1));
+/** Part de saturation gardée sur les couleurs (1 = vives, comme Tailwind ; moins = plus gris). */
+const COLOR_CHROMA = 1;
+/** Nuit : part de saturation des teintes pâles (fonds des pastilles, ≤ 200) et des autres, et plafond. */
+const DARK_PALE_CHROMA = 0.55;
+const DARK_CHROMA = 0.9;
+const DARK_CHROMA_MAX = 0.2;
 /** Gris : presque sans teinte. */
 const NEUTRAL_CHROMA = 0.12;
 /** Nuit : luminosité de chaque nuance (inversée : 50 = surface teintée sombre, 950 = presque blanc). */
@@ -50,24 +49,24 @@ for (const [family, shades] of Object.entries(palette)) {
     const o = shades[shade];
     if (!o) continue;
     const neutral = NEUTRALS.has(family);
-    const lc = { ...o, c: o.c * (neutral ? NEUTRAL_CHROMA : (LIGHT_CHROMA[shade] ?? 1) * familyChroma(family, shade)) };
+    const lc = { ...o, c: o.c * (neutral ? NEUTRAL_CHROMA : COLOR_CHROMA) };
     light.push(`  --color-${family}-${shade}: ${fmt(lc)};`);
     const from = shades[inv(shade)];
     const d = neutral
       ? { l: DARK_NEUTRAL_L[shade], c: from.c * NEUTRAL_CHROMA * 0.5, h: from.h }
-      : { l: DARK_L[shade], c: Math.min(from.c * (shade <= 200 ? 0.5 : 0.6) * familyChroma(family, shade), 0.14), h: from.h };
+      : { l: DARK_L[shade], c: Math.min(from.c * (shade <= 200 ? DARK_PALE_CHROMA : DARK_CHROMA) * COLOR_CHROMA, DARK_CHROMA_MAX), h: from.h };
     dark.push(`  --color-${family}-${shade}: ${fmt(d)};`);
   }
 }
 
 const css = `/* Généré par scripts/gen-palette.mjs : ne pas modifier à la main. */
 
-/* Jour : gris neutres, couleurs atténuées. */
+/* Jour : gris neutres, couleurs vives. */
 :root {
 ${light.join("\n")}
 }
 
-/* Nuit : fond noir, cartes gris très sombre, textes clairs, teintes inversées et atténuées. */
+/* Nuit : fond noir, cartes gris très sombre, textes clairs, teintes inversées. */
 html[data-theme="dark"] {
   color-scheme: dark;
   --background: ${DARK.page};
