@@ -16,10 +16,10 @@ const geistMono = Geist_Mono({
 });
 
 /**
- * Mode nuit : choisi dans la barre du haut (« auto » suit le réglage de l'ordinateur, sinon « dark » ou « light »), posé sur <html>
- * avant le premier affichage (pas de flash blanc) et suivi en direct quand l'ordinateur change de mode.
+ * Mode jour par défaut ; mode nuit ou « auto » (suit le réglage de l'ordinateur) choisis dans la barre du haut. Posé sur <html>
+ * avant le premier affichage (pas de flash) et suivi en direct quand l'ordinateur change de mode.
  */
-const THEME_SCRIPT = `(function(){try{var d=document.documentElement,m=window.matchMedia("(prefers-color-scheme: dark)");function a(){var t=localStorage.getItem("theme");d.dataset.theme=t==="dark"||(t!=="light"&&m.matches)?"dark":"light";}a();m.addEventListener("change",a);window.addEventListener("storage",a);}catch(e){}})();`;
+const THEME_SCRIPT = `(function(){try{var d=document.documentElement,m=window.matchMedia("(prefers-color-scheme: dark)");function a(){var t=localStorage.getItem("theme");d.dataset.theme=t==="dark"||(t==="auto"&&m.matches)?"dark":"light";}a();m.addEventListener("change",a);window.addEventListener("storage",a);}catch(e){}})();`;
 
 export const metadata: Metadata = {
   title: "Parcel CRM",

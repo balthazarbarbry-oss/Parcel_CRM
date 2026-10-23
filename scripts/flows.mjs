@@ -2817,6 +2817,9 @@ async function main() {
       home.includes('data-testid="theme-toggle"') && home.includes("prefers-color-scheme: dark") && home.includes("bg-[var(--bar)]") && !home.includes("#0a1029"),
       "mode nuit : bouton Auto / Nuit / Clair, mode posé avant l'affichage, barre du haut blanche le jour et noire la nuit"
     );
+    check(home.includes('t==="auto"&&m.matches'), "mode jour par défaut : la nuit seulement si choisie (ou « auto » avec l'ordinateur en sombre)");
+    const loginPage = await fetch(`${BASE}/login`).then((r) => r.text());
+    check(loginPage.includes('data-testid="login-page"') && loginPage.includes("bg-[#000]") && loginPage.includes("logo-white.png"), "page de connexion : toute noire, grand logo blanc");
   }
 
   console.log("Relations proches : une fiche par personne, journal des échanges, prochain contact, visible de son seul propriétaire");
