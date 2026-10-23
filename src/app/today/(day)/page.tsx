@@ -280,17 +280,17 @@ export default async function TodayPage({
           <Link
             key={channel}
             href={sessionParams(channel)}
-            className={`group flex items-center justify-between gap-3 rounded-xl px-4 py-3 text-white transition-transform hover:-translate-y-0.5 ${def.header}`}
+            className={`group flex items-center justify-between gap-3 rounded-xl border border-l-4 border-slate-200 bg-white px-4 py-3 text-slate-800 transition-colors hover:bg-slate-50 ${def.accent}`}
           >
             <span className="flex min-w-0 flex-col">
-              <span className="text-sm font-semibold opacity-90">{def.title}</span>
-              <span className="text-2xl font-bold tabular-nums leading-tight">{total}</span>
-              <span className="text-xs opacity-80">
+              <span className="text-sm font-semibold text-slate-600">{def.title}</span>
+              <span className="ink text-2xl font-bold tabular-nums leading-tight">{total}</span>
+              <span className="text-xs text-slate-500">
                 ≈ {formatDuration(total * def.minutesPerTask)}
                 {late ? ` · dont ${late} en retard` : ""}
               </span>
             </span>
-            <span className="whitespace-nowrap rounded-lg bg-white/90 px-3 py-1.5 text-sm font-semibold text-slate-900 group-hover:bg-white">Démarrer →</span>
+            <span className="ink whitespace-nowrap text-sm font-semibold">Démarrer →</span>
           </Link>
         ))}
       </nav>

@@ -15,11 +15,13 @@ import { todayObjective } from "@/lib/weekly";
 import { getCallSlots } from "@/lib/callSlotSettings";
 
 const CHANNELS: { key: "CALL" | "EMAIL" | "LINKEDIN" | "WHATSAPP"; label: string; verb: string; types: CalendarEntryType[]; className: string }[] = [
-  { key: "CALL", label: "Appels", verb: "Démarrer les appels", types: ["CALL"], className: "bg-violet-600 hover:bg-violet-700" },
-  { key: "EMAIL", label: "Mails", verb: "Démarrer les mails", types: ["EMAIL", "FOLLOW_UP"], className: "bg-red-600 hover:bg-red-700" },
-  { key: "LINKEDIN", label: "LinkedIn", verb: "Démarrer LinkedIn", types: ["LINKEDIN"], className: "bg-blue-950 hover:bg-blue-900" },
-  { key: "WHATSAPP", label: "WhatsApp", verb: "Démarrer WhatsApp", types: ["WHATSAPP"], className: "bg-green-600 hover:bg-green-700" },
+// Carte sobre : fond de carte, filet et chiffre à la couleur du canal (la même partout dans le CRM).
+  { key: "CALL", label: "Appels", verb: "Démarrer les appels", types: ["CALL"], className: "border-l-violet-500 [&_.ink]:text-violet-700" },
+  { key: "EMAIL", label: "Mails", verb: "Démarrer les mails", types: ["EMAIL", "FOLLOW_UP"], className: "border-l-red-500 [&_.ink]:text-red-700" },
+  { key: "LINKEDIN", label: "LinkedIn", verb: "Démarrer LinkedIn", types: ["LINKEDIN"], className: "border-l-sky-600 [&_.ink]:text-sky-700" },
+  { key: "WHATSAPP", label: "WhatsApp", verb: "Démarrer WhatsApp", types: ["WHATSAPP"], className: "border-l-green-600 [&_.ink]:text-green-700" },
 ];
+const channelCard = "flex items-center justify-between gap-3 rounded-lg border border-l-4 border-slate-200 bg-white px-4 py-3 text-slate-800 transition-colors hover:bg-slate-50";
 
 /** Jour off (week-end, jour férié, congé, journée non travaillée chaque semaine) : ni prospection ni tâches ce jour-là. */
 export function OffDayNotice({ day, leave }: { day: Date; leave?: { end: string; weekly: boolean } | null }) {
@@ -234,16 +236,16 @@ export async function NowPanel({ userId, restricted = false }: { userId: string;
               <Link
                 key={c.key}
                 href={`/prospecter?canal=${c.key}`}
-                className={`rounded-lg px-4 py-3 text-white flex items-center justify-between gap-3 transition-colors ${c.className} ${c.total === 0 ? "opacity-50" : ""}`}
+                className={`${channelCard} ${c.className} ${c.total === 0 ? "opacity-60" : ""}`}
               >
                 <span className="flex flex-col">
-                  <span className="text-2xl font-bold leading-none">{c.total}</span>
+                  <span className="ink text-2xl font-bold leading-none">{c.total}</span>
                   <span className="text-sm font-medium">
                     {c.label}
-                    {c.late > 0 && <span className="ml-1.5 rounded-full bg-white/25 px-1.5 py-0.5 text-[11px] font-bold">{c.late} en retard</span>}
+                    {c.late > 0 && <span className="ml-1.5 rounded-full bg-red-50 px-1.5 py-0.5 text-[11px] font-bold text-red-700">{c.late} en retard</span>}
                   </span>
                 </span>
-                <span className="text-sm font-semibold">{c.total > 0 ? `${c.verb} →` : "Rien à faire"}</span>
+                <span className="ink text-sm font-semibold">{c.total > 0 ? `${c.verb} →` : "Rien à faire"}</span>
               </Link>
             ))}
           </div>
@@ -258,16 +260,16 @@ export async function NowPanel({ userId, restricted = false }: { userId: string;
               <Link
                 key={c.key}
                 href={`/suivre?canal=${c.key}`}
-                className={`rounded-lg bg-sky-500 hover:bg-sky-600 px-4 py-3 text-white flex items-center justify-between gap-3 transition-colors ${c.total === 0 ? "opacity-50" : ""}`}
+                className={`${channelCard} border-l-sky-500 ${c.total === 0 ? "opacity-60" : ""}`}
               >
                 <span className="flex flex-col">
-                  <span className="text-2xl font-bold leading-none">{c.total}</span>
+                  <span className="text-2xl font-bold leading-none text-sky-700">{c.total}</span>
                   <span className="text-sm font-medium">
                     {c.label}
-                    {c.late > 0 && <span className="ml-1.5 rounded-full bg-white/25 px-1.5 py-0.5 text-[11px] font-bold">{c.late} en retard</span>}
+                    {c.late > 0 && <span className="ml-1.5 rounded-full bg-red-50 px-1.5 py-0.5 text-[11px] font-bold text-red-700">{c.late} en retard</span>}
                   </span>
                 </span>
-                <span className="text-sm font-semibold">{c.total > 0 ? "Clients →" : "Rien à faire"}</span>
+                <span className="text-sm font-semibold text-sky-700">{c.total > 0 ? "Clients →" : "Rien à faire"}</span>
               </Link>
             ))}
           </div>

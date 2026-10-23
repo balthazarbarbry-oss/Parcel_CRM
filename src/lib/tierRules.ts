@@ -23,7 +23,7 @@ export const TIER_HINTS: Record<Tier, string> = {
   C: "Trop petit ou peu pertinent : pas de temps commercial (petits Shopify : séquence automatique vers l'App Store)",
 };
 export const TIER_COLORS: Record<Tier, string> = {
-  A: "bg-emerald-600 text-white",
+  A: "bg-emerald-100 text-emerald-900",
   B: "bg-sky-100 text-sky-900",
   C: "bg-slate-200 text-slate-600",
 };

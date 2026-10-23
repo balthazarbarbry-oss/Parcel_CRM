@@ -198,7 +198,7 @@ export function CompanyFilterPanel({
               }
               title={r === "LOW" ? "Hors pipeline : ni file de prospection, ni chiffres du tableau de bord" : undefined}
             >
-              <span className={`h-2 w-2 rounded-full ${filters.relevance === r ? "bg-white" : companyRelevanceColors[r].bg}`} />
+              <span className={`h-2 w-2 rounded-full ${filters.relevance === r ? "bg-white" : companyRelevanceColors[r].dot}`} />
               {companyRelevanceLabels[r]} <Count n={relevanceCounts[r] ?? 0} />
             </Chip>
           ))}
@@ -208,7 +208,7 @@ export function CompanyFilterPanel({
             className="border-slate-300 bg-slate-100 text-slate-600 hover:bg-slate-200"
             title="Pas encore de critère de pertinence défini"
           >
-            <span className={`h-2 w-2 rounded-full ${filters.relevance === "none" ? "bg-white" : RELEVANCE_UNSET.bg}`} />
+            <span className={`h-2 w-2 rounded-full ${filters.relevance === "none" ? "bg-white" : RELEVANCE_UNSET.dot}`} />
             {RELEVANCE_UNSET.label} <Count n={relevanceCounts["none"] ?? 0} />
           </Chip>
         </div>

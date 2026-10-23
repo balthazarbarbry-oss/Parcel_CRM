@@ -1,4 +1,6 @@
 @import "tailwindcss";
+/* Palette adoucie et mode nuit (généré par scripts/gen-palette.mjs). */
+@import "./palette.css";
 
 :root {
   /* Fond de l'application gris très clair : les cartes blanches ressortent. */

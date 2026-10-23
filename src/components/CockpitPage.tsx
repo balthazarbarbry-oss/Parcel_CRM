@@ -344,11 +344,11 @@ export async function CockpitPage({
             aria-current={etape === k ? "page" : undefined}
             data-step={k ?? "all"}
             className={`flex items-center justify-between gap-2 rounded-xl border-2 px-4 py-3 text-base font-bold whitespace-nowrap transition-colors xl:text-lg ${
-              etape === k ? "border-red-600 bg-red-600 text-white shadow-sm" : "border-red-100 bg-white text-slate-900 hover:border-red-300"
+              etape === k ? "border-red-500 bg-red-50 text-red-900" : "border-slate-200 bg-white text-slate-800 hover:border-red-300"
             }`}
           >
             {label}
-            <span className={`text-2xl tabular-nums ${etape === k ? "text-white" : n ? "text-red-600" : "text-slate-300"}`}>{n}</span>
+            <span className={`text-2xl tabular-nums ${n ? "text-red-700" : "text-slate-300"}`}>{n}</span>
           </Link>
         )
       )}

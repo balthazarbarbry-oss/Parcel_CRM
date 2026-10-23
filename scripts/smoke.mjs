@@ -202,9 +202,10 @@ async function main() {
   if (positions.some((x) => x === -1)) fail(`résultats LinkedIn manquants (${positions.join(",")})`);
   else if (positions.some((x, i) => i > 0 && x < positions[i - 1])) fail(`ordre LinkedIn incorrect (${positions.join(",")})`);
   else ok("ordre LinkedIn : répondu, profil introuvable, message envoyé, en attente d'acceptation, pas intéressé");
-  const vivid = ["bg-blue-600 ", "bg-slate-500 ", "bg-emerald-500 ", "bg-red-500 ", "bg-slate-900 "];
-  if (vivid.every((c) => li.includes(c))) ok("résultats dans le style du Tri : aplats bleu / gris / vert / rouge / noir");
-  else fail(`couleurs vives des résultats manquantes : ${vivid.filter((c) => !li.includes(c)).join(", ")}`);
+  // Résultats sobres : fond teinté et texte de la couleur de la famille (bleu, gris, vert, rouge, gris foncé), plus d'aplats vifs.
+  const tinted = ["bg-blue-50 ", "bg-slate-50 ", "bg-emerald-50 ", "bg-red-50 ", "bg-slate-100 "];
+  if (tinted.every((c) => li.includes(c)) && !li.includes("bg-emerald-500 text-white")) ok("résultats sobres : fonds teintés bleu / gris / vert / rouge / gris foncé");
+  else fail(`couleurs des résultats : ${tinted.filter((c) => !li.includes(c)).join(", ")}`);
   const inOrder = (html, labels) => {
     const at = labels.map((l) => html.replace(/&#x27;/g, "'").indexOf(l));
     return at.every((x) => x > -1) && at.every((x, i) => i === 0 || x > at[i - 1]);

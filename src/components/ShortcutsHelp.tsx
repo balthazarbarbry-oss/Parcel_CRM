@@ -67,7 +67,7 @@ export function ShortcutsHelp() {
         <Keyboard aria-hidden className="h-5 w-5" />
       </button>
       {open && (
-        <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 pt-24" onMouseDown={(e) => e.target === e.currentTarget && setOpen(false)}>
+        <div className="use-theme fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 pt-24" onMouseDown={(e) => e.target === e.currentTarget && setOpen(false)}>
           <div role="dialog" aria-modal="true" aria-label="Raccourcis clavier" className="w-full max-w-lg rounded-xl bg-white p-6 text-slate-900 shadow-2xl" data-testid="shortcuts-help">
             <div className="mb-4 flex items-center justify-between">
               <h2 className="text-lg font-semibold">Raccourcis clavier</h2>

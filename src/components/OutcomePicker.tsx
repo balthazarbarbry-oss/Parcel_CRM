@@ -15,20 +15,20 @@ import { DOCS_TEMPLATE_ID } from "@/lib/stageTemplates";
 import type { PipelineStatus } from "@/generated/prisma";
 
 /**
- * Boutons de résultat dans le même style que les boutons de pertinence de la page « Tri » : aplats vifs, coins arrondis, geste en haut,
- * libellé en gras centré, petite indication dessous. Chaque famille a sa couleur et son geste :
+ * Boutons de résultat : fond teinté, texte et contour de la couleur de la famille (sobre, et lisible en mode nuit), geste en haut,
+ * libellé en gras centré, petite indication dessous. Chaque famille garde sa couleur et son geste :
  * jaune ↓ (à refaire plus tard), vert → (ça avance), rouge ✕ (refus), gris ↷ (en attente / à la date choisie), bleu → (envoyé),
- * noir ⊘ (numéro, adresse ou profil inutilisable).
+ * gris foncé ⊘ (numéro, adresse ou profil inutilisable).
  */
 type ToneStyle = { box: string; icon: "down" | "right" | "cross" | "curve" | "ban" };
 const TONE: Record<OutcomeDef["tone"], ToneStyle> = {
-  warning: { box: "bg-yellow-400 text-slate-900 hover:bg-yellow-500", icon: "down" },
-  positive: { box: "bg-emerald-500 text-white hover:bg-emerald-600", icon: "right" },
-  negative: { box: "bg-red-500 text-white hover:bg-red-600", icon: "cross" },
-  waiting: { box: "bg-slate-500 text-white hover:bg-slate-600", icon: "curve" },
-  neutral: { box: "bg-slate-500 text-white hover:bg-slate-600", icon: "curve" },
-  info: { box: "bg-blue-600 text-white hover:bg-blue-700", icon: "right" },
-  dark: { box: "bg-slate-900 text-white hover:bg-black", icon: "ban" },
+  warning: { box: "bg-amber-50 text-amber-900 ring-1 ring-inset ring-amber-300 hover:bg-amber-100", icon: "down" },
+  positive: { box: "bg-emerald-50 text-emerald-900 ring-1 ring-inset ring-emerald-300 hover:bg-emerald-100", icon: "right" },
+  negative: { box: "bg-red-50 text-red-900 ring-1 ring-inset ring-red-300 hover:bg-red-100", icon: "cross" },
+  waiting: { box: "bg-slate-50 text-slate-800 ring-1 ring-inset ring-slate-300 hover:bg-slate-100", icon: "curve" },
+  neutral: { box: "bg-slate-50 text-slate-800 ring-1 ring-inset ring-slate-300 hover:bg-slate-100", icon: "curve" },
+  info: { box: "bg-blue-50 text-blue-900 ring-1 ring-inset ring-blue-300 hover:bg-blue-100", icon: "right" },
+  dark: { box: "bg-slate-100 text-slate-900 ring-1 ring-inset ring-slate-400 hover:bg-slate-200", icon: "ban" },
 };
 
 function ToneIcon({ kind }: { kind: ToneStyle["icon"] }) {
@@ -80,7 +80,7 @@ export function OutcomeGrid({
             type="button"
             onClick={() => onChoose(o)}
             title={o.hint}
-            className={`flex flex-col items-center justify-center gap-0.5 rounded-xl text-center font-bold shadow-sm transition-colors ${compact ? "px-1.5 py-1.5 text-xs sm:px-2 sm:py-2 sm:text-base" : "px-3 py-3"} ${t.box} ${
+            className={`flex flex-col items-center justify-center gap-0.5 rounded-xl text-center font-bold transition-colors ${compact ? "px-1.5 py-1.5 text-xs sm:px-2 sm:py-2 sm:text-base" : "px-3 py-3"} ${t.box} ${
               active?.key === o.key ? "ring-2 ring-offset-2 ring-blue-500" : ""
             }`}
           >

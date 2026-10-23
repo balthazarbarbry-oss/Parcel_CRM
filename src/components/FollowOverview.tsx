@@ -90,7 +90,7 @@ export async function FollowOverview() {
             return (
               <section key={status} className="flex flex-col gap-3 rounded-2xl border border-black/10 bg-slate-50 p-4">
                 <div className="flex items-center justify-between gap-2">
-                  <span className={`rounded-full px-3.5 py-1.5 text-sm font-bold shadow-sm ${solid.bg} ${solid.text}`}>{pipelineStatusLabels[status]}</span>
+                  <span className={`rounded-full px-3.5 py-1.5 text-sm font-bold ${solid.bg} ${solid.text}`}>{pipelineStatusLabels[status]}</span>
                   <span className="text-sm font-semibold tabular-nums text-slate-500">{list.length}</span>
                 </div>
                 {list.length === 0 && <p className="px-1 text-sm text-slate-400">Aucun client à cette étape.</p>}

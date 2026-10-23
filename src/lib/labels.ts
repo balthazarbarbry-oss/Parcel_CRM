@@ -91,18 +91,19 @@ export const pipelineStatusOrder: PipelineStatus[] = [
 ];
 
 /** Couleurs vives (pastille bien visible), reprenant le code couleur du pipeline (rouge/violet/bleu/sky/jaune/vert…). */
+/** Étiquettes de statut mises en avant : fond teinté et texte foncé de la couleur du statut (sobre, et lisible en mode nuit). */
 export const pipelineStatusSolid: Record<PipelineStatus, { bg: string; text: string }> = {
-  TO_CONTACT: { bg: "bg-red-500", text: "text-white" },
-  TO_CALL: { bg: "bg-violet-500", text: "text-white" },
-  DEMO_SCHEDULED: { bg: "bg-blue-600", text: "text-white" },
-  AWAITING_TEST: { bg: "bg-indigo-500", text: "text-white" },
-  TESTING: { bg: "bg-sky-500", text: "text-white" },
-  PILOT_1: { bg: "bg-yellow-400", text: "text-slate-900" },
-  PILOT_2: { bg: "bg-emerald-500", text: "text-white" },
-  DEPLOYMENT: { bg: "bg-teal-500", text: "text-white" },
-  STANDBY: { bg: "bg-pink-500", text: "text-white" },
-  ON_HOLD: { bg: "bg-orange-500", text: "text-white" },
-  LOST: { bg: "bg-slate-500", text: "text-white" },
+  TO_CONTACT: { bg: "bg-red-100", text: "text-red-900" },
+  TO_CALL: { bg: "bg-violet-100", text: "text-violet-900" },
+  DEMO_SCHEDULED: { bg: "bg-blue-100", text: "text-blue-900" },
+  AWAITING_TEST: { bg: "bg-indigo-100", text: "text-indigo-900" },
+  TESTING: { bg: "bg-sky-100", text: "text-sky-900" },
+  PILOT_1: { bg: "bg-yellow-100", text: "text-yellow-900" },
+  PILOT_2: { bg: "bg-emerald-100", text: "text-emerald-900" },
+  DEPLOYMENT: { bg: "bg-teal-100", text: "text-teal-900" },
+  STANDBY: { bg: "bg-pink-100", text: "text-pink-900" },
+  ON_HOLD: { bg: "bg-orange-100", text: "text-orange-900" },
+  LOST: { bg: "bg-slate-200", text: "text-slate-800" },
 };
 
 export const pipelineStatusColors: Record<PipelineStatus, string> = {
@@ -316,15 +317,16 @@ export const companyRelevanceLabels: Record<CompanyRelevance, string> = {
 
 export const companyRelevanceOrder: CompanyRelevance[] = ["EXTREMELY", "VERY", "MEDIUM", "LOW"];
 
-export const companyRelevanceColors: Record<CompanyRelevance, { bg: string; text: string }> = {
-  EXTREMELY: { bg: "bg-emerald-500", text: "text-white" },
-  VERY: { bg: "bg-lime-400", text: "text-slate-900" },
-  MEDIUM: { bg: "bg-amber-400", text: "text-slate-900" },
-  LOW: { bg: "bg-red-500", text: "text-white" },
+/** Pastille teintée (bg + text) ; `dot` : la même couleur en ton moyen, pour les petits repères (points, barres). */
+export const companyRelevanceColors: Record<CompanyRelevance, { bg: string; text: string; dot: string }> = {
+  EXTREMELY: { bg: "bg-emerald-100", text: "text-emerald-900", dot: "bg-emerald-500" },
+  VERY: { bg: "bg-lime-100", text: "text-lime-900", dot: "bg-lime-500" },
+  MEDIUM: { bg: "bg-amber-100", text: "text-amber-900", dot: "bg-amber-500" },
+  LOW: { bg: "bg-red-100", text: "text-red-900", dot: "bg-red-500" },
 };
 
 /** Pas encore de critère de pertinence défini. */
-export const RELEVANCE_UNSET = { label: "Non classifié", bg: "bg-slate-400", text: "text-white" };
+export const RELEVANCE_UNSET = { label: "Non classifié", bg: "bg-slate-200", text: "text-slate-800", dot: "bg-slate-400" };
 
 export const companyCmsLabels: Record<CompanyCms, string> = {
   SHOPIFY: "Shopify",

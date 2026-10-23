@@ -2788,6 +2788,10 @@ async function main() {
       home.includes('data-testid="day-timeline"') && !home.includes("Idées CRM") && ["Cold call", "LinkedIn", "Mailing"].every((l) => home.includes(`${l} <span`)),
       "Ma journée : frise de l'agenda, plus d'Idées CRM ni de Tech/Admin, une colonne par canal"
     );
+    check(
+      home.includes('data-testid="theme-toggle"') && home.includes("prefers-color-scheme: dark") && home.includes("keep-light"),
+      "mode nuit : bouton Auto / Nuit / Clair, mode posé avant l'affichage, barre du haut à sa palette"
+    );
   }
 
   console.log("Relations proches : une fiche par personne, journal des échanges, prochain contact, visible de son seul propriétaire");

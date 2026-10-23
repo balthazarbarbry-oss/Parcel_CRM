@@ -23,7 +23,7 @@ const KINDS: { key: Kind; label: string; emoji: string; on: string }[] = [
 const CHANNEL_ON: Record<Channel, string> = {
   CALL: "bg-violet-600 text-white ring-violet-600",
   EMAIL: "bg-rose-600 text-white ring-rose-600",
-  LINKEDIN: "bg-orange-500 text-white ring-orange-500",
+  LINKEDIN: "bg-sky-600 text-white ring-sky-600",
   WHATSAPP: "bg-green-600 text-white ring-green-600",
 };
 const CHANNEL_SHORT: Record<Channel, string> = { CALL: "Cold call", EMAIL: "Mailing", LINKEDIN: "LinkedIn", WHATSAPP: "WhatsApp" };

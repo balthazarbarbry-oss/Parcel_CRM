@@ -249,7 +249,7 @@ export function CommandPalette({ isAdmin }: { isAdmin: boolean }) {
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-[60] bg-slate-900/40 flex items-start justify-center pt-[12vh] px-4" onMouseDown={close} role="presentation">
+    <div className="use-theme fixed inset-0 z-[60] bg-slate-900/40 flex items-start justify-center pt-[12vh] px-4" onMouseDown={close} role="presentation">
       <div
         role="dialog"
         aria-modal="true"

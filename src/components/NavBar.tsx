@@ -18,6 +18,7 @@ import { ENTRY_FOLLOW, ENTRY_PROSPECTING } from "@/lib/followUp";
 import { endOfDay, startOfDay } from "date-fns";
 import { CallSlotPill } from "@/components/CallSlotPill";
 import { ShortcutsHelp } from "@/components/ShortcutsHelp";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { getCallSlots } from "@/lib/callSlotSettings";
 import type { Slot } from "@/lib/callSlots";
 
@@ -63,7 +64,7 @@ export async function NavBar() {
 
   if (!session) {
     return (
-      <header className="bg-[#0a1029] text-white">
+      <header className="keep-light bg-[#0a1029] text-white">
         <div className="mx-auto flex w-full max-w-[1440px] items-center gap-2.5 px-6 py-3">
           <Brand />
         </div>
@@ -112,7 +113,8 @@ export async function NavBar() {
   ];
 
   return (
-    <header className="sticky top-0 z-10 bg-[#0a1029] text-white shadow-sm">
+    // Barre sombre dans les deux modes : elle garde la palette claire (palette.css) ; ce qui s'en ouvre suit le thème (use-theme).
+    <header className="keep-light sticky top-0 z-10 bg-[#0a1029] text-white shadow-sm">
       <HeaderHeight />
       {/* Toujours deux niveaux, quelle que soit la largeur : en haut la marque, les onglets des pages puis les modes de travail (Tri,
           Prospecter) et le compte ; en bas la recherche et les outils en icônes. Sur un écran étroit, les onglets défilent. */}
@@ -164,6 +166,7 @@ export async function NavBar() {
               <Puzzle aria-hidden className="h-5 w-5" />
             </Link>
           )}
+          <ThemeToggle className={iconLink} />
         </div>
       </div>
       {hasGmailAccess(mailAccount) && <MailboxSyncer />}

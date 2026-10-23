@@ -51,10 +51,10 @@ const circleColors: Partial<Record<PipelineStatus, string>> = {
 
 /** « À contacter » = mes prospects avec un email (les mails se répartissent par responsable) ; « À appeler » = ceux de toute l'équipe avec un numéro (une seule file d'appels). */
 const leftTiles: { status: PipelineStatus; label: string; className: string; title?: string }[] = [
-  { status: "TO_CONTACT", label: "À contacter (moi)", className: "bg-red-500 text-white hover:bg-red-600", title: "Mes prospects d'avant le call de démo qui ont au moins un email" },
-  { status: "TO_CALL", label: "À appeler (équipe)", className: "bg-violet-500 text-white hover:bg-violet-600", title: "Prospects de l'équipe d'avant le call de démo qui ont au moins un numéro de téléphone" },
-  { status: "TESTING", label: "En test", className: "bg-sky-400 text-white hover:bg-sky-500" },
-  { status: "STANDBY", label: "En veille (chaud)", className: "bg-pink-500 text-white hover:bg-pink-600", title: "Clients chauds mis en veille : on reprend contact à la date de réveil" },
+  { status: "TO_CONTACT", label: "À contacter (moi)", className: "border-t-red-500 [&_.ink]:text-red-700", title: "Mes prospects d'avant le call de démo qui ont au moins un email" },
+  { status: "TO_CALL", label: "À appeler (équipe)", className: "border-t-violet-500 [&_.ink]:text-violet-700", title: "Prospects de l'équipe d'avant le call de démo qui ont au moins un numéro de téléphone" },
+  { status: "TESTING", label: "En test", className: "border-t-sky-500 [&_.ink]:text-sky-700" },
+  { status: "STANDBY", label: "En veille (chaud)", className: "border-t-pink-500 [&_.ink]:text-pink-700", title: "Clients chauds mis en veille : on reprend contact à la date de réveil" },
 ];
 
 /** Nom de la tâche : lien vers l'entreprise, ou simple titre pour une tâche sans entreprise (ex. Management). */
@@ -133,9 +133,10 @@ function Tile({
     <Link
       href={href}
       title={title}
-      className={`h-24 w-full rounded-lg flex flex-col items-center justify-center gap-1 text-center px-1 transition-colors ${className}`}
+      // Tuile sobre : fond de carte, liseré et chiffre à la couleur de l'étape.
+      className={`h-24 w-full rounded-lg border border-t-4 border-slate-200 bg-white text-slate-700 flex flex-col items-center justify-center gap-1 text-center px-1 transition-colors hover:bg-slate-50 ${className}`}
     >
-      <span className="text-2xl font-semibold leading-none">{count}</span>
+      <span className="ink text-2xl font-semibold leading-none">{count}</span>
       <span className="text-xs font-medium leading-tight">{label}</span>
     </Link>
   );

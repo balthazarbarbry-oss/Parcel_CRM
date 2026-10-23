@@ -151,7 +151,7 @@ export function NotificationCenter() {
           role="dialog"
           aria-label="Notifications"
           style={pos ? { top: pos.top, bottom: pos.bottom, left: pos.left, width: pos.width } : undefined}
-          className="fixed z-50 overflow-hidden rounded-xl bg-white text-slate-900 shadow-2xl ring-1 ring-black/10"
+          className="use-theme fixed z-50 overflow-hidden rounded-xl bg-white text-slate-900 shadow-2xl ring-1 ring-black/10"
         >
           <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
             <p className="font-semibold">Notifications</p>

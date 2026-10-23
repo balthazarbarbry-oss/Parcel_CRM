@@ -50,7 +50,7 @@ export function RelevanceSelect({
 
   if (large) {
     const colors = relevance ? companyRelevanceColors[relevance] : RELEVANCE_UNSET;
-    return select(`rounded-full px-5 py-2 text-base font-extrabold shadow-md border-none disabled:opacity-60 cursor-pointer ${colors.bg} ${colors.text}`, false);
+    return select(`rounded-full px-5 py-2 text-base font-bold border-none disabled:opacity-60 cursor-pointer ${colors.bg} ${colors.text}`, false);
   }
 
   return (

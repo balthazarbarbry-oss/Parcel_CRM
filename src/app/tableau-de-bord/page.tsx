@@ -101,7 +101,7 @@ export default async function DashboardPage() {
                 <div key={r} className="flex items-center gap-2 text-sm">
                   <span className={`${pill} w-36 shrink-0 justify-start ${companyRelevanceColors[r].bg} ${companyRelevanceColors[r].text}`}>{companyRelevanceLabels[r]}</span>
                   <span className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100">
-                    <span className={`block h-full rounded-full ${companyRelevanceColors[r].bg}`} style={{ width: `${pct(prep.readyByRelevance[r] ?? 0, prep.ready)}%` }} />
+                    <span className={`block h-full rounded-full ${companyRelevanceColors[r].dot}`} style={{ width: `${pct(prep.readyByRelevance[r] ?? 0, prep.ready)}%` }} />
                   </span>
                   <span data-stat={`ready-relevance-${r}`} className="w-12 text-right font-semibold tabular-nums">{n(prep.readyByRelevance[r] ?? 0)}</span>
                 </div>

@@ -803,12 +803,12 @@ export function Cockpit({
   const express = (
     current
       ? [
-          { key: "C", label: "Appeler", icon: <PhoneIcon />, className: "bg-violet-600 text-white hover:bg-violet-700", show: !!hrefs.call, href: hrefs.call ?? undefined },
-          { key: "M", label: "Mail", icon: <MailIcon />, className: "bg-red-600 text-white hover:bg-red-700", show: true, onClick: () => launch("EMAIL") },
-          { key: "L", label: "LinkedIn", icon: <LinkedinIcon />, className: "bg-blue-950 text-white hover:bg-blue-900", show: true, onClick: () => launch("LINKEDIN") },
-          { key: "W", label: "WhatsApp", icon: <WhatsappIcon />, className: "bg-emerald-600 text-white hover:bg-emerald-700", show: !!hrefs.whatsapp, onClick: () => launch("WHATSAPP") },
-          { key: "", label: "SMS", icon: <SmsIcon />, className: "bg-slate-700 text-white hover:bg-slate-800", show: !!hrefs.sms, onClick: () => launch("SMS") },
-          { key: "G", label: "Démo + Meet", icon: <VideoIcon />, className: "bg-sky-600 text-white hover:bg-sky-700", show: true, onClick: () => setActive(demoDef) },
+          { key: "C", label: "Appeler", icon: <PhoneIcon />, className: "bg-violet-50 text-violet-900 ring-1 ring-inset ring-violet-200 hover:bg-violet-100", show: !!hrefs.call, href: hrefs.call ?? undefined },
+          { key: "M", label: "Mail", icon: <MailIcon />, className: "bg-red-50 text-red-900 ring-1 ring-inset ring-red-200 hover:bg-red-100", show: true, onClick: () => launch("EMAIL") },
+          { key: "L", label: "LinkedIn", icon: <LinkedinIcon />, className: "bg-sky-50 text-sky-900 ring-1 ring-inset ring-sky-200 hover:bg-sky-100", show: true, onClick: () => launch("LINKEDIN") },
+          { key: "W", label: "WhatsApp", icon: <WhatsappIcon />, className: "bg-green-50 text-green-900 ring-1 ring-inset ring-green-200 hover:bg-green-100", show: !!hrefs.whatsapp, onClick: () => launch("WHATSAPP") },
+          { key: "", label: "SMS", icon: <SmsIcon />, className: "bg-slate-50 text-slate-800 ring-1 ring-inset ring-slate-200 hover:bg-slate-100", show: !!hrefs.sms, onClick: () => launch("SMS") },
+          { key: "G", label: "Démo + Meet", icon: <VideoIcon />, className: "bg-blue-50 text-blue-900 ring-1 ring-inset ring-blue-200 hover:bg-blue-100", show: true, onClick: () => setActive(demoDef) },
         ]
       : []
   )
@@ -1419,11 +1419,11 @@ export function Cockpit({
                       {express.map((x) =>
                         x.href ? (
                           <a key={x.label} href={x.href} title={x.label} aria-label={x.label} className={`${expressBtn} ${x.className}`}>
-                            {x.icon} <Kbd dark>{x.key}</Kbd>
+                            {x.icon} <Kbd>{x.key}</Kbd>
                           </a>
                         ) : (
                           <button key={x.label} type="button" onClick={x.onClick} title={x.label} aria-label={x.label} className={`${expressBtn} ${x.className}`}>
-                            {x.icon} {x.key && <Kbd dark>{x.key}</Kbd>}
+                            {x.icon} {x.key && <Kbd>{x.key}</Kbd>}
                           </button>
                         )
                       )}

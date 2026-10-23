@@ -37,7 +37,7 @@ export type ListRow = {
 
 const action = "inline-flex h-8 items-center rounded-lg px-2.5 text-xs font-semibold ring-1 ring-inset transition-colors disabled:opacity-40";
 const TONES = {
-  meeting: `${action} bg-emerald-600 text-white ring-emerald-600 hover:bg-emerald-700`,
+  meeting: `${action} bg-emerald-50 text-emerald-900 ring-emerald-300 hover:bg-emerald-100`,
   mail: `${action} bg-white text-blue-900 ring-blue-200 hover:bg-blue-50`,
   wait: `${action} bg-white text-amber-900 ring-amber-200 hover:bg-amber-50`,
   no: `${action} bg-white text-red-800 ring-red-200 hover:bg-red-50`,
