@@ -136,7 +136,7 @@ export function NotificationCenter() {
         title="Notifications"
         aria-label={unread ? `Notifications : ${unread} nouvelle(s)` : "Notifications"}
         aria-expanded={open}
-        className="relative flex h-9 w-9 items-center justify-center rounded-lg text-blue-100/80 hover:bg-white/10 hover:text-white"
+        className="relative flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900"
       >
         <Bell aria-hidden className="h-5 w-5" />
         {unread > 0 && (
@@ -151,7 +151,7 @@ export function NotificationCenter() {
           role="dialog"
           aria-label="Notifications"
           style={pos ? { top: pos.top, bottom: pos.bottom, left: pos.left, width: pos.width } : undefined}
-          className="use-theme fixed z-50 overflow-hidden rounded-xl bg-white text-slate-900 shadow-2xl ring-1 ring-black/10"
+          className="fixed z-50 overflow-hidden rounded-xl bg-white text-slate-900 shadow-2xl ring-1 ring-black/10"
         >
           <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
             <p className="font-semibold">Notifications</p>

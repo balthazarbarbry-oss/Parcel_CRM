@@ -1047,7 +1047,7 @@ async function main() {
 
   const nav = flatHtml((await get("/", admin)).html);
   const triLink = nav.match(/<a[^>]*href="\/tri"[^>]*>(?:<svg[\s\S]*?<\/svg>)?(?:<span[^>]*>)?Tri</)?.[0] ?? "";
-  check(triLink.includes("bg-amber-800"), "barre du haut : bouton marron « Tri » à gauche de Prospecter", "barre du haut : bouton « Tri » absent");
+  check(triLink.includes("bg-slate-100") && nav.indexOf('href="/tri"') < nav.indexOf('aria-label="Prospecter"'), "barre du haut : bouton « Tri » (sobre) à gauche de Prospecter", "barre du haut : bouton « Tri » absent");
   // Onglets Shopify / PrestaShop / Autres (affiché s'il y en a) : leurs chiffres se recoupent avec le nombre de fiches sans pertinence.
   const triTabs = flatHtml((await get("/tri", admin)).html);
   const tabN = (label) => Number(triTabs.match(new RegExp(`${label}<span[^>]*>([\\d\\s\u202f\u00a0]+)<`))?.[1]?.replace(/[\s\u202f\u00a0]/g, "") ?? 0);

@@ -16,13 +16,13 @@ export function NavTabs({ links }: { links: Tab[] }) {
       {links.map((link) => {
         const active = (link.match ?? [link.href.split("?")[0]]).some((m) => isActive(pathname, m));
         const className = `relative flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-sm font-semibold transition-colors ${
-          active ? "bg-white/10 text-white" : "text-blue-100/80 hover:bg-white/10 hover:text-white"
+          active ? "bg-slate-100 text-slate-900" : "text-slate-500 hover:bg-slate-100 hover:text-slate-900"
         }`;
         const content = (
           <>
             {link.label}
-            {!!link.badge && <span className="rounded-full bg-emerald-500 px-1.5 text-xs font-bold text-white">{link.badge}</span>}
-            {active && <span aria-hidden className="absolute inset-x-3 bottom-1 h-0.5 rounded-full bg-white" />}
+            {!!link.badge && <span className="rounded-full bg-slate-900 px-1.5 text-xs font-bold text-white">{link.badge}</span>}
+            {active && <span aria-hidden className="absolute inset-x-3 bottom-1 h-0.5 rounded-full bg-slate-900" />}
           </>
         );
         return link.href === "/companies" ? (
@@ -50,7 +50,7 @@ const ICONS: Record<string, React.ReactNode> = {
   gestion: <ClipboardList aria-hidden className="h-4 w-4" />,
 };
 
-/** Modes de travail (Tri, Prospecter, Clients, Aujourd'hui) : chacun garde sa couleur ; celui où l'on est est entouré. */
+/** Modes de travail (Tri, Prospecter) : chacun garde son style ; celui où l'on est est entouré. */
 export function NavModes({ modes }: { modes: Mode[] }) {
   const pathname = usePathname();
   return (
@@ -65,7 +65,7 @@ export function NavModes({ modes }: { modes: Mode[] }) {
             aria-label={m.label}
             aria-current={active ? "page" : undefined}
             className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors sm:h-9 sm:px-3 sm:text-sm ${m.className} ${
-              active ? "ring-2 ring-white ring-offset-2 ring-offset-[#0a1029]" : ""
+              active ? "ring-2 ring-slate-400 ring-offset-2 ring-offset-[var(--bar)]" : ""
             }`}
           >
             {ICONS[m.key]}

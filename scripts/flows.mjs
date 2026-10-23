@@ -2814,8 +2814,8 @@ async function main() {
       "Ma journée : frise de l'agenda, plus d'Idées CRM ni de Tech/Admin, une colonne par canal"
     );
     check(
-      home.includes('data-testid="theme-toggle"') && home.includes("prefers-color-scheme: dark") && home.includes("keep-light"),
-      "mode nuit : bouton Auto / Nuit / Clair, mode posé avant l'affichage, barre du haut à sa palette"
+      home.includes('data-testid="theme-toggle"') && home.includes("prefers-color-scheme: dark") && home.includes("bg-[var(--bar)]") && !home.includes("#0a1029"),
+      "mode nuit : bouton Auto / Nuit / Clair, mode posé avant l'affichage, barre du haut blanche le jour et noire la nuit"
     );
   }
 

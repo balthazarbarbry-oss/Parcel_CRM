@@ -42,15 +42,15 @@ const linksFor = (isAdmin: boolean, followReplies: number, relationsDue: number)
   ...(isAdmin ? [] : [{ href: "/admin", label: "Admin" }]),
 ];
 
-const iconLink = "flex h-9 w-9 items-center justify-center rounded-lg text-blue-100/80 transition-colors hover:bg-white/10 hover:text-white";
+const iconLink = "flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900";
 
 function Brand() {
   return (
     <>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/logo-white.png" alt="" className="h-8 w-auto" />
+      <img src="/logo-white.png" alt="" className="logo-adaptive h-8 w-auto" />
       <span className="hidden text-xl font-semibold tracking-tight sm:inline">Parcel</span>
-      <span className="hidden rounded-md bg-white/10 px-1.5 py-0.5 text-xs font-semibold uppercase tracking-wide text-blue-100 sm:inline">CRM</span>
+      <span className="hidden rounded-md bg-slate-100 px-1.5 py-0.5 text-xs font-semibold uppercase tracking-wide text-slate-500 sm:inline">CRM</span>
     </>
   );
 }
@@ -61,7 +61,7 @@ export async function NavBar() {
 
   if (!session) {
     return (
-      <header className="keep-light bg-[#0a1029] text-white">
+      <header className="border-b border-black/10 bg-[var(--bar)] text-slate-900">
         <div className="mx-auto flex w-full max-w-[1440px] items-center gap-2.5 px-6 py-3">
           <Brand />
         </div>
@@ -93,7 +93,7 @@ export async function NavBar() {
   }
 
   const modes = [
-    { key: "tri", href: "/tri", match: "/tri", label: "Tri", title: "Trier les fiches : pertinence et contacts, une par une", className: "bg-amber-800 text-white hover:bg-amber-700" },
+    { key: "tri", href: "/tri", match: "/tri", label: "Tri", title: "Trier les fiches : pertinence et contacts, une par une", className: "bg-slate-100 text-slate-900 ring-1 ring-inset ring-black/10 hover:bg-slate-200" },
     {
       key: "prospecter",
       href: replyCount > 0 ? "/prospecter?canal=EMAIL" : "/prospecter",
@@ -101,13 +101,13 @@ export async function NavBar() {
       label: "Prospecter",
       title: replyCount > 0 ? `${replyCount} réponse(s) de prospects à traiter` : undefined,
       badge: replyCount,
-      className: "bg-violet-500 text-white hover:bg-violet-400",
+      className: "bg-slate-900 text-white hover:bg-slate-700",
     },
   ];
 
   return (
-    // Barre sombre dans les deux modes : elle garde la palette claire (palette.css) ; ce qui s'en ouvre suit le thème (use-theme).
-    <header className="keep-light sticky top-0 z-10 bg-[#0a1029] text-white shadow-sm">
+    // Barre blanche le jour, noire la nuit (--bar), séparée de la page par un simple filet.
+    <header className="sticky top-0 z-10 border-b border-black/10 bg-[var(--bar)] text-slate-900">
       <HeaderHeight />
       {/* Toujours deux niveaux, quelle que soit la largeur : en haut la marque, les onglets des pages puis les modes de travail (Tri,
           Prospecter) et le compte ; en bas la recherche et les outils en icônes. Sur un écran étroit, les onglets défilent. */}
@@ -121,13 +121,13 @@ export async function NavBar() {
           </nav>
           <div className="flex shrink-0 items-center gap-2">
             <NavModes modes={modes} />
-            <div className="ml-1 flex items-center gap-2 whitespace-nowrap border-l border-white/15 pl-3 text-sm text-blue-100">
-              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-white/15 text-xs font-bold text-white" aria-hidden>
+            <div className="ml-1 flex items-center gap-2 whitespace-nowrap border-l border-black/10 pl-3 text-sm text-slate-600">
+              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-slate-200 text-xs font-bold text-slate-700" aria-hidden>
                 {session.displayName.charAt(0).toUpperCase()}
               </span>
               <span className="hidden sm:inline">{session.displayName}</span>
               <form action={logout}>
-                <button title="Déconnexion" aria-label="Déconnexion" className="flex h-8 w-8 items-center justify-center rounded-lg text-blue-100/80 hover:bg-white/10 hover:text-white">
+                <button title="Déconnexion" aria-label="Déconnexion" className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900">
                   <LogOut aria-hidden className="h-4 w-4" />
                 </button>
               </form>

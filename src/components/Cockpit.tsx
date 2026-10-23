@@ -178,7 +178,6 @@ async function postMailSync(force: boolean): Promise<MailSync> {
   return (await res.json()) as MailSync;
 }
 
-const noSubscribe = () => () => {};
 const AUTODIAL_KEY = "cockpit.autodial";
 function subscribeAutoDial(cb: () => void) {
   window.addEventListener("storage", cb);
@@ -293,8 +292,6 @@ export function Cockpit({
   const [fillCount, setFillCount] = useState(channel === "CALL" ? 15 : 20);
   const [startedAt] = useState(() => Date.now());
   const [now, setNow] = useState(() => Date.now());
-  // Heure du navigateur seulement après l'affichage (le créneau en cours ne se calcule pas côté serveur).
-  const mounted = useSyncExternalStore(noSubscribe, () => true, () => false);
   const autoDial = useSyncExternalStore(subscribeAutoDial, readAutoDial, () => false);
   const formRef = useRef<HTMLFormElement>(null);
   const dialArmed = useRef(false);
@@ -1135,10 +1132,11 @@ export function Cockpit({
                     href={`/companies/${current.company.id}`}
                     target="_blank"
                     title="Ouvrir la fiche complète (nouvel onglet)"
-                    className="truncate text-2xl font-bold tracking-tight text-slate-900 hover:text-blue-800 hover:underline"
+                    className="min-w-0 text-2xl font-bold tracking-tight text-slate-900 hover:underline"
                     data-testid="cockpit-company-title"
                   >
-                    <h2 className="truncate">{current.company.name}</h2>
+                    {/* Le nom passe à la ligne plutôt que d'être coupé par la pertinence. */}
+                    <h2 className="break-words">{current.company.name}</h2>
                   </Link>
                 </div>
                 <span className="shrink-0">

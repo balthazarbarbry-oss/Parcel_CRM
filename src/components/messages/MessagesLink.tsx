@@ -35,7 +35,7 @@ export function MessagesLink({ className }: { className: string }) {
   }, [onPage]);
 
   return (
-    <Link href="/messages" title="Messages" aria-label={unread ? `Messages : ${unread} non lu(s)` : "Messages"} className={`relative ${className} ${onPage ? "bg-white/10 text-white" : ""}`}>
+    <Link href="/messages" title="Messages" aria-label={unread ? `Messages : ${unread} non lu(s)` : "Messages"} className={`relative ${className} ${onPage ? "bg-slate-100 text-slate-900" : ""}`}>
       <MessageCircle aria-hidden className="h-5 w-5" />
       {unread > 0 && (
         <span className="absolute -right-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-blue-500 px-1 text-xs font-bold text-white tabular-nums">

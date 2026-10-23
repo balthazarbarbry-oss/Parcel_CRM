@@ -64,12 +64,12 @@ export function PaletteButton() {
       title="Rechercher une entreprise, un contact, un numéro ou une page (⌘K)"
       aria-label="Rechercher"
       onClick={() => window.dispatchEvent(new Event(OPEN_EVENT))}
-      className="flex h-9 items-center gap-2.5 rounded-lg bg-white/10 px-3 text-sm text-blue-100/80 ring-1 ring-inset ring-white/15 transition-colors hover:bg-white/15 hover:text-white sm:w-72 lg:w-96 xl:w-[28rem]"
+      className="flex h-9 items-center gap-2.5 rounded-lg bg-slate-100 px-3 text-sm text-slate-500 ring-1 ring-inset ring-black/5 transition-colors hover:bg-slate-200/70 hover:text-slate-900 sm:w-72 lg:w-96 xl:w-[28rem]"
       data-testid="search-bar"
     >
       <Search aria-hidden className="h-4 w-4 shrink-0" />
       <span className="hidden flex-1 truncate text-left sm:inline">Rechercher une entreprise, un contact, un numéro…</span>
-      <kbd className="hidden shrink-0 rounded border border-white/20 px-1.5 text-xs font-medium sm:inline">⌘K</kbd>
+      <kbd className="hidden shrink-0 rounded border border-black/15 px-1.5 text-xs font-medium sm:inline">⌘K</kbd>
     </button>
   );
 }
@@ -284,7 +284,7 @@ export function CommandPalette({ isAdmin }: { isAdmin: boolean }) {
   if (!open) return null;
 
   return (
-    <div className="use-theme fixed inset-0 z-[60] bg-slate-900/40 flex items-start justify-center pt-[12vh] px-4" onMouseDown={close} role="presentation">
+    <div className="fixed inset-0 z-[60] bg-slate-900/40 flex items-start justify-center pt-[12vh] px-4" onMouseDown={close} role="presentation">
       <div
         role="dialog"
         aria-modal="true"
