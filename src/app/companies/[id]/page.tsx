@@ -62,6 +62,9 @@ import { cleanHref, formatPhone, shortUrl } from "@/lib/format";
 import { LastCompaniesLink } from "@/components/CompaniesListMemory";
 import { RememberRecentCompany } from "@/components/CommandPalette";
 import { StatusPill } from "@/components/StatusPill";
+import { PainPoints } from "@/components/PainPoints";
+import { getPainGrid } from "@/lib/painGrid";
+import { parsePains } from "@/lib/painPoints";
 import { googleCalendarUrl } from "@/lib/gcal";
 import { currentUser } from "@/lib/currentUser";
 import { getGoogleAccount, hasGmailAccess, isGoogleConfigured } from "@/lib/google";
@@ -169,7 +172,7 @@ export default async function CompanyDetailPage({
   const linkedins = company.contacts.map((c) => c.linkedin).filter((l): l is string => !!l?.trim());
   // Historique complet de la fiche : échanges, notes, statuts, tâches et modifications, toute l'équipe confondue.
   const history = await activityFeed({ companyId: company.id, limit: 150 });
-  const [mailAccount, calendarAccount, elsewhere, sectorClients, discussions] = await Promise.all([
+  const [mailAccount, calendarAccount, elsewhere, sectorClients, discussions, painGrid] = await Promise.all([
     user ? getGoogleAccount(user.uid, "MAIL") : null,
     user && isGoogleConfigured() ? getGoogleAccount(user.uid, "CALENDAR") : null,
     emails.length || linkedins.length
@@ -191,6 +194,7 @@ export default async function CompanyDetailPage({
         })
       : [],
     user ? messagesAbout(company.id, user.uid) : [],
+    getPainGrid(),
   ]);
   const assignee = users.find((u) => u.id === company.assignedToId);
   const competitorTags = company.tags.filter(isCompetitorTag);
@@ -597,6 +601,17 @@ export default async function CompanyDetailPage({
               </details>
             </div>
           </section>
+
+          <Section title="Pain points" id="pain-points">
+            <PainPoints
+              companyId={company.id}
+              sector={company.sector}
+              grid={painGrid}
+              segmentId={company.painSegmentId}
+              points={parsePains(company.painPoints)}
+              canEditGrid={user?.role !== "RESTRICTED"}
+            />
+          </Section>
 
           <Section title="Historique" id="historique">
             <div className="flex flex-col gap-2">

@@ -192,6 +192,9 @@ model Company {
   registryCheckedAt DateTime?
   /// Mentions légales du site lues depuis « À contacter » : vrai = email ou téléphone trouvé, faux = rien trouvé (à chercher à la main), vide = pas encore lues.
   legalFound       Boolean?
+  /// Pain points : segment de la grille (Gestion › Pain points) choisi pour la fiche, et ses problèmes (repris de la grille ou écrits à la main, avec une note).
+  painSegmentId    String?
+  painPoints       Json?
   status           PipelineStatus    @default(TO_CONTACT)
   firstContactDate DateTime?
   assignedToId     String?

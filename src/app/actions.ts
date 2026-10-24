@@ -71,6 +71,8 @@ import { hasRealName, pickForChannel, sortContacts } from "@/lib/contactPlan";
 import { completeFromRegistry, completeFromSite } from "@/lib/enrich";
 import { REPORT_TO, SECTION_TITLES, buildWeekReport, getExtras, reportTitle, updateExtras, weekKey } from "@/lib/weekReport";
 import { reportPdf } from "@/lib/reportPdf";
+import { getPainGrid, updatePainGrid } from "@/lib/painGrid";
+import { childrenOf, parsePains, rootFor, subtree, type CompanyPain, type PainNode } from "@/lib/painPoints";
 import { PNL_START, isMonthKey } from "@/lib/pnl";
 import { getMyVars, setMyVars } from "@/lib/myVars";
 import { startSubjectTest, stopSubjectTest } from "@/lib/subjectTest";
@@ -616,6 +618,142 @@ export async function triCompleteFiche(companyId: string) {
     contacts: sortContacts(c.contacts).map(triContact),
     facts: { companySector: c.sector, companyCity: c.city, companySize: c.size, companyRevenue: c.revenue },
   };
+}
+
+// ---------- Pain points : grille par segment (Gestion › Pain points) et pain points de chaque fiche ----------
+
+async function adminOnly() {
+  const user = await currentUser();
+  if (!user || user.role === "RESTRICTED") throw new Error("Réservé aux administrateurs");
+  return user;
+}
+const cleanText = (v: FormDataEntryValue | string | null, max: number) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+
+/** Segment visé : son identifiant, ou « sector:<nom> » pour la racine d'un secteur du CRM (créée au besoin). */
+function targetSegment(nodes: PainNode[], parent: string): { nodes: PainNode[]; id: string } {
+  if (!parent.startsWith("sector:")) {
+    if (!nodes.some((n) => n.id === parent)) throw new Error("Segment introuvable");
+    return { nodes, id: parent };
+  }
+  const name = cleanText(parent.slice(7), 80);
+  if (!name) throw new Error("Secteur manquant");
+  const root = rootFor(nodes, name);
+  if (root) return { nodes, id: root.id };
+  const created: PainNode = { id: crypto.randomUUID(), name, parentId: null, problems: [] };
+  return { nodes: [...nodes, created], id: created.id };
+}
+
+export async function addPainSegment(parent: string, formData: FormData) {
+  await adminOnly();
+  const name = cleanText(formData.get("name"), 80);
+  if (!name) throw new Error("Donne un nom au segment");
+  await updatePainGrid((all) => {
+    const t = targetSegment(all, parent);
+    if (childrenOf(t.nodes, t.id).some((n) => n.name.toLowerCase() === name.toLowerCase())) return t.nodes;
+    return [...t.nodes, { id: crypto.randomUUID(), name, parentId: t.id, problems: [] }];
+  });
+  revalidatePath("/gestion");
+}
+
+export async function renamePainSegment(id: string, formData: FormData) {
+  await adminOnly();
+  const name = cleanText(formData.get("name"), 80);
+  if (!name) throw new Error("Donne un nom au segment");
+  await updatePainGrid((all) => all.map((n) => (n.id === id && n.parentId !== null ? { ...n, name } : n)));
+  revalidatePath("/gestion");
+}
+
+/** Supprime un segment et ses sous-segments ; les fiches gardent le texte des problèmes qu'elles avaient retenus. */
+export async function deletePainSegment(id: string) {
+  await adminOnly();
+  await updatePainGrid((all) => {
+    const gone = subtree(all, id);
+    return all.filter((n) => !gone.has(n.id));
+  });
+  revalidatePath("/gestion");
+}
+
+export async function addPainProblem(parent: string, formData: FormData) {
+  await adminOnly();
+  const text = cleanText(formData.get("text"), 300);
+  if (!text) throw new Error("Décris le problème");
+  await updatePainGrid((all) => {
+    const t = targetSegment(all, parent);
+    return t.nodes.map((n) => (n.id === t.id && !n.problems.some((p) => p.text.toLowerCase() === text.toLowerCase()) ? { ...n, problems: [...n.problems, { id: crypto.randomUUID(), text }] } : n));
+  });
+  revalidatePath("/gestion");
+}
+
+export async function updatePainProblem(id: string, formData: FormData) {
+  await adminOnly();
+  const text = cleanText(formData.get("text"), 300);
+  if (!text) throw new Error("Décris le problème");
+  await updatePainGrid((all) => all.map((n) => ({ ...n, problems: n.problems.map((p) => (p.id === id ? { ...p, text } : p)) })));
+  revalidatePath("/gestion");
+}
+
+export async function deletePainProblem(id: string) {
+  await adminOnly();
+  await updatePainGrid((all) => all.map((n) => ({ ...n, problems: n.problems.filter((p) => p.id !== id) })));
+  revalidatePath("/gestion");
+}
+
+/** Lit, modifie et enregistre les pain points d'une fiche ; renvoie l'état à jour pour l'écran. */
+async function editCompanyPains(companyId: string, fn: (c: { segmentId: string | null; points: CompanyPain[] }) => { segmentId: string | null; points: CompanyPain[] }) {
+  if (!(await currentUser())) throw new Error("Non connecté");
+  const c = await prisma.company.findUnique({ where: { id: companyId }, select: { painSegmentId: true, painPoints: true } });
+  if (!c) throw new Error("Entreprise introuvable");
+  const next = fn({ segmentId: c.painSegmentId, points: parsePains(c.painPoints) });
+  await prisma.company.update({ where: { id: companyId }, data: { painSegmentId: next.segmentId, painPoints: next.points } });
+  revalidatePath(`/companies/${companyId}`);
+  return next;
+}
+
+export async function setCompanyPainSegment(companyId: string, segmentId: string) {
+  const grid = await getPainGrid();
+  if (segmentId && !grid.some((n) => n.id === segmentId)) throw new Error("Segment introuvable");
+  return editCompanyPains(companyId, (c) => ({ ...c, segmentId: segmentId || null }));
+}
+
+/** Coche ou décoche un problème de la grille pour la fiche. */
+export async function toggleCompanyPain(companyId: string, problemId: string, on: boolean) {
+  const problem = (await getPainGrid()).flatMap((n) => n.problems).find((p) => p.id === problemId);
+  if (!problem) throw new Error("Problème introuvable dans la grille");
+  return editCompanyPains(companyId, (c) => ({
+    ...c,
+    points: on
+      ? c.points.some((p) => p.problemId === problemId)
+        ? c.points
+        : [...c.points, { id: crypto.randomUUID(), problemId, text: problem.text, note: "" }]
+      : c.points.filter((p) => p.problemId !== problemId),
+  }));
+}
+
+/** Pain point écrit à la main ; avec `toSegment` (administrateur), il est aussi ajouté à la grille de ce segment. */
+export async function addCompanyPain(companyId: string, rawText: string, toSegment: string | null) {
+  const text = cleanText(rawText, 300);
+  if (!text) throw new Error("Décris le pain point");
+  let problemId: string | null = null;
+  if (toSegment) {
+    await adminOnly();
+    const id = crypto.randomUUID();
+    await updatePainGrid((all) => {
+      if (!all.some((n) => n.id === toSegment)) throw new Error("Segment introuvable");
+      const existing = all.flatMap((n) => n.problems).find((p) => p.text.toLowerCase() === text.toLowerCase());
+      problemId = existing?.id ?? id;
+      return existing ? all : all.map((n) => (n.id === toSegment ? { ...n, problems: [...n.problems, { id, text }] } : n));
+    });
+    revalidatePath("/gestion");
+  }
+  return editCompanyPains(companyId, (c) => ({ ...c, points: [...c.points, { id: crypto.randomUUID(), problemId, text, note: "" }] }));
+}
+
+export async function setCompanyPainNote(companyId: string, painId: string, note: string) {
+  return editCompanyPains(companyId, (c) => ({ ...c, points: c.points.map((p) => (p.id === painId ? { ...p, note: note.trim().slice(0, 1000) } : p)) }));
+}
+
+export async function removeCompanyPain(companyId: string, painId: string) {
+  return editCompanyPains(companyId, (c) => ({ ...c, points: c.points.filter((p) => p.id !== painId) }));
 }
 
 // ---------- Compte rendu de la semaine (Pilotage › Semaine › Compte rendu) ----------

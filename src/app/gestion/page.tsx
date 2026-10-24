@@ -68,6 +68,9 @@ import { CalendlyConnect } from "@/components/CalendlyConnect";
 import { AUTO_SENDER_KEY, DAILY_CAP, autoSequenceEnabled, autoSequenceStats } from "@/lib/autoSequence";
 import { reportSetup } from "@/lib/reports";
 import { A_SCORE, C_SCORE, SMALL_VISITS } from "@/lib/tierRules";
+import { getPainGrid } from "@/lib/painGrid";
+import { getSectorOptions } from "@/lib/sectorSettings";
+import { PainGridEditor } from "@/components/PainGridEditor";
 
 export const dynamic = "force-dynamic";
 
@@ -166,7 +169,7 @@ export default async function GestionPage({
     prisma.rule.findMany({ orderBy: { createdAt: "asc" } }),
   ]);
   // Signature du CRM, documents à joindre et modèle favori (propres à chacun).
-  const [mySignature, myDocuments, favoriteTemplate] = await Promise.all([getSignature(me.uid), listDocuments(me.uid), getFavoriteTemplate(me.uid)]);
+  const [mySignature, myDocuments, favoriteTemplate, painGrid, sectorOptions] = await Promise.all([getSignature(me.uid), listDocuments(me.uid), getFavoriteTemplate(me.uid), getPainGrid(), getSectorOptions()]);
   const sigImage = await assetInfo(mySignature.imageId);
   const [slots, autoOn, autoSender, autoStats, gmailUsers, calendlyOn, report] = await Promise.all([
     getCallSlots(),
@@ -203,6 +206,7 @@ export default async function GestionPage({
     { id: "cadence", label: "Cycle de vente" },
     { id: "automatisations", label: "Automatisations", count: rules.length },
     { id: "modeles", label: "Modèles", count: templateCounts.reduce((n, t) => n + t._count, 0) },
+    { id: "pain-points", label: "Pain points", count: painGrid.reduce((n, x) => n + x.problems.length, 0) },
     { id: "variables", label: "Mes variables" },
     { id: "signature", label: "Signature & PJ" },
     { id: "extension", label: "Extension LinkedIn" },
@@ -909,6 +913,7 @@ export default async function GestionPage({
                     </ul>
                   </section>
           ),
+          "pain-points": <PainGridEditor grid={painGrid} sectors={sectorOptions} />,
           signature: (
             <SignatureSettings
               signature={{ enabled: mySignature.enabled, text: mySignature.text, imageWidth: mySignature.imageWidth, layout: mySignature.layout, bigName: mySignature.bigName }}

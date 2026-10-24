@@ -1476,6 +1476,58 @@ async function main() {
     cookie = saved;
   }
 
+  console.log("Pain points : grille par secteur › sous-secteur › sous-sous-secteur (Gestion), choisis et précisés sur chaque fiche");
+  {
+    const grid = async () => JSON.parse((await prisma.setting.findUnique({ where: { key: "pain-grid" } }))?.value ?? '{"nodes":[]}').nodes;
+    const find = async (name) => (await grid()).find((n) => n.name === name);
+    await act("addPainProblem", "sector:Sport & outdoor", form({ text: "Flow pain : le client ne sait pas quel produit choisir" }));
+    await act("addPainSegment", "sector:Sport & outdoor", form({ name: "Flow Vélo" }));
+    const velo = await find("Flow Vélo");
+    await act("addPainSegment", velo.id, form({ name: "Flow VTT" }));
+    const vtt = await find("Flow VTT");
+    await act("addPainProblem", vtt.id, form({ text: "Flow pain : taille du cadre selon la morphologie" }));
+    const sport = (await grid()).find((n) => n.parentId === null && n.name === "Sport & outdoor");
+    check(
+      sport?.problems.some((p) => p.text.startsWith("Flow pain : le client")) && velo.parentId === sport.id && vtt.parentId === velo.id && (await find("Flow VTT")).problems.length === 1,
+      "grille : problème du secteur, sous-secteur « Vélo », sous-sous-secteur « VTT » et son problème"
+    );
+    const gestion = await fetch(`${BASE}/gestion`, { headers: { cookie } }).then((r) => r.text());
+    check(gestion.includes('data-testid="pain-grid"') && gestion.includes("Flow VTT") && gestion.includes("taille du cadre"), "Gestion › Pain points : la grille s'affiche avec ses segments et problèmes");
+
+    const co = await prisma.company.create({ data: { name: `${PREFIX}Pain Vélo`, sector: "Sport & outdoor", status: "TO_CONTACT", relevance: "VERY" } });
+    const seg = await act("setCompanyPainSegment", co.id, vtt.id);
+    const vttProblem = (await find("Flow VTT")).problems[0];
+    const sportProblem = sport.problems.find((p) => p.text.startsWith("Flow pain : le client"));
+    await act("toggleCompanyPain", co.id, vttProblem.id, true);
+    await act("toggleCompanyPain", co.id, sportProblem.id, true);
+    const own = await act("addCompanyPain", co.id, "Flow pain : retours produits trop nombreux", vtt.id);
+    const withNote = await act("setCompanyPainNote", co.id, own.result.points.find((p) => p.problemId === vttProblem.id).id, "200 modèles, aucun guide de taille");
+    const saved = await prisma.company.findUnique({ where: { id: co.id } });
+    check(
+      seg.ok && own.ok && withNote.ok && saved.painSegmentId === vtt.id && saved.painPoints.length === 3 && saved.painPoints.some((p) => p.note === "200 modèles, aucun guide de taille") &&
+        (await find("Flow VTT")).problems.some((p) => p.text === "Flow pain : retours produits trop nombreux"),
+      "fiche : segment VTT, problèmes cochés (VTT et secteur), pain point à la main ajouté aussi à la grille, précision notée",
+      JSON.stringify(saved.painPoints)
+    );
+    const fiche = (await fetch(`${BASE}/companies/${co.id}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    check(fiche.includes('data-testid="pain-points"') && fiche.includes("taille du cadre selon la morphologie") && fiche.includes("200 modèles, aucun guide de taille"), "fiche entreprise : partie « Pain points » avec les problèmes et leurs précisions");
+    await act("toggleCompanyPain", co.id, sportProblem.id, false);
+    const removed = await act("removeCompanyPain", co.id, (await prisma.company.findUnique({ where: { id: co.id } })).painPoints.find((p) => p.text.includes("retours")).id);
+    check(removed.ok && removed.result.points.length === 1, "décocher et retirer : il reste un pain point");
+    const restricted = await sessionCookie("alexis").catch(() => null);
+    if (restricted) {
+      const r = await fetch(`${BASE}/api/test/action`, { method: "POST", headers: { "content-type": "application/json", cookie: restricted }, body: JSON.stringify({ action: "addPainProblem", args: ["sector:Sport & outdoor", { __form: { text: "Flow pain : interdit" } }] }) }).then((x) => x.json());
+      check(!r.ok, "profil restreint : la grille ne se modifie pas (Gestion seulement)");
+    }
+    await act("deletePainSegment", velo.id);
+    await act("deletePainProblem", sportProblem.id);
+    const after = await grid();
+    check(!after.some((n) => n.name.startsWith("Flow ")) && !after.flatMap((n) => n.problems).some((p) => p.text.startsWith("Flow pain")), "segment supprimé avec ses sous-segments ; problème supprimé");
+    const kept = await prisma.company.findUnique({ where: { id: co.id } });
+    check(kept.painPoints.length === 1 && kept.painPoints[0].text.includes("taille du cadre"), "la fiche garde le texte du problème même si la grille change");
+    await prisma.company.delete({ where: { id: co.id } });
+  }
+
   console.log("Compte rendu de la semaine : Tri, Prospection, Clients, notes et améliorations à la main, PDF, envoi");
   {
     const week = ymd(new Date(Date.now() - ((new Date().getDay() + 6) % 7) * 86_400_000));

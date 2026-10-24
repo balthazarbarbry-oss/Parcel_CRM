@@ -22,7 +22,7 @@ export async function trashCompanies(ids: string[], deletedById: string | null):
   const trashIds: string[] = [];
   for (const { contacts, interactions, calendarEntries, statusChanges, ...company } of companies) {
     // Champ JSON vide : absent de l'instantané (Prisma refuse null pour un champ JSON à la restauration).
-    const snapshot: Snapshot = { company: { ...company, pitch: company.pitch ?? undefined }, contacts, interactions, entries: calendarEntries, statusChanges };
+    const snapshot: Snapshot = { company: { ...company, pitch: company.pitch ?? undefined, painPoints: company.painPoints ?? undefined }, contacts, interactions, entries: calendarEntries, statusChanges };
     const [row] = await prisma.$transaction([
       prisma.deletedCompany.create({ data: { companyId: company.id, name: company.name, snapshot: JSON.parse(JSON.stringify(snapshot)), deletedById } }),
       prisma.company.delete({ where: { id: company.id } }),
