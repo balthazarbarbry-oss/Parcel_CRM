@@ -69,6 +69,7 @@ import { hashPassword } from "@/lib/auth";
 import { domainOf, normalizeName } from "@/lib/dedupe";
 import { hasRealName, pickForChannel, sortContacts } from "@/lib/contactPlan";
 import { completeFromRegistry, completeFromSite } from "@/lib/enrich";
+import { extractSiren } from "@/lib/entreprisesApi";
 import { REPORT_TO, SECTION_TITLES, buildWeekReport, getExtras, reportTitle, updateExtras, weekKey } from "@/lib/weekReport";
 import { reportPdf } from "@/lib/reportPdf";
 import { getPainGrid, updatePainGrid } from "@/lib/painGrid";
@@ -608,16 +609,35 @@ export async function triCompleteFiche(companyId: string) {
   const site = await completeFromSite(companyId);
   // L'annuaire en panne ne doit pas faire perdre ce que les mentions légales ont donné : la recherche Pappers repassera.
   const registry = await completeFromRegistry(companyId, { siteRead: true }).catch(() => null);
+  return triCard(companyId, [...site.filled, ...(registry?.filled ?? [])]);
+}
+
+/** État de la carte « À contacter » après une recherche : mêmes règles que la page Tri (mentions légales lues, Pappers cherché ou non). */
+async function triCard(companyId: string, filled: string[], warning: string | null = null) {
   const c = await prisma.company.findUnique({ where: { id: companyId }, include: { contacts: true } });
   if (!c) throw new Error("Entreprise introuvable");
   return {
-    registry: registry ? (registry.found ? ("found" as const) : ("none" as const)) : null,
-    legal: site.found ? ("found" as const) : ("none" as const),
+    registry: c.registryCheckedAt ? (c.siren ? ("found" as const) : ("none" as const)) : null,
+    legal: c.legalFound === null ? null : c.legalFound ? ("found" as const) : ("none" as const),
     siren: c.siren,
-    filled: [...site.filled, ...(registry?.filled ?? [])],
+    filled,
+    warning,
     contacts: sortContacts(c.contacts).map(triContact),
     facts: { companySector: c.sector, companyCity: c.city, companySize: c.size, companyRevenue: c.revenue },
   };
+}
+
+/**
+ * « À contacter » : lien Pappers (ou SIREN) trouvé à la main. Le SIREN est enregistré (il remplace celui de la fiche), puis la fiche se remplit
+ * depuis l'annuaire : raison sociale, NAF, adresse, CA, effectif (champs vides seulement) et dirigeants.
+ */
+export async function triSetPappers(companyId: string, input: string) {
+  if (!(await currentUser())) throw new Error("Non connecté");
+  const siren = extractSiren(input);
+  if (!siren) throw new Error("Lien Pappers ou SIREN non reconnu (ex. https://www.pappers.fr/entreprise/nom-900315151)");
+  await prisma.company.update({ where: { id: companyId }, data: { siren } });
+  const r = await completeFromRegistry(companyId, { siteRead: true });
+  return triCard(companyId, r.filled, r.known ? null : "SIREN enregistré, mais l'annuaire n'a pas de fiche pour ce numéro : complète le reste à la main.");
 }
 
 // ---------- Pain points : grille par segment (Gestion › Pain points) et pain points de chaque fiche ----------

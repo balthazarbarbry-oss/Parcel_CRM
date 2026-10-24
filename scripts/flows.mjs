@@ -1599,6 +1599,25 @@ async function main() {
     await prisma.company.deleteMany({ where: { id: { in: [known.id, unknown.id] } } });
   }
 
+  console.log("À contacter : lien Pappers collé à la main → SIREN enregistré et fiche remplie depuis l'annuaire");
+  {
+    const co = await prisma.company.create({ data: { name: `${PREFIX}Pappers Main`, relevance: "VERY", status: "TO_CONTACT" } });
+    const auto = await act("triCompleteFiche", co.id);
+    check(auto.ok && auto.result.registry === "none", "recherche automatique : rien trouvé (nom inconnu de l'annuaire)");
+    const bad = await act("triSetPappers", co.id, "pas un lien");
+    check(!bad.ok && /non reconnu/.test(bad.error), "lien non reconnu : refusé avec un exemple");
+    const r = await act("triSetPappers", co.id, "https://www.pappers.fr/entreprise/casambu-900315151");
+    const after = await prisma.company.findUnique({ where: { id: co.id }, include: { contacts: true } });
+    check(
+      r.ok && r.result.registry === "found" && !r.result.warning && after.siren === "900315151" && after.legalName === "Casambu" && after.city === "Paris" && after.contacts.some((c) => c.name === "Oriana Peel" && c.isDecisionMaker),
+      "lien Pappers : SIREN enregistré, raison sociale, ville et dirigeant remplis",
+      JSON.stringify([r, after.siren, after.legalName, after.city])
+    );
+    const unknown = await act("triSetPappers", co.id, "732829320");
+    check(unknown.ok && unknown.result.siren === "732829320" && /pas de fiche/.test(unknown.result.warning ?? ""), "SIREN absent de l'annuaire : enregistré, avec un avertissement", JSON.stringify(unknown));
+    await prisma.company.delete({ where: { id: co.id } });
+  }
+
   console.log("À contacter : mentions légales du site → contact « Contact » (email, numéro) et SIREN ; la fiche reste à contacter ; rien trouvé signalé");
   {
     await prisma.company.deleteMany({ where: { name: { startsWith: `${PREFIX}Mentions` } } });

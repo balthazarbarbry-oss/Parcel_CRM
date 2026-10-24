@@ -39,9 +39,9 @@ async function fillFromRegistry(f: SirenLookup["fields"], fill: Fill) {
  * officiel), puis l'annuaire des entreprises : champs vides remplis, dirigeants (personnes, 2 au plus) ajoutés comme décideurs.
  * La fiche est notée « cherchée » ; sans SIREN, elle affiche qu'il faut la compléter à la main. Annuaire en erreur à la lecture du SIREN : rien n'est noté (nouvel essai plus tard).
  */
-export async function completeFromRegistry(id: string, opts: { siteRead?: boolean } = {}): Promise<{ found: boolean; filled: string[] }> {
+export async function completeFromRegistry(id: string, opts: { siteRead?: boolean } = {}): Promise<{ found: boolean; known: boolean; filled: string[] }> {
   const c = await prisma.company.findUnique({ where: { id }, include: { contacts: { select: { name: true, isPrimary: true } } } });
-  if (!c) return { found: false, filled: [] };
+  if (!c) return { found: false, known: false, filled: [] };
   const data: Prisma.CompanyUpdateInput = { registryCheckedAt: new Date() };
   const filled: string[] = [];
   const fill: Fill = (key, value) => {
@@ -71,7 +71,8 @@ export async function completeFromRegistry(id: string, opts: { siteRead?: boolea
     }
   }
   await prisma.company.update({ where: { id }, data });
-  return { found: !!siren, filled };
+  // found : un SIREN est connu ; known : l'annuaire a bien une fiche pour ce SIREN.
+  return { found: !!siren, known: !!found, filled };
 }
 
 const digitsOf = (p: string) => p.replace(/\D/g, "").replace(/^33/, "0");

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
-import { triAddContact, triAddNote, triCompleteFiche, triDeleteCompany, triNoMoreContacts, triRestoreCompany, triSaveContactDetail, triSetRelevance, type TriContact } from "@/app/actions";
+import { triAddContact, triAddNote, triCompleteFiche, triDeleteCompany, triSetPappers, triNoMoreContacts, triRestoreCompany, triSaveContactDetail, triSetRelevance, type TriContact } from "@/app/actions";
 import { CompetitorDialog } from "@/components/CompetitorDialog";
 import { CompanyFacts, type CompanyFactsData } from "@/components/ProspectInfo";
 import { TRI_EMAILS, TRI_MOBILES, type TriMode } from "@/lib/triQueueShared";
@@ -153,7 +153,38 @@ const warn = "rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm t
  * Résultats sur la carte « À contacter » : mentions légales du site (contact « Contact ») puis Pappers / annuaire.
  * Rien trouvé = à compléter à la main, signalé en orange.
  */
-function CompletionNote({ item, result }: { item: TriItem; result?: string[] | "error" }) {
+/** Lien Pappers (ou SIREN) trouvé à la main : la fiche se remplit depuis l'annuaire. */
+function PappersForm({ onSubmit }: { onSubmit: (input: string) => Promise<string | null> }) {
+  const [value, setValue] = useState("");
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [pending, startPending] = useTransition();
+  return (
+    <form
+      className="mt-2 flex flex-wrap items-center gap-2"
+      data-testid="pappers-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        startPending(async () => {
+          try {
+            const warning = await onSubmit(value);
+            setMsg(warning ? { ok: false, text: warning } : { ok: true, text: "Fiche remplie depuis l'annuaire" });
+            setValue("");
+          } catch (err) {
+            setMsg({ ok: false, text: err instanceof Error ? err.message : "Lien non reconnu" });
+          }
+        });
+      }}
+    >
+      <input value={value} onChange={(e) => setValue(e.target.value)} placeholder="Coller le lien Pappers (ou le SIREN)" aria-label="Lien Pappers ou SIREN" className={`${field} min-w-0 flex-1 py-1.5`} />
+      <button disabled={pending || !value.trim()} className="rounded-md bg-amber-900 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-800 disabled:opacity-50">
+        {pending ? "Remplissage…" : "Remplir la fiche"}
+      </button>
+      {msg && <span className={`w-full text-xs ${msg.ok ? "text-emerald-700" : "text-red-700"}`}>{msg.text}</span>}
+    </form>
+  );
+}
+
+function CompletionNote({ item, result, onPappers }: { item: TriItem; result?: string[] | "error"; onPappers: (input: string) => Promise<string | null> }) {
   if (item.legal == null || item.registry == null)
     return (
       <p className="text-xs text-slate-500" role="status">
@@ -183,20 +214,26 @@ function CompletionNote({ item, result }: { item: TriItem; result?: string[] | "
         </p>
       )}
       {item.registry === "none" ? (
-        <p data-testid="registry-none" className={warn}>
+        <div data-testid="registry-none" className={warn}>
           <span className="font-semibold">Pappers : rien trouvé</span> — fiche à compléter à la main (SIREN, dirigeant).{" "}
           <a href={pappersSearch(item.name)} target="_blank" rel="noopener noreferrer" className="font-semibold underline">
             Chercher sur Pappers ↗
           </a>
-        </p>
+          <PappersForm onSubmit={onPappers} />
+        </div>
       ) : (
-        <p data-testid="registry-found" className="text-xs text-slate-500">
+        <div data-testid="registry-found" className="text-xs text-slate-500">
           ✓ Pappers : SIREN {item.siren}
           {added.length ? ` · ajouté : ${added.join(", ")}` : ""} ·{" "}
           <a href={pappersSearch(item.siren ?? item.name)} target="_blank" rel="noopener noreferrer" className="underline hover:text-slate-700">
             voir ↗
           </a>
-        </p>
+          {/* Mauvaise entreprise retrouvée : on corrige avec le bon lien Pappers. */}
+          <details className="mt-1">
+            <summary className="cursor-pointer hover:text-slate-700">Pas la bonne entreprise ? Coller le bon lien Pappers</summary>
+            <PappersForm onSubmit={onPappers} />
+          </details>
+        </div>
       )}
     </div>
   );
@@ -236,6 +273,13 @@ export function TriSession({ mode, items, total, competitorOptions, canDelete = 
       () => setLookups((l) => ({ ...l, [id]: "error" }))
     );
   }, []);
+  /** Lien Pappers collé à la main : SIREN enregistré, fiche remplie depuis l'annuaire ; renvoie l'avertissement éventuel. */
+  async function applyPappers(id: string, input: string) {
+    const r = await triSetPappers(id, input);
+    setQueue((q) => q.map((c) => (c.id === id ? { ...c, registry: r.registry, legal: r.legal, siren: r.siren, contacts: r.contacts, facts: { ...c.facts, ...r.facts } } : c)));
+    setLookups((l) => ({ ...l, [id]: r.filled }));
+    return r.warning;
+  }
   const pending = (c: TriItem) => c.registry == null || c.legal == null;
   const upcoming = mode === "contacts" ? queue.slice(0, 3).filter(pending).map((c) => c.id).join(",") : "";
   useEffect(() => {
@@ -556,7 +600,7 @@ export function TriSession({ mode, items, total, competitorOptions, canDelete = 
                 {current.facts.companySector && <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">{current.facts.companySector}</span>}
                 {current.facts.companyCms && <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">{current.facts.companyCms}</span>}
               </div>
-              {mode === "contacts" && <CompletionNote item={current} result={lookups[current.id]} />}
+              {mode === "contacts" && <CompletionNote item={current} result={lookups[current.id]} onPappers={(input) => applyPappers(current.id, input)} />}
               <div className="flex flex-wrap items-center gap-2">
                 {current.facts.companyWebsite && (
                   <a
