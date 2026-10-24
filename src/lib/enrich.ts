@@ -32,6 +32,8 @@ async function fillFromRegistry(f: SirenLookup["fields"], fill: Fill) {
   fill("city", f.city);
   fill("revenue", num(f.revenue));
   fill("revenueYear", f.revenueYear);
+  fill("netIncome", num(f.netIncome));
+  fill("netIncomeYear", f.netIncomeYear);
 }
 
 /**

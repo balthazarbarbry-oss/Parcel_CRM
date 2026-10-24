@@ -1613,6 +1613,17 @@ async function main() {
       "lien Pappers : SIREN enregistré, raison sociale, ville et dirigeant remplis",
       JSON.stringify([r, after.siren, after.legalName, after.city])
     );
+    check(after.revenue === 152000 && after.netIncome === null, "CA publié : le résultat net n'est pas repris");
+    const noCa = await prisma.company.create({ data: { name: `${PREFIX}Sans CA`, relevance: "VERY", status: "TO_CONTACT" } });
+    const rn = await act("triSetPappers", noCa.id, "443061841");
+    const net = await prisma.company.findUnique({ where: { id: noCa.id } });
+    const netPage = await fetch(`${BASE}/companies/${noCa.id}`, { headers: { cookie } }).then((x) => x.text());
+    check(
+      rn.ok && net.revenue === null && net.netIncome === -12000 && net.netIncomeYear === "2023" && netPage.includes("Résultat net") && netPage.includes("−12 k€ (2023)"),
+      "pas de CA publié : résultat net de la dernière année repris et affiché à la place du CA",
+      JSON.stringify([rn.error, net.revenue, net.netIncome, net.netIncomeYear])
+    );
+    await prisma.company.delete({ where: { id: noCa.id } });
     const unknown = await act("triSetPappers", co.id, "732829320");
     check(unknown.ok && unknown.result.siren === "732829320" && /pas de fiche/.test(unknown.result.warning ?? ""), "SIREN absent de l'annuaire : enregistré, avec un avertissement", JSON.stringify(unknown));
     await prisma.company.delete({ where: { id: co.id } });

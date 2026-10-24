@@ -27,6 +27,7 @@ const COMPANY_FIELDS: Record<string, string> = {
   siren: "SIREN",
   naf: "Code NAF",
   revenue: "Chiffre d'affaires",
+  netIncome: "Résultat net",
   revenueYear: "Année du CA",
   productCount: "Nombre de produits",
   avgPrice: "Panier moyen",

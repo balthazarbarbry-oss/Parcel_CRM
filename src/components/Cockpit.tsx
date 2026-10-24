@@ -47,7 +47,7 @@ import { LastCompaniesLink } from "@/components/CompaniesListMemory";
 import { CmsSelect } from "@/components/CmsSelect";
 import { fillTemplate, fillTemplateNodes, templateVarsFrom } from "@/lib/templateVars";
 import { gmailComposeUrl } from "@/lib/gmailCompose";
-import { shortUrl } from "@/lib/format";
+import { shortRevenue, shortUrl } from "@/lib/format";
 import { FAMILY_PATTERN, isStageStatus, playFor, type StageOutcomeDef } from "@/lib/stagePlaybook";
 import { TemplateEditDialog } from "@/components/TemplateEditDialog";
 import { localDay } from "@/lib/dates";
@@ -105,6 +105,8 @@ export type CockpitItem = {
     score: number | null;
     siren: string | null;
     revenue: number | null;
+    /** Résultat net (annuaire sans CA publié) : affiché à la place du CA. */
+    netIncome: number | null;
     productCount: number | null;
     avgPrice: number | null;
     monthlyVisits: number | null;
@@ -143,8 +145,6 @@ const field = "rounded-md border border-black/15 bg-white px-3 py-2 text-sm";
 
 const cleanUrl = shortUrl;
 const euros = (n: number) => `${Math.round(n).toLocaleString("fr-FR")} €`;
-const shortRevenue = (n: number) =>
-  n >= 1e6 ? `${(n / 1e6).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} M€` : n >= 1e3 ? `${Math.round(n / 1e3)} k€` : euros(n);
 
 function defaultTemplateId(templates: Template[], followUp: number, linkedinRequest = false, favorite: string | null = null) {
   // ★ Modèle favori : par défaut pour un nouveau mail (une relance garde le modèle de relance).
@@ -1451,7 +1451,11 @@ export function Cockpit({
               <dl className="grid grid-cols-3 rounded-xl border border-black/10 overflow-hidden">
                 <Stat label="Produits" value={current.company.productCount?.toLocaleString("fr-FR")} />
                 <Stat label="Prix moyen" value={current.company.avgPrice != null ? euros(current.company.avgPrice) : null} />
-                <Stat label="CA" value={current.company.revenue != null ? shortRevenue(current.company.revenue) : null} last />
+                <Stat
+                  label={current.company.revenue == null && current.company.netIncome != null ? "Résultat net" : "CA"}
+                  value={current.company.revenue != null ? shortRevenue(current.company.revenue) : current.company.netIncome != null ? shortRevenue(current.company.netIncome) : null}
+                  last
+                />
                 <Stat label="Visites / mois" value={current.company.monthlyVisits != null ? `~${current.company.monthlyVisits.toLocaleString("fr-FR")}` : null} bottom />
                 <Stat label="Effectif" value={current.company.size} bottom />
                 <Stat label="Ville" value={current.company.city} bottom last />

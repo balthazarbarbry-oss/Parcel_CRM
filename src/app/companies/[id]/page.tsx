@@ -58,7 +58,7 @@ import { roleFamilyOf } from "@/lib/rolePitch";
 import { LinkedText } from "@/components/LinkedText";
 import { CopyButton } from "@/components/CopyButton";
 import { LinkedinIcon, MailIcon, PhoneIcon, WhatsappIcon } from "@/components/ChannelIcons";
-import { cleanHref, formatPhone, shortUrl } from "@/lib/format";
+import { cleanHref, formatPhone, revenueOrNet, shortUrl } from "@/lib/format";
 import { LastCompaniesLink } from "@/components/CompaniesListMemory";
 import { RememberRecentCompany } from "@/components/CommandPalette";
 import { StatusPill } from "@/components/StatusPill";
@@ -248,10 +248,8 @@ export default async function CompanyDetailPage({
   const competitorOptions = await getCompetitorOptions();
   const sirenUrl = company.siren ? `https://annuaire-entreprises.data.gouv.fr/entreprise/${company.siren.replace(/\s/g, "")}` : null;
   const mapsUrl = company.address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(company.address)}` : null;
-  // Chiffre d'affaires en ordre de grandeur (« 2,1 M€ (2025) ») : le détail est dans Informations.
-  const revenue = company.revenue
-    ? `${company.revenue >= 1e6 ? `${(company.revenue / 1e6).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} M€` : company.revenue >= 1e3 ? `${Math.round(company.revenue / 1e3).toLocaleString("fr-FR")} k€` : `${company.revenue.toLocaleString("fr-FR")} €`}${company.revenueYear ? ` (${company.revenueYear})` : ""}`
-    : null;
+  // Chiffre d'affaires en ordre de grandeur (« 2,1 M€ (2025) »), sinon le résultat net de l'annuaire : le détail est dans Informations.
+  const money = revenueOrNet(company);
 
   const lastExchange = (contactId: string) => {
     const times: { at: Date; label: string }[] = [
@@ -449,7 +447,7 @@ export default async function CompanyDetailPage({
           <Figure label="Produits" value={company.productCount != null ? company.productCount.toLocaleString("fr-FR") : null} />
           <Figure label="Prix moyen" value={company.avgPrice != null ? `${Math.round(company.avgPrice).toLocaleString("fr-FR")} €` : null} />
           <Figure label="Visites / mois" value={company.monthlyVisits != null ? `~${company.monthlyVisits.toLocaleString("fr-FR")}` : null} />
-          <Figure label="Chiffre d'affaires" value={revenue} />
+          <Figure label={money?.label ?? "Chiffre d'affaires"} value={money?.value ?? null} />
           <Figure label="Pertinence" value={company.relevance ? companyRelevanceLabels[company.relevance] : null} />
         </dl>
       </header>
@@ -505,6 +503,9 @@ export default async function CompanyDetailPage({
                 companyWebsite: company.website,
                 companySize: company.size,
                 companyRevenue: company.revenue,
+                companyRevenueYear: company.revenueYear,
+                companyNetIncome: company.netIncome,
+                companyNetIncomeYear: company.netIncomeYear,
                 companyNotes: company.notes,
                 companyProductCount: company.productCount,
                 companyAvgPrice: company.avgPrice,

@@ -39,6 +39,11 @@ function shopify(req, res) {
     const q = url.searchParams.get("q");
     res.writeHead(200, { "content-type": "application/json" });
     // Recherche par SIREN, ou par nom exact (retrouver le SIREN d'une boutique connue par son seul site).
+    // 443061841 : comptes publiés sans chiffre d'affaires, seulement le résultat net (dernière année : perte).
+    if (q === "443061841")
+      return res.end(
+        JSON.stringify({ results: [{ siren: "443061841", nom_complet: "SANS CA", nom_raison_sociale: "SANS CA", finances: { 2022: { ca: null, resultat_net: 5000 }, 2023: { ca: null, resultat_net: -12000 } } }] })
+      );
     return res.end(JSON.stringify(q === "900315151" || q?.toLowerCase() === "casambu" ? registry : { results: [] }));
   }
   // Faux Pappers (recherche par nom) : « Ma Boutique » → un SIREN valide.

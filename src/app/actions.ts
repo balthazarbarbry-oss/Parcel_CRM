@@ -623,7 +623,15 @@ async function triCard(companyId: string, filled: string[], warning: string | nu
     filled,
     warning,
     contacts: sortContacts(c.contacts).map(triContact),
-    facts: { companySector: c.sector, companyCity: c.city, companySize: c.size, companyRevenue: c.revenue },
+    facts: {
+      companySector: c.sector,
+      companyCity: c.city,
+      companySize: c.size,
+      companyRevenue: c.revenue,
+      companyRevenueYear: c.revenueYear,
+      companyNetIncome: c.netIncome,
+      companyNetIncomeYear: c.netIncomeYear,
+    },
   };
 }
 

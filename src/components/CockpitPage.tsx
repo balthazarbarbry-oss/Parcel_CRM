@@ -248,6 +248,7 @@ export async function CockpitPage({
           score: e.company.score,
           siren: e.company.siren,
           revenue: e.company.revenue,
+          netIncome: e.company.netIncome,
           productCount: e.company.productCount,
           avgPrice: e.company.avgPrice,
           monthlyVisits: e.company.monthlyVisits,

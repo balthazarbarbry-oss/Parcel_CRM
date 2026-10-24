@@ -49,7 +49,8 @@ function tidy(s: string | null | undefined): string {
 
 export type SirenLookup = {
   siren: string;
-  fields: Partial<Record<"name" | "legalName" | "siren" | "naf" | "sector" | "size" | "address" | "postalCode" | "city" | "revenue" | "revenueYear", string>>;
+  /** netIncome / netIncomeYear : résultat net de la dernière année publiée, seulement quand aucun chiffre d'affaires n'est publié. */
+  fields: Partial<Record<"name" | "legalName" | "siren" | "naf" | "sector" | "size" | "address" | "postalCode" | "city" | "revenue" | "revenueYear" | "netIncome" | "netIncomeYear", string>>;
   /** Dirigeants (personnes physiques d'abord), pour préremplir le premier contact. */
   people: { name: string; role: string; /** Personne physique (pas une société dirigeante). */ physical: boolean }[];
 };
@@ -66,7 +67,7 @@ type ApiResult = {
     adresse?: string; code_postal?: string; libelle_commune?: string; activite_principale?: string;
   };
   dirigeants?: { nom?: string; prenoms?: string; qualite?: string; type_dirigeant?: string; denomination?: string }[];
-  finances?: Record<string, { ca?: number | null }>;
+  finances?: Record<string, { ca?: number | null; resultat_net?: number | null }>;
 };
 
 export async function lookupSiren(siren: string): Promise<SirenLookup | null> {
@@ -80,7 +81,10 @@ export async function lookupSiren(siren: string): Promise<SirenLookup | null> {
   const street = [siege.numero_voie, siege.type_voie, siege.libelle_voie].filter(Boolean).join(" ");
   const address = tidy(street || (siege.adresse ?? "").replace(new RegExp(`\\s*${siege.code_postal ?? ""}\\s*${siege.libelle_commune ?? ""}\\s*$`, "i"), ""));
   const naf = r.activite_principale ?? siege.activite_principale ?? "";
-  const years = Object.entries(r.finances ?? {}).filter(([, v]) => typeof v?.ca === "number").sort(([a], [b]) => Number(b) - Number(a));
+  const latest = (key: "ca" | "resultat_net") => Object.entries(r.finances ?? {}).filter(([, v]) => typeof v?.[key] === "number").sort(([a], [b]) => Number(b) - Number(a))[0];
+  const years = latest("ca");
+  // Pas de chiffre d'affaires publié : le résultat net, sinon rien.
+  const net = years ? undefined : latest("resultat_net");
   const size = SIZES[r.tranche_effectif_salarie ?? ""];
   const fields: SirenLookup["fields"] = {
     name: tidy(r.nom_complet ?? r.nom_raison_sociale),
@@ -92,8 +96,10 @@ export async function lookupSiren(siren: string): Promise<SirenLookup | null> {
     address,
     postalCode: siege.code_postal ?? "",
     city: tidy(siege.libelle_commune),
-    revenue: years[0] ? String(years[0][1].ca) : "",
-    revenueYear: years[0] ? years[0][0] : "",
+    revenue: years ? String(years[1].ca) : "",
+    revenueYear: years ? years[0] : "",
+    netIncome: net ? String(net[1].resultat_net) : "",
+    netIncomeYear: net ? net[0] : "",
   };
   const people = (r.dirigeants ?? [])
     .filter((d) => d.nom || d.denomination)

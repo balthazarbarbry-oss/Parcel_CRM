@@ -194,6 +194,9 @@ model Company {
   legalFound       Boolean?
   /// Pain points : segment de la grille (Gestion › Pain points) choisi pour la fiche, et ses problèmes (repris de la grille ou écrits à la main, avec une note).
   painSegmentId    String?
+  /// Résultat net (€) et son année, repris de l'annuaire seulement quand aucun chiffre d'affaires n'y est publié ; affiché à la place du CA.
+  netIncome        Float?
+  netIncomeYear    String?
   painPoints       Json?
   status           PipelineStatus    @default(TO_CONTACT)
   firstContactDate DateTime?
