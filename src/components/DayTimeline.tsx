@@ -6,16 +6,21 @@ import { syncGoogle } from "@/lib/google";
 import { agendaEvents, layoutColumns, type AgendaEvent } from "@/lib/agendaData";
 import { toneOf } from "@/components/agenda/agendaStyle";
 
-const ROW = 44;
+/** Hauteur d'une heure, et durée minimale affichée d'un événement (un rappel de 15 min reste lisible). */
+const HOUR = 72;
+const MIN_MINUTES = 30;
 
 /** Où mène un clic : la tâche à traiter, sinon la fiche, la visio Google, ou le jour dans l'agenda. */
 const hrefOf = (e: AgendaEvent) => e.treat ?? (e.companyId ? `/companies/${e.companyId}` : (e.meetUrl ?? `/calendar?view=day&focus=${e.id}`));
 
-/** Agenda du jour en frise horizontale (heures de gauche à droite) : rendez-vous du CRM, rappels promis, sessions et Google Agenda. */
+/**
+ * Agenda du jour à la verticale (heures de haut en bas, colonne de gauche de Ma journée) : rendez-vous du CRM, rappels promis,
+ * sessions et Google Agenda ; les événements qui se chevauchent sont côte à côte, l'heure actuelle est marquée en rouge.
+ */
 export async function DayTimeline({ userId }: { userId: string }) {
   const now = new Date();
   const [sync, entries] = await Promise.all([
-    // Google ne doit jamais empêcher la page de s'afficher : sans réponse, la frise montre les seuls événements du CRM.
+    // Google ne doit jamais empêcher la page de s'afficher : sans réponse, l'agenda montre les seuls événements du CRM.
     syncGoogle(startOfDay(now), endOfDay(now), { onlyUserId: userId }).catch(() => ({ external: [] })),
     prisma.calendarEntry.findMany({
       where: { date: { gte: startOfDay(now), lte: endOfDay(now) }, OR: [{ ownerId: userId }, { participants: { some: { id: userId } } }] },
@@ -27,18 +32,17 @@ export async function DayTimeline({ userId }: { userId: string }) {
   // 8 h – 20 h, élargi si un événement tombe en dehors.
   const from = Math.min(8, ...events.map((e) => Math.floor(e.startMin / 60)));
   const to = Math.max(20, ...events.map((e) => Math.ceil(e.endMin / 60)));
-  const span = (to - from) * 60;
-  const pct = (min: number) => `${((min - from * 60) / span) * 100}%`;
-  const placed = layoutColumns(events);
-  const rows = Math.max(1, ...placed.map((e) => e.col + 1));
+  const y = (min: number) => ((min - from * 60) / 60) * HOUR;
+  // Placement sur la durée affichée (au moins MIN_MINUTES) : deux blocs ne se recouvrent jamais.
+  const placed = layoutColumns(events.map((e) => ({ ...e, endMin: Math.max(e.endMin, e.startMin + MIN_MINUTES) })));
   const nowMin = now.getHours() * 60 + now.getMinutes();
   const hours = Array.from({ length: to - from + 1 }, (_, i) => from + i);
 
   return (
-    <section className="rounded-xl border border-slate-200 bg-white p-5" data-testid="day-timeline">
+    <section className="rounded-xl border border-slate-200 bg-white p-4" data-testid="day-timeline">
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="font-medium">
-          Agenda du jour <span className="ml-1 text-sm font-normal text-slate-500 first-letter:uppercase">{format(now, "EEEE d MMMM", { locale: fr })}</span>
+          Agenda du jour <span className="ml-1 block text-sm font-normal text-slate-500 first-letter:uppercase">{format(now, "EEEE d MMMM", { locale: fr })}</span>
         </h2>
         <Link href="/calendar?view=day&who=me" className="text-sm text-slate-600 hover:text-slate-900">
           Ouvrir l&apos;agenda →
@@ -53,40 +57,43 @@ export async function DayTimeline({ userId }: { userId: string }) {
           ))}
         </div>
       )}
-      <div className="overflow-x-auto pb-1">
-        <div className="relative min-w-[720px] px-3">
-          <div className="relative h-5 text-[11px] text-slate-400">
-            {hours.map((h) => (
-              <span key={h} className="absolute -translate-x-1/2" style={{ left: pct(h * 60) }}>
-                {h} h
-              </span>
-            ))}
+      <div className="relative" style={{ height: (to - from) * HOUR + 8 }}>
+        {hours.map((h) => (
+          <div key={h} className="absolute inset-x-0 flex items-start gap-2" style={{ top: y(h * 60) }}>
+            <span className="-mt-2 w-9 shrink-0 text-right text-[11px] tabular-nums text-slate-400">{h} h</span>
+            <span className="h-px flex-1 bg-slate-200" />
           </div>
-          <div className="relative rounded-lg bg-slate-50" style={{ height: rows * ROW + 8 }}>
-            {hours.map((h) => (
-              <span key={h} className="absolute inset-y-0 w-px bg-slate-200" style={{ left: pct(h * 60) }} />
-            ))}
-            {placed.map((e) => {
-              const tone = toneOf(e);
-              return (
-                <Link
-                  key={e.id}
-                  href={hrefOf(e)}
-                  title={`${e.time}–${e.endTime} · ${e.title}${e.contact ? ` · ${e.contact}` : ""} (${e.typeLabel})`}
-                  className={`absolute flex flex-col justify-center overflow-hidden rounded-md border-l-4 px-1.5 text-xs leading-tight ${tone.card}`}
-                  style={{ left: pct(e.startMin), width: `calc(${pct(from * 60 + e.endMin - e.startMin)} - 2px)`, top: 4 + e.col * ROW, height: ROW - 4 }}
-                >
-                  <span className="truncate font-semibold">{e.title}</span>
-                  <span className="truncate opacity-75">{e.time}</span>
-                </Link>
-              );
-            })}
-            {nowMin >= from * 60 && nowMin <= to * 60 && (
-              <span className="absolute inset-y-0 w-0.5 bg-red-500" style={{ left: pct(nowMin) }} title={`Maintenant · ${format(now, "HH:mm")}`} />
-            )}
-            {events.length === 0 && <p className="absolute inset-0 flex items-center justify-center text-sm text-slate-500">Aucun rendez-vous aujourd&apos;hui.</p>}
-          </div>
+        ))}
+        <div className="absolute inset-y-0 left-11 right-0">
+          {placed.map((e) => {
+            const tone = toneOf(e);
+            const height = y(e.endMin) - y(e.startMin) - 2;
+            return (
+              <Link
+                key={e.id}
+                href={hrefOf(e)}
+                title={`${e.time}–${e.endTime} · ${e.title}${e.contact ? ` · ${e.contact}` : ""} (${e.typeLabel})`}
+                className={`absolute flex flex-col overflow-hidden rounded-md border-l-4 px-2 py-1 text-xs leading-tight ${tone.card}`}
+                style={{ top: y(e.startMin) + 1, height, left: `${(e.col / e.cols) * 100}%`, width: `calc(${100 / e.cols}% - 4px)` }}
+              >
+                {/* Le nom passe à la ligne (jamais coupé au milieu) ; le type et le contact s'ajoutent quand il y a la place. */}
+                <span className={`break-words font-semibold ${height >= 52 ? "line-clamp-2" : "line-clamp-1"}`}>{e.title}</span>
+                <span className="truncate opacity-75">
+                  {e.time}–{e.endTime}
+                  {e.cols === 1 ? ` · ${e.typeLabel}` : ""}
+                </span>
+                {height > 56 && e.contact && <span className="truncate opacity-75">{e.contact}</span>}
+              </Link>
+            );
+          })}
+          {events.length === 0 && <p className="absolute inset-x-0 top-1/3 text-center text-sm text-slate-500">Aucun rendez-vous aujourd&apos;hui.</p>}
         </div>
+        {nowMin >= from * 60 && nowMin <= to * 60 && (
+          <div className="pointer-events-none absolute inset-x-0 flex items-center" style={{ top: y(nowMin) - 1 }} title={`Maintenant · ${format(now, "HH:mm")}`}>
+            <span className="ml-9 h-2 w-2 rounded-full bg-red-500" />
+            <span className="h-0.5 flex-1 bg-red-500" />
+          </div>
+        )}
       </div>
     </section>
   );
