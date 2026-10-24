@@ -14,11 +14,14 @@ import { sweepDead } from "@/lib/deadContacts";
  */
 export async function rollOverdue(now = new Date()): Promise<number> {
   const target = startOfDay(workday(now));
+  // Heure locale gardée (même d'un changement d'heure à l'autre : 14 h 30 reste 14 h 30), millisecondes comprises (rappel à heure fixe).
+  // "date" est en UTC ; le calcul passe par le fuseau du serveur, jamais par celui de la session Postgres.
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const moved = await prisma.$executeRaw`
     UPDATE "CalendarEntry"
-    SET "date" = ${target}::timestamp + ("date" - date_trunc('day', "date")), "updatedAt" = now()
+    SET "date" = ((${format(target, "yyyy-MM-dd")}::date + ("date" AT TIME ZONE 'UTC' AT TIME ZONE ${tz})::time) AT TIME ZONE ${tz}) AT TIME ZONE 'UTC', "updatedAt" = now()
     WHERE "status" = 'PLANNED'
-      AND "date" < ${startOfDay(now)}::timestamp
+      AND "date" < ${startOfDay(now)}::timestamptz AT TIME ZONE 'UTC'
       AND ("type" IN ('CALL', 'EMAIL', 'FOLLOW_UP', 'LINKEDIN') OR ("type" = 'OTHER' AND "assignedTaskId" IS NOT NULL))`;
   if (moved) await logActivity({ kind: "task", action: "update", companyId: null, summary: `${moved} tâche(s) en retard ramenée(s) au ${format(target, "dd/MM")} (reprogrammation automatique)` });
   // Ce qui vient d'arriver aujourd'hui chez quelqu'un qui ne travaille pas ce jour-là passe à son retour.
