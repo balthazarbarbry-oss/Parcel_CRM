@@ -1,14 +1,16 @@
 "use client";
 
-import { useState } from "react";
 import Link from "next/link";
+import { useUrlParam } from "@/lib/useUrlParam";
 import { HistoryTimeline } from "@/components/HistoryTimeline";
 import { FEED_CATEGORIES, type FeedCategory, type FeedItem } from "@/lib/feedTypes";
 
-/** Historique complet d'une fiche (échanges, notes, statuts, tâches, modifications), filtrable par type et par personne. */
+/** Historique complet d'une fiche (échanges, notes, statuts, tâches, modifications), filtrable par type et par personne (filtres gardés dans l'adresse). */
 export function CompanyHistory({ items, companyId, more }: { items: FeedItem[]; companyId: string; more: boolean }) {
-  const [cats, setCats] = useState<FeedCategory[]>([]);
-  const [who, setWho] = useState<string | null>(null);
+  const [catsParam, setCatsParam] = useUrlParam("hist");
+  const [who, setWho] = useUrlParam("histWho");
+  const cats = (catsParam?.split(",") ?? []).filter((c): c is FeedCategory => FEED_CATEGORIES.some((f) => f.key === c));
+  const setCats = (next: FeedCategory[]) => setCatsParam(next.join(","));
   const people = [...new Map(items.filter((i) => i.who.kind === "team" && i.who.id).map((i) => [i.who.id!, i.who.name])).entries()];
   const shown = items.filter((i) => (!cats.length || cats.includes(i.category)) && (!who || i.who.id === who));
   const chip = (on: boolean) => `rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ${on ? "bg-brand text-on-brand ring-blue-950" : "bg-white text-slate-600 ring-slate-200 hover:bg-slate-50"}`;

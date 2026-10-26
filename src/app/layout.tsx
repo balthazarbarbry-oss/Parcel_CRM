@@ -3,6 +3,7 @@ import { Inter, Geist_Mono } from "next/font/google";
 import { Suspense } from "react";
 import { NavBar } from "@/components/NavBar";
 import { NavProgress } from "@/components/NavProgress";
+import { CloseOnSave } from "@/components/CloseOnSave";
 import "./globals.css";
 
 const inter = Inter({
@@ -41,6 +42,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <Suspense fallback={null}>
           <NavProgress />
         </Suspense>
+        <CloseOnSave />
         {/* Cadre « verre fumé » : barre d'icônes flottante à gauche, grand panneau en verre avec la barre d'outils et la page (globals.css). */}
         <div className="app-shell max-md:pb-20">
           <div className="app-panel">

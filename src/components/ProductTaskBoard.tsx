@@ -1,6 +1,7 @@
 "use client";
 
 import { useOptimistic, useState, useTransition } from "react";
+import { useUrlParam } from "@/lib/useUrlParam";
 import { format } from "date-fns";
 import {
   updateProductTaskStatus,
@@ -93,7 +94,10 @@ export function ProductTaskBoard({
   users: { id: string; displayName: string }[];
   storageConfigured: boolean;
 }) {
-  const [view, setView] = useState<"kanban" | "table">("kanban");
+  // Vue et filtres gardés dans l'adresse : le retour arrière les retrouve.
+  const [viewParam, setViewParam] = useUrlParam("vue");
+  const view: "kanban" | "table" = viewParam === "table" ? "table" : "kanban";
+  const setView = (v: "kanban" | "table") => setViewParam(v === "kanban" ? null : v);
   const [dragOver, setDragOver] = useState<ProductTaskStatus | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [, startTransition] = useTransition();
@@ -101,10 +105,15 @@ export function ProductTaskBoard({
     state.map((t) => (t.id === move.id ? { ...t, status: move.status } : t))
   );
 
-  const [q, setQ] = useState("");
-  const [priorityFilter, setPriorityFilter] = useState<TaskPriority | "">("");
-  const [statusFilter, setStatusFilter] = useState<ProductTaskStatus | "">("");
-  const [assigneeFilter, setAssigneeFilter] = useState("");
+  const [qParam, setQParam] = useUrlParam("q");
+  const q = qParam ?? "";
+  const setQ = (v: string) => setQParam(v);
+  const [priorityParam, setPriorityFilter] = useUrlParam("priorite");
+  const priorityFilter = (priorityParam ?? "") as TaskPriority | "";
+  const [statusParam, setStatusFilter] = useUrlParam("statut");
+  const statusFilter = (statusParam ?? "") as ProductTaskStatus | "";
+  const [assigneeParam, setAssigneeFilter] = useUrlParam("pour");
+  const assigneeFilter = assigneeParam ?? "";
 
   const filtered = items.filter((t) => {
     if (priorityFilter && t.priority !== priorityFilter) return false;

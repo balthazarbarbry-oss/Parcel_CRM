@@ -34,7 +34,7 @@ function SegmentBlock({ name, node, target, grid, depth = 0 }: { name: string; n
   const total = node ? [...subtree(grid, node.id)].reduce((n, id) => n + (grid.find((x) => x.id === id)?.problems.length ?? 0), 0) : 0;
   const children = node ? childrenOf(grid, node.id) : [];
   return (
-    <details className={depth === 0 ? "rounded-lg border border-slate-200 px-3 py-2" : "border-l-2 border-slate-200 pl-3"} open={depth > 0 || undefined} data-testid={`pain-segment-${name}`}>
+    <details className={depth === 0 ? "rounded-lg border border-slate-200 px-3 py-2" : "border-l-2 border-slate-200 pl-3"} open={depth > 0 || undefined} data-keep-open data-testid={`pain-segment-${name}`}>
       <summary className="cursor-pointer py-1 text-sm font-semibold text-slate-900">
         {name} <span className="font-normal text-slate-400">· {total} problème{total > 1 ? "s" : ""}</span>
       </summary>
