@@ -1865,6 +1865,43 @@ async function main() {
     await prisma.company.deleteMany({ where: { id: { in: Object.values(fx).map((c) => c.id) } } });
   }
 
+  console.log("Tableau de bord : travail fait dans « À contacter » (aujourd'hui, 7 et 30 derniers jours)");
+  {
+    const num = (v) => Number(String(v ?? "").replace(/[\s  ]/g, ""));
+    const get = async (path) => (await fetch(`${BASE}${path}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    const stat = (html, k) => { const m = html.match(new RegExp(`data-stat="${k}"[^>]*>([\\d\\s  ]+|·)<`)); return m ? num(m[1] === "·" ? "0" : m[1]) : null; };
+    const KEYS = ["out", "pushed", "fiches", "contacts", "deciders", "emails", "mobiles", "linkedin"];
+    const PERIODS = ["day", "7d", "30d"];
+    const read = async () => { const html = await get("/tableau-de-bord"); return Object.fromEntries(KEYS.flatMap((k) => PERIODS.map((p) => [`${k}-${p}`, stat(html, `ac-${k}-${p}`)]))); };
+    const before = await read();
+    // Fiches importées hier, travaillées aujourd'hui dans À contacter.
+    const full = await company("AC Complète", { status: "TO_CONTACT", cms: "SHOPIFY", contacts: [], createdAt: day(-1) });
+    const dora = await act("triAddContact", full.id, form({ name: "Dora Décideuse", email: "dora@acstats.test", phone: "06 12 34 56 78", isDecisionMaker: "on" }));
+    const eli = await act("triAddContact", full.id, form({ name: "Eli Fixe", phone: "01 23 45 67 89" }));
+    await act("triSaveContactDetail", eli.result.id, "linkedin", "linkedin.com/in/eli-acstats");
+    await act("triSaveContactDetail", eli.result.id, "email", "eli@acstats.test");
+    const pushed = await company("AC Terminée", { status: "TO_CONTACT", cms: "SHOPIFY", contacts: [], createdAt: day(-1) });
+    await act("triAddContact", pushed.id, form({ name: "Fanny", email: "fanny@acstats.test" }));
+    await act("triNoMoreContacts", pushed.id, true);
+    // Contact ajouté il y a 3 jours, son email trouvé aujourd'hui : compté aujourd'hui, et une seule fois sur 7 et 30 jours (avec le contact).
+    const old = await company("AC Ancienne", { status: "TO_CONTACT", cms: "SHOPIFY", contacts: [], createdAt: day(-10) });
+    const gus = await prisma.contact.create({ data: { companyId: old.id, name: "Gus Ancien", createdAt: day(-3) } });
+    await act("triSaveContactDetail", gus.id, "email", "gus@acstats.test");
+    // Email lu automatiquement dans les mentions légales : pas compté.
+    await prisma.contact.create({ data: { companyId: old.id, name: "Contact", role: "Mentions légales", email: "legal@acstats.test", createdAt: day(-10) } });
+    await prisma.activity.create({ data: { kind: "contact", action: "update", companyId: old.id, summary: "Contact Contact modifié : Email", changes: [{ field: "Email", before: null, after: "legal@acstats.test" }] } });
+    const after = await read();
+    const delta = Object.fromEntries(Object.keys(after).map((k) => [k, after[k] - before[k]]));
+    const want = { out: 2, pushed: 1, fiches: 3, contacts: 3, deciders: 1, emails: 4, mobiles: 1, linkedin: 1 };
+    const wantFor = (k, p) => (k === "contacts" && p !== "day" ? 4 : want[k]);
+    check(
+      dora.ok && eli.ok && PERIODS.every((p) => KEYS.every((k) => delta[`${k}-${p}`] === wantFor(k, p))),
+      "tableau de bord › À contacter : fiches passées en prospection (dont « Terminé »), fiches travaillées, contacts, décideurs, emails, mobiles et LinkedIn trouvés, sur la journée, 7 et 30 jours (sans double compte)",
+      JSON.stringify(delta)
+    );
+    await prisma.company.deleteMany({ where: { id: { in: [full.id, pushed.id, old.id] } } });
+  }
+
   console.log("Score de pertinence Parcel : exemples chiffrés, garde-fous, suggestion et ordre du Tri");
   {
     const base = { revenue: null, size: null, cms: "SHOPIFY" };

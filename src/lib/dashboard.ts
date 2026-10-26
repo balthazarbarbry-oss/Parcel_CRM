@@ -1,3 +1,4 @@
+import { startOfDay, subDays } from "date-fns";
 import { prisma } from "@/lib/prisma";
 import { statusWhere } from "@/lib/companyFilters";
 import { FILTER_STATUS_ORDER, companyRelevanceOrder } from "@/lib/labels";
@@ -6,6 +7,8 @@ import { FOLLOW_STATUSES } from "@/lib/followUp";
 import { pendingCount } from "@/lib/enrich";
 import { LEVEL_THRESHOLDS, type SuggestedLevel } from "@/lib/relevanceScore";
 import { suggestionFor } from "@/lib/relevanceScoreRow";
+import { CONTACTS_OK_PREFIX, LEGAL_ROLE } from "@/lib/triQueueShared";
+import { isMobileNumber } from "@/lib/contactPlan";
 
 const DAYS = 14;
 
@@ -78,6 +81,81 @@ const SINCE = `now() - interval '${DAYS + 1} days'`;
 
 const LEVELS = LEVEL_THRESHOLDS.map((t) => t.level);
 
+/** Périodes du travail « À contacter » (aujourd'hui compris, heure de Paris). */
+export const AC_PERIODS = [
+  { key: "day", label: "Aujourd'hui", days: 1 },
+  { key: "7d", label: "7 derniers jours", days: 7 },
+  { key: "30d", label: "30 derniers jours", days: 30 },
+] as const;
+
+export type ToContactStats = Awaited<ReturnType<typeof toContactActivity>>[number];
+
+/** Contact ajouté à la main : créé plus de 5 minutes après sa fiche (pas à l'import ni avec la fiche), et pas lu dans les mentions légales. */
+const MANUAL_AFTER_MS = 5 * 60_000;
+const filled = (v: unknown) => typeof v === "string" && v.trim() !== "";
+
+/**
+ * Travail fait dans Tri › À contacter, par période : fiches passées en prospection (dont poussées avec « Terminé »), fiches travaillées,
+ * contacts ajoutés à la main et coordonnées trouvées (emails, mobiles 06/07, profils LinkedIn), sur un nouveau contact ou un contact existant
+ * (journal des modifications : champ vide avant, rempli après).
+ */
+async function toContactActivity() {
+  const starts = AC_PERIODS.map((p) => startOfDay(subDays(new Date(), p.days - 1)));
+  const since = starts[starts.length - 1];
+  const [contacts, updates, ready, pushed] = await Promise.all([
+    prisma.contact.findMany({
+      where: { createdAt: { gte: since } },
+      select: { createdAt: true, companyId: true, role: true, email: true, email2: true, phone: true, phone2: true, linkedin: true, isDecisionMaker: true, company: { select: { createdAt: true } } },
+    }),
+    prisma.activity.findMany({ where: { kind: "contact", action: "update", at: { gte: since }, companyId: { not: null } }, select: { at: true, companyId: true, changes: true } }),
+    prisma.company.findMany({ where: { readyAt: { gte: since } }, select: { id: true, readyAt: true } }),
+    prisma.setting.findMany({ where: { key: { startsWith: CONTACTS_OK_PREFIX } }, select: { key: true } }),
+  ]);
+  const manual = contacts.filter((c) => c.role !== LEGAL_ROLE && c.createdAt.getTime() - c.company.createdAt.getTime() > MANUAL_AFTER_MS);
+  const isEmail = (f: string) => f === "Email" || f === "2e email";
+  const isPhone = (f: string) => f === "Téléphone" || f === "2e téléphone";
+  type Change = { field: string; before: unknown; after: unknown };
+  const found = updates.flatMap((a) =>
+    ((a.changes as Change[] | null) ?? [])
+      .filter((c) => (isEmail(c.field) || isPhone(c.field) || c.field === "LinkedIn") && !filled(c.before) && filled(c.after))
+      .map((c) => ({ at: a.at, companyId: a.companyId, field: c.field, value: String(c.after) }))
+  );
+  // Coordonnées lues automatiquement dans les mentions légales (contact « Mentions légales ») : pas du travail fait à la main.
+  const legal = await prisma.contact.findMany({
+    where: { role: LEGAL_ROLE, companyId: { in: [...new Set(found.map((f) => f.companyId!))] } },
+    select: { companyId: true, email: true, email2: true, phone: true, phone2: true },
+  });
+  // Fiches sorties avec « Terminé » (contacts incomplets) : leur date de sortie est celle du clic.
+  const pushedIds = new Set(pushed.map((s) => s.key.slice(CONTACTS_OK_PREFIX.length)));
+  // Une coordonnée ajoutée à un contact lui-même nouveau sur la période est déjà comptée avec lui (ses champs actuels) : pas deux fois.
+  const key = (companyId: string | null, kind: string, v: unknown) => `${companyId}|${kind}|${String(v ?? "").toLowerCase().replace(/\s/g, "")}`;
+  const newSince = new Map<string, Date>();
+  for (const c of manual) {
+    const keys = [key(c.companyId, "mail", c.email), key(c.companyId, "mail", c.email2), key(c.companyId, "tel", c.phone), key(c.companyId, "tel", c.phone2), key(c.companyId, "in", c.linkedin)];
+    for (const k of keys) if (!newSince.has(k) || newSince.get(k)! < c.createdAt) newSince.set(k, c.createdAt);
+  }
+  const kindOf = (f: string) => (isEmail(f) ? "mail" : isPhone(f) ? "tel" : "in");
+  const auto = new Set(legal.flatMap((c) => [key(c.companyId, "mail", c.email), key(c.companyId, "mail", c.email2), key(c.companyId, "tel", c.phone), key(c.companyId, "tel", c.phone2)]));
+  const byHand = found.filter((f) => !auto.has(key(f.companyId, kindOf(f.field), f.value)));
+  return starts.map((from) => {
+    const nc = manual.filter((c) => c.createdAt >= from);
+    const nf = byHand.filter((f) => {
+      const counted = newSince.get(key(f.companyId, kindOf(f.field), f.value));
+      return f.at >= from && !(counted && counted >= from);
+    });
+    return {
+      out: ready.filter((c) => c.readyAt! >= from).length,
+      pushed: ready.filter((c) => c.readyAt! >= from && pushedIds.has(c.id)).length,
+      fiches: new Set([...nc.map((c) => c.companyId), ...nf.flatMap((f) => (f.companyId ? [f.companyId] : []))]).size,
+      contacts: nc.length,
+      deciders: nc.filter((c) => c.isDecisionMaker).length,
+      emails: nc.reduce((s, c) => s + Number(filled(c.email)) + Number(filled(c.email2)), 0) + nf.filter((f) => isEmail(f.field)).length,
+      mobiles: nc.reduce((s, c) => s + Number(isMobileNumber(c.phone)) + Number(isMobileNumber(c.phone2)), 0) + nf.filter((f) => isPhone(f.field) && isMobileNumber(f.value)).length,
+      linkedin: nc.filter((c) => filled(c.linkedin)).length + nf.filter((f) => f.field === "LinkedIn").length,
+    };
+  });
+}
+
 /**
  * Le score de pertinence Parcel comparé à tes classements : pour chaque fiche classée à la main, le niveau que le score aurait proposé.
  * Sert à ajuster les points et les seuils si l'accord est trop bas.
@@ -120,7 +198,7 @@ async function scoreAgreement() {
  * (onglets du Tri, pastilles de statut et de pertinence de la liste des entreprises).
  */
 export async function dashboardData() {
-  const [total, tri, overview, statuses, relevanceGroups, added, sorted, changed, agreement, prep] = await Promise.all([
+  const [total, tri, overview, statuses, relevanceGroups, added, sorted, changed, agreement, prep, toContact] = await Promise.all([
     prisma.company.count(),
     triTotals(),
     triOverview(),
@@ -135,6 +213,7 @@ export async function dashboardData() {
     perDay(`SELECT ${DAY(`"createdAt"`)} AS d, COUNT(*)::int AS n FROM "StatusChange" WHERE "createdAt" >= ${SINCE} GROUP BY 1`),
     scoreAgreement(),
     preparation(),
+    toContactActivity(),
   ]);
   const days = Array.from({ length: DAYS }, (_, i) => dayKey(new Date(Date.now() - i * 86_400_000))).map((d) => ({
     day: d,
@@ -143,5 +222,5 @@ export async function dashboardData() {
     changed: changed.get(d) ?? 0,
   }));
   const relevance = Object.fromEntries(relevanceGroups.map((g) => [g.relevance ?? "none", g._count])) as Record<string, number>;
-  return { total, tri, overview, statuses, relevance, relevanceOrder: [...companyRelevanceOrder, "none"] as string[], days, agreement, prep };
+  return { total, tri, overview, statuses, relevance, relevanceOrder: [...companyRelevanceOrder, "none"] as string[], days, agreement, prep, toContact };
 }

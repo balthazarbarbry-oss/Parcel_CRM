@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { currentUser } from "@/lib/currentUser";
-import { dashboardData } from "@/lib/dashboard";
+import { AC_PERIODS, dashboardData, type ToContactStats } from "@/lib/dashboard";
 import { LowCleanup } from "@/components/LowCleanup";
 import { TRI_EMAILS, TRI_MOBILES } from "@/lib/triQueueShared";
 import { RELEVANCE_UNSET, companyCmsLabels, companyRelevanceColors, companyRelevanceLabels, filterStatusChip, filterStatusLabel, pipelineStatusLabels, type FilterStatus } from "@/lib/labels";
@@ -42,9 +42,21 @@ function Todo({ stat, label, v, href, hint, tone }: { stat: string; label: strin
   );
 }
 
+/** Lignes du travail « À contacter » (le détail de chaque chiffre au survol du libellé). */
+const AC_ROWS: { k: keyof ToContactStats; label: string; hint: string; sub?: boolean }[] = [
+  { k: "out", label: "Fiches passées en prospection", hint: "Sorties de « À contacter » (2 emails et 1 mobile trouvés, ou « Terminé ») : leur cycle de prospection démarre" },
+  { k: "pushed", label: "dont poussées avec « Terminé »", hint: "Envoyées en prospection avec les contacts trouvés, même incomplets", sub: true },
+  { k: "fiches", label: "Fiches travaillées", hint: "Au moins un contact ou une coordonnée ajoutés" },
+  { k: "contacts", label: "Contacts ajoutés", hint: "À la main (Tri, fiche, extension LinkedIn), hors import et contacts lus dans les mentions légales" },
+  { k: "deciders", label: "dont décideurs", hint: "Contacts ajoutés marqués décideurs", sub: true },
+  { k: "emails", label: "Emails trouvés", hint: "Sur un nouveau contact ou ajoutés à un contact existant" },
+  { k: "mobiles", label: "Mobiles 06/07 trouvés", hint: "Sur un nouveau contact ou ajoutés à un contact existant" },
+  { k: "linkedin", label: "Profils LinkedIn trouvés", hint: "Sur un nouveau contact ou ajoutés à un contact existant" },
+];
+
 /** Tableau de bord des fiches : à trier, à contacter, statuts, pertinence, plateformes et activité récente. Chaque chiffre mène à la liste qu'il compte. */
 export default async function DashboardPage() {
-  const [{ total, tri, overview, statuses, relevance, relevanceOrder, days, agreement, prep }, user] = await Promise.all([dashboardData(), currentUser()]);
+  const [{ total, tri, overview, statuses, relevance, relevanceOrder, days, agreement, prep, toContact }, user] = await Promise.all([dashboardData(), currentUser()]);
   const canDelete = !!user && user.role !== "RESTRICTED";
   const toSort = tri.shopify + tri.presta + tri.autres;
   const maxSorted = Math.max(1, ...days.map((d) => d.sorted));
@@ -225,6 +237,43 @@ export default async function DashboardPage() {
             Fiches sans pertinence : <span data-stat="to-sort">{n(toSort)}</span> en tout (Shopify + PrestaShop + autres).
           </p>
         </div>        </section>
+
+        <section id="a-contacter" className={`${card} flex scroll-mt-24 flex-col gap-3 p-5`} data-testid="to-contact-activity">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className={sectionTitle}>Tri › À contacter : travail fait</h2>
+            <Link href="/tri?mode=contacts" className="text-sm font-semibold text-blue-800 hover:underline">
+              Ouvrir À contacter →
+            </Link>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[480px] text-sm">
+              <thead>
+                <tr className="border-b border-slate-200">
+                  <th className="py-2" />
+                  {AC_PERIODS.map((p) => (
+                    <th key={p.key} className={`${fieldLabel} py-2 text-right`}>
+                      {p.label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {AC_ROWS.map((r) => (
+                  <tr key={r.k}>
+                    <td title={r.hint} className={`py-2 ${r.sub ? "pl-4 text-xs text-slate-500" : "font-medium text-slate-800"}`}>
+                      {r.label}
+                    </td>
+                    {toContact.map((s, i) => (
+                      <td key={AC_PERIODS[i].key} data-stat={`ac-${r.k}-${AC_PERIODS[i].key}`} className={`py-2 text-right tabular-nums ${r.sub ? "text-xs text-slate-500" : "font-semibold text-slate-900"}`}>
+                        {s[r.k] ? n(s[r.k]) : "·"}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
 
         <section id="peu" className={`${card} flex scroll-mt-24 flex-col gap-4 p-5`}>
           <div>
