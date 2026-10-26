@@ -2783,9 +2783,11 @@ async function processStageOutcome(
   const logged = `${def.label} [${statusName(entry.company.status)}]`;
   await logInteraction(ctx, interactionType, note ? `${logged} — ${note}` : logged, channel === "LINKEDIN" ? "LinkedIn" : null);
 
-  // Démo prévue : réalisée, annulée, ou remplacée par une nouvelle date.
-  if (effect.demo === "done" || effect.demo === "reschedule" || effect.demo === "cancel") {
-    const demos = await prisma.calendarEntry.findMany({ where: { companyId: entry.companyId, type: "DEMO", status: "PLANNED" } });
+  // Démo prévue : réalisée, annulée, non tenue (no show : seulement celle dont l'heure est passée), ou remplacée par une nouvelle date.
+  if (effect.demo === "done" || effect.demo === "reschedule" || effect.demo === "cancel" || effect.demo === "noshow") {
+    const demos = await prisma.calendarEntry.findMany({
+      where: { companyId: entry.companyId, type: "DEMO", status: "PLANNED", ...(effect.demo === "noshow" ? { date: { lte: new Date() } } : {}) },
+    });
     if (demos.length) {
       const ids = demos.map((d) => d.id);
       if (effect.demo === "done") {
@@ -2795,8 +2797,10 @@ async function processStageOutcome(
       } else {
         await prisma.calendarEntry.updateMany({ where: { id: { in: ids } }, data: { status: "CANCELLED" } });
         ctx.undo.cancelledIds.push(...ids);
-        for (const d of demos) await removeEvent(d.ownerId, d.googleEventId, d.id);
+        // No show : l'événement passé reste dans Google Agenda.
+        if (effect.demo !== "noshow") for (const d of demos) await removeEvent(d.ownerId, d.googleEventId, d.id);
         if (effect.demo === "cancel") summary.push("démo annulée");
+        if (effect.demo === "noshow") summary.push("démo notée non tenue");
       }
     }
   }

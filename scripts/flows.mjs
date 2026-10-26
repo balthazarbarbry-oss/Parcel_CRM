@@ -240,6 +240,26 @@ async function main() {
     const wake = await act("recordProspectOutcome", laterPlanned[0].id, "ST_WAKE_TEST", form({ date: ymd(workday(12)), time: "10:00" }));
     check(wake.ok && (await prisma.company.findUnique({ where: { id: laterCo.id } })).status === "AWAITING_TEST", "réveil d'un client en veille : « On reprend : veut tester » → En attente de test", wake.error);
 
+    // No show : seule la démo passée est close (sans compter comme faite), la fiche reste en « Call de démo planifié », relance pour un nouveau créneau.
+    const ns = await company("DemoNoShow", { status: "DEMO_SCHEDULED" });
+    const missed = await task(ns, "DEMO", { date: day(-1, 10) });
+    const nsTask = await task(ns, "CALL");
+    const retry = workday(1);
+    const rn = await act("recordProspectOutcome", nsTask.id, "ST_NO_SHOW", form({ date: ymd(retry), time: "11:00" }));
+    const nsPlanned = await planned(ns.id);
+    check(
+      rn.ok &&
+        (await prisma.calendarEntry.findUnique({ where: { id: missed.id } })).status === "CANCELLED" &&
+        (await prisma.company.findUnique({ where: { id: ns.id } })).status === "DEMO_SCHEDULED" &&
+        nsPlanned.length === 1 &&
+        nsPlanned[0].type === "CALL" &&
+        ymd(nsPlanned[0].date) === ymd(retry) &&
+        /No show/.test(nsPlanned[0].notes ?? "") &&
+        /démo notée non tenue/.test(rn.result?.summary ?? ""),
+      "no show : démo passée non tenue, reste en « Call de démo planifié », relance à la date choisie pour un nouveau créneau",
+      JSON.stringify([rn.error, rn.result?.summary, nsPlanned.map((e) => [e.type, e.date, e.notes])])
+    );
+
     // Mis en veille depuis la fiche : relances et démo prévues arrêtées, une seule tâche de réveil, une note ; ni « à relancer » ni Prospecter.
     const sb = await company("Veille", { status: "DEMO_SCHEDULED" });
     await task(sb, "DEMO", { date: day(1, 14) });

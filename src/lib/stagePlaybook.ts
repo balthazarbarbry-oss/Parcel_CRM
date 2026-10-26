@@ -156,8 +156,11 @@ export type StageEffect = {
    * `unique` : rien n'est créé si la même tâche est déjà prévue.
    */
   next?: { type: "CALL" | "EMAIL" | "LINKEDIN" | "WHATSAPP"; days: number; note: string; relance?: boolean; unique?: boolean };
-  /** Démo : « done » la marque réalisée, « schedule » en planifie une, « reschedule » remplace la démo prévue, « cancel » l'annule. */
-  demo?: "done" | "schedule" | "reschedule" | "cancel";
+  /**
+   * Démo : « done » la marque réalisée, « schedule » en planifie une, « reschedule » remplace la démo prévue, « cancel » l'annule,
+   * « noshow » clôt la démo passée sans la compter comme faite (l'événement reste dans Google Agenda).
+   */
+  demo?: "done" | "schedule" | "reschedule" | "cancel" | "noshow";
   /** Affaire tranchée (signée ou perdue) : les tâches de prospection et de démo encore prévues sont annulées. */
   closing?: boolean;
 };
@@ -213,6 +216,15 @@ function stageList(status: StageStatus, channel: Channel): StageOutcomeDef[] {
           "negative",
           "Passe en « En attente » + recontact à la date choisie",
           { demo: "cancel", status: "ON_HOLD", next: { type: T, days: 7, note: "Recontacter après l'annulation du call de démo" } },
+          "callback"
+        ),
+        // Le prospect ne s'est pas présenté : on reste en « Call de démo planifié » et on le relance pour un nouveau créneau.
+        o(
+          "ST_NO_SHOW",
+          "No show",
+          "warning",
+          "Démo non tenue + relance à la date choisie pour un nouveau créneau",
+          { demo: "noshow", next: { type: T, days: 1, note: "No show au call de démo : proposer un nouveau créneau" } },
           "callback"
         ),
         // Fin de démo : le prospect part (perdu), veut tester le produit (« En attente de test »), ou on en reparle plus tard (« En attente »).
