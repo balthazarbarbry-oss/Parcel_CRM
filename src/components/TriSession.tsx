@@ -148,7 +148,7 @@ function QuickField({ onSave, placeholder, label }: { onSave: (value: string) =>
  * Tri des fiches une par une, au geste : glisse la carte (ou touches / boutons) pour choisir la pertinence,
  * ou complète les contacts. Chaque geste est enregistré tout de suite, sans recharger la page, et s'annule.
  */
-const FILLED: Record<string, string> = { siren: "SIREN", legalName: "raison sociale", naf: "NAF", sector: "secteur", size: "effectif", address: "adresse", city: "ville", revenue: "CA" };
+const FILLED: Record<string, string> = { siren: "SIREN", legalName: "raison sociale", naf: "NAF", sector: "secteur", size: "effectif", address: "adresse", city: "ville", revenue: "CA", netIncome: "résultat net" };
 const pappersSearch = (q: string) => `https://www.pappers.fr/recherche?q=${encodeURIComponent(q)}`;
 const warn = "rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900";
 
@@ -270,7 +270,7 @@ export function TriSession({ mode, items, total, competitorOptions, sectors = []
     started.current.add(id);
     return triCompleteFiche(id).then(
       (r) => {
-        setQueue((q) => q.map((c) => (c.id === id ? { ...c, registry: r.registry, legal: r.legal, siren: r.siren, contacts: r.contacts, facts: { ...c.facts, ...r.facts } } : c)));
+        setQueue((q) => q.map((c) => (c.id === id ? { ...c, registry: r.registry, legal: r.legal, siren: r.siren, sector: r.sector, contacts: r.contacts, facts: { ...c.facts, ...r.facts } } : c)));
         setLookups((l) => ({ ...l, [id]: r.filled }));
       },
       () => setLookups((l) => ({ ...l, [id]: "error" }))
@@ -279,7 +279,7 @@ export function TriSession({ mode, items, total, competitorOptions, sectors = []
   /** Lien Pappers collé à la main : SIREN enregistré, fiche remplie depuis l'annuaire ; renvoie l'avertissement éventuel. */
   async function applyPappers(id: string, input: string) {
     const r = await triSetPappers(id, input);
-    setQueue((q) => q.map((c) => (c.id === id ? { ...c, registry: r.registry, legal: r.legal, siren: r.siren, contacts: r.contacts, facts: { ...c.facts, ...r.facts } } : c)));
+    setQueue((q) => q.map((c) => (c.id === id ? { ...c, registry: r.registry, legal: r.legal, siren: r.siren, sector: r.sector, contacts: r.contacts, facts: { ...c.facts, ...r.facts } } : c)));
     setLookups((l) => ({ ...l, [id]: r.filled }));
     return r.warning;
   }

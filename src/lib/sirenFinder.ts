@@ -22,18 +22,24 @@ export function validSiren(siren: string) {
   return sum % 10 === 0;
 }
 
-/** SIREN cité dans une page (près de « SIREN », « SIRET » ou « RCS »). */
+/**
+ * SIREN cité dans une page : près de « SIREN », « SIRET », « RCS » ou « immatriculée », chiffres séparés par des espaces (même insécables),
+ * des points ou des tirets ; sinon dans le numéro de TVA intracommunautaire (FR + clé de 2 caractères + SIREN).
+ */
 export function sirenInText(html: string): string | null {
   const text = html.replace(/<[^>]+>/g, " ").replace(/&nbsp;|&#160;/g, " ");
-  for (const m of text.matchAll(/(siren|siret|r\.?\s?c\.?\s?s\.?|immatricul\w*)[^0-9]{0,60}((?:\d[\s. ]?){9,14})/gi)) {
-    const digits = m[2].replace(/\D/g, "");
-    const siren = digits.slice(0, 9);
+  for (const m of text.matchAll(/(siren|siret|r\.?\s?c\.?\s?s\.?|immatricul\w*)[^0-9]{0,80}((?:\d[\s.\u00a0-]?){9,14})/gi)) {
+    const siren = m[2].replace(/\D/g, "").slice(0, 9);
+    if (validSiren(siren)) return siren;
+  }
+  for (const m of text.matchAll(/\bFR\s?[0-9A-Z]{2}\s?((?:\d[\s.\u00a0]?){9})(?!\d)/g)) {
+    const siren = m[1].replace(/\D/g, "");
     if (validSiren(siren)) return siren;
   }
   return null;
 }
 
-/** Pages où se trouvent les mentions légales (liens du site, puis adresses habituelles Shopify / WordPress). */
+/** Pages où se trouvent les mentions légales et les CGV (liens du site, puis adresses habituelles Shopify, PrestaShop, WordPress). */
 export function legalPages(origin: string, homeHtml: string): string[] {
   const linked = [...homeHtml.matchAll(/<a[^>]+href=["']([^"'#]+)["'][^>]*>([\s\S]*?)<\/a>/gi)]
     .filter(([, href, label]) => /mention|legal|l[ée]gal|cgv|conditions/i.test(`${href} ${label}`))
@@ -45,8 +51,18 @@ export function legalPages(origin: string, homeHtml: string): string[] {
       }
     })
     .filter((u): u is string => !!u && u.startsWith(origin));
-  const usual = ["/policies/legal-notice", "/pages/mentions-legales", "/mentions-legales", "/mentions-legales/"].map((p) => `${origin}${p}`);
-  return [...new Set([...linked, ...usual])].slice(0, 4);
+  const usual = [
+    "/policies/legal-notice",
+    "/pages/mentions-legales",
+    "/mentions-legales",
+    "/mentions-legales/",
+    // PrestaShop : pages CMS livrées par défaut (2 = mentions légales, 3 = conditions d'utilisation).
+    "/content/2-mentions-legales",
+    "/content/3-conditions-utilisation",
+    "/policies/terms-of-service",
+    "/cgv",
+  ].map((p) => `${origin}${p}`);
+  return [...new Set([...linked, ...usual])].slice(0, 8);
 }
 
 async function fromSite(website: string): Promise<string | null> {

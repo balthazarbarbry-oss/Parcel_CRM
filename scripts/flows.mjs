@@ -1638,6 +1638,20 @@ async function main() {
     await prisma.company.delete({ where: { id: co.id } });
   }
 
+  console.log("À contacter : SIREN lu dans les mentions légales (même dans le n° de TVA, page PrestaShop par défaut), fiche remplie par Pappers, secteur déduit");
+  {
+    const co = await prisma.company.create({ data: { name: `${PREFIX}Atelier Velo`, website: "http://localhost:54334", relevance: "VERY", status: "TO_CONTACT" } });
+    const r = await act("triCompleteFiche", co.id);
+    const f = await prisma.company.findUnique({ where: { id: co.id }, include: { contacts: true } });
+    check(
+      r.ok && f.siren === "812345676" && r.result.registry === "found" && f.legalName === "Atelier Velo Test" && f.city === "Lyon" && f.revenue === 420000 && f.contacts.some((c) => c.name === "Marc Dupont" && c.isDecisionMaker),
+      "SIREN trouvé dans le n° de TVA des mentions légales, fiche remplie par Pappers (raison sociale, ville, CA, dirigeant)",
+      JSON.stringify([r.error, f.siren, f.legalName, f.city, f.revenue])
+    );
+    check(f.sector === "Sport & outdoor" && r.result.sector === "Sport & outdoor", "secteur déduit du site et renvoyé à la carte", JSON.stringify([f.sector, r.result?.sector]));
+    await prisma.company.delete({ where: { id: co.id } });
+  }
+
   console.log("À contacter : mentions légales du site → contact « Contact » (email, numéro) et SIREN ; la fiche reste à contacter ; rien trouvé signalé");
   {
     await prisma.company.deleteMany({ where: { name: { startsWith: `${PREFIX}Mentions` } } });

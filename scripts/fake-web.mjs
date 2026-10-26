@@ -5,7 +5,7 @@
 // Le CRM de test (scripts/dev-test.sh) pointe dessus via ENTREPRISES_API_BASE et ALLOW_PRIVATE_FETCH_PORTS.
 import http from "node:http";
 
-export const FAKE_WEB_PORTS = { shopify: 54331, woo: 54332, presta: 54333 };
+export const FAKE_WEB_PORTS = { shopify: 54331, woo: 54332, presta: 54333, legal: 54334 };
 
 const social = `
   <a href="https://www.linkedin.com/company/casambu/">LinkedIn</a>
@@ -46,6 +46,27 @@ function shopify(req, res) {
       );
     return res.end(JSON.stringify(q === "900315151" || q?.toLowerCase() === "casambu" ? registry : { results: [] }));
   }
+  // Faux Pappers (fiche par SIREN) : 812345676, absent du faux annuaire, connu de Pappers seulement.
+  if (url.pathname === "/v2/entreprise") {
+    const ok = url.searchParams.get("api_token") === "fake-pappers" && url.searchParams.get("siren") === "812345676";
+    res.writeHead(ok ? 200 : 404, { "content-type": "application/json" });
+    return res.end(
+      JSON.stringify(
+        ok
+          ? {
+              siren: "812345676",
+              nom_entreprise: "ATELIER VELO TEST",
+              denomination: "ATELIER VELO TEST",
+              code_naf: "47.91B",
+              tranche_effectif: "3 à 5 salariés",
+              siege: { adresse_ligne_1: "5 RUE DU TEST", code_postal: "69001", ville: "LYON" },
+              finances: [{ annee: 2024, chiffre_affaires: 420000, resultat: 12000 }],
+              representants: [{ nom: "DUPONT", prenom: "MARC", qualite: "Président", personne_morale: false }],
+            }
+          : { error: "introuvable" }
+      )
+    );
+  }
   // Faux Pappers (recherche par nom) : « Ma Boutique » → un SIREN valide.
   if (url.pathname === "/v2/recherche") {
     res.writeHead(url.searchParams.get("api_token") === "fake-pappers" ? 200 : 401, { "content-type": "application/json" });
@@ -78,6 +99,16 @@ function woo(req, res) {
   }
   res.writeHead(200, { "content-type": "text/html" });
   res.end(`<html><head><title>Boutique Woo | Ma Marque Woo</title><link rel="stylesheet" href="/wp-content/plugins/woocommerce/assets/css/x.css"></head><body>${social}<footer><a href="/mentions-legales">Mentions légales</a></footer></body></html>`);
+}
+
+// Boutique sans lien vers ses mentions légales : la page PrestaShop par défaut existe, le SIREN n'y figure que dans le numéro de TVA,
+// et il est absent de l'annuaire (seul Pappers le connaît). La page d'accueil parle de vélos (secteur Sport & outdoor).
+function legalOnly(req, res) {
+  const url = new URL(req.url, "http://x");
+  res.writeHead(200, { "content-type": "text/html" });
+  if (url.pathname === "/content/2-mentions-legales")
+    return res.end(`<html><body><h1>Mentions légales</h1><p>Atelier Vélo Test SAS. N° TVA intracommunautaire : FR 12 812 345 676.</p></body></html>`);
+  return res.end(`<html><head><title>Atelier Vélo Test – vélos, VTT et cyclisme</title></head><body><nav>Vélos de route · VTT · Cyclisme</nav></body></html>`);
 }
 
 function presta(port) {
@@ -118,6 +149,7 @@ export function startFakeWeb() {
     http.createServer(shopify).listen(FAKE_WEB_PORTS.shopify),
     http.createServer(woo).listen(FAKE_WEB_PORTS.woo),
     http.createServer(presta(FAKE_WEB_PORTS.presta)).listen(FAKE_WEB_PORTS.presta),
+    http.createServer(legalOnly).listen(FAKE_WEB_PORTS.legal),
   ];
   return { close: () => servers.forEach((s) => s.close()) };
 }

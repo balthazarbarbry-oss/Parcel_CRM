@@ -68,7 +68,7 @@ import { autoMergeAll, mergeInto } from "@/lib/autoMerge";
 import { hashPassword } from "@/lib/auth";
 import { domainOf, normalizeName } from "@/lib/dedupe";
 import { hasRealName, pickForChannel, sortContacts } from "@/lib/contactPlan";
-import { completeFromRegistry, completeFromSite } from "@/lib/enrich";
+import { completeFromRegistry, completeFromSite, readCategory } from "@/lib/enrich";
 import { extractSiren } from "@/lib/entreprisesApi";
 import { REPORT_TO, SECTION_TITLES, buildWeekReport, getExtras, reportTitle, updateExtras, weekKey } from "@/lib/weekReport";
 import { reportPdf } from "@/lib/reportPdf";
@@ -609,7 +609,16 @@ export async function triCompleteFiche(companyId: string) {
   const site = await completeFromSite(companyId);
   // L'annuaire en panne ne doit pas faire perdre ce que les mentions légales ont donné : la recherche Pappers repassera.
   const registry = await completeFromRegistry(companyId, { siteRead: true }).catch(() => null);
-  return triCard(companyId, [...site.filled, ...(registry?.filled ?? [])]);
+  // Toujours sans secteur (code NAF sans secteur correspondant, rien trouvé) : il se déduit du site.
+  const sector = await sectorFromSite(companyId);
+  return triCard(companyId, [...site.filled, ...(registry?.filled ?? []), ...sector]);
+}
+
+/** Fiche toujours sans secteur : lu sur son site (page d'accueil, nom, adresse) ; renvoie « secteur » s'il a été trouvé. */
+async function sectorFromSite(companyId: string): Promise<string[]> {
+  const c = await prisma.company.findUnique({ where: { id: companyId }, select: { sector: true } });
+  if (c?.sector?.trim() && c.sector !== "Autre") return [];
+  return (await readCategory(companyId).catch(() => null)) ? ["sector"] : [];
 }
 
 /** État de la carte « À contacter » après une recherche : mêmes règles que la page Tri (mentions légales lues, Pappers cherché ou non). */
@@ -620,6 +629,7 @@ async function triCard(companyId: string, filled: string[], warning: string | nu
     registry: c.registryCheckedAt ? (c.siren ? ("found" as const) : ("none" as const)) : null,
     legal: c.legalFound === null ? null : c.legalFound ? ("found" as const) : ("none" as const),
     siren: c.siren,
+    sector: c.sector,
     filled,
     warning,
     contacts: sortContacts(c.contacts).map(triContact),
@@ -645,7 +655,8 @@ export async function triSetPappers(companyId: string, input: string) {
   if (!siren) throw new Error("Lien Pappers ou SIREN non reconnu (ex. https://www.pappers.fr/entreprise/nom-900315151)");
   await prisma.company.update({ where: { id: companyId }, data: { siren } });
   const r = await completeFromRegistry(companyId, { siteRead: true });
-  return triCard(companyId, r.filled, r.known ? null : "SIREN enregistré, mais l'annuaire n'a pas de fiche pour ce numéro : complète le reste à la main.");
+  const sector = await sectorFromSite(companyId);
+  return triCard(companyId, [...r.filled, ...sector], r.known ? null : "SIREN enregistré, mais l'annuaire n'a pas de fiche pour ce numéro : complète le reste à la main.");
 }
 
 // ---------- Pain points : grille par segment (Gestion › Pain points) et pain points de chaque fiche ----------

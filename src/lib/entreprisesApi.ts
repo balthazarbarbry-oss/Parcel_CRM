@@ -1,8 +1,54 @@
 /**
- * Fiche d'une entreprise française à partir de son SIREN, via l'API publique « Recherche d'entreprises » (data.gouv.fr, gratuite, sans clé).
- * Le lien Pappers sert uniquement à retrouver le SIREN : Pappers lui-même n'est jamais interrogé.
+ * Fiche d'une entreprise française à partir de son SIREN, via l'API publique « Recherche d'entreprises » (data.gouv.fr, gratuite, sans clé) ;
+ * si elle n'a rien pour ce SIREN, via l'API Pappers quand la clé PAPPERS_API_KEY est configurée.
  */
 const API_BASE = process.env.ENTREPRISES_API_BASE || "https://recherche-entreprises.api.gouv.fr";
+const PAPPERS_API = process.env.PAPPERS_API_BASE || "https://api.pappers.fr/v2";
+
+type PappersCompany = {
+  siren?: string;
+  nom_entreprise?: string;
+  denomination?: string;
+  code_naf?: string;
+  tranche_effectif?: string;
+  siege?: { adresse_ligne_1?: string; code_postal?: string; ville?: string };
+  finances?: { annee?: number; chiffre_affaires?: number | null; resultat?: number | null }[];
+  representants?: { nom?: string; prenom?: string; nom_complet?: string; qualite?: string; personne_morale?: boolean }[];
+};
+
+/** La même fiche lue sur Pappers (entreprise absente de l'annuaire officiel, ou annuaire en panne) ; null sans clé ou sans résultat. */
+async function lookupPappers(siren: string): Promise<SirenLookup | null> {
+  const key = process.env.PAPPERS_API_KEY;
+  if (!key) return null;
+  const res = await fetch(`${PAPPERS_API}/entreprise?api_token=${encodeURIComponent(key)}&siren=${siren}`, { signal: AbortSignal.timeout(9000) }).catch(() => null);
+  if (!res?.ok) return null;
+  const p = (await res.json().catch(() => null)) as PappersCompany | null;
+  if (!p?.siren) return null;
+  const naf = (p.code_naf ?? "").trim();
+  const years = [...(p.finances ?? [])].filter((f) => f.annee).sort((a, b) => (b.annee ?? 0) - (a.annee ?? 0));
+  const ca = years.find((f) => typeof f.chiffre_affaires === "number");
+  const net = ca ? undefined : years.find((f) => typeof f.resultat === "number");
+  const fields: SirenLookup["fields"] = {
+    name: tidy(p.nom_entreprise ?? p.denomination),
+    legalName: tidy(p.denomination ?? p.nom_entreprise),
+    siren: p.siren,
+    naf,
+    sector: NAF_SECTORS.find(([re]) => re.test(naf))?.[1] ?? "",
+    size: (p.tranche_effectif ?? "").trim(),
+    address: tidy(p.siege?.adresse_ligne_1),
+    postalCode: p.siege?.code_postal ?? "",
+    city: tidy(p.siege?.ville),
+    revenue: ca ? String(ca.chiffre_affaires) : "",
+    revenueYear: ca ? String(ca.annee) : "",
+    netIncome: net ? String(net.resultat) : "",
+    netIncomeYear: net ? String(net.annee) : "",
+  };
+  const people = (p.representants ?? [])
+    .sort((a, b) => Number(!b.personne_morale) - Number(!a.personne_morale))
+    .map((r) => ({ name: tidy(r.personne_morale ? (r.nom_complet ?? r.nom) : `${(r.prenom ?? "").split(/[\s,]+/)[0]} ${r.nom ?? ""}`), role: (r.qualite ?? "").trim(), physical: !r.personne_morale }))
+    .filter((x) => x.name);
+  return { siren: p.siren, fields: Object.fromEntries(Object.entries(fields).filter(([, v]) => v)) as SirenLookup["fields"], people };
+}
 
 /** SIREN contenu dans un lien Pappers (…/entreprise/nom-900315151), un lien d'annuaire, ou collé tel quel (SIREN ou SIRET). */
 export function extractSiren(input: string): string | null {
@@ -71,11 +117,17 @@ type ApiResult = {
 };
 
 export async function lookupSiren(siren: string): Promise<SirenLookup | null> {
-  const res = await fetch(`${API_BASE}/search?q=${encodeURIComponent(siren)}&per_page=1`, { signal: AbortSignal.timeout(9000), headers: { accept: "application/json" } });
-  if (!res.ok) throw new Error(`L'annuaire des entreprises ne répond pas (${res.status})`);
+  const res = await fetch(`${API_BASE}/search?q=${encodeURIComponent(siren)}&per_page=1`, { signal: AbortSignal.timeout(9000), headers: { accept: "application/json" } }).catch(() => null);
+  if (!res?.ok) {
+    // Annuaire en panne : Pappers prend le relais ; sans lui, l'erreur remonte (la recherche repassera plus tard).
+    const viaPappers = await lookupPappers(siren);
+    if (viaPappers) return viaPappers;
+    throw new Error(`L'annuaire des entreprises ne répond pas (${res?.status ?? "injoignable"})`);
+  }
   const data = (await res.json()) as { results?: ApiResult[] };
   const r = data.results?.find((x) => x.siren === siren);
-  if (!r) return null;
+  // Absente de l'annuaire officiel (entreprise non diffusible, très récente…) : on demande à Pappers.
+  if (!r) return lookupPappers(siren);
 
   const siege = r.siege ?? {};
   const street = [siege.numero_voie, siege.type_voie, siege.libelle_voie].filter(Boolean).join(" ");

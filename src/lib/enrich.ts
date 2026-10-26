@@ -137,6 +137,8 @@ export async function completeToContact({ untilMs }: { untilMs: number }) {
         // Une erreur ne doit pas faire repasser la fiche en boucle : elle est notée « rien trouvé ».
         await completeFromSite(r.id).catch(() => prisma.company.update({ where: { id: r.id }, data: { legalFound: false } }));
         await completeFromRegistry(r.id, { siteRead: true }).catch(() => null);
+        const c = await prisma.company.findUnique({ where: { id: r.id }, select: { sector: true } });
+        if (noSector(c?.sector)) await readCategory(r.id).catch(() => null);
       })
     );
     done += rows.length;
