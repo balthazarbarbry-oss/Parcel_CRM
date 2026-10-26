@@ -1528,6 +1528,15 @@ async function main() {
     await prisma.company.delete({ where: { id: co.id } });
   }
 
+  console.log("« J'ai fait… » : WhatsApp noté comme les autres canaux");
+  {
+    const co = await prisma.company.create({ data: { name: `${PREFIX}Jai Fait WhatsApp`, relevance: "VERY", status: "TO_CONTACT", contacts: { create: [{ name: "Nina Whats", phone: "06 12 34 56 78", isPrimary: true }] } } });
+    const r = await act("recordCompanyOutcome", co.id, "WHATSAPP", "SENT", form({ note: "Envoyé depuis mon téléphone" }));
+    const done = await prisma.calendarEntry.findFirst({ where: { companyId: co.id, type: "WHATSAPP", status: "DONE" } });
+    check(r.ok && done?.outcome === "SENT", "« J'ai fait… » WhatsApp : message noté (tâche WhatsApp terminée « Message envoyé »)", JSON.stringify(r));
+    await prisma.company.delete({ where: { id: co.id } });
+  }
+
   console.log("Compte rendu de la semaine : Tri, Prospection, Clients, notes et améliorations à la main, PDF, envoi");
   {
     const week = ymd(new Date(Date.now() - ((new Date().getDay() + 6) % 7) * 86_400_000));

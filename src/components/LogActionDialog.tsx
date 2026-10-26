@@ -4,19 +4,20 @@ import { X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { OutcomePicker } from "@/components/OutcomePicker";
-import { LinkedinIcon, MailIcon, PhoneIcon } from "@/components/ChannelIcons";
+import { LinkedinIcon, MailIcon, PhoneIcon, WhatsappIcon } from "@/components/ChannelIcons";
 import type { Channel } from "@/lib/outcomes";
 import type { PipelineStatus } from "@/generated/prisma";
 
 const CHANNELS: { key: Channel; label: string; icon: React.ReactNode; on: string }[] = [
   { key: "CALL", label: "Un appel", icon: <PhoneIcon />, on: "bg-violet-600 text-white border-violet-600" },
   { key: "EMAIL", label: "Un mail", icon: <MailIcon />, on: "bg-red-600 text-white border-red-600" },
-  { key: "LINKEDIN", label: "LinkedIn", icon: <LinkedinIcon />, on: "bg-brand text-on-brand border-blue-950" },
+  { key: "LINKEDIN", label: "LinkedIn", icon: <LinkedinIcon />, on: "bg-sky-700 text-white border-sky-700" },
+  { key: "WHATSAPP", label: "WhatsApp", icon: <WhatsappIcon />, on: "bg-green-600 text-white border-green-600" },
 ];
 
 /**
  * « J'ai fait… » : noter en deux clics une action faite hors du CRM (appel passé depuis son téléphone, mail envoyé depuis Gmail, message
- * LinkedIn). Même résultat, même suite et même automatisation que le cockpit : la tâche prévue est clôturée, les relances suivent.
+ * LinkedIn ou WhatsApp). Même résultat, même suite et même automatisation que le cockpit : la tâche prévue est clôturée, les relances suivent.
  */
 export function LogActionDialog({
   companyId,

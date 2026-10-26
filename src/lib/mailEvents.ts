@@ -51,6 +51,8 @@ type Incoming = { msg: GmailMessage; senderName: string; senderEmail: string; co
 export type MailEvent =
   | ({ kind: "reply" } & Incoming)
   | ({ kind: "auto" } & Incoming)
+  /** Réponse à une invitation d'agenda (acceptée, refusée, provisoire) : notée sur la fiche, jamais un mail « à répondre ». */
+  | ({ kind: "calendar"; answer: "accepted" | "declined" | "tentative" } & Incoming)
   | { kind: "bounce"; msg: GmailMessage; address: string; companyId: string; contactId: string; subject: string }
   | { kind: "sent"; msg: GmailMessage; address: string; companyId: string; contactId: string; subject: string };
 
@@ -59,6 +61,22 @@ const BOUNCE_SUBJECT =
 const AUTO_SUBJECT =
   /^(re:\s*)?(r[ée]ponse automatique|automatic reply|auto[- ]?reply|autoreply|out of office|absence du bureau|absent du bureau|en cong[ée])/i;
 const EMAIL_IN_TEXT = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
+
+/**
+ * Réponse à une invitation d'agenda (call de démo accepté…) : envoyée par Google Agenda (Sender calendar-notification@google.com),
+ * au format invitation (text/calendar, method=REPLY), ou reconnue à son objet (Google, Outlook, Apple, en français ou en anglais).
+ */
+const CALENDAR_ACCEPTED = /^(invitation accept[ée]e|accept[ée]|accepted)\s*:/i;
+const CALENDAR_TENTATIVE = /^(invitation accept[ée]e provisoirement|r[ée]ponse provisoire|provisoire|tentatively accepted|tentative)\s*:/i;
+const CALENDAR_DECLINED = /^(invitation refus[ée]e|refus[ée]|declined)\s*:/i;
+export function calendarAnswer(h: Record<string, string>, subject: string): "accepted" | "declined" | "tentative" | null {
+  const s = subject.trim();
+  const byHeader = /calendar-notification@google\.com/i.test(h["sender"] ?? "") || /text\/calendar|method=reply/i.test(h["content-type"] ?? "");
+  if (CALENDAR_TENTATIVE.test(s)) return "tentative";
+  if (CALENDAR_ACCEPTED.test(s)) return "accepted";
+  if (CALENDAR_DECLINED.test(s)) return "declined";
+  return byHeader ? "accepted" : null;
+}
 
 const isAutomatic = (h: Record<string, string>, subject: string) => {
   const auto = (h["auto-submitted"] ?? "").trim().toLowerCase();
@@ -113,6 +131,11 @@ export function classifyMessages(msgs: GmailMessage[], dir: MailDirectory, myEma
 
     const match = lookup(from.email);
     if (!match) continue;
+    const answer = calendarAnswer(h, subject);
+    if (answer) {
+      events.push({ kind: "calendar", answer, msg, senderName: from.name || from.email, senderEmail: from.email, subject, ...match });
+      continue;
+    }
     events.push({
       kind: isAutomatic(h, subject) ? "auto" : "reply",
       msg,

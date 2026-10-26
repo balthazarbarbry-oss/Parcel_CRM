@@ -3029,6 +3029,8 @@ export type MailSyncResult = {
   sent: number;
   bounces: number;
   auto: number;
+  /** Réponses à une invitation d'agenda (call de démo accepté…) : notées, sans tâche « Répondre ». */
+  calendar: number;
   /** Vrai si quelque chose a changé dans le CRM (les pages doivent se rafraîchir). */
   changed: boolean;
   details: string[];
@@ -3043,6 +3045,7 @@ const emptySync = (status: MailSyncResult["status"], message?: string): MailSync
   sent: 0,
   bounces: 0,
   auto: 0,
+  calendar: 0,
   changed: false,
   details: [],
 });
@@ -3095,7 +3098,7 @@ export async function syncMailbox(opts: { force?: boolean } = {}): Promise<MailS
         console.error(`Événement Gmail « ${ev.kind} » non traité`, e);
       }
     }
-    result.changed = result.replies + result.sent + result.bounces + result.auto > 0;
+    result.changed = result.replies + result.sent + result.bounces + result.auto + result.calendar > 0;
     await prisma.googleAccount.update({ where: { id: account.id }, data: { mailSyncedAt: new Date(now), mailSyncStartedAt: null } });
     if (result.changed) await settle();
     return result;
@@ -3184,8 +3187,24 @@ async function applyMailEvent(ev: MailEvent, me: NonNullable<Awaited<ReturnType<
   if (!company) return;
   const contacts = sortContacts(company.contacts);
   const contact = contacts.find((c) => c.id === ev.contactId) ?? null;
-  const contactName = contact && hasRealName(contact.name) ? contact.name : ev.kind === "reply" || ev.kind === "auto" ? ev.senderName : "ce contact";
+  const contactName = contact && hasRealName(contact.name) ? contact.name : ev.kind === "reply" || ev.kind === "auto" || ev.kind === "calendar" ? ev.senderName : "ce contact";
   const snippet = ev.msg.snippet.replace(/\s+/g, " ").trim().slice(0, 300);
+
+  // Invitation acceptée (refusée, provisoire) : simple note dans l'historique ; ce n'est pas un mail auquel répondre.
+  if (ev.kind === "calendar") {
+    const word = ev.answer === "accepted" ? "acceptée" : ev.answer === "declined" ? "refusée" : "acceptée provisoirement";
+    const claimed = await claimMail(ev, {
+      type: "NOTE",
+      subject: "Agenda",
+      content: `Invitation ${word} par ${ev.senderName} — « ${ev.subject} »`,
+      contactId: ev.contactId,
+      authorName: contactName,
+    });
+    if (!claimed) return;
+    result.calendar++;
+    if (ev.answer === "declined") result.details.push(`${company.name} : ${contactName} a refusé l'invitation (« ${ev.subject} »)`);
+    return;
+  }
 
   if (ev.kind === "auto") {
     const claimed = await claimMail(ev, {

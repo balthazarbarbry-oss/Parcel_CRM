@@ -442,6 +442,21 @@ async function main() {
   const s7 = await syncNow();
   check(s7.auto === 1 && s7.replies === 0 && (await prisma.calendarEntry.count({ where: { companyId: gco.id } })) === before, "réponse automatique : notée sans arrêter la séquence", `auto : ${JSON.stringify(s7)}`);
 
+  // 7a. Call de démo accepté (Google Agenda, puis Outlook) : noté dans l'historique, jamais un mail « à répondre »
+  await control("messages", {
+    labelIds: ["INBOX"],
+    snippet: "Léa a accepté cette invitation.",
+    headers: { From: "Léa <lea@smokegmail.test>", Sender: "Google Agenda <calendar-notification@google.com>", To: "balthazar@example.test", Subject: "Invitation acceptée : Démo Parcel @ lun. 27 oct. 2026 10:00 - 10:45 (CET) (balthazar@example.test)" },
+  });
+  await control("messages", { labelIds: ["INBOX"], snippet: "", headers: { From: "lea@smokegmail.test", To: "balthazar@example.test", Subject: "Accepted: Démo Parcel", "Content-Type": "multipart/alternative; boundary=x; method=REPLY" } });
+  const s7a = await syncNow();
+  const agendaNotes = await prisma.interaction.count({ where: { companyId: gco.id, subject: "Agenda", content: { startsWith: "Invitation acceptée" } } });
+  check(
+    s7a.calendar === 2 && s7a.replies === 0 && agendaNotes === 2 && (await prisma.calendarEntry.count({ where: { companyId: gco.id } })) === before,
+    "invitation de démo acceptée : notée dans l'historique, aucune tâche « Répondre »",
+    `agenda : ${JSON.stringify(s7a)} notes=${agendaNotes}`
+  );
+
   // 7b. Mail rejeté archivé (hors boîte de réception) : la synchro ne le voit pas, la recherche des adresses invalides le trouve
   await control("messages", { labelIds: ["CATEGORY_UPDATES"], snippet: "Your message to lea@smokegmail.test couldn't be delivered.", headers: { From: "Microsoft Outlook <postmaster@outlook.com>", To: "balthazar@example.test", Subject: "Undeliverable: Parcel" } });
   const s7b = await syncNow();

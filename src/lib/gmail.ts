@@ -205,7 +205,7 @@ export type GmailMessage = {
   headers: Record<string, string>;
 };
 
-const META_HEADERS = ["From", "To", "Cc", "Subject", "Message-ID", "References", "In-Reply-To", "Auto-Submitted", "Precedence", "X-Failed-Recipients", "List-Unsubscribe", "X-Autoreply", "X-Autorespond"];
+const META_HEADERS = ["From", "To", "Cc", "Subject", "Message-ID", "References", "In-Reply-To", "Auto-Submitted", "Precedence", "X-Failed-Recipients", "List-Unsubscribe", "X-Autoreply", "X-Autorespond", "Sender", "Content-Type"];
 
 export async function getMessage(userId: string, id: string): Promise<GmailMessage> {
   const q = new URLSearchParams({ format: "metadata" });
