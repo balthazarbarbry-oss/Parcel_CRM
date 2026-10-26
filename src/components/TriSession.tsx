@@ -34,7 +34,7 @@ export type TriItem = {
   siren?: string | null;
 };
 
-type Entry = { item: TriItem; kind: "relevance" | "seen" | "deleted" | "nomore"; /** Pour une fiche supprimée : de quoi la remettre en place. */ snapshot?: string };
+type Entry = { item: TriItem; kind: "relevance" | "deleted" | "nomore"; /** Pour une fiche supprimée : de quoi la remettre en place. */ snapshot?: string };
 type Dir = "up" | "right" | "down" | "left";
 
 const THRESHOLD = 110;
@@ -356,15 +356,11 @@ export function TriSession({ mode, items, total, competitorOptions, canDelete = 
       });
   }
 
-  function markSeen() {
-    if (!current || mode !== "contacts") return;
-    const item = current;
-    setQueue((q) => q.filter((c) => c.id !== item.id));
-    setHistory((h) => [{ item, kind: "seen" as const }, ...h]);
-  }
-
-  /** « Pas de contact supplémentaire » : la fiche part en prospection avec ses contacts actuels et sort de « À contacter » pour de bon. */
-  function noMoreContacts() {
+  /**
+   * « Terminé » : la fiche part en prospection avec ses contacts actuels et sort de « À contacter » pour de bon, même s'il lui manque
+   * des contacts (« Annuler » la remet). Elle y revient seulement si une adresse mail est plus tard retirée (mail non remis).
+   */
+  function finish() {
     if (!current || mode !== "contacts") return;
     const item = current;
     setError(null);
@@ -404,9 +400,9 @@ export function TriSession({ mode, items, total, competitorOptions, canDelete = 
   const linkedinKnown = !!current?.linkedin?.trim();
   const linkedinHref = current ? (linkedinKnown ? cleanHref(current.linkedin!) : `https://www.linkedin.com/search/results/companies/?keywords=${encodeURIComponent(current.name)}`) : null;
   const suggested = current?.suggestion && !current.suggestion.reviewOnly ? current.suggestion.level : null;
-  const latest = useRef({ decide, markSeen, pass, undo, mode, blocked, site, linkedinHref, suggested });
+  const latest = useRef({ decide, finish, pass, undo, mode, blocked, site, linkedinHref, suggested });
   useEffect(() => {
-    latest.current = { decide, markSeen, pass, undo, mode, blocked, site, linkedinHref, suggested };
+    latest.current = { decide, finish, pass, undo, mode, blocked, site, linkedinHref, suggested };
   });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -425,7 +421,7 @@ export function TriSession({ mode, items, total, competitorOptions, canDelete = 
         if (r) return void (e.preventDefault(), h.decide(r));
         if (k === "Enter" && h.suggested) return void (e.preventDefault(), h.decide(h.suggested));
       } else {
-        if (k === "ArrowRight" || k === "n" || k === "N") return void (e.preventDefault(), h.markSeen());
+        if (k === "ArrowRight" || k === "n" || k === "N") return void (e.preventDefault(), h.finish());
         if (k === "ArrowLeft") return void (e.preventDefault(), h.pass());
       }
     };
@@ -464,7 +460,7 @@ export function TriSession({ mode, items, total, competitorOptions, canDelete = 
     setDrag({ x: 0, y: 0, active: false });
     if (!s || !d || !far) return;
     if (mode === "relevance") decide(DIR_RELEVANCE[d]);
-    else if (d === "right") markSeen();
+    else if (d === "right") finish();
     else if (d === "left") pass();
   }
   /** Le navigateur reprend le geste (défilement, appel système) : on rend la carte sans rien décider. */
@@ -843,20 +839,17 @@ export function TriSession({ mode, items, total, competitorOptions, canDelete = 
         </div>
         </div>
       ) : (
-        <div className="grid grid-cols-3 gap-2">
-          <button type="button" onClick={pass} className="rounded-xl border border-black/15 bg-white px-4 py-3 font-semibold text-slate-700 hover:bg-slate-50">
+        <div className="grid grid-cols-2 gap-2">
+          <button type="button" onClick={pass} title="Plus tard : la fiche reste dans « À contacter »" className="rounded-xl border border-black/15 bg-white px-4 py-3 font-semibold text-slate-700 hover:bg-slate-50">
             ← Passer
           </button>
           <button
             type="button"
-            onClick={noMoreContacts}
-            data-testid="tri-no-more-contacts"
-            title="Moins de contacts que prévu : la fiche part quand même en prospection et ne revient plus dans « À contacter »"
-            className="rounded-xl border-2 border-amber-800 bg-amber-50 px-4 py-3 font-bold text-amber-950 hover:bg-amber-100"
+            onClick={finish}
+            data-testid="tri-done"
+            title="La fiche part en prospection avec ses contacts actuels et sort de « À contacter » (touche N ou →)"
+            className="rounded-xl bg-emerald-600 px-4 py-3 font-bold text-white hover:bg-emerald-700"
           >
-            Pas de contact supplémentaire
-          </button>
-          <button type="button" onClick={markSeen} className="rounded-xl bg-emerald-600 px-4 py-3 font-bold text-white hover:bg-emerald-700">
             Terminé →
           </button>
         </div>

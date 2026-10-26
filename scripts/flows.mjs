@@ -2297,18 +2297,18 @@ async function main() {
     await prisma.company.deleteMany({ where: { id: { in: [a.id, b.id, v.id, s.id, l.id] } } });
   }
 
-  console.log("Tri › À contacter : « Pas de contact supplémentaire » pousse la fiche dans la pipeline avec ses contacts actuels");
+  console.log("Tri › À contacter : « Terminé » pousse la fiche dans la pipeline avec ses contacts actuels, pour de bon");
   {
     const get = async (path) => (await fetch(`${BASE}${path}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
     const c = await company("PeuDeContacts", { status: "TO_CONTACT", relevance: "VERY", sector: "ZZ Peu Contacts", contacts: [{ name: "Seule Adresse", email: "seule@peu.test", isPrimary: true }] });
     const view = () => get(`/tri?mode=contacts&sector=${encodeURIComponent("ZZ Peu Contacts")}`);
     const before = await view();
-    check(before.includes(c.name) && before.includes('data-testid="tri-no-more-contacts"'), "fiche avec 1 adresse et sans mobile : dans « À contacter », bouton proposé");
+    check(before.includes(c.name) && before.includes('data-testid="tri-done"') && !before.includes("Pas de contact supplémentaire"), "fiche avec 1 adresse et sans mobile : dans « À contacter », bouton « Terminé »");
     const r = await act("triNoMoreContacts", c.id);
-    check(r.ok && !(await view()).includes(c.name), "après le clic : elle sort de « À contacter » pour de bon", r.error);
+    check(r.ok && !(await view()).includes(c.name), "« Terminé » : elle sort de « À contacter » pour de bon (même s'il manque un mail et un mobile)", r.error);
     const lists = await get(`/listes?liste=${encodeURIComponent("ZZ Peu Contacts")}`);
     check(lists.includes(`data-company="${c.id}"`), "elle est dans les Listes de son secteur, prête à être prospectée");
-    check(await prisma.activity.findFirst({ where: { companyId: c.id, summary: { contains: "pas de contact supplémentaire" } } }), "noté dans l'historique de la fiche");
+    check(await prisma.activity.findFirst({ where: { companyId: c.id, summary: { contains: "terminée, poussée dans la pipeline" } } }), "noté dans l'historique de la fiche");
     await act("triNoMoreContacts", c.id, false);
     check((await view()).includes(c.name), "« Annuler » : elle revient dans « À contacter »");
     await act("triNoMoreContacts", c.id);

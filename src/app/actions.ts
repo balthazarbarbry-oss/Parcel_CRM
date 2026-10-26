@@ -465,7 +465,7 @@ export async function triSetRelevance(companyId: string, relevance: string) {
 }
 
 /**
- * Tri › À contacter : « Pas de contact supplémentaire ». Moins de contacts que prévu, mais la fiche part quand même en prospection avec ceux qu'elle a :
+ * Tri › À contacter : « Terminé ». La fiche part en prospection avec les contacts qu'elle a (même s'il en manque) :
  * elle sort de « À contacter » pour de bon (elle y revient si une adresse mail est plus tard retirée). `on` faux : annulation.
  */
 export async function triNoMoreContacts(companyId: string, on = true) {
@@ -475,7 +475,7 @@ export async function triNoMoreContacts(companyId: string, on = true) {
   if (on) {
     if (!(await prisma.company.findUnique({ where: { id: companyId }, select: { id: true } }))) throw new Error("Entreprise introuvable");
     await prisma.setting.upsert({ where: { key }, create: { key, value: JSON.stringify({ at: new Date().toISOString(), by: user.displayName }) }, update: {} });
-    await logActivity({ kind: "company", action: "update", companyId, summary: "Tri : pas de contact supplémentaire, poussée dans la pipeline avec ses contacts actuels" });
+    await logActivity({ kind: "company", action: "update", companyId, summary: "Tri › À contacter : terminée, poussée dans la pipeline avec ses contacts actuels" });
   } else {
     await prisma.setting.deleteMany({ where: { key } });
   }
@@ -2177,7 +2177,7 @@ async function removeContactEmail(ctx: CockpitContext) {
   await prisma.contact.update({ where: { id: c.id }, data: { email: null } });
   c.email = null;
   if (gone) {
-    // La fiche repasse dans Tri › À contacter pour trouver une autre adresse, même poussée plus tôt avec « Pas de contact supplémentaire ».
+    // La fiche repasse dans Tri › À contacter pour trouver une autre adresse, même poussée plus tôt avec « Terminé ».
     await prisma.setting.deleteMany({ where: { key: `${CONTACTS_OK_PREFIX}${ctx.entry.companyId}` } });
     const note = await prisma.interaction.create({
       data: { companyId: ctx.entry.companyId, contactId: c.id, type: "NOTE", subject: "Adresse invalide", content: `Adresse invalide retirée : ${gone}`, authorName: ctx.me?.displayName, authorId: ctx.me?.uid ?? null },
