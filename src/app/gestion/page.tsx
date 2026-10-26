@@ -108,7 +108,7 @@ function CalendarSlot({
         <form action={scheduleAssignedTask.bind(null, task.id)} className="mt-2 flex flex-wrap items-center gap-2">
           <DateField name="date" required offsetDays={1} defaultValue={entry ? format(entry.date, "yyyy-MM-dd") : undefined} className={field} />
           <input type="time" name="time" defaultValue={entry ? format(entry.date, "HH:mm") : "09:00"} className={field} />
-          <button className="rounded-md bg-blue-950 text-white text-xs font-semibold px-3 py-1.5 hover:bg-blue-900">{entry ? "Enregistrer" : "Ajouter au calendrier"}</button>
+          <button className="rounded-md bg-brand text-on-brand text-xs font-semibold px-3 py-1.5 hover:bg-brand-strong">{entry ? "Enregistrer" : "Ajouter au calendrier"}</button>
         </form>
       </details>
       {entry && (
@@ -599,7 +599,7 @@ export default async function GestionPage({
                             <span className="font-medium text-slate-700">Cible</span>
                             <input type="number" name="target" min={1} defaultValue={10} required className={`${input} w-24`} />
                           </label>
-                          <button className="rounded-md bg-blue-950 text-white text-sm px-4 py-2 h-[38px] hover:bg-blue-900">Ajouter</button>
+                          <button className="rounded-md bg-brand text-on-brand text-sm px-4 py-2 h-[38px] hover:bg-brand-strong">Ajouter</button>
                         </form>
                       </>
                     ) : (
@@ -662,7 +662,7 @@ export default async function GestionPage({
                             <span className="font-medium text-slate-700">Date de fin</span>
                             <input type="date" name="dueDate" className={input} />
                           </label>
-                          <button className="rounded-md bg-blue-950 text-white text-sm px-4 py-2 h-[38px] hover:bg-blue-900">Ajouter</button>
+                          <button className="rounded-md bg-brand text-on-brand text-sm px-4 py-2 h-[38px] hover:bg-brand-strong">Ajouter</button>
                         </form>
                       </>
                     )}
@@ -933,7 +933,7 @@ export default async function GestionPage({
                     <form action={saveMyVar} className="flex flex-col gap-2 rounded-lg border border-black/10 p-4">
                       <input name="name" required maxLength={40} placeholder="Nom de la variable (ex : Lien Calendly)" className={input} />
                       <textarea name="value" required rows={3} placeholder="Valeur (ex : https://calendly.com/toi/demo)" className={input} />
-                      <button className="self-start rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900">Enregistrer la variable</button>
+                      <button className="self-start rounded-md bg-brand text-on-brand text-sm px-4 py-2 hover:bg-brand-strong">Enregistrer la variable</button>
                     </form>
                     <ul className="flex flex-col gap-2">
                       {Object.entries(myVars).map(([name, value]) => (
@@ -1012,7 +1012,7 @@ export default async function GestionPage({
                           ))}
                         </select>
                       </label>
-                      <button className="rounded-md bg-blue-950 text-white text-sm px-4 py-2 h-[38px] hover:bg-blue-900">Ajouter un utilisateur</button>
+                      <button className="rounded-md bg-brand text-on-brand text-sm px-4 py-2 h-[38px] hover:bg-brand-strong">Ajouter un utilisateur</button>
                     </form>
                   </section>
           ),

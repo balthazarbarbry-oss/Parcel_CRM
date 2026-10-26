@@ -582,7 +582,7 @@ export function AgendaView(p: Props) {
             return (
               <section key={d.key} className="flex gap-4 border-b border-slate-100 px-4 py-3 last:border-b-0">
                 <Link href={`${p.nav.dayBase}&date=${d.key}`} className="flex w-28 shrink-0 items-center gap-2 self-start" title="Voir la journée">
-                  <span className={`flex h-9 min-w-9 items-center justify-center rounded-full px-1 text-lg font-semibold ${d.isToday ? "bg-blue-950 text-white" : "text-slate-800"}`}>{d.dayNum}</span>
+                  <span className={`flex h-9 min-w-9 items-center justify-center rounded-full px-1 text-lg font-semibold ${d.isToday ? "bg-brand text-on-brand" : "text-slate-800"}`}>{d.dayNum}</span>
                   <span className="text-xs font-semibold uppercase text-slate-500">
                     {format(new Date(`${d.key}T12:00`), "MMM", { locale: fr }).replace(".", "")}, {d.short}
                   </span>
@@ -653,7 +653,7 @@ export function AgendaView(p: Props) {
                   <div className="flex items-center justify-between">
                     <Link
                       href={`${p.nav.dayBase}&date=${d.key}`}
-                      className={`flex h-7 min-w-7 items-center justify-center rounded-full px-1 text-sm font-semibold transition-colors ${d.isToday ? "bg-blue-950 text-white" : d.inMonth ? "text-slate-800 hover:bg-slate-100" : "text-slate-400 hover:bg-slate-100"}`}
+                      className={`flex h-7 min-w-7 items-center justify-center rounded-full px-1 text-sm font-semibold transition-colors ${d.isToday ? "bg-brand text-on-brand" : d.inMonth ? "text-slate-800 hover:bg-slate-100" : "text-slate-400 hover:bg-slate-100"}`}
                       title="Voir la journée"
                     >
                       {d.dayNum}
@@ -722,7 +722,7 @@ export function AgendaView(p: Props) {
                   >
                     <Link href={`${p.nav.dayBase}&date=${d.key}`} className="flex items-center gap-1.5 self-start rounded-lg px-1 py-0.5 hover:bg-slate-50" title="Voir la journée">
                       <span className={`text-[11px] font-semibold uppercase tracking-wide ${d.isToday ? "text-blue-900" : "text-slate-500"}`}>{p.view === "day" ? d.weekday : d.short}</span>
-                      <span className={`flex h-8 min-w-8 items-center justify-center rounded-full px-1 text-lg font-semibold ${d.isToday ? "bg-blue-950 text-white" : "text-slate-800"}`}>{d.dayNum}</span>
+                      <span className={`flex h-8 min-w-8 items-center justify-center rounded-full px-1 text-lg font-semibold ${d.isToday ? "bg-brand text-on-brand" : "text-slate-800"}`}>{d.dayNum}</span>
                     </Link>
                     {dayAll.map((x) => allDayChip(x))}
                     {d.sessions.map((s) => sessionPill(d, s, false))}

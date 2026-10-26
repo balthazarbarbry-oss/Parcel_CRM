@@ -25,7 +25,7 @@ export default async function PnlPage() {
   // Les statuts dans l'ordre de la page Clients, le plus avancé en dernier.
   const groups = PNL_STATUSES.map((s) => ({ status: s, label: pipelineStatusLabels[s], className: `${pipelineStatusSolid[s].bg} ${pipelineStatusSolid[s].text}` }));
   return (
-    <div className="mx-[calc(50%-50vw)] px-4 sm:px-6">
+    <div>
       <div className="mx-auto flex max-w-[1400px] flex-col gap-5">
         <SpaceNav space="pilotage" />
         <header>

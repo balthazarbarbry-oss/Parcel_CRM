@@ -430,7 +430,7 @@ export async function CockpitPage({
   if (!mailAside) return cockpit;
   // Mails : secteurs et plateformes dans une colonne à gauche, la file à droite.
   return (
-    <div className="mx-[calc(50%-50vw)] px-4 sm:px-6">
+    <div>
       <div className="mx-auto grid max-w-[1680px] gap-4 xl:grid-cols-[15rem_minmax(0,1fr)]">
         {mailAside}
         {cockpit}

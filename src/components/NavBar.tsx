@@ -3,8 +3,8 @@ import { HeaderHeight } from "@/components/HeaderHeight";
 import { cookies } from "next/headers";
 import { logout } from "@/app/auth-actions";
 import { SESSION_COOKIE, verifySessionToken } from "@/lib/session";
-import { CalendarDays, ChartLine, History, LogOut, Puzzle, Settings } from "lucide-react";
-import { NavModes, NavTabs } from "@/components/NavLinks";
+import { LogOut } from "lucide-react";
+import { RailLinks, type RailItem } from "@/components/NavLinks";
 import { MailboxSyncer } from "@/components/MailboxSyncer";
 import { NotificationCenter } from "@/components/NotificationCenter";
 import { MessagesLink } from "@/components/messages/MessagesLink";
@@ -19,30 +19,48 @@ import { endOfDay } from "date-fns";
 import { ShortcutsHelp } from "@/components/ShortcutsHelp";
 import { ThemeToggle } from "@/components/ThemeToggle";
 
-// Espaces : Ma journée, Listes (prospection, cycle de vente, pipeline des entreprises), Clients, Relations ; le Pilotage est une icône des outils.
-// Chaque espace a sa sous-navigation (SpaceNav).
+// Barre d'icônes (maquette « verre fumé ») : Ma journée, Listes (prospection, cycle de vente, pipeline), Prospecter, Tri, Clients,
+// Relations, Agenda, Pilotage, Historique, Gestion. Chaque espace a sa sous-navigation (SpaceNav).
 // L'Admin est un onglet de Gestion : seul un profil restreint (sans Gestion) garde son lien direct.
 // Les Sales (profils restreints) arrivent sur les Listes (« / » les y envoie) : leur journée est sur /mon-suivi.
-const linksFor = (isAdmin: boolean, followReplies: number, relationsDue: number) => [
-  { href: isAdmin ? "/" : "/mon-suivi", label: "Ma journée", match: isAdmin ? ["/", "/today"] : ["/mon-suivi", "/today"] },
-  { href: "/listes", label: "Listes", match: ["/listes", "/cycle", "/companies"] },
+const railFor = (isAdmin: boolean, c: { replies: number; followReplies: number; relationsDue: number }): RailItem[] => [
+  { href: isAdmin ? "/" : "/mon-suivi", label: "Ma journée", icon: "journee", match: isAdmin ? ["/", "/today"] : ["/mon-suivi", "/today"] },
+  { href: "/listes", label: "Listes", icon: "listes", match: ["/listes", "/cycle", "/companies"] },
   {
-    href: followReplies > 0 ? "/suivre?canal=EMAIL" : "/suivre",
+    href: c.replies > 0 ? "/prospecter?canal=EMAIL" : "/prospecter",
+    label: "Prospecter",
+    icon: "prospecter",
+    match: ["/prospecter"],
+    badge: c.replies,
+    title: c.replies > 0 ? `${c.replies} réponse(s) de prospects à traiter` : "Prospecter",
+  },
+  { href: "/tri", label: "Tri", icon: "tri", match: ["/tri"], title: "Trier les fiches : pertinence et contacts, une par une" },
+  {
+    href: c.followReplies > 0 ? "/suivre?canal=EMAIL" : "/suivre",
     label: "Clients",
+    icon: "clients",
     match: ["/suivre"],
-    badge: followReplies,
-    title: followReplies > 0 ? `${followReplies} réponse(s) de clients à traiter` : "Clients : démo planifiée et étapes d'après",
+    badge: c.followReplies,
+    title: c.followReplies > 0 ? `${c.followReplies} réponse(s) de clients à traiter` : "Clients : démo planifiée et étapes d'après",
   },
   {
     href: "/relations",
     label: "Relations",
-    badge: relationsDue,
-    title: relationsDue > 0 ? `${relationsDue} relation(s) à recontacter` : "Relations proches : une fiche par personne",
+    icon: "relations",
+    match: ["/relations"],
+    badge: c.relationsDue,
+    title: c.relationsDue > 0 ? `${c.relationsDue} relation(s) à recontacter` : "Relations proches : une fiche par personne",
   },
-  ...(isAdmin ? [] : [{ href: "/admin", label: "Admin" }]),
+  { href: "/calendar", label: "Agenda", icon: "agenda", match: ["/calendar"] },
+  { href: "/semaine", label: "Pilotage", icon: "pilotage", match: ["/semaine", "/tableau-de-bord", "/pnl"], title: "Pilotage : semaine, tableau de bord, P&L" },
+  { href: "/historique", label: "Historique", icon: "historique", match: ["/historique"], title: "Historique de toute l'équipe" },
+  isAdmin
+    ? { href: "/gestion", label: "Gestion", icon: "gestion", match: ["/gestion"] }
+    : { href: "/extension", label: "Extension LinkedIn", icon: "extension", match: ["/extension"], title: "Extension LinkedIn : installation et clé" },
+  ...(isAdmin ? [] : [{ href: "/admin", label: "Admin", icon: "admin" as const, match: ["/admin"] }]),
 ];
 
-const iconLink = "flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900";
+const iconLink = "flex h-9 w-9 items-center justify-center rounded-full text-slate-500 transition-colors hover:bg-slate-500/15 hover:text-slate-900";
 
 function Brand() {
   return (
@@ -92,77 +110,52 @@ export async function NavBar() {
     console.error("Barre de navigation : données facultatives indisponibles", e);
   }
 
-  const modes = [
-    { key: "tri", href: "/tri", match: "/tri", label: "Tri", title: "Trier les fiches : pertinence et contacts, une par une", className: "bg-slate-100 text-slate-900 ring-1 ring-inset ring-black/10 hover:bg-slate-200" },
-    {
-      key: "prospecter",
-      href: replyCount > 0 ? "/prospecter?canal=EMAIL" : "/prospecter",
-      match: "/prospecter",
-      label: "Prospecter",
-      title: replyCount > 0 ? `${replyCount} réponse(s) de prospects à traiter` : undefined,
-      badge: replyCount,
-      className: "bg-slate-900 text-white hover:bg-slate-700",
-    },
-  ];
-
   return (
-    // Barre en verre (glass-bar, globals.css) : la page défile dessous ; blanche le jour, noire la nuit.
-    <header className="glass-bar sticky top-0 z-10 border-b border-black/10 text-slate-900">
-      <HeaderHeight />
-      {/* Toujours deux niveaux, quelle que soit la largeur : en haut la marque, les onglets des pages puis les modes de travail (Tri,
-          Prospecter) et le compte ; en bas la recherche et les outils en icônes. Sur un écran étroit, les onglets défilent. */}
-      <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-1.5 px-4 py-2 sm:px-6">
-        <div className="flex items-center gap-3">
-          <Link href="/" className="flex shrink-0 items-center gap-2.5" aria-label="Parcel CRM, tableau de bord">
+    <>
+      {/* Barre d'icônes : pilule en verre qui flotte à gauche (en bas sur téléphone), comme la maquette. */}
+      <nav
+        aria-label="Espaces"
+        data-testid="rail"
+        className="rail fixed z-30 flex items-center gap-1 rounded-full p-1.5 max-md:bottom-3 max-md:left-1/2 max-md:max-w-[calc(100vw-24px)] max-md:-translate-x-1/2 max-md:overflow-x-auto md:left-5 md:top-1/2 md:-translate-y-1/2 md:flex-col"
+      >
+        <Link href="/" aria-label="Parcel CRM" className="hidden h-10 w-10 items-center justify-center md:flex">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/logo-white.png" alt="" className="logo-adaptive h-6 w-auto" />
+        </Link>
+        <span aria-hidden className="mx-auto hidden h-px w-6 bg-slate-500/30 md:block" />
+        <RailLinks items={railFor(isAdmin, { replies: replyCount, followReplies: followReplyCount, relationsDue })} />
+        <span aria-hidden className="mx-auto hidden h-px w-6 bg-slate-500/30 md:block" />
+        <form action={logout}>
+          <button title="Déconnexion" aria-label="Déconnexion" className="flex h-10 w-10 items-center justify-center rounded-full text-slate-500 hover:bg-slate-500/15 hover:text-slate-900">
+            <LogOut aria-hidden className="h-[18px] w-[18px]" />
+          </button>
+        </form>
+      </nav>
+
+      {/* Barre d'outils, en haut du panneau : la page défile dessous (verre). */}
+      <header className="glass-bar sticky top-0 z-20 border-b border-black/5">
+        <HeaderHeight />
+        <div data-testid="tools-bar" role="toolbar" aria-label="Outils" className="flex items-center gap-1 px-4 py-3 sm:px-6">
+          <Link href="/" className="mr-2 flex shrink-0 items-center gap-2.5 md:hidden" aria-label="Parcel CRM, tableau de bord">
             <Brand />
           </Link>
-          <nav aria-label="Pages" className="ml-auto flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none]">
-            <NavTabs links={linksFor(isAdmin, followReplyCount, relationsDue)} />
-          </nav>
-          <div className="flex shrink-0 items-center gap-2">
-            <NavModes modes={modes} />
-            <div className="ml-1 flex items-center gap-2 whitespace-nowrap border-l border-black/10 pl-3 text-sm text-slate-600">
-              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-slate-200 text-xs font-bold text-slate-700" aria-hidden>
+          <PaletteButton />
+          <div className="ml-auto flex items-center gap-0.5">
+            <ShortcutsHelp />
+            <NotificationCenter />
+            <MessagesLink className={iconLink} />
+            <ThemeToggle className={iconLink} />
+            <span className="ml-2 flex items-center gap-2 whitespace-nowrap text-sm font-medium text-slate-600">
+              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-brand text-xs font-bold text-on-brand ring-2 ring-brand-soft/40" aria-hidden>
                 {session.displayName.charAt(0).toUpperCase()}
               </span>
-              <span className="hidden sm:inline">{session.displayName}</span>
-              <form action={logout}>
-                <button title="Déconnexion" aria-label="Déconnexion" className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900">
-                  <LogOut aria-hidden className="h-4 w-4" />
-                </button>
-              </form>
-            </div>
+              <span className="hidden lg:inline">{session.displayName}</span>
+            </span>
           </div>
         </div>
-        {/* Outils : recherche, raccourcis, notifications, messages, agenda, pilotage, historique, gestion. */}
-        <div aria-label="Outils" role="toolbar" data-testid="tools-bar" className="flex items-center gap-0.5">
-          <PaletteButton />
-          <ShortcutsHelp />
-          <NotificationCenter />
-          <MessagesLink className={iconLink} />
-          <Link href="/calendar" title="Agenda" aria-label="Agenda" className={iconLink}>
-            <CalendarDays aria-hidden className="h-5 w-5" />
-          </Link>
-          <Link href="/semaine" title="Pilotage : semaine, tableau de bord, P&L" aria-label="Pilotage" className={iconLink}>
-            <ChartLine aria-hidden className="h-5 w-5" />
-          </Link>
-          <Link href="/historique" title="Historique de toute l'équipe" aria-label="Historique" className={iconLink}>
-            <History aria-hidden className="h-5 w-5" />
-          </Link>
-          {isAdmin ? (
-            <Link href="/gestion" title="Gestion" aria-label="Gestion" className={iconLink}>
-              <Settings aria-hidden className="h-5 w-5" />
-            </Link>
-          ) : (
-            <Link href="/extension" title="Extension LinkedIn : installation et clé" aria-label="Extension LinkedIn" className={iconLink}>
-              <Puzzle aria-hidden className="h-5 w-5" />
-            </Link>
-          )}
-          <ThemeToggle className={iconLink} />
-        </div>
-      </div>
+      </header>
       {hasGmailAccess(mailAccount) && <MailboxSyncer />}
       <CommandPalette isAdmin={isAdmin} />
-    </header>
+    </>
   );
 }

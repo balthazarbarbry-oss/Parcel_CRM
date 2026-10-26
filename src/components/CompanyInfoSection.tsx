@@ -70,7 +70,7 @@ export function CompanyInfoSection({
       <CompanyFields values={values} sectors={sectors} onChange={(k: CompanyFieldKey, v: string) => setValues((s) => ({ ...s, [k]: v }))} />
       {error && <p className="text-sm text-red-600">{error}</p>}
       <div className="flex items-center gap-3">
-        <button className="rounded-lg bg-blue-950 text-white text-sm font-semibold px-5 py-2 hover:bg-blue-900 transition-colors">Enregistrer</button>
+        <button className="rounded-lg bg-brand text-on-brand text-sm font-semibold px-5 py-2 hover:bg-brand-strong transition-colors">Enregistrer</button>
         <button type="button" onClick={() => setEditing(false)} className="rounded-lg border border-slate-300 text-sm px-4 py-2 hover:bg-slate-50">
           Annuler
         </button>

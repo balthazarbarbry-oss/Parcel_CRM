@@ -49,7 +49,7 @@ export function TemplateForm({
           <p className="whitespace-pre-wrap leading-relaxed text-slate-800">{fillTemplateNodes(body, sample)}</p>
         </div>
       )}
-      <button disabled={!body.trim()} className="self-start rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900 disabled:opacity-50">Enregistrer le modèle</button>
+      <button disabled={!body.trim()} className="self-start rounded-md bg-brand text-on-brand text-sm px-4 py-2 hover:bg-brand-strong disabled:opacity-50">Enregistrer le modèle</button>
     </form>
   );
 }

@@ -111,7 +111,7 @@ export async function NowPanel({ userId, restricted = false }: { userId: string;
   const day = format(now, "EEEE d MMMM", { locale: fr });
 
   return (
-    <section className="rounded-lg border-2 border-violet-200 bg-violet-50/40 p-5 flex flex-col gap-4">
+    <section className="rounded-xl border border-slate-200 bg-white p-5 flex flex-col gap-4">
       <div className="flex items-baseline justify-between flex-wrap gap-2">
         <h2 className="font-semibold text-lg">À faire maintenant</h2>
         <span className="flex items-baseline gap-3">
@@ -177,7 +177,7 @@ export async function NowPanel({ userId, restricted = false }: { userId: string;
                     {p.contact && <span className="text-sm text-slate-500">— {p.contact.name}</span>}
                     {p.notes && <span className="text-sm text-slate-600 truncate">{p.notes}</span>}
                   </div>
-                  <Link href={treatHref(p) ?? `/companies/${p.company!.id}`} className="rounded-md bg-blue-950 text-white px-3 py-1.5 text-sm font-semibold hover:bg-blue-900">
+                  <Link href={treatHref(p) ?? `/companies/${p.company!.id}`} className="rounded-md bg-brand text-on-brand px-3 py-1.5 text-sm font-semibold hover:bg-brand-strong">
                     {soon ? "C'est l'heure →" : "Traiter →"}
                   </Link>
                 </li>

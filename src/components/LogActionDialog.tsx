@@ -11,7 +11,7 @@ import type { PipelineStatus } from "@/generated/prisma";
 const CHANNELS: { key: Channel; label: string; icon: React.ReactNode; on: string }[] = [
   { key: "CALL", label: "Un appel", icon: <PhoneIcon />, on: "bg-violet-600 text-white border-violet-600" },
   { key: "EMAIL", label: "Un mail", icon: <MailIcon />, on: "bg-red-600 text-white border-red-600" },
-  { key: "LINKEDIN", label: "LinkedIn", icon: <LinkedinIcon />, on: "bg-blue-950 text-white border-blue-950" },
+  { key: "LINKEDIN", label: "LinkedIn", icon: <LinkedinIcon />, on: "bg-brand text-on-brand border-blue-950" },
 ];
 
 /**

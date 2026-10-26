@@ -13,7 +13,7 @@ const KINDS: { kind: NextStepKind; icon: string; on: string }[] = [
   { kind: "CALL", icon: "📞", on: "border-violet-600 bg-violet-600 text-white" },
   { kind: "EMAIL", icon: "✉️", on: "border-red-600 bg-red-600 text-white" },
   { kind: "DOCS", icon: "📄", on: "border-amber-600 bg-amber-600 text-white" },
-  { kind: "LINKEDIN", icon: "💬", on: "border-blue-950 bg-blue-950 text-white" },
+  { kind: "LINKEDIN", icon: "💬", on: "border-blue-950 bg-brand text-on-brand" },
 ];
 
 /** Valeur par défaut d'une suite qu'on vient de cocher : rappel demain 10 h, le reste aujourd'hui. */

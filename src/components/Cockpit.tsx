@@ -782,7 +782,7 @@ export function Cockpit({
     .sort((a, b) => Number(b.key === channelFirst) - Number(a.key === channelFirst));
 
   return (
-    <div className={embedded ? "min-w-0" : "mx-[calc(50%-50vw)] px-4 sm:px-6"}>
+    <div className="min-w-0">
       <div className="max-w-[1400px] mx-auto flex flex-col gap-4 lg:h-[calc(100dvh-var(--header-h,7rem)-3.5rem)] lg:min-h-[28rem] lg:gap-3">
         <header className="flex items-center justify-between flex-wrap gap-3">
           <div className="flex items-center gap-4 flex-wrap">
@@ -799,7 +799,7 @@ export function Cockpit({
                   key={c}
                   href={tabHref(c)}
                   className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
-                    c === channel ? "bg-blue-950 text-white" : "text-slate-600 hover:bg-slate-100"
+                    c === channel ? "bg-brand text-on-brand" : "text-slate-600 hover:bg-slate-100"
                   }`}
                 >
                   {CHANNEL_LABELS[c]} <span className={c === channel ? "text-blue-200" : "text-slate-400"}>{counts[c]}</span>
@@ -883,7 +883,7 @@ export function Cockpit({
                 href={tabHref(channel, who, { ...filters, cms: v })}
                 data-filter={`cms:${v ?? "all"}`}
                 aria-current={filters.cms === v ? "true" : undefined}
-                className={`rounded-full border px-3 py-1 font-medium ${filters.cms === v ? "border-blue-950 bg-blue-950 text-white" : "border-black/10 bg-white text-slate-600 hover:bg-slate-100"}`}
+                className={`rounded-full border px-3 py-1 font-medium ${filters.cms === v ? "border-blue-950 bg-brand text-on-brand" : "border-black/10 bg-white text-slate-600 hover:bg-slate-100"}`}
               >
                 {label}
               </Link>
@@ -896,7 +896,7 @@ export function Cockpit({
               href={tabHref(channel, who, { ...filters, rel: [] })}
               data-filter="rel:all"
               aria-current={filters.rel.length === 0 ? "true" : undefined}
-              className={`rounded-full border px-3 py-1 font-medium ${filters.rel.length === 0 ? "border-blue-950 bg-blue-950 text-white" : "border-black/10 bg-white text-slate-600 hover:bg-slate-100"}`}
+              className={`rounded-full border px-3 py-1 font-medium ${filters.rel.length === 0 ? "border-blue-950 bg-brand text-on-brand" : "border-black/10 bg-white text-slate-600 hover:bg-slate-100"}`}
             >
               Toutes
             </Link>
@@ -910,7 +910,7 @@ export function Cockpit({
                   data-filter={`rel:${r}`}
                   aria-current={on ? "true" : undefined}
                   title="Plusieurs pertinences possibles"
-                  className={`rounded-full border px-3 py-1 font-medium ${on ? "border-blue-950 bg-blue-950 text-white" : "border-black/10 bg-white text-slate-600 hover:bg-slate-100"}`}
+                  className={`rounded-full border px-3 py-1 font-medium ${on ? "border-blue-950 bg-brand text-on-brand" : "border-black/10 bg-white text-slate-600 hover:bg-slate-100"}`}
                 >
                   {companyRelevanceLabels[r]}
                 </Link>
@@ -1068,11 +1068,11 @@ export function Cockpit({
             </p>
             {session &&
               (session.fromLists ? (
-                <Link href="/listes" className="rounded-md bg-blue-950 text-white text-sm font-semibold px-4 py-2 hover:bg-blue-900">
+                <Link href="/listes" className="rounded-md bg-brand text-on-brand text-sm font-semibold px-4 py-2 hover:bg-brand-strong">
                   ← Retour aux Listes
                 </Link>
               ) : (
-                <LastCompaniesLink className="rounded-md bg-blue-950 text-white text-sm font-semibold px-4 py-2 hover:bg-blue-900">
+                <LastCompaniesLink className="rounded-md bg-brand text-on-brand text-sm font-semibold px-4 py-2 hover:bg-brand-strong">
                   ← Retour à la liste des entreprises
                 </LastCompaniesLink>
               ))}
@@ -1101,7 +1101,7 @@ export function Cockpit({
                       }
                     })
                   }
-                  className="rounded-md bg-blue-950 text-white text-sm font-semibold px-4 py-2 hover:bg-blue-900 disabled:opacity-60"
+                  className="rounded-md bg-brand text-on-brand text-sm font-semibold px-4 py-2 hover:bg-brand-strong disabled:opacity-60"
                 >
                   Remplir ma file
                 </button>
@@ -1227,7 +1227,7 @@ export function Cockpit({
                       Décideur (un « pas intéressé » de sa part passe l&apos;entreprise en Perdu)
                     </label>
                     <div className="sm:col-span-2 flex items-center gap-3">
-                      <button className="rounded-md bg-blue-950 text-white text-sm font-semibold px-4 py-2 hover:bg-blue-900">Enregistrer le contact</button>
+                      <button className="rounded-md bg-brand text-on-brand text-sm font-semibold px-4 py-2 hover:bg-brand-strong">Enregistrer le contact</button>
                       <button type="button" onClick={() => setEditingContact(false)} className="text-sm text-slate-600 hover:underline">
                         Annuler <span className="opacity-60">Échap</span>
                       </button>
@@ -1287,7 +1287,7 @@ export function Cockpit({
                           Cibler ce contact pour la tâche en cours
                         </label>
                         <div className="sm:col-span-2 flex items-center gap-3">
-                          <button className="rounded-md bg-blue-950 text-white text-sm font-semibold px-4 py-2 hover:bg-blue-900">Ajouter le contact</button>
+                          <button className="rounded-md bg-brand text-on-brand text-sm font-semibold px-4 py-2 hover:bg-brand-strong">Ajouter le contact</button>
                           <button type="button" onClick={() => setAddingContact(false)} className="text-sm text-slate-600 hover:underline">
                             Annuler <span className="opacity-60">Échap</span>
                           </button>

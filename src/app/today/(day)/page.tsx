@@ -471,7 +471,7 @@ function TodayShell({
             <Link href={dayHref(subDays(viewDay, 1), who, volet)} className="px-3 py-1.5 hover:bg-slate-50" aria-label="Jour précédent">←</Link>
             <Link
               href={dayHref(now, who, volet)}
-              className={`px-3 py-1.5 capitalize ${isToday ? "bg-blue-950 text-white" : "hover:bg-slate-50"}`}
+              className={`px-3 py-1.5 capitalize ${isToday ? "bg-brand text-on-brand" : "hover:bg-slate-50"}`}
             >
               {isToday ? "Aujourd'hui" : format(viewDay, "d MMM", { locale: fr })}
             </Link>
@@ -486,7 +486,7 @@ function TodayShell({
                 <Link
                   key={t.key}
                   href={dayHref(viewDay, t.key, volet)}
-                  className={`px-3 py-1.5 ${who === t.key ? "bg-blue-950 text-white" : "hover:bg-slate-50"}`}
+                  className={`px-3 py-1.5 ${who === t.key ? "bg-brand text-on-brand" : "hover:bg-slate-50"}`}
                 >
                   {t.label}
                 </Link>
@@ -496,7 +496,7 @@ function TodayShell({
           <div className="inline-flex rounded-md border border-black/15 overflow-hidden">
             <Link
               href={dayHref(viewDay, who, "all")}
-              className={`px-3 py-1.5 ${volet === "all" ? "bg-blue-950 text-white" : "hover:bg-slate-50"}`}
+              className={`px-3 py-1.5 ${volet === "all" ? "bg-brand text-on-brand" : "hover:bg-slate-50"}`}
             >
               Tous les pôles
             </Link>
@@ -504,7 +504,7 @@ function TodayShell({
               <Link
                 key={v}
                 href={dayHref(viewDay, who, v)}
-                className={`px-3 py-1.5 ${volet === v ? "bg-blue-950 text-white" : "hover:bg-slate-50"}`}
+                className={`px-3 py-1.5 ${volet === v ? "bg-brand text-on-brand" : "hover:bg-slate-50"}`}
               >
                 {voletLabels[v]}
               </Link>

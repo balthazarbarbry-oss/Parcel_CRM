@@ -42,7 +42,7 @@ export const dynamic = "force-dynamic";
 const PLANNING_DAYS = 30;
 
 const input = "border border-black/15 rounded-md px-3 py-2 text-sm";
-const primaryBtn = "rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900 transition-colors";
+const primaryBtn = "rounded-md bg-brand text-on-brand text-sm px-4 py-2 hover:bg-brand-strong transition-colors";
 
 export default async function CalendarPage({
   searchParams,

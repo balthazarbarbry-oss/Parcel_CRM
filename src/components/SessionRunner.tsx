@@ -321,7 +321,7 @@ function Wave({
                           href={gmailComposeUrl({ to: entry.contactEmail, subject, body, authuser: gmailAccountEmail })}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="text-sm rounded-md bg-blue-950 text-white px-3 py-1.5 hover:bg-blue-900"
+                          className="text-sm rounded-md bg-brand text-on-brand px-3 py-1.5 hover:bg-brand-strong"
                         >
                           Ouvrir dans Gmail →
                         </a>

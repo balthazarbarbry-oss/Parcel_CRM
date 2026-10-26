@@ -55,7 +55,7 @@ export function Tabs({ tabs, panels, initial, label = "Sections de la fiche" }: 
             >
               {t.label}
               {t.count != null && (
-                <span className={`rounded-full px-2 py-0.5 text-xs font-bold tabular-nums ${on ? "bg-blue-950 text-white" : "bg-slate-100 text-slate-600"}`}>{t.count}</span>
+                <span className={`rounded-full px-2 py-0.5 text-xs font-bold tabular-nums ${on ? "bg-brand text-on-brand" : "bg-slate-100 text-slate-600"}`}>{t.count}</span>
               )}
             </button>
           );

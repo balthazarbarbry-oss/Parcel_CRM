@@ -1,6 +1,6 @@
 /**
  * Règles visuelles communes du CRM : une seule source pour que toutes les pages se ressemblent.
- * - un bleu marine (Parcel) pour l'action principale, du gris pour la structure, la couleur seulement quand elle a un sens ;
+ * - le bleu Parcel pour l'action principale et l'élément actif, du gris pour la structure, la couleur seulement quand elle a un sens ;
  * - trois arrondis : 8 px (boutons, champs), 12 px (cartes), cercle (pastilles) ;
  * - cinq tailles de texte : 12, 14, 16, 20, 24 px, rien en dessous de 12 px.
  */
@@ -10,7 +10,7 @@ type ButtonSize = "sm" | "md" | "lg";
 
 const BUTTON_VARIANT: Record<ButtonVariant, string> = {
   // Une seule action principale par écran.
-  primary: "bg-blue-950 text-white shadow-sm hover:bg-blue-900",
+  primary: "bg-brand text-on-brand shadow-[0_8px_24px_-10px_var(--color-brand)] hover:bg-brand-strong",
   secondary: "bg-white text-slate-800 ring-1 ring-inset ring-slate-300 hover:bg-slate-50",
   ghost: "text-slate-600 hover:bg-slate-100 hover:text-slate-900",
   // Réservé aux suppressions.
@@ -55,6 +55,6 @@ export const fieldLabel = "text-xs font-semibold uppercase tracking-wide text-sl
 /** Pastille (statut, étiquette) : hauteur fixe, texte 12 px. */
 export const pill = "inline-flex h-6 items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-xs font-semibold";
 
-/** Largeur des pages « outils » (Entreprises, Prospecter, Clients, Tri, Calendrier) : 1 440 px au plus, centrées. */
-export const toolPageOuter = "mx-[calc(50%-50vw)] px-4 sm:px-6";
+/** Largeur des pages « outils » (Entreprises, Prospecter, Clients, Tri, Calendrier) : toute la largeur du panneau, 1 440 px au plus, centrées. */
+export const toolPageOuter = "w-full";
 export const toolPageInner = "mx-auto w-full max-w-[1440px]";

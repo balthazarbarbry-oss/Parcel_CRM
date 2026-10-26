@@ -16,10 +16,10 @@ const geistMono = Geist_Mono({
 });
 
 /**
- * Mode jour par défaut ; mode nuit ou « auto » (suit le réglage de l'ordinateur) choisis dans la barre du haut. Posé sur <html>
+ * Mode nuit (verre fumé, halo bleu Parcel) par défaut ; mode jour ou « auto » (suit le réglage de l'ordinateur) choisis dans la barre. Posé sur <html>
  * avant le premier affichage (pas de flash) et suivi en direct quand l'ordinateur change de mode.
  */
-const THEME_SCRIPT = `(function(){try{var d=document.documentElement,m=window.matchMedia("(prefers-color-scheme: dark)");function a(){var t=localStorage.getItem("theme");d.dataset.theme=t==="dark"||(t==="auto"&&m.matches)?"dark":"light";}a();m.addEventListener("change",a);window.addEventListener("storage",a);}catch(e){}})();`;
+const THEME_SCRIPT = `(function(){try{var d=document.documentElement,m=window.matchMedia("(prefers-color-scheme: dark)");function a(){var t=localStorage.getItem("theme");d.dataset.theme=t==="light"||(t==="auto"&&!m.matches)?"light":"dark";}a();m.addEventListener("change",a);window.addEventListener("storage",a);}catch(e){}})();`;
 
 export const metadata: Metadata = {
   title: "Parcel CRM",
@@ -37,14 +37,17 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
-      <body className="min-h-full flex flex-col bg-background text-foreground">
+      <body className="min-h-full bg-background text-foreground">
         <Suspense fallback={null}>
           <NavProgress />
         </Suspense>
-        <NavBar />
-        <main className="flex-1 mx-auto w-full max-w-6xl px-4 py-5 sm:px-6 sm:py-8">
-          {children}
-        </main>
+        {/* Cadre « verre fumé » : barre d'icônes flottante à gauche, grand panneau en verre avec la barre d'outils et la page (globals.css). */}
+        <div className="app-shell max-md:pb-20">
+          <div className="app-panel">
+            <NavBar />
+            <main className="mx-auto w-full max-w-[1600px] px-4 py-5 sm:px-6 sm:py-6">{children}</main>
+          </div>
+        </div>
       </body>
     </html>
   );

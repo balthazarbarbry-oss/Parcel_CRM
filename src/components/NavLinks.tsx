@@ -2,76 +2,60 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CalendarDays, ClipboardList, Layers, PhoneCall, Sun, Users } from "lucide-react";
-import { LastCompaniesLink } from "@/components/CompaniesListMemory";
+import { CalendarDays, ChartLine, ClipboardList, HeartHandshake, History, Layers, ListChecks, PhoneCall, Puzzle, Settings, Sun, Users } from "lucide-react";
 
 const isActive = (pathname: string, href: string) => (href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`));
 
-/** Onglets des espaces (Ma journée, Listes, Clients, Pilotage, Entreprises) : l'espace en cours est souligné ; `match` : ses pages. */
-type Tab = { href: string; label: string; match?: string[]; badge?: number; title?: string };
-export function NavTabs({ links }: { links: Tab[] }) {
+const ICONS = {
+  journee: Sun,
+  listes: ListChecks,
+  prospecter: PhoneCall,
+  tri: Layers,
+  clients: Users,
+  relations: HeartHandshake,
+  agenda: CalendarDays,
+  pilotage: ChartLine,
+  historique: History,
+  gestion: Settings,
+  extension: Puzzle,
+  admin: ClipboardList,
+} as const;
+
+/** Un espace de la barre d'icônes ; `match` : ses pages (l'espace est actif sur chacune). */
+export type RailItem = { href: string; label: string; icon: keyof typeof ICONS; match?: string[]; badge?: number; title?: string };
+
+/**
+ * Barre d'icônes flottante (à gauche, en bas sur téléphone) : un rond par espace, l'espace en cours dans un rond bleu Parcel,
+ * son nom en bulle au survol, une pastille quand il y a des réponses ou des relations à traiter.
+ */
+export function RailLinks({ items }: { items: RailItem[] }) {
   const pathname = usePathname();
   return (
     <>
-      {links.map((link) => {
-        const active = (link.match ?? [link.href.split("?")[0]]).some((m) => isActive(pathname, m));
-        const className = `relative flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-sm font-semibold transition-colors ${
-          active ? "bg-slate-100 text-slate-900" : "text-slate-500 hover:bg-slate-100 hover:text-slate-900"
-        }`;
-        const content = (
-          <>
-            {link.label}
-            {!!link.badge && <span className="rounded-full bg-slate-900 px-1.5 text-xs font-bold text-white">{link.badge}</span>}
-            {active && <span aria-hidden className="absolute inset-x-3 bottom-1 h-0.5 rounded-full bg-slate-900" />}
-          </>
-        );
-        return link.href === "/companies" ? (
-          <LastCompaniesLink key={link.href} className={className} ariaCurrent={active}>
-            {content}
-          </LastCompaniesLink>
-        ) : (
-          <Link key={link.label} href={link.href} title={link.title} className={className} aria-current={active ? "page" : undefined}>
-            {content}
-          </Link>
-        );
-      })}
-    </>
-  );
-}
-
-type Mode = { key: string; href: string; match: string; label: string; title?: string; badge?: number; className: string; badgeClass?: string };
-
-const ICONS: Record<string, React.ReactNode> = {
-  tri: <Layers aria-hidden className="h-4 w-4" />,
-  prospecter: <PhoneCall aria-hidden className="h-4 w-4" />,
-  clients: <Users aria-hidden className="h-4 w-4" />,
-  today: <Sun aria-hidden className="h-4 w-4" />,
-  calendar: <CalendarDays aria-hidden className="h-4 w-4" />,
-  gestion: <ClipboardList aria-hidden className="h-4 w-4" />,
-};
-
-/** Modes de travail (Tri, Prospecter) : chacun garde son style ; celui où l'on est est entouré. */
-export function NavModes({ modes }: { modes: Mode[] }) {
-  const pathname = usePathname();
-  return (
-    <>
-      {modes.map((m) => {
-        const active = isActive(pathname, m.match);
+      {items.map((item) => {
+        const active = (item.match ?? [item.href.split("?")[0]]).some((m) => isActive(pathname, m));
+        const Icon = ICONS[item.icon];
         return (
           <Link
-            key={m.key}
-            href={m.href}
-            title={m.title ?? m.label}
-            aria-label={m.label}
+            key={item.label}
+            href={item.href}
+            title={item.title ?? item.label}
+            aria-label={item.label}
             aria-current={active ? "page" : undefined}
-            className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors sm:h-9 sm:px-3 sm:text-sm ${m.className} ${
-              active ? "ring-2 ring-slate-400 ring-offset-2 ring-offset-[var(--bar)]" : ""
+            className={`group relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-[background-color,color,box-shadow] duration-300 ${
+              active ? "rail-active" : "text-slate-500 hover:bg-slate-500/15 hover:text-slate-900"
             }`}
           >
-            {ICONS[m.key]}
-            {/* Téléphone : l'icône seule, pour laisser la place aux onglets des pages sur la même ligne. */}
-            <span className="hidden sm:inline">{m.label}</span>
-            {!!m.badge && <span className={`ml-0.5 rounded-full px-1.5 text-xs font-bold ${m.badgeClass ?? "bg-emerald-400 text-emerald-950"}`}>{m.badge}</span>}
+            <Icon aria-hidden className="h-[18px] w-[18px]" />
+            {!!item.badge && (
+              <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-brand px-1 text-[10px] font-bold text-on-brand ring-2 ring-black/20">
+                {item.badge}
+              </span>
+            )}
+            {/* Nom de l'espace en bulle, qui glisse au survol (ordinateur seulement). */}
+            <span className="pointer-events-none absolute left-full ml-3 hidden -translate-x-1 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-semibold text-white opacity-0 shadow-lg transition-all duration-200 group-hover:translate-x-0 group-hover:opacity-100 md:block">
+              {item.label}
+            </span>
           </Link>
         );
       })}

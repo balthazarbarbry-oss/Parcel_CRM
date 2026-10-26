@@ -307,7 +307,7 @@ export function MessagesApp({
                         {m.text && (
                           <div
                             className={`whitespace-pre-wrap break-words rounded-2xl px-3.5 py-2 text-sm leading-relaxed shadow-sm ${
-                              m.mine ? "rounded-br-md bg-blue-950 text-white" : "rounded-bl-md bg-white text-slate-800 ring-1 ring-slate-200"
+                              m.mine ? "rounded-br-md bg-brand text-on-brand" : "rounded-bl-md bg-white text-slate-800 ring-1 ring-slate-200"
                             } ${m.pending ? "opacity-60" : ""} ${m.failed ? "ring-2 ring-red-400" : ""} ${/^\p{Extended_Pictographic}{1,3}$/u.test(m.text) ? "!bg-transparent !px-0 !py-0 text-4xl !shadow-none !ring-0" : ""}`}
                           >
                             <RichText text={m.text} mine={m.mine} names={names} />
@@ -437,7 +437,7 @@ export function MessagesApp({
               className="max-h-40 min-h-10 flex-1 resize-none rounded-2xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm focus:border-blue-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-100"
             />
             {text.trim() || ref ? (
-              <button type="button" onClick={() => send()} aria-label="Envoyer" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-blue-950 text-white shadow-sm transition-transform hover:scale-105 hover:bg-blue-900">
+              <button type="button" onClick={() => send()} aria-label="Envoyer" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand text-on-brand shadow-sm transition-transform hover:scale-105 hover:bg-brand-strong">
                 <Send aria-hidden className="h-4 w-4" />
               </button>
             ) : (

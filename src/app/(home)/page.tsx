@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { format } from "date-fns";
+import { format, startOfWeek } from "date-fns";
+import { CalendarCheck, CalendarDays, Mail, PhoneCall, Plus } from "lucide-react";
 import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
 import { goalsWithProgress } from "@/lib/goals";
@@ -19,7 +20,7 @@ import {
   taskPriorityLabels,
   taskPriorityColors,
 } from "@/lib/labels";
-import type { PipelineStatus, Prisma, Volet, TaskPriority } from "@/generated/prisma";
+import type { CalendarEntryType, PipelineStatus, Prisma, Volet, TaskPriority } from "@/generated/prisma";
 import type { GoalRow } from "@/components/GoalBars";
 import { ENTRY_IN_PIPELINE, IN_PIPELINE, POOLS } from "@/lib/companyFilters";
 import { ensureDayPlan } from "@/lib/dayPlan";
@@ -108,7 +109,7 @@ function SuggestionBox() {
       </p>
       <form action={createCrmSuggestion} className="flex flex-col gap-2">
         <textarea name="content" rows={2} required placeholder="Ton idée…" className="rounded-md border border-black/15 px-3 py-2 text-sm" />
-        <button className="self-start rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900">Envoyer</button>
+        <button className="self-start rounded-md bg-brand text-on-brand text-sm px-4 py-2 hover:bg-brand-strong">Envoyer</button>
       </form>
     </section>
   );
@@ -163,16 +164,15 @@ export default async function Home() {
     s === "TO_CONTACT" ? `/companies?status=TO_CONTACT${user ? `&assignedTo=${user.uid}` : ""}` : `/companies?status=${s}`;
 
   return (
-    <div className="flex flex-col gap-8">
+    // Comme la maquette : la page à gauche, une colonne à droite (profil, actions rapides, carte, dernières activités).
+    <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_300px]">
+    <div className="flex min-w-0 flex-col gap-8">
       <SpaceNav space="journee" />
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-semibold tracking-tight">Ma journée</h1>
-        <Link
-          href="/companies/new"
-          className="rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900 transition-colors"
-        >
-          + Nouvelle entreprise
-        </Link>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <h1 className="text-3xl font-semibold tracking-tight">
+          Ma journée <span aria-hidden>☀️</span>
+        </h1>
+        {user && <TodayKpis userId={user.uid} />}
       </div>
 
       {/* Agenda du jour à la verticale sur le tiers gauche ; à droite, ce qu'il y a à faire. */}
@@ -231,6 +231,8 @@ export default async function Home() {
         <ObjectivesPanel volet="SALES" goals={weekly.goals.filter((g) => g.volet === "SALES")} freeObjectives={[]} />
       </section>
 
+    </div>
+    {user && <HomeAside userId={user.uid} />}
     </div>
   );
 }
@@ -293,6 +295,125 @@ function UpcomingActions({ lanes }: { lanes: { ch: (typeof LANES)[number]; entri
         </p>
       )}
     </section>
+  );
+}
+
+const kpiPill = "flex items-center divide-x divide-black/10 rounded-full border border-black/10 bg-[var(--card-fill)] py-1.5 pl-1.5 pr-2 shadow-sm";
+
+/** Chiffres du jour en pilule, à droite du titre (comme la maquette) : appels faits, mails envoyés, démos planifiées de la semaine. */
+async function TodayKpis({ userId }: { userId: string }) {
+  const today = startOfToday();
+  const done = (types: CalendarEntryType[], outcome?: string) =>
+    prisma.calendarEntry.count({ where: { status: "DONE", ownerId: userId, type: { in: types }, completedAt: { gte: today }, ...(outcome ? { outcome } : {}) } });
+  const [calls, mails, demos] = await Promise.all([
+    done(["CALL"]),
+    done(["EMAIL", "FOLLOW_UP"], "SENT"),
+    prisma.statusChange.count({ where: { status: "DEMO_SCHEDULED", createdAt: { gte: startOfWeek(new Date(), { weekStartsOn: 1 }) } } }),
+  ]);
+  const items = [
+    { label: "Appels faits", value: calls, icon: <PhoneCall aria-hidden className="h-3.5 w-3.5" /> },
+    { label: "Mails envoyés", value: mails, icon: <Mail aria-hidden className="h-3.5 w-3.5" /> },
+    { label: "Démos (semaine)", value: demos, icon: <CalendarCheck aria-hidden className="h-3.5 w-3.5" /> },
+  ];
+  return (
+    <div className={kpiPill} data-testid="today-kpis">
+      {items.map((it) => (
+        <div key={it.label} className="flex items-center gap-2 px-3 first:pl-1.5">
+          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-slate-100 text-slate-600">{it.icon}</span>
+          <span className="flex flex-col leading-tight">
+            <span className="text-[11px] text-slate-500">{it.label}</span>
+            <span className="text-sm font-semibold tabular-nums text-slate-900">{it.value}</span>
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Colonne de droite de Ma journée (comme la maquette) : profil, actions rapides, carte « clients en cours » à l'orange de l'accent,
+ * dernières activités de la personne.
+ */
+async function HomeAside({ userId }: { userId: string }) {
+  const [me, inProgress, pilots, demos, recent] = await Promise.all([
+    prisma.user.findUnique({ where: { id: userId }, select: { displayName: true, role: true } }),
+    prisma.company.count({ where: { status: { in: ["DEMO_SCHEDULED", "AWAITING_TEST", "TESTING", "PILOT_1", "PILOT_2", "DEPLOYMENT"] } } }),
+    prisma.company.count({ where: { status: { in: ["PILOT_1", "PILOT_2"] } } }),
+    prisma.statusChange.count({ where: { status: "DEMO_SCHEDULED", createdAt: { gte: startOfWeek(new Date(), { weekStartsOn: 1 }) } } }),
+    prisma.activity.findMany({ where: { userId }, orderBy: { at: "desc" }, take: 4, select: { id: true, at: true, summary: true, companyName: true, companyId: true } }),
+  ]);
+  const actions = [
+    { href: "/companies/new", label: "Nouvelle", icon: <Plus aria-hidden className="h-4 w-4" /> },
+    { href: "/prospecter?canal=CALL", label: "Appeler", icon: <PhoneCall aria-hidden className="h-4 w-4" /> },
+    { href: "/prospecter?canal=EMAIL", label: "Mails", icon: <Mail aria-hidden className="h-4 w-4" /> },
+    { href: "/calendar", label: "Agenda", icon: <CalendarDays aria-hidden className="h-4 w-4" /> },
+  ];
+  return (
+    <aside className="flex flex-col gap-6 xl:border-l xl:border-black/10 xl:pl-6" data-testid="home-aside">
+      <div className="flex flex-col items-center gap-2 pt-2 text-center">
+        <span className="flex h-16 w-16 items-center justify-center rounded-full bg-brand text-2xl font-semibold text-on-brand ring-4 ring-brand-soft/30">
+          {me?.displayName.charAt(0).toUpperCase()}
+        </span>
+        <span className="text-[11px] text-slate-500">{me?.role === "RESTRICTED" ? "Sales" : "Administrateur"}</span>
+        <span className="text-base font-semibold text-slate-900">{me?.displayName}</span>
+      </div>
+      <div className="grid grid-cols-4 gap-2">
+        {actions.map((a) => (
+          <Link key={a.label} href={a.href} className="group flex flex-col items-center gap-1.5 text-[11px] text-slate-500 hover:text-slate-900">
+            <span className="flex h-11 w-11 items-center justify-center rounded-full border border-black/10 bg-[var(--card-fill)] text-slate-700 transition-colors group-hover:bg-brand group-hover:text-on-brand">
+              {a.icon}
+            </span>
+            {a.label}
+          </Link>
+        ))}
+      </div>
+      {/* Carte, comme la carte bancaire de la maquette : dégradé orange, chiffres en blanc. */}
+      <Link
+        href="/suivre"
+        data-testid="home-card"
+        className="relative block overflow-hidden rounded-2xl p-4 text-[#fff] shadow-[0_18px_40px_-16px_rgb(244_99_29/0.7)] transition-transform hover:-translate-y-0.5"
+        style={{ background: "radial-gradient(120% 140% at 0% 0%, #ffb27a 0%, #f4631d 38%, #9a2c06 78%, #3a1204 100%)" }}
+      >
+        <span aria-hidden className="absolute -right-10 -top-10 h-36 w-36 rounded-full bg-[#fff]/15 blur-2xl" />
+        <span aria-hidden className="absolute -bottom-16 left-10 h-40 w-40 rounded-full bg-[#000]/20 blur-2xl" />
+        <div className="relative flex items-center justify-between">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/logo-white.png" alt="" className="h-5 w-auto" />
+          <span className="rounded-md bg-[#fff]/20 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider">CRM</span>
+        </div>
+        <p className="relative mt-6 text-xs text-[#fff]/80">Clients en cours</p>
+        <p className="relative text-4xl font-semibold tabular-nums">{inProgress}</p>
+        <div className="relative mt-3 flex justify-between text-[11px] text-[#fff]/85">
+          <span>{pilots} en pilote</span>
+          <span>
+            {demos} démo{demos > 1 ? "s" : ""} cette semaine
+          </span>
+        </div>
+      </Link>
+      <div className="flex flex-col gap-2">
+        <h2 className="text-sm font-semibold text-slate-900">Dernières activités</h2>
+        {recent.length === 0 && <p className="text-xs text-slate-500">Rien pour l&apos;instant.</p>}
+        {recent.map((r) => (
+          <Link
+            key={r.id}
+            href={r.companyId ? `/companies/${r.companyId}` : "/historique"}
+            className="flex items-center gap-3 rounded-xl border border-black/10 bg-[var(--card-fill)] px-3 py-2 hover:bg-slate-100"
+          >
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xs font-semibold text-slate-700">
+              {(r.companyName ?? "·").charAt(0).toUpperCase()}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-medium text-slate-900">{r.companyName ?? "CRM"}</span>
+              <span className="block truncate text-[11px] text-slate-500">{r.summary}</span>
+            </span>
+            <span className="shrink-0 text-[11px] text-slate-500">{format(r.at, "HH:mm")}</span>
+          </Link>
+        ))}
+        <Link href="/historique" className="flex items-center justify-between rounded-xl border border-black/10 px-3 py-2 text-xs text-slate-500 hover:text-slate-900">
+          Voir tout l&apos;historique <span aria-hidden>→</span>
+        </Link>
+      </div>
+    </aside>
   );
 }
 

@@ -1046,8 +1046,8 @@ async function main() {
   check(/<a[^>]*draggable="true"[^>]*href="\/companies\/[^"]+"/.test(kanbanAll) || /<a[^>]*href="\/companies\/[^"]+"[^>]*draggable="true"/.test(kanbanAll), "pipeline : toute la carte de l'entreprise est un lien vers la fiche", "pipeline : les cartes ne sont pas des liens");
 
   const nav = flatHtml((await get("/", admin)).html);
-  const triLink = nav.match(/<a[^>]*href="\/tri"[^>]*>(?:<svg[\s\S]*?<\/svg>)?(?:<span[^>]*>)?Tri</)?.[0] ?? "";
-  check(triLink.includes("bg-slate-100") && nav.indexOf('href="/tri"') < nav.indexOf('aria-label="Prospecter"'), "barre du haut : bouton « Tri » (sobre) à gauche de Prospecter", "barre du haut : bouton « Tri » absent");
+  const railHtml = nav.match(/<nav[^>]*data-testid="rail"[\s\S]*?<\/nav>/)?.[0] ?? "";
+  check(railHtml.includes('aria-label="Prospecter"') && railHtml.indexOf('aria-label="Prospecter"') < railHtml.indexOf('aria-label="Tri"'), "barre d'icônes : Prospecter puis Tri", "barre d'icônes : Prospecter ou Tri absent");
   // Onglets Shopify / PrestaShop / Autres (affiché s'il y en a) : leurs chiffres se recoupent avec le nombre de fiches sans pertinence.
   const triTabs = flatHtml((await get("/tri", admin)).html);
   const tabN = (label) => Number(triTabs.match(new RegExp(`${label}<span[^>]*>([\\d\\s\u202f\u00a0]+)<`))?.[1]?.replace(/[\s\u202f\u00a0]/g, "") ?? 0);
@@ -1142,23 +1142,14 @@ async function main() {
   check(overview.includes("SmokeSuivi Client") && !overview.includes("SmokeSuivi Prospect") && overview.includes("Call de démo planifié"), "Suivre : affiche directement tous les clients par étape", "Suivre : vue d'ensemble incorrecte");
   check(!/Appels\s*<span/.test(overview) && !overview.includes("Ma file") && !overview.includes("Toute l&#x27;équipe") && !overview.includes("Mes clients"), "Suivre : ni files Appels / Mails / LinkedIn, ni « ma file / équipe »", "Suivre : files ou choix ma file / équipe encore affichés");
   check(!/Appels\s*<span/.test(inSuivre) && !inSuivre.includes("Ma file") && inSuivre.includes("Tous les clients"), "Clients (cockpit d'une action) : sans onglets ni choix d'équipe, avec retour aux clients", "Suivre : cockpit avec onglets");
-  // Barre du haut, toujours sur deux niveaux : en haut les onglets des pages juste avant Tri et Prospecter ; en bas les outils en icônes (Pilotage compris).
+  // Barre d'icônes flottante (maquette « verre fumé ») : les espaces dans l'ordre ; la barre d'outils (recherche, notifications…) en haut du panneau.
   const navHtml = flatHtml((await get("/", admin)).html);
-  const tabs = [...navHtml.matchAll(/<nav aria-label="Pages"[\s\S]*?<\/nav>/g)][0]?.[0] ?? "";
-  const tabOrder = ["Ma journée", "Listes", "Clients", "Relations"].map((t) => tabs.indexOf(`>${t}`));
-  const navPos = (needle) => navHtml.indexOf(needle);
-  const toolsAt = navPos('data-testid="tools-bar"');
+  const rail = navHtml.match(/<nav[^>]*data-testid="rail"[\s\S]*?<\/nav>/)?.[0] ?? "";
+  const railOrder = ["Ma journée", "Listes", "Prospecter", "Tri", "Clients", "Relations", "Agenda", "Pilotage", "Historique", "Gestion"].map((t) => rail.indexOf(`aria-label="${t}"`));
   check(
-    tabOrder.every((x, i) => x > -1 && (i === 0 || x > tabOrder[i - 1])) &&
-      /href="\/suivre[^"]*"/.test(tabs) &&
-      !tabs.includes("Pilotage") &&
-      !tabs.includes(">Entreprises") &&
-      navPos('<nav aria-label="Pages"') < navPos('aria-label="Tri"') &&
-      navPos('aria-label="Tri"') < navPos('aria-label="Prospecter"') &&
-      navPos('aria-label="Prospecter"') < toolsAt &&
-      navHtml.indexOf('aria-label="Pilotage"', toolsAt) > -1,
-    "barre du haut : onglets Ma journée, Listes, Clients, Relations (plus d'Entreprises) avant Tri et Prospecter ; outils (Pilotage compris) au second niveau",
-    "barre du haut : ordre des onglets, des boutons et des outils incorrect"
+    railOrder.every((x, i) => x > -1 && (i === 0 || x > railOrder[i - 1])) && /href="\/suivre[^"]*"/.test(rail) && !rail.includes("Entreprises") && navHtml.includes('data-testid="tools-bar"') && navHtml.includes('aria-label="Rechercher"'),
+    "barre d'icônes : Ma journée, Listes, Prospecter, Tri, Clients, Relations, Agenda, Pilotage, Historique, Gestion ; outils en haut du panneau",
+    "barre d'icônes : ordre des espaces ou barre d'outils incorrects"
   );
   await page("/suivre", restricted, ["Clients"]);
 

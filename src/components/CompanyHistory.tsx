@@ -11,7 +11,7 @@ export function CompanyHistory({ items, companyId, more }: { items: FeedItem[]; 
   const [who, setWho] = useState<string | null>(null);
   const people = [...new Map(items.filter((i) => i.who.kind === "team" && i.who.id).map((i) => [i.who.id!, i.who.name])).entries()];
   const shown = items.filter((i) => (!cats.length || cats.includes(i.category)) && (!who || i.who.id === who));
-  const chip = (on: boolean) => `rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ${on ? "bg-blue-950 text-white ring-blue-950" : "bg-white text-slate-600 ring-slate-200 hover:bg-slate-50"}`;
+  const chip = (on: boolean) => `rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ${on ? "bg-brand text-on-brand ring-blue-950" : "bg-white text-slate-600 ring-slate-200 hover:bg-slate-50"}`;
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-1.5">

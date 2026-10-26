@@ -58,7 +58,7 @@ export async function FollowOverview() {
   const decideCount = rows.filter((r) => r.decide).length;
 
   return (
-    <div className="mx-[calc(50%-50vw)] px-4 sm:px-6">
+    <div>
       <div className="mx-auto flex max-w-[1400px] flex-col gap-5">
         <header className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
           <h1 className="text-2xl font-semibold tracking-tight">Clients</h1>

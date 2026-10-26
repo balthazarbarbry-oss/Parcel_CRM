@@ -32,7 +32,7 @@ export function SpaceNav({ space, admin = true }: { space: keyof typeof SPACES; 
     <nav aria-label={LABELS[space]} className="-mb-1 flex w-fit max-w-full gap-1 overflow-x-auto rounded-xl border border-slate-200 bg-white p-1 text-sm" data-testid={`space-nav-${space}`}>
       {SPACES[space](admin).map((item) => {
         const active = item.href === "/" ? pathname === "/" : pathname === item.href || pathname.startsWith(`${item.href}/`);
-        const className = `shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 font-semibold ${active ? "bg-blue-950 text-white" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"}`;
+        const className = `shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 font-semibold ${active ? "bg-brand text-on-brand shadow-[0_6px_18px_-8px_var(--color-brand)]" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"}`;
         // Pipeline : la dernière liste d'entreprises consultée, avec ses filtres.
         return item.href === "/companies" ? (
           <LastCompaniesLink key={item.href} className={className} ariaCurrent={active}>

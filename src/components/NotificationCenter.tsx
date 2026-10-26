@@ -192,7 +192,7 @@ export function NotificationCenter() {
       {toasts.length > 0 && (
         <div className="fixed bottom-4 right-4 z-40 flex w-[min(92vw,360px)] flex-col gap-2" aria-live="polite">
           {toasts.map((n) => (
-            <div key={n.id} className={`rounded-xl px-4 py-3 text-sm shadow-xl ring-1 ${n.urgent ? "bg-blue-950 text-white ring-blue-900" : "bg-white text-slate-900 ring-black/10"}`}>
+            <div key={n.id} className={`rounded-xl px-4 py-3 text-sm shadow-xl ring-1 ${n.urgent ? "bg-brand text-on-brand ring-blue-900" : "bg-white text-slate-900 ring-black/10"}`}>
               <div className="flex items-start justify-between gap-2">
                 <p className="font-semibold">{n.title}</p>
                 <button type="button" onClick={() => dismiss(n.id)} aria-label="Fermer" className={`-mr-1 -mt-0.5 rounded p-0.5 ${n.urgent ? "text-blue-200 hover:bg-white/10" : "text-slate-400 hover:bg-slate-100"}`}>
@@ -204,7 +204,7 @@ export function NotificationCenter() {
                 <Link
                   href={n.href}
                   onClick={() => dismiss(n.id)}
-                  className={`mt-2 inline-block rounded-lg px-3 py-1.5 text-xs font-semibold ${n.urgent ? "bg-white text-blue-950 hover:bg-blue-50" : "bg-blue-950 text-white hover:bg-blue-900"}`}
+                  className={`mt-2 inline-block rounded-lg px-3 py-1.5 text-xs font-semibold ${n.urgent ? "bg-white text-blue-950 hover:bg-blue-50" : "bg-brand text-on-brand hover:bg-brand-strong"}`}
                 >
                   Y aller →
                 </Link>

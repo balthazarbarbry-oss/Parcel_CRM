@@ -142,14 +142,14 @@ export function ProductTaskBoard({
             <button
               type="button"
               onClick={() => setView("kanban")}
-              className={`rounded px-3 py-1.5 text-sm font-medium transition-colors ${view === "kanban" ? "bg-blue-950 text-white" : "text-slate-600 hover:bg-slate-100"}`}
+              className={`rounded px-3 py-1.5 text-sm font-medium transition-colors ${view === "kanban" ? "bg-brand text-on-brand" : "text-slate-600 hover:bg-slate-100"}`}
             >
               Kanban
             </button>
             <button
               type="button"
               onClick={() => setView("table")}
-              className={`rounded px-3 py-1.5 text-sm font-medium transition-colors ${view === "table" ? "bg-blue-950 text-white" : "text-slate-600 hover:bg-slate-100"}`}
+              className={`rounded px-3 py-1.5 text-sm font-medium transition-colors ${view === "table" ? "bg-brand text-on-brand" : "text-slate-600 hover:bg-slate-100"}`}
             >
               Tableau
             </button>
@@ -481,7 +481,7 @@ function TaskDetail({
               </select>
             </label>
           )}
-          <button disabled={pending} className="self-start rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900 disabled:opacity-60">
+          <button disabled={pending} className="self-start rounded-md bg-brand text-on-brand text-sm px-4 py-2 hover:bg-brand-strong disabled:opacity-60">
             Enregistrer
           </button>
         </form>

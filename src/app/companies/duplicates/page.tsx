@@ -136,7 +136,7 @@ export default async function DuplicatesPage({
             </tbody>
           </table>
           <div className="px-4 py-2 border-t border-black/10 bg-slate-50">
-            <button className="rounded-md bg-blue-950 text-white text-sm px-4 py-1.5 hover:bg-blue-900">
+            <button className="rounded-md bg-brand text-on-brand text-sm px-4 py-1.5 hover:bg-brand-strong">
               Fusionner ces {g.items.length} fiches
             </button>
           </div>

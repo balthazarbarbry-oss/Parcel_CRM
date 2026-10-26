@@ -632,7 +632,7 @@ export function OutcomeForm({
       )}
       <div className="flex items-center gap-3">
         {def.key !== "NOT_INTERESTED" && (
-          <button type="submit" className="rounded-lg bg-blue-950 text-white text-sm font-semibold px-4 py-2 hover:bg-blue-900">
+          <button type="submit" className="rounded-lg bg-brand text-on-brand text-sm font-semibold px-4 py-2 hover:bg-brand-strong">
             Valider {withKeys && <span className="opacity-60 font-normal">⌘↵</span>}
           </button>
         )}

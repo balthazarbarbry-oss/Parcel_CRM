@@ -163,7 +163,7 @@ function TaskDetail({
               ))}
             </select>
           </div>
-          <button disabled={pending} className="self-start rounded-md bg-blue-950 text-white text-sm px-4 py-2 hover:bg-blue-900 disabled:opacity-60">
+          <button disabled={pending} className="self-start rounded-md bg-brand text-on-brand text-sm px-4 py-2 hover:bg-brand-strong disabled:opacity-60">
             Enregistrer
           </button>
         </form>

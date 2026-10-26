@@ -4,15 +4,15 @@ import { useSyncExternalStore } from "react";
 import { Moon, Sun, SunMoon } from "lucide-react";
 
 type Mode = "auto" | "dark" | "light";
-const NEXT: Record<Mode, Mode> = { light: "dark", dark: "auto", auto: "light" };
+const NEXT: Record<Mode, Mode> = { dark: "light", light: "auto", auto: "dark" };
 const LABEL: Record<Mode, string> = { auto: "Mode : automatique (suit l'ordinateur)", dark: "Mode : nuit", light: "Mode : clair" };
 
 const read = (): Mode => {
   try {
     const t = localStorage.getItem("theme");
-    return t === "dark" || t === "auto" ? t : "light";
+    return t === "light" || t === "auto" ? t : "dark";
   } catch {
-    return "light";
+    return "dark";
   }
 };
 const subscribe = (cb: () => void) => {
@@ -24,14 +24,14 @@ const subscribe = (cb: () => void) => {
   };
 };
 
-/** Mode jour par défaut, nuit ou automatique (suit l'ordinateur) ; retenu sur cet appareil (le script de app/layout.tsx l'applique avant l'affichage). */
+/** Mode nuit par défaut, jour ou automatique (suit l'ordinateur) ; retenu sur cet appareil (le script de app/layout.tsx l'applique avant l'affichage). */
 export function ThemeToggle({ className }: { className: string }) {
-  const mode = useSyncExternalStore(subscribe, read, () => "light" as Mode);
+  const mode = useSyncExternalStore(subscribe, read, () => "dark" as Mode);
 
   function cycle() {
     const next = NEXT[mode];
     try {
-      if (next === "light") localStorage.removeItem("theme");
+      if (next === "dark") localStorage.removeItem("theme");
       else localStorage.setItem("theme", next);
     } catch {}
     const dark = next === "dark" || (next === "auto" && window.matchMedia("(prefers-color-scheme: dark)").matches);

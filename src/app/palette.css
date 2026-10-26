@@ -293,9 +293,9 @@
 /* Nuit : fond noir, cartes gris très sombre, textes clairs, teintes inversées. */
 html[data-theme="dark"] {
   color-scheme: dark;
-  --background: oklch(0 0 0);
+  --background: oklch(0.13 0.004 30);
   --foreground: oklch(0.93 0 0);
-  --bar: oklch(0 0 0 / 0.55);
+  --bar: rgb(48 47 54 / 0.35);
   --color-white: oklch(0.17 0 0);
   --color-black: oklch(0.97 0 0);
   --color-red-50: oklch(21.0% 0.0506 26.04);

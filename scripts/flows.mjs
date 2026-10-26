@@ -2977,7 +2977,7 @@ async function main() {
       home.includes('data-testid="theme-toggle"') && home.includes("prefers-color-scheme: dark") && home.includes("glass-bar") && !home.includes("#0a1029"),
       "mode nuit : bouton Auto / Nuit / Clair, mode posé avant l'affichage, barre du haut en verre (blanche le jour, noire la nuit)"
     );
-    check(home.includes('t==="auto"&&m.matches'), "mode jour par défaut : la nuit seulement si choisie (ou « auto » avec l'ordinateur en sombre)");
+    check(home.includes('t==="light"||(t==="auto"&&!m.matches)?"light":"dark"'), "mode nuit (verre fumé) par défaut : le jour seulement si choisi (ou « auto » avec l'ordinateur en clair)");
     const loginPage = await fetch(`${BASE}/login`).then((r) => r.text());
     check(loginPage.includes('data-testid="login-page"') && loginPage.includes("bg-[#000]") && loginPage.includes("logo-white.png"), "page de connexion : toute noire, grand logo blanc");
   }
@@ -2993,7 +2993,8 @@ async function main() {
     const list = await get("/relations");
     check(created.ok && id && list.html.includes(`${PREFIX}Julie Réseau`) && list.html.includes("Investisseur") && list.html.includes("1 à recontacter"), "relation créée, listée et signalée à recontacter le jour venu", JSON.stringify(created));
     const nav = await get("/listes");
-    check(/href="\/relations"[^>]*>[\s\S]{0,200}?>1</.test(nav.html), "barre du haut : onglet Relations avec le nombre à recontacter");
+    const relationsLink = nav.html.match(/<a[^>]*href="\/relations"[\s\S]*?<\/a>/)?.[0] ?? "";
+    check(/>1<\/span>/.test(relationsLink), "barre d'icônes : Relations avec le nombre à recontacter", relationsLink.slice(0, 300));
     await act("logRelationExchange", id, form({ text: "Café : intéressée par un pilote", nextIn: "30" }));
     const r = await prisma.relation.findUnique({ where: { id } });
     const inDays = Math.round((new Date(r.nextContactAt) - day(0)) / 86_400_000);

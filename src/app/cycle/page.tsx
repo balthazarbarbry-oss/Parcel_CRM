@@ -18,7 +18,7 @@ export const dynamic = "force-dynamic";
 
 const PER_COLUMN = 60;
 const chip = (on: boolean) =>
-  `rounded-full border px-3 py-1 text-sm font-medium ${on ? "border-blue-950 bg-blue-950 text-white" : "border-black/10 bg-white text-slate-600 hover:bg-slate-100"}`;
+  `rounded-full border px-3 py-1 text-sm font-medium ${on ? "border-blue-950 bg-brand text-on-brand" : "border-black/10 bg-white text-slate-600 hover:bg-slate-100"}`;
 
 type Card = { id: string; name: string; category: string; when: string; late: boolean; contact: string | null };
 
@@ -135,7 +135,7 @@ export default async function CyclePage({ searchParams }: { searchParams: Promis
   };
 
   return (
-    <div className="mx-[calc(50%-50vw)] flex flex-col gap-4 px-4 sm:px-6">
+    <div className="flex flex-col gap-4">
       <SpaceNav space="listes" />
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>

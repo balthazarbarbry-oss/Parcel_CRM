@@ -40,7 +40,7 @@ export async function AdminSection({ showTitle = false }: { showTitle?: boolean 
       <section className="rounded-xl border border-slate-200 bg-white p-5 flex flex-col gap-3">
         <h2 className="font-medium text-lg">Compta &amp; Finance</h2>
         {pnlUrl && (
-          <a href={pnlUrl} target="_blank" rel="noopener noreferrer" className="self-start text-sm rounded-md bg-blue-950 text-white px-4 py-2 hover:bg-blue-900">
+          <a href={pnlUrl} target="_blank" rel="noopener noreferrer" className="self-start text-sm rounded-md bg-brand text-on-brand px-4 py-2 hover:bg-brand-strong">
             Ouvrir le P&amp;L →
           </a>
         )}
@@ -49,7 +49,7 @@ export async function AdminSection({ showTitle = false }: { showTitle?: boolean 
             <span className="font-medium text-slate-700">URL du P&amp;L</span>
             <input name="pnlUrl" type="url" defaultValue={pnlUrl ?? ""} placeholder="https://…" className={input} />
           </label>
-          <button className="rounded-md bg-blue-950 text-white text-sm px-4 py-2 h-[38px] hover:bg-blue-900">Enregistrer</button>
+          <button className="rounded-md bg-brand text-on-brand text-sm px-4 py-2 h-[38px] hover:bg-brand-strong">Enregistrer</button>
         </form>
       </section>
     </div>

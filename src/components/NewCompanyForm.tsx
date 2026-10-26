@@ -352,7 +352,7 @@ export function NewCompanyForm({ users, meId, sectors }: { users: { id: string; 
       </section>
 
       <div className="flex items-center gap-3">
-        <button type="submit" className="rounded-lg bg-blue-950 text-white text-sm font-semibold px-6 py-2.5 hover:bg-blue-900 transition-colors">
+        <button type="submit" className="rounded-lg bg-brand text-on-brand text-sm font-semibold px-6 py-2.5 hover:bg-brand-strong transition-colors">
           Créer l&apos;entreprise
         </button>
         <Link href="/companies" className="text-sm text-slate-600 hover:underline">

@@ -22,7 +22,7 @@ const LIKE = "comme-nos-clients";
 const MAX_ROWS = 150;
 
 const chip = (on: boolean) =>
-  `rounded-full border px-3 py-1 text-sm font-medium ${on ? "border-blue-950 bg-blue-950 text-white" : "border-black/10 bg-white text-slate-600 hover:bg-slate-100"}`;
+  `rounded-full border px-3 py-1 text-sm font-medium ${on ? "border-blue-950 bg-brand text-on-brand" : "border-black/10 bg-white text-slate-600 hover:bg-slate-100"}`;
 
 function toListRow(r: CycleRow, like?: { client: string } | null): ListRow {
   const todayStart = startOfDay(new Date()).getTime();
@@ -139,7 +139,7 @@ export default async function ListesPage({ searchParams }: { searchParams: Promi
           <Link
             href={href({ liste: TODAY, canal: null })}
             aria-current={liste === TODAY ? "page" : undefined}
-            className={`flex shrink-0 items-center justify-between gap-2 rounded-lg px-3 py-2 font-semibold ${liste === TODAY ? "bg-blue-950 text-white" : "text-slate-800 hover:bg-slate-100"}`}
+            className={`flex shrink-0 items-center justify-between gap-2 rounded-lg px-3 py-2 font-semibold ${liste === TODAY ? "bg-brand text-on-brand" : "text-slate-800 hover:bg-slate-100"}`}
           >
             📅 Tâches du jour <span className={liste === TODAY ? "text-blue-200" : "text-slate-400"}>{todays.length}</span>
           </Link>
@@ -148,7 +148,7 @@ export default async function ListesPage({ searchParams }: { searchParams: Promi
               href={href({ liste: LIKE, canal: null })}
               aria-current={liste === LIKE ? "page" : undefined}
               title="Prospects du même secteur, de la même plateforme et de taille comparable à nos clients en test, en pilote ou déployés"
-              className={`flex shrink-0 items-center justify-between gap-2 rounded-lg px-3 py-2 font-semibold ${liste === LIKE ? "bg-blue-950 text-white" : "text-slate-800 hover:bg-slate-100"}`}
+              className={`flex shrink-0 items-center justify-between gap-2 rounded-lg px-3 py-2 font-semibold ${liste === LIKE ? "bg-brand text-on-brand" : "text-slate-800 hover:bg-slate-100"}`}
               data-testid="list-lookalikes"
             >
               ⭐ Comme nos clients <span className={liste === LIKE ? "text-blue-200" : "text-slate-400"}>{likeRows.length}</span>
