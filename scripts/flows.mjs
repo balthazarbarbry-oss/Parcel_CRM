@@ -2378,6 +2378,30 @@ async function main() {
     await prisma.company.deleteMany({ where: { id: { in: [c.id, g.id] } } });
   }
 
+  console.log("Session sur une nouvelle fiche : un seul contact par fiche et par jour (J0 le 1er, J+1 le 2e, J+3 le 3e), jamais tous à la suite");
+  {
+    const mkC = (n, extra = {}) => ({ name: n, email: `${n.split(" ")[0].toLowerCase()}@rotation.test`, phone: `06 4${n.length} 00 00 0${n.length % 10}`, ...extra });
+    const c = await company("Rotation Contacts", {
+      status: "TO_CONTACT",
+      tier: "A",
+      contacts: [mkC("Anne Premier", { isPrimary: true, isDecisionMaker: true }), mkC("Bruno Second", { role: "Marketing" }), mkC("Chloe Troisieme", { role: "E-commerce" })],
+    });
+    const nameOfC = (id) => c.contacts.find((k) => k.id === id)?.name;
+    const r = await act("startProspectSession", { ids: [c.id] }, "CALL", { claim: true });
+    const j0 = await planned(c.id);
+    check(r.ok && j0.filter((t) => t.date <= day(0, 23)).every((t) => nameOfC(t.contactId) === "Anne Premier") && nameOfC(j0.find((t) => t.type === "WHATSAPP")?.contactId) === "Bruno Second",
+      "J0 : tous les canaux vers le 1er contact ; WhatsApp (J+1) vers le 2e", JSON.stringify(j0.map((t) => [t.type, nameOfC(t.contactId)])));
+    await act("recordProspectOutcome", j0.find((t) => t.type === "CALL").id, "NO_ANSWER", form());
+    const call2 = (await planned(c.id, { type: "CALL" }))[0];
+    check(call2?.cycleStage === "COLD_CALL_2" && nameOfC(call2.contactId) === "Bruno Second", "J+1 : appel 2 au 2e contact (le même que le WhatsApp du jour)", JSON.stringify([call2?.cycleStage, nameOfC(call2?.contactId)]));
+    await prisma.calendarEntry.update({ where: { id: call2.id }, data: { date: day(0) } }); // J+1 arrivé
+    await act("recordProspectOutcome", call2.id, "NO_ANSWER", form());
+    const call3 = (await planned(c.id, { type: "CALL" }))[0];
+    check(call3?.cycleStage === "COLD_CALL_3" && nameOfC(call3.contactId) === "Chloe Troisieme", "J+3 : appel 3 au 3e contact", JSON.stringify([call3?.cycleStage, nameOfC(call3?.contactId)]));
+    await prisma.calendarEntry.deleteMany({ where: { companyId: c.id } });
+    await prisma.company.deleteMany({ where: { id: c.id } });
+  }
+
   console.log("Secteur d'après le code NAF (fabricants, grossistes), « Autre » remplacé, vente à distance (47.91) laissée au site");
   {
     check(

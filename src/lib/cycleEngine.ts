@@ -74,6 +74,42 @@ export async function cycleContact<T extends PlanContact>(company: CycleCompany,
   return nextForChannel(sorted.filter((c) => !busy.has(c.id)), channel, last)?.id ?? fallback;
 }
 
+/** Jours du schéma où la fiche passe au contact suivant : J0 le 1er, J+1 le 2e, J+3 le 3e, J+5 le 4e, J+7 le 5e (puis on reprend au 1er). */
+const CONTACT_DAYS = [0, 1, 3, 5, 7];
+
+/**
+ * Contact visé par une étape du schéma (jour `day` depuis J0) : un seul contact par fiche et par jour, tous canaux confondus ; les contacts
+ * se succèdent d'un jour à l'autre, jamais tous à la suite. Ordre : décideur d'abord, ceux déjà prospectés lors d'un schéma précédent en dernier.
+ * Contact pas joignable sur ce canal, ou qui y a déjà une tâche prévue : le suivant dans cet ordre.
+ */
+async function dayContact(company: CycleCompany, all: PlanContact[], channel: CycleChannel, day: number, exclude: string[] = []): Promise<string | null> {
+  const pool = new Set(cyclePool(company, all, channel).filter((c) => eligibleFor(c, channel)).map((c) => c.id));
+  if (!pool.size) return null;
+  // Un contact qui a déjà une tâche de ce canal prévue (suite promise…) n'en reçoit pas une deuxième.
+  const busy = new Set(
+    (
+      await prisma.calendarEntry.findMany({
+        where: { companyId: company.id, status: "PLANNED", type: { in: [...CHANNEL_ENTRY_TYPES[channel]] }, ...(exclude.length ? { id: { notIn: exclude } } : {}) },
+        select: { contactId: true },
+      })
+    ).map((e) => e.contactId)
+  );
+  const before = company.cycleStartedAt
+    ? new Set(
+        (
+          await prisma.calendarEntry.findMany({
+            where: { companyId: company.id, status: "DONE", type: { in: PROSPECTING_TYPES }, date: { lt: startOfDay(company.cycleStartedAt) } },
+            select: { contactId: true },
+          })
+        ).map((e) => e.contactId)
+      )
+    : new Set<string | null>();
+  const order = sortContacts(all.filter((c) => LANES.some((ch) => eligibleFor(c, ch)))).sort((a, b) => Number(before.has(a.id)) - Number(before.has(b.id)));
+  const slot = CONTACT_DAYS.filter((d) => d <= day).length - 1;
+  const rotation = order.map((_, i) => order[(slot + i) % order.length]).filter((c) => pool.has(c.id));
+  return (rotation.find((c) => !busy.has(c.id)) ?? rotation[0])?.id ?? [...pool][0];
+}
+
 /** Consigne d'une étape LinkedIn : la demande de connexion (avec le message 1), puis les messages une fois acceptée. */
 const LINKEDIN_NOTES: Partial<Record<CycleStage, string>> = { LINKEDIN_1: LINKEDIN_REQUEST_NOTE, LINKEDIN_2: LINKEDIN_MESSAGE_NOTE };
 
@@ -120,7 +156,7 @@ export async function startSchema(
   for (const stage of stages) {
     const day = stageDef(stage).day;
     const date = day ? dayDate(workday(addWorkdays(at, day)), at.getHours()) : at;
-    await addCycleTask(base, stage, date, { contactId: await cycleContact(company, company.contacts, stageDef(stage).channel), notes: opts.notes ?? undefined, undo: opts.undo });
+    await addCycleTask(base, stage, date, { contactId: await dayContact(company, company.contacts, stageDef(stage).channel, day), notes: opts.notes ?? undefined, undo: opts.undo });
   }
   return stages;
 }
@@ -146,7 +182,11 @@ export async function advanceLane(
     company.cycleStartedAt = j0;
   }
   const date = laneDate(j0, next);
-  const contactId = await cycleContact(company, company.contacts, channel, { justContacted: opts.justContacted, exclude: opts.exclude });
+  // LinkedIn : les messages suivent la demande de connexion (même personne) ; les autres canaux passent au contact du jour.
+  const contactId =
+    channel === "LINKEDIN"
+      ? await cycleContact(company, company.contacts, channel, { keep: opts.justContacted, exclude: opts.exclude })
+      : await dayContact(company, company.contacts, channel, stageDef(next).day, opts.exclude);
   await addCycleTask(base, next, date, { contactId, undo: opts.undo });
   return { stage: next, date };
 }
@@ -187,7 +227,7 @@ export async function resumeLanes(company: CycleCompany & { contacts: PlanContac
     const next = reached.length ? lane[Math.max(...reached) + 1]?.key : lane[0].key;
     if (!next) continue;
     const date = laneDate(j0, next);
-    await addCycleTask(base, next, date, { contactId: await cycleContact(company, company.contacts, channel), undo });
+    await addCycleTask(base, next, date, { contactId: await dayContact(company, company.contacts, channel, stageDef(next).day), undo });
     out.push({ stage: next, date });
   }
   return out;
