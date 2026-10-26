@@ -2974,8 +2974,8 @@ async function main() {
       "Ma journée : frise de l'agenda, plus d'Idées CRM ni de Tech/Admin, une colonne par canal"
     );
     check(
-      home.includes('data-testid="theme-toggle"') && home.includes("prefers-color-scheme: dark") && home.includes("bg-[var(--bar)]") && !home.includes("#0a1029"),
-      "mode nuit : bouton Auto / Nuit / Clair, mode posé avant l'affichage, barre du haut blanche le jour et noire la nuit"
+      home.includes('data-testid="theme-toggle"') && home.includes("prefers-color-scheme: dark") && home.includes("glass-bar") && !home.includes("#0a1029"),
+      "mode nuit : bouton Auto / Nuit / Clair, mode posé avant l'affichage, barre du haut en verre (blanche le jour, noire la nuit)"
     );
     check(home.includes('t==="auto"&&m.matches'), "mode jour par défaut : la nuit seulement si choisie (ou « auto » avec l'ordinateur en sombre)");
     const loginPage = await fetch(`${BASE}/login`).then((r) => r.text());

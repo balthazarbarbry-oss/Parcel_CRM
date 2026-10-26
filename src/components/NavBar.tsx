@@ -106,8 +106,8 @@ export async function NavBar() {
   ];
 
   return (
-    // Barre blanche le jour, noire la nuit (--bar), séparée de la page par un simple filet.
-    <header className="sticky top-0 z-10 border-b border-black/10 bg-[var(--bar)] text-slate-900">
+    // Barre en verre (glass-bar, globals.css) : la page défile dessous ; blanche le jour, noire la nuit.
+    <header className="glass-bar sticky top-0 z-10 border-b border-black/10 text-slate-900">
       <HeaderHeight />
       {/* Toujours deux niveaux, quelle que soit la largeur : en haut la marque, les onglets des pages puis les modes de travail (Tri,
           Prospecter) et le compte ; en bas la recherche et les outils en icônes. Sur un écran étroit, les onglets défilent. */}

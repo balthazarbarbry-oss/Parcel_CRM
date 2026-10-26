@@ -222,7 +222,7 @@ export async function NowPanel({ userId, restricted = false }: { userId: string;
             pour continuer à prospecter.
           </p>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {perChannel.map((c) => (
               <Link
                 key={c.key}
@@ -246,7 +246,7 @@ export async function NowPanel({ userId, restricted = false }: { userId: string;
       {perFollow.some((c) => c.total > 0) && (
         <div className="flex flex-col gap-2">
           <h3 className="text-xs font-bold uppercase tracking-wide text-sky-700">Clients (démo et après)</h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {perFollow.map((c) => (
               <Link
                 key={c.key}

@@ -27,7 +27,7 @@ const DARK_L = { 50: 0.21, 100: 0.245, 200: 0.3, 300: 0.4, 400: 0.54, 500: 0.63,
 const DARK_NEUTRAL_L = { 50: 0.205, 100: 0.235, 200: 0.28, 300: 0.36, 400: 0.5, 500: 0.62, 600: 0.73, 700: 0.82, 800: 0.89, 900: 0.94, 950: 0.97 };
 const DARK = {
   page: "oklch(0 0 0)", // noir
-  bar: "oklch(0 0 0)", // barre du haut
+  bar: "oklch(0 0 0 / 0.55)", // barre du haut, en verre (le flou est posé dans globals.css)
   card: "oklch(0.17 0 0)", // remplace le blanc
   ink: "oklch(0.97 0 0)", // remplace le noir (bordures black/10, textes noirs)
   foreground: "oklch(0.93 0 0)",

@@ -367,7 +367,7 @@ export function QuickLaunch({
         />
       )}
 
-      <div ref={miniBar} aria-hidden={!stuck} className={`fixed inset-x-0 z-[9] border-b border-slate-200 bg-white/95 shadow-sm backdrop-blur ${stuck ? "" : "hidden"}`} data-testid="quick-actions-sticky">
+      <div ref={miniBar} aria-hidden={!stuck} className={`glass-bar fixed inset-x-0 z-[9] border-b border-black/10 shadow-sm ${stuck ? "" : "hidden"}`} data-testid="quick-actions-sticky">
         <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center gap-2 px-6 py-2">
           <span className="mr-2 min-w-0 max-w-[16rem] truncate text-sm font-bold text-slate-800">{company.name}</span>
           {buttons.map((b) => (
