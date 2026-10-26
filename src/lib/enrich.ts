@@ -208,11 +208,15 @@ export async function enrichCompany(id: string) {
     data.name = (siteName || officialName || nameFromDomain(c.website))!.slice(0, 120);
     filled.push("name");
   }
-  // Boutique PrestaShop sans secteur : sa catégorie se déduit de la page d'accueil déjà lue (rien à relire ensuite).
-  if ((c.cms ?? data.cms) === "PRESTASHOP" && c.website && (!c.sector?.trim() || c.sector === OTHER_SECTOR) && !c.shopCategoryAt) {
-    data.shopCategory = inferFromSite(c, page ?? { head: "", body: "" }, sectorNames(await getSectorExtras()));
+  // Fiche sans secteur (toutes plateformes) : il se déduit de la page d'accueil déjà lue, du nom et de l'adresse du site (rien à relire ensuite).
+  if (noSector(c.sector) && !data.sector && !c.shopCategoryAt) {
+    const category = inferFromSite(c, page ?? { head: "", body: "" }, sectorNames(await getSectorExtras()));
+    data.shopCategory = category;
     data.shopCategoryAt = new Date();
-    filled.push("catégorie");
+    if (category) {
+      data.sector = category;
+      filled.push("secteur");
+    }
   }
   await prisma.company.update({ where: { id }, data });
   return filled;
@@ -237,24 +241,29 @@ const pendingWhere: Prisma.CompanyWhereInput = { enrichedAt: null, OR: [{ siren:
  */
 const cmsPendingWhere: Prisma.CompanyWhereInput = { enrichedAt: { not: null }, cms: null, cmsCheckedAt: null, website: { not: null } };
 
+const noSector = (sector: string | null | undefined) => !sector?.trim() || sector === OTHER_SECTOR;
+const NO_SECTOR: Prisma.CompanyWhereInput[] = [{ sector: null }, { sector: "" }, { sector: OTHER_SECTOR }];
+
 /**
- * Boutiques PrestaShop sans secteur (vide ou « Autre ») dont la page d'accueil n'a jamais été lue : la catégorie se déduit de ce qu'elle dit du catalogue.
- * Dernière étape de la file : elle passe après l'enrichissement complet et la détection de la plateforme.
+ * Fiches sans secteur (vide ou « Autre »), toutes plateformes, hors « Peu » (hors pipeline), jamais lues : le secteur se déduit de la page d'accueil,
+ * du nom et de l'adresse du site. Dernière étape de la file : elle passe après l'enrichissement complet et la détection de la plateforme.
  */
 const categoryPendingWhere: Prisma.CompanyWhereInput = {
-  cms: "PRESTASHOP",
-  website: { not: null },
   shopCategoryAt: null,
-  OR: [{ sector: null }, { sector: "" }, { sector: OTHER_SECTOR }],
+  AND: [{ OR: NO_SECTOR }, { OR: [{ relevance: null }, { relevance: { not: "LOW" } }] }],
 };
 
-/** Lit la page d'accueil du site et note la catégorie reconnue (le nom et l'adresse du site comptent aussi) ; site muet : seule l'identité de la fiche parle. */
+/**
+ * Lit la page d'accueil du site (sans site : le nom et les tags seuls) et en déduit le secteur : noté sur la fiche s'il est toujours vide,
+ * jamais à la place d'un secteur choisi. Rien de reconnu : la fiche reste « sans secteur », à classer à la main.
+ */
 export async function readCategory(id: string) {
   const c = await prisma.company.findUnique({ where: { id }, select: { name: true, website: true, tags: true } });
-  if (!c?.website) return null;
-  const page = await readSitePage(c.website).catch(() => null);
+  if (!c) return null;
+  const page = c.website ? await readSitePage(c.website).catch(() => null) : null;
   const category = inferFromSite(c, page ?? { head: "", body: "" }, sectorNames(await getSectorExtras()));
   await prisma.company.update({ where: { id }, data: { shopCategory: category } });
+  if (category) await prisma.company.updateMany({ where: { id, OR: NO_SECTOR }, data: { sector: category } });
   return category;
 }
 
@@ -296,7 +305,7 @@ export async function enrichPending(opts: { batch?: number; untilMs?: number } =
       // Plus rien à compléter : on détecte la plateforme des fiches qui n'en ont pas.
       const cmsTodo = await prisma.company.findMany({ where: cmsPendingWhere, orderBy: { createdAt: "asc" }, take: batch, select: { id: true, name: true } });
       if (!cmsTodo.length) {
-        // Puis la catégorie des boutiques PrestaShop sans secteur.
+        // Puis le secteur des fiches qui n'en ont pas.
         const catTodo = await prisma.company.findMany({ where: categoryPendingWhere, orderBy: { createdAt: "asc" }, take: Math.max(batch, CATEGORY_BATCH), select: { id: true, name: true } });
         if (!catTodo.length) break;
         await Promise.all(

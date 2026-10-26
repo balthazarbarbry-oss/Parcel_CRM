@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { triAddContact, triAddNote, triCompleteFiche, triDeleteCompany, triSetPappers, triNoMoreContacts, triRestoreCompany, triSaveContactDetail, triSetRelevance, type TriContact } from "@/app/actions";
 import { CompetitorDialog } from "@/components/CompetitorDialog";
+import { SectorSelect } from "@/components/CmsSelect";
 import { CompanyFacts, type CompanyFactsData } from "@/components/ProspectInfo";
 import { TRI_EMAILS, TRI_MOBILES, type TriMode } from "@/lib/triQueueShared";
 import { isMobileNumber } from "@/lib/contactPlan";
@@ -25,6 +26,8 @@ export type TriItem = {
   contacts: TriContact[];
   /** Concurrents déjà en place chez cette entreprise (Ask Dialog, iAdvize…). */
   competitors: string[];
+  /** Secteur de la fiche (vide : à classer). */
+  sector?: string | null;
   /** Pertinence suggérée par le score Parcel (fiches sans pertinence seulement). */
   suggestion?: Suggestion;
   /** Recherche Pappers / annuaire (onglet « À contacter ») : pas encore faite (null), SIREN trouvé, ou rien trouvé (à compléter à la main). */
@@ -239,7 +242,7 @@ function CompletionNote({ item, result, onPappers }: { item: TriItem; result?: s
   );
 }
 
-export function TriSession({ mode, items, total, competitorOptions, canDelete = false }: { mode: TriMode; items: TriItem[]; total: number; competitorOptions: string[]; canDelete?: boolean }) {
+export function TriSession({ mode, items, total, competitorOptions, sectors = [], canDelete = false }: { mode: TriMode; items: TriItem[]; total: number; competitorOptions: string[]; sectors?: string[]; canDelete?: boolean }) {
   const [queue, setQueue] = useState<TriItem[]>(items);
   const [history, setHistory] = useState<Entry[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -593,7 +596,8 @@ export function TriSession({ mode, items, total, competitorOptions, canDelete = 
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <StatusPill k={statusOf} compact />
-                {current.facts.companySector && <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">{current.facts.companySector}</span>}
+                {/* Secteur choisi d'un clic : les fiches restées sans secteur se classent ici. */}
+                <SectorSelect key={`sector-${current.id}`} companyId={current.id} sector={current.sector ?? null} sectors={sectors} />
                 {current.facts.companyCms && <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">{current.facts.companyCms}</span>}
               </div>
               {mode === "contacts" && <CompletionNote item={current} result={lookups[current.id]} onPappers={(input) => applyPappers(current.id, input)} />}

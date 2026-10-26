@@ -10,7 +10,7 @@ import { pendingCount } from "@/lib/enrich";
 import { competitorsOf } from "@/lib/competitors";
 import { suggestionFor } from "@/lib/relevanceScoreRow";
 import { categoryOf } from "@/lib/shopCategory";
-import { getSectorExtras } from "@/lib/sectorSettings";
+import { getSectorExtras, getSectorOptions } from "@/lib/sectorSettings";
 import { sectorNames } from "@/lib/sectors";
 import { getCompetitorOptions } from "@/lib/competitorSettings";
 import { ARCHIVED, FILTER_ACTIVE, FILTER_STATUS_ORDER, companyCmsLabels, companyRelevanceLabels, filterStatusChip, filterStatusLabel, isFilterStatus } from "@/lib/labels";
@@ -42,7 +42,12 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
   const cmsFilterable = mode === "autres" || mode === "contacts";
   const cms = cmsFilterable && (sp.cms === "none" || (sp.cms && Object.hasOwn(companyCmsLabels, sp.cms))) ? sp.cms : undefined;
   const rel = mode === "contacts" ? relevance : undefined;
-  const [{ ids, total, sectors, statuses, all, platforms, relevances }, competitorOptions, user] = await Promise.all([triCandidates({ mode, sector, status, cms, relevance: rel, gap, order }), getCompetitorOptions(), currentUser()]);
+  const [{ ids, total, sectors, statuses, all, platforms, relevances }, competitorOptions, user, sectorOptions] = await Promise.all([
+    triCandidates({ mode, sector, status, cms, relevance: rel, gap, order }),
+    getCompetitorOptions(),
+    currentUser(),
+    getSectorOptions(),
+  ]);
   const categoryNames = mode === "presta" ? sectorNames(await getSectorExtras()) : [];
   const rows = ids.length
     ? await prisma.company.findMany({ where: { id: { in: ids } }, include: { contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }] } } })
@@ -58,6 +63,7 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
       relevance: c.relevance,
       linkedin: c.linkedin,
       competitors: competitorsOf(c.tags),
+      sector: c.sector,
       // Recherche Pappers / annuaire (onglet « À contacter ») : pas encore faite, faite avec SIREN, ou faite sans rien trouver (à compléter à la main).
       registry: c.registryCheckedAt ? (c.siren ? "found" : "none") : null,
       // Mentions légales du site : pas encore lues, email ou téléphone trouvé, ou rien (à chercher à la main).
@@ -249,7 +255,7 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
                   sector?.toLowerCase() === s.sector.toLowerCase() ? `${FILTER_ACTIVE} font-semibold` : "text-slate-700 hover:bg-slate-100"
                 }`}
               >
-                <span className="truncate">{s.sector === "none" ? "Sans catégorie" : s.sector}</span>
+                <span className="truncate">{s.sector === "none" ? (mode === "presta" ? "Sans catégorie" : "Sans secteur (à classer)") : s.sector}</span>
                 <span className="text-xs tabular-nums opacity-60">{s.n.toLocaleString("fr-FR")}</span>
               </Link>
             ))}
@@ -260,7 +266,7 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
 
       <main className="min-w-0 flex-1 pb-10">
         {pendingEnrich > 0 && user?.role !== "RESTRICTED" && <EnrichProgress initialRemaining={pendingEnrich} />}
-        <TriSession key={`${mode}|${gap}|${sector ?? ""}|${status ?? ""}|${cms ?? ""}|${rel ?? ""}|${order}`} mode={mode === "contacts" ? "contacts" : "relevance"} items={items} total={total} competitorOptions={competitorOptions} canDelete={!!user && user.role !== "RESTRICTED"} />
+        <TriSession key={`${mode}|${gap}|${sector ?? ""}|${status ?? ""}|${cms ?? ""}|${rel ?? ""}|${order}`} mode={mode === "contacts" ? "contacts" : "relevance"} items={items} total={total} competitorOptions={competitorOptions} sectors={sectorOptions} canDelete={!!user && user.role !== "RESTRICTED"} />
       </main>
     </div>
   );

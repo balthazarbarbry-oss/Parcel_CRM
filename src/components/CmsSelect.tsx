@@ -1,6 +1,6 @@
 "use client";
 
-import { updateCompanyCms, updateCompanySource } from "@/app/actions";
+import { updateCompanyCms, updateCompanySector, updateCompanySource } from "@/app/actions";
 import { companyCmsLabels, companyCmsOrder, leadSourceLabels, leadSourceOrder } from "@/lib/labels";
 import type { CompanyCms, LeadSource } from "@/generated/prisma";
 import { PillSelect } from "@/components/PillSelect";
@@ -15,6 +15,20 @@ export function CmsSelect({ companyId, cms, compact = false }: { companyId: stri
       save={(next) => updateCompanyCms(companyId, next)}
       title="CMS e-commerce utilisé"
       compact={compact}
+    />
+  );
+}
+
+/** Secteur de la fiche, choisi d'un clic (fiches restées sans secteur : à classer à la main). */
+export function SectorSelect({ companyId, sector, sectors }: { companyId: string; sector: string | null; sectors: string[] }) {
+  return (
+    <PillSelect
+      label="Secteur"
+      value={sector && sectors.includes(sector) ? sector : null}
+      options={sectors.map((s) => ({ value: s, label: s }))}
+      save={(next) => updateCompanySector(companyId, next)}
+      title="Secteur de l'entreprise"
+      compact
     />
   );
 }

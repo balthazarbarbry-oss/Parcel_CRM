@@ -45,7 +45,8 @@ export function base(mode: TriView, gap: TriGap) {
   return `c."relevance" IS NOT NULL AND c."relevance" <> 'LOW' AND ((${NEVER_CONTACTED}) OR (${AWAITING_ADDRESS})) AND ${missing} AND ${pushed}`;
 }
 
-const bySector = (n: number) => `AND ($${n}::text IS NULL OR LOWER(c."sector") = LOWER($${n}))`;
+/** Secteur choisi à gauche ; « none » : les fiches sans secteur. */
+const bySector = (n: number) => `AND ($${n}::text IS NULL OR ($${n}::text = 'none' AND COALESCE(BTRIM(c."sector"), '') = '') OR LOWER(c."sector") = LOWER($${n}::text))`;
 
 // Statut affiché (voir labels.ts) : un prospect est à contacter s'il a un email utilisable, à appeler s'il a un numéro utilisable (les deux possible), sinon sans statut.
 const reach = (channel: string, a: string, b: string) =>
@@ -158,8 +159,8 @@ export async function triCandidates(f: TriFilters, limit = 200) {
         ),
     // Effectifs affichés à gauche : chaque groupe est compté avec l'autre filtre appliqué (sauf le sien).
     prisma.$queryRawUnsafe<{ sector: string; n: number }[]>(
-      `SELECT c."sector" AS sector, COUNT(*)::int AS n FROM "Company" c WHERE ${where} AND c."sector" IS NOT NULL ${status} ${cms} ${rel}
-       GROUP BY c."sector" ORDER BY n DESC, c."sector" ASC LIMIT 80`
+      `SELECT COALESCE(NULLIF(BTRIM(c."sector"), ''), 'none') AS sector, COUNT(*)::int AS n FROM "Company" c WHERE ${where} ${status} ${cms} ${rel}
+       GROUP BY 1 ORDER BY n DESC, 1 ASC LIMIT 80`
     ),
     prisma.$queryRawUnsafe<{ status: string; n: number }[]>(
       `SELECT 'NONE' AS status, COUNT(*)::int AS n FROM "Company" c WHERE ${where} ${bySector(1)} ${cms} ${rel} AND (${STATUS_SQL.NONE})

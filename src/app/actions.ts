@@ -85,7 +85,7 @@ import { formatDuration } from "@/lib/sessions";
 import { cockpitCompanyWhere, parseCockpitFilters } from "@/lib/cockpitFilters";
 import { DECIDER_RE, createExtensionToken, extensionUserFromHeaders, normalizeLinkedinCompany, revokeExtensionToken } from "@/lib/extensionAuth";
 import { MAX_STAGE_RELANCES, stageOutcomesFor } from "@/lib/stagePlaybook";
-import { getSectorExtras, setSectorExtras } from "@/lib/sectorSettings";
+import { getSectorExtras, getSectorOptions, setSectorExtras } from "@/lib/sectorSettings";
 import { buildLinks, type OpenLink } from "@/lib/openLinks";
 import { NO_GOOGLE_EVENT } from "@/lib/calendarFlags";
 import { competitorTag, competitorsOf, isCompetitorTag } from "@/lib/competitors";
@@ -1178,6 +1178,14 @@ const COMPANY_CMS_OPTIONS: CompanyCms[] = ["SHOPIFY", "PRESTASHOP", "WOOCOMMERCE
 export async function updateCompanySource(companyId: string, source: string) {
   const value = leadSourceOrder.includes(source as LeadSource) ? (source as LeadSource) : null;
   await prisma.company.update({ where: { id: companyId }, data: { source: value } });
+  refreshAll();
+}
+
+/** Secteur choisi d'un clic (carte du Tri) : un des secteurs de la liste, vide = retiré. */
+export async function updateCompanySector(companyId: string, sector: string) {
+  if (!(await currentUser())) throw new Error("Non connecté");
+  const value = sector && (await getSectorOptions()).includes(sector) ? sector : null;
+  await prisma.company.update({ where: { id: companyId }, data: { sector: value } });
   refreshAll();
 }
 

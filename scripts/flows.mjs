@@ -2106,7 +2106,7 @@ async function main() {
     await prisma.company.deleteMany({ where: { id: { in: ids } } });
   }
 
-  console.log("Catégorie des boutiques PrestaShop : lue sur la page d'accueil du site, pour toutes les fiches sans secteur");
+  console.log("Secteur des fiches sans secteur (toutes plateformes) : déduit de la page d'accueil du site, du nom et de l'adresse, et noté sur la fiche");
   {
     const P = { relevance: null, contacts: [], cms: "PRESTASHOP", enrichedAt: new Date() };
     const read = await company("CatLue", { ...P, website: "http://localhost:54333" });
@@ -2119,10 +2119,11 @@ async function main() {
     for (let i = 0; i < 4; i++) await fetch(`${BASE}/api/enrich`, { method: "POST", headers: { cookie } });
     const rows = Object.fromEntries((await prisma.company.findMany({ where: { id: { in: ids } } })).map((c) => [c.name.replace(PREFIX, ""), c]));
     check(before.ok && before.remaining >= 3, "le bandeau compte aussi les boutiques dont la catégorie reste à lire", JSON.stringify(before));
-    check(rows.CatLue.shopCategory === "Sport & outdoor" && rows.CatLue.shopCategoryAt, "catégorie lue sur le menu du site (vélos, cyclisme, VTT) : Sport & outdoor", JSON.stringify([rows.CatLue.shopCategory]));
-    check(rows.CatSecteurAutre.shopCategory === "Sport & outdoor", "secteur « Autre » : traité comme absent, la catégorie du site est lue", JSON.stringify([rows.CatSecteurAutre.shopCategory]));
-    check(rows.CatSecteurPropre.shopCategory === null && rows.CatSecteurPropre.shopCategoryAt === null && rows.CatShopify.shopCategoryAt === null, "secteur déjà renseigné ou boutique non PrestaShop : site non relu");
-    check(rows.CatSiteMuet.shopCategory === null && rows.CatSiteMuet.shopCategoryAt !== null, "site qui ne répond pas : noté « lu », sans catégorie inventée");
+    check(rows.CatLue.shopCategory === "Sport & outdoor" && rows.CatLue.sector === "Sport & outdoor" && rows.CatLue.shopCategoryAt, "secteur lu sur le menu du site (vélos, cyclisme, VTT) : Sport & outdoor, noté sur la fiche", JSON.stringify([rows.CatLue.shopCategory, rows.CatLue.sector]));
+    check(rows.CatSecteurAutre.sector === "Sport & outdoor", "secteur « Autre » : traité comme absent, remplacé par celui du site", JSON.stringify([rows.CatSecteurAutre.sector]));
+    check(rows.CatShopify.sector === "Sport & outdoor" && rows.CatShopify.shopCategoryAt !== null, "boutique Shopify sans secteur : lue aussi (toutes plateformes)", JSON.stringify([rows.CatShopify.sector]));
+    check(rows.CatSecteurPropre.sector === "Animaux" && rows.CatSecteurPropre.shopCategoryAt === null, "secteur déjà choisi : jamais remplacé, site non relu");
+    check(rows.CatSiteMuet.shopCategory === null && rows.CatSiteMuet.sector === null && rows.CatSiteMuet.shopCategoryAt !== null, "site qui ne répond pas : noté « lu », sans secteur inventé (à classer à la main)");
     const stamp = rows.CatSiteMuet.shopCategoryAt.getTime();
     await fetch(`${BASE}/api/enrich`, { method: "POST", headers: { cookie } });
     const again = await prisma.company.findUniqueOrThrow({ where: { id: mute.id } });
@@ -2132,6 +2133,15 @@ async function main() {
     const general = await get(`/tri?mode=presta&sector=${encodeURIComponent("Généraliste & divers")}`);
     check(sport.includes(read.name) && sport.includes(autre.name) && !sport.includes(mute.name), "Tri : la boutique lue sur son site est rangée dans « Sport & outdoor »");
     check(general.includes(mute.name) && !general.includes(read.name), "Tri : la boutique dont le site ne dit rien tombe dans « Généraliste & divers »");
+    // À contacter : les fiches sans secteur sont regroupées (« Sans secteur ») et se classent d'un clic sur la carte.
+    await prisma.company.updateMany({ where: { id: mute.id }, data: { relevance: "VERY", status: "TO_CONTACT" } });
+    const none = await get(`/tri?mode=contacts&sector=none`);
+    check(none.includes("Sans secteur (à classer)") && none.includes(mute.name) && !none.includes(read.name), "À contacter : groupe « Sans secteur » et son filtre");
+    const set = await act("updateCompanySector", mute.id, "Animaux");
+    const bad = await act("updateCompanySector", mute.id, "Secteur inventé");
+    check(set.ok && bad.ok && (await prisma.company.findUnique({ where: { id: mute.id } })).sector === null, "secteur choisi sur la carte : seulement un secteur de la liste (sinon retiré)");
+    await act("updateCompanySector", mute.id, "Animaux");
+    check((await prisma.company.findUnique({ where: { id: mute.id } })).sector === "Animaux", "secteur choisi sur la carte : enregistré");
     await prisma.company.deleteMany({ where: { id: { in: ids } } });
   }
 
