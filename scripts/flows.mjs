@@ -2450,8 +2450,8 @@ async function main() {
     const call = await company("Lancer Appel", { status: "TO_CONTACT", sector: S, contacts: [{ name: "Ali Appel", phone: "06 11 22 33 44", email: "ali@lancer.test", isPrimary: true }] });
     const mail = await company("Lancer Mail", { status: "TO_CONTACT", sector: S, contacts: [{ name: "Mo Mail", email: "mo@lancer.test", isPrimary: true }] });
     const html = await get(`/listes?liste=${encodeURIComponent(S)}`);
-    const btn = (ch) => html.match(new RegExp(`<button[^>]*data-channel="${ch}"[^>]*>[^<]*\\((\\d+)\\)`))?.[1];
-    check(html.includes('data-testid="launch-list-session"') && btn("CALL") === "1" && btn("EMAIL") === "2" && btn("LINKEDIN") === "2", "boutons « Lancer les appels / les mails / LinkedIn » : les fiches joignables sur chaque canal (les trois tournent en parallèle)", JSON.stringify([btn("CALL"), btn("EMAIL"), btn("LINKEDIN")]));
+    const btn = (ch) => html.match(new RegExp(`<button[^>]*data-channel="${ch}"[^>]*aria-label="[^"]*\\((\\d+)\\)"`))?.[1];
+    check(html.includes('data-testid="launch-list-session"') && btn("CALL") === "1" && btn("EMAIL") === "2" && btn("LINKEDIN") === "2", "boutons ▶ « Lancer les appels / les mails / LinkedIn » : les fiches joignables sur chaque canal (les trois tournent en parallèle)", JSON.stringify([btn("CALL"), btn("EMAIL"), btn("LINKEDIN")]));
     const r = await act("startProspectSession", { ids: [call.id] }, "CALL", { claim: true });
     const cockpit = r.ok ? await get(`/prospecter?canal=CALL&session=${r.result.sessionId}`) : "";
     check(r.ok && r.result.ok && cockpit.includes(call.name) && !cockpit.includes(mail.name), "appels lancés : le cockpit s'ouvre sur les entreprises de la liste", JSON.stringify(r.result ?? r.error));

@@ -1,19 +1,23 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { Play } from "lucide-react";
 import { startProspectSession } from "@/app/actions";
 import type { Channel } from "@/lib/outcomes";
 
-const CHANNELS: { channel: Channel; label: string; className: string }[] = [
-  { channel: "CALL", label: "📞 Lancer les appels", className: "bg-violet-50 text-violet-900 ring-1 ring-inset ring-violet-200 hover:bg-violet-100" },
-  { channel: "EMAIL", label: "✉ Lancer les mails", className: "bg-red-50 text-red-900 ring-1 ring-inset ring-red-200 hover:bg-red-100" },
-  { channel: "LINKEDIN", label: "in Lancer LinkedIn", className: "bg-sky-50 text-sky-900 ring-1 ring-inset ring-sky-200 hover:bg-sky-100" },
-  { channel: "WHATSAPP", label: "🟢 Lancer WhatsApp", className: "bg-green-50 text-green-900 ring-1 ring-inset ring-green-200 hover:bg-green-100" },
-];
+const LAUNCH: Record<Channel, string> = { CALL: "Lancer les appels", EMAIL: "Lancer les mails", LINKEDIN: "Lancer LinkedIn", WHATSAPP: "Lancer WhatsApp" };
 
-/** Lance la prospection de la liste canal par canal : le cockpit s'ouvre sur ces entreprises seulement (session de prospection). */
-export function LaunchListSession({ ids }: { ids: Record<Channel, string[]> }) {
+export type ChannelChip = { channel: Channel | null; label: string; href: string; on: boolean; n: number };
+
+const part = (on: boolean) => `px-3 py-1 font-medium ${on ? "bg-brand text-on-brand" : "text-slate-600 hover:bg-slate-100"}`;
+
+/**
+ * Filtres par canal de la liste, chacun avec son bouton ▶ qui lance la prospection de la liste sur ce canal :
+ * le cockpit s'ouvre sur ces entreprises seulement (session de prospection). Les canaux tournent en parallèle.
+ */
+export function LaunchListSession({ chips, ids }: { chips: ChannelChip[]; ids: Record<Channel, string[]> }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -32,20 +36,28 @@ export function LaunchListSession({ ids }: { ids: Record<Channel, string[]> }) {
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-2" data-testid="launch-list-session">
-      {CHANNELS.map((c) => (
-        <button
-          key={c.channel}
-          type="button"
-          disabled={pending || !ids[c.channel].length}
-          onClick={() => launch(c.channel)}
-          data-channel={c.channel}
-          className={`inline-flex h-9 items-center rounded-lg px-3.5 text-sm font-semibold transition-colors disabled:opacity-40 ${c.className}`}
-        >
-          {c.label} ({ids[c.channel].length})
-        </button>
+    <div className="flex flex-wrap items-center gap-2 text-sm" data-testid="launch-list-session">
+      {chips.map((c) => (
+        <span key={c.label} className="inline-flex overflow-hidden rounded-full border border-black/10 bg-white">
+          <Link href={c.href} className={part(c.on)}>
+            {c.label} {c.n}
+          </Link>
+          {c.channel && (
+            <button
+              type="button"
+              disabled={pending || !ids[c.channel].length}
+              onClick={() => launch(c.channel!)}
+              data-channel={c.channel}
+              aria-label={`${LAUNCH[c.channel]} (${ids[c.channel].length})`}
+              title={`${LAUNCH[c.channel]} (${ids[c.channel].length})`}
+              className="border-l border-black/10 px-2 text-blue-800 hover:bg-slate-100 disabled:opacity-30"
+            >
+              <Play aria-hidden className="h-3.5 w-3.5 fill-current" />
+            </button>
+          )}
+        </span>
       ))}
-      {error && <span className="text-sm font-medium text-red-700">{error}</span>}
+      {error && <span className="font-medium text-red-700">{error}</span>}
     </div>
   );
 }

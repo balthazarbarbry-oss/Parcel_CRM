@@ -25,8 +25,12 @@ const NEW = "nouvelles";
 const NEW_DAYS = 14;
 const MAX_ROWS = 150;
 
-const chip = (on: boolean) =>
-  `rounded-full border px-3 py-1 text-sm font-medium ${on ? "border-blue-950 bg-brand text-on-brand" : "border-black/10 bg-white text-slate-600 hover:bg-slate-100"}`;
+const CHANNELS: [Channel, string][] = [
+  ["CALL", "Appels"],
+  ["EMAIL", "Mails"],
+  ["LINKEDIN", "LinkedIn"],
+  ["WHATSAPP", "WhatsApp"],
+];
 
 function toListRow(r: CycleRow, like?: { client: string } | null): ListRow {
   const todayStart = startOfDay(new Date()).getTime();
@@ -88,7 +92,7 @@ export default async function ListesPage({ searchParams }: { searchParams: Promi
       : todays.length || !sectors.length
         ? TODAY
         : sectors[0].category;
-  const canal = sp.canal === "CALL" || sp.canal === "EMAIL" || sp.canal === "LINKEDIN" || sp.canal === "WHATSAPP" ? sp.canal : null;
+  const canal = CHANNELS.find(([c]) => c === sp.canal)?.[0] ?? null;
   const inList = liste === LIKE ? likeRows : liste === NEW ? newRows : (liste === TODAY ? todays : due.filter((r) => r.category === liste)).sort(byCycleOrder);
   const shown = inList.filter((r) => !canal || (r.stage && stageDef(r.stage).channel === canal));
   const waiting = liste === TODAY || liste === LIKE || liste === NEW ? 0 : rows.filter((r) => r.category === liste && !r.due && !r.snoozedUntil && r.stage && r.tier !== "C").length;
@@ -109,47 +113,34 @@ export default async function ListesPage({ searchParams }: { searchParams: Promi
   return (
     <div className="flex flex-col gap-4">
       <SpaceNav space="listes" />
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Prospection</h1>
-          <p className="text-sm text-slate-500">Une liste par secteur : les mêmes arguments d&apos;un appel à l&apos;autre. Le cycle de vente pose l&apos;étape suivante tout seul.</p>
-          <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-600" data-testid="tier-counts">
-            {TIERS.map((t) => (
-              <span key={t} title={TIER_HINTS[t]} className="inline-flex items-center gap-1">
-                <span className={`rounded px-1.5 py-0.5 font-bold ${TIER_COLORS[t]}`}>{t}</span>
-                {tierCount(t).toLocaleString("fr-FR")} {TIER_LABELS[t].toLowerCase()}
-                {t !== "C" && <span className="text-slate-300">·</span>}
-              </span>
-            ))}
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          {!restricted && (
-            <nav className="flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1 text-sm">
-              {(["mine", "all"] as const).map((w) => (
-                <Link key={w} href={href({ who: w })} className={`rounded-md px-3 py-1.5 font-medium ${w === scope ? "bg-slate-800 text-white" : "text-slate-600 hover:bg-slate-100"}`}>
-                  {w === "mine" ? "Mes listes" : "Toute l'équipe"}
-                </Link>
-              ))}
-            </nav>
-          )}
-        </div>
-      </header>
-
-      {goal && goal.calls + goal.mails > 0 && (
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm" data-testid="lists-goal">
-          <span className="font-semibold text-slate-900">🎯 Aujourd&apos;hui</span>
-          <span className="tabular-nums">
-            <strong>{goal.callsDone}</strong> / {goal.calls} appels
-          </span>
-          <span className="tabular-nums">
-            <strong>{goal.mailsDone}</strong> / {goal.mails} mails
-          </span>
-          <Link href="/semaine" className="ml-auto font-semibold text-blue-800 hover:underline">
-            Ma semaine →
+      {/* Une seule ligne : objectif du jour et niveaux A/B/C (leur sens au survol). */}
+      <header className="flex flex-wrap items-center gap-x-5 gap-y-2">
+        <h1 className="text-2xl font-semibold tracking-tight" title="Une liste par secteur : les mêmes arguments d'un appel à l'autre. Le cycle de vente pose l'étape suivante tout seul.">
+          Prospection
+        </h1>
+        {goal && goal.calls + goal.mails > 0 && (
+          <Link href="/semaine" title="Objectif du jour · ma semaine" className="text-sm tabular-nums text-slate-600 hover:text-blue-800" data-testid="lists-goal">
+            🎯 <strong className="text-slate-900">{goal.callsDone}</strong>/{goal.calls} appels · <strong className="text-slate-900">{goal.mailsDone}</strong>/{goal.mails} mails
           </Link>
-        </div>
-      )}
+        )}
+        <p className="flex items-center gap-2 text-xs text-slate-600" data-testid="tier-counts">
+          {TIERS.map((t) => (
+            <span key={t} title={`${TIER_LABELS[t]} : ${TIER_HINTS[t]}`} className="inline-flex items-center gap-1 tabular-nums">
+              <span className={`rounded px-1.5 py-0.5 font-bold ${TIER_COLORS[t]}`}>{t}</span>
+              {tierCount(t).toLocaleString("fr-FR")}
+            </span>
+          ))}
+        </p>
+        {!restricted && (
+          <nav className="ml-auto flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1 text-sm">
+            {(["mine", "all"] as const).map((w) => (
+              <Link key={w} href={href({ who: w })} className={`rounded-md px-3 py-1.5 font-medium ${w === scope ? "bg-slate-800 text-white" : "text-slate-600 hover:bg-slate-100"}`}>
+                {w === "mine" ? "Mes listes" : "Toute l'équipe"}
+              </Link>
+            ))}
+          </nav>
+        )}
+      </header>
 
       <div className="grid gap-4 md:grid-cols-[16rem_minmax(0,1fr)]">
         {/* Téléphone : les listes défilent sur une ligne au-dessus des fiches. */}
@@ -199,13 +190,14 @@ export default async function ListesPage({ searchParams }: { searchParams: Promi
         <section className="flex min-w-0 flex-col gap-3">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="mr-2 text-lg font-semibold">{liste === TODAY ? "Tâches du jour" : liste === LIKE ? "Comme nos clients" : liste === NEW ? `Nouvelles (sorties du Tri, ${NEW_DAYS} j)` : liste}</h2>
-            <Link href={href({ canal: null })} className={chip(!canal)}>Tout {inList.length}</Link>
-            <Link href={href({ canal: "CALL" })} className={chip(canal === "CALL")}>Appels {count("CALL")}</Link>
-            <Link href={href({ canal: "EMAIL" })} className={chip(canal === "EMAIL")}>Mails {count("EMAIL")}</Link>
-            <Link href={href({ canal: "LINKEDIN" })} className={chip(canal === "LINKEDIN")}>LinkedIn {count("LINKEDIN")}</Link>
-            <Link href={href({ canal: "WHATSAPP" })} className={chip(canal === "WHATSAPP")}>WhatsApp {count("WHATSAPP")}</Link>
+            <LaunchListSession
+              ids={launchIds}
+              chips={[
+                { channel: null, label: "Tout", href: href({ canal: null }), on: !canal, n: inList.length },
+                ...CHANNELS.map(([c, label]) => ({ channel: c, label, href: href({ canal: c }), on: canal === c, n: count(c) })),
+              ]}
+            />
           </div>
-          <LaunchListSession ids={launchIds} />
           {(waiting > 0 || paused > 0) && (
             <p className="text-xs text-slate-500">
               {waiting > 0 && `${waiting} autre(s) attendent leur prochaine étape. `}
