@@ -106,6 +106,8 @@ function woo(req, res) {
 function legalOnly(req, res) {
   const url = new URL(req.url, "http://x");
   res.writeHead(200, { "content-type": "text/html" });
+  // Comme un vrai PrestaShop : une requête qui annonce accepter du JSON reçoit une page vide.
+  if (/application\/json/.test(req.headers.accept ?? "")) return res.end("");
   if (url.pathname === "/content/2-mentions-legales")
     return res.end(`<html><body><h1>Mentions légales</h1><p>Atelier Vélo Test SAS. N° TVA intracommunautaire : FR 12 812 345 676.</p></body></html>`);
   return res.end(`<html><head><title>Atelier Vélo Test – vélos, VTT et cyclisme</title></head><body><nav>Vélos de route · VTT · Cyclisme</nav></body></html>`);

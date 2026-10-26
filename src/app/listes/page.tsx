@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { format, startOfDay } from "date-fns";
+import { endOfDay, format, startOfDay, subDays } from "date-fns";
 import { fr } from "date-fns/locale";
 import { currentUser } from "@/lib/currentUser";
 import { byCycleOrder, categoryCounts, loadCycleRows, lookalikes, type CycleRow } from "@/lib/cycleData";
@@ -11,6 +11,7 @@ import { stageDef, stageLabel } from "@/lib/salesCycle";
 import { rerouteDueFor } from "@/lib/reroute";
 import { refreshTiers } from "@/lib/tier";
 import { todayObjective } from "@/lib/weekly";
+import { startReady } from "@/lib/triExit";
 import { TIER_COLORS, TIER_HINTS, TIER_LABELS, TIERS } from "@/lib/tierRules";
 import type { Channel } from "@/lib/outcomes";
 
@@ -19,6 +20,9 @@ export const dynamic = "force-dynamic";
 const TODAY = "jour";
 /** Liste des prospects qui ressemblent à nos clients (même catégorie, plateforme, taille). */
 const LIKE = "comme-nos-clients";
+/** Fiches fraîchement sorties du Tri › À contacter (NEW_DAYS derniers jours), les dernières d'abord. */
+const NEW = "nouvelles";
+const NEW_DAYS = 14;
 const MAX_ROWS = 150;
 
 const chip = (on: boolean) =>
@@ -41,7 +45,13 @@ function toListRow(r: CycleRow, like?: { client: string } | null): ListRow {
     step: r.step,
     stageLabel: stageLabel(r.step),
     channel: r.stage ? stageDef(r.stage).channel : null,
-    when: !r.task ? "À démarrer" : late ? `En retard (${format(r.task.date, "EEE d MMM", { locale: fr })})` : "Aujourd'hui",
+    when: !r.task
+      ? "À démarrer"
+      : late
+        ? `En retard (${format(r.task.date, "EEE d MMM", { locale: fr })})`
+        : r.task.date > endOfDay(new Date())
+          ? `Prévue ${format(r.task.date, "EEE d MMM", { locale: fr })}`
+          : "Aujourd'hui",
     late,
     tries: r.task?.type === "CALL" ? r.task.followUpNumber : 0,
     contact: r.contact,
@@ -61,6 +71,8 @@ export default async function ListesPage({ searchParams }: { searchParams: Promi
   await refreshTiers();
   // Tâches devenues impossibles sur leur canal (appel sans numéro, mail sans adresse) : elles changent de canal avant d'être comptées.
   await rerouteDueFor(scope === "all" ? {} : { OR: [{ ownerId: user.uid }, { ownerId: null }] });
+  // Fiches sorties du Tri dont le cycle n'a pas encore démarré (« Terminé » d'avant cette version, contact ajouté hors Tri) : J0 aujourd'hui.
+  await startReady(scope === "all" ? {} : { OR: [{ assignedToId: user.uid }, { assignedToId: null }] }, user.uid);
   const [rows, goal] = await Promise.all([loadCycleRows({ userId: user.uid, scope }), todayObjective(user).catch(() => null)]);
   const tierCount = (t: string) => rows.filter((r) => r.tier === t && !r.snoozedUntil).length;
   const due = rows.filter((r) => r.due);
@@ -68,13 +80,19 @@ export default async function ListesPage({ searchParams }: { searchParams: Promi
   const sectors = categoryCounts(due);
   const like = await lookalikes(due);
   const likeRows = due.filter((r) => like.has(r.id)).sort((a, b) => like.get(b.id)!.score - like.get(a.id)!.score || byCycleOrder(a, b));
+  const since = subDays(new Date(), NEW_DAYS);
+  const newRows = rows.filter((r) => r.readyAt && r.readyAt >= since).sort((a, b) => b.readyAt!.getTime() - a.readyAt!.getTime());
   const liste =
-    sp.liste === TODAY || (sp.liste === LIKE && likeRows.length) || sectors.some((s) => s.category === sp.liste) ? sp.liste! : todays.length || !sectors.length ? TODAY : sectors[0].category;
+    sp.liste === TODAY || sp.liste === NEW || (sp.liste === LIKE && likeRows.length) || sectors.some((s) => s.category === sp.liste)
+      ? sp.liste!
+      : todays.length || !sectors.length
+        ? TODAY
+        : sectors[0].category;
   const canal = sp.canal === "CALL" || sp.canal === "EMAIL" || sp.canal === "LINKEDIN" || sp.canal === "WHATSAPP" ? sp.canal : null;
-  const inList = liste === LIKE ? likeRows : (liste === TODAY ? todays : due.filter((r) => r.category === liste)).sort(byCycleOrder);
+  const inList = liste === LIKE ? likeRows : liste === NEW ? newRows : (liste === TODAY ? todays : due.filter((r) => r.category === liste)).sort(byCycleOrder);
   const shown = inList.filter((r) => !canal || (r.stage && stageDef(r.stage).channel === canal));
-  const waiting = liste === TODAY || liste === LIKE ? 0 : rows.filter((r) => r.category === liste && !r.due && !r.snoozedUntil && r.stage && r.tier !== "C").length;
-  const paused = liste === TODAY || liste === LIKE ? 0 : rows.filter((r) => r.category === liste && r.snoozedUntil).length;
+  const waiting = liste === TODAY || liste === LIKE || liste === NEW ? 0 : rows.filter((r) => r.category === liste && !r.due && !r.snoozedUntil && r.stage && r.tier !== "C").length;
+  const paused = liste === TODAY || liste === LIKE || liste === NEW ? 0 : rows.filter((r) => r.category === liste && r.snoozedUntil).length;
   const href = (p: { liste?: string; canal?: string | null; who?: string }) => {
     const q = new URLSearchParams();
     q.set("liste", p.liste ?? liste);
@@ -143,6 +161,15 @@ export default async function ListesPage({ searchParams }: { searchParams: Promi
           >
             📅 Tâches du jour <span className={liste === TODAY ? "text-blue-200" : "text-slate-400"}>{todays.length}</span>
           </Link>
+          <Link
+            href={href({ liste: NEW, canal: null })}
+            aria-current={liste === NEW ? "page" : undefined}
+            title={`Fiches sorties du Tri › À contacter ces ${NEW_DAYS} derniers jours (« Terminé », ou 2 emails et 1 mobile trouvés), les dernières d'abord`}
+            className={`flex shrink-0 items-center justify-between gap-2 rounded-lg px-3 py-2 font-semibold ${liste === NEW ? "bg-brand text-on-brand" : "text-slate-800 hover:bg-slate-100"}`}
+            data-testid="list-new"
+          >
+            🆕 Nouvelles <span className={liste === NEW ? "text-blue-200" : "text-slate-400"}>{newRows.length}</span>
+          </Link>
           {likeRows.length > 0 && (
             <Link
               href={href({ liste: LIKE, canal: null })}
@@ -171,7 +198,7 @@ export default async function ListesPage({ searchParams }: { searchParams: Promi
 
         <section className="flex min-w-0 flex-col gap-3">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="mr-2 text-lg font-semibold">{liste === TODAY ? "Tâches du jour" : liste === LIKE ? "Comme nos clients" : liste}</h2>
+            <h2 className="mr-2 text-lg font-semibold">{liste === TODAY ? "Tâches du jour" : liste === LIKE ? "Comme nos clients" : liste === NEW ? `Nouvelles (sorties du Tri, ${NEW_DAYS} j)` : liste}</h2>
             <Link href={href({ canal: null })} className={chip(!canal)}>Tout {inList.length}</Link>
             <Link href={href({ canal: "CALL" })} className={chip(canal === "CALL")}>Appels {count("CALL")}</Link>
             <Link href={href({ canal: "EMAIL" })} className={chip(canal === "EMAIL")}>Mails {count("EMAIL")}</Link>
@@ -185,7 +212,7 @@ export default async function ListesPage({ searchParams }: { searchParams: Promi
               {paused > 0 && `${paused} en pause (pas intéressé ou fin de cycle), de retour en Cold call au bout de 3 semaines.`}
             </p>
           )}
-          <CycleListTable rows={shown.slice(0, MAX_ROWS).map((r) => toListRow(r, like.get(r.id)))} showCategory={liste === TODAY || liste === LIKE} />
+          <CycleListTable rows={shown.slice(0, MAX_ROWS).map((r) => toListRow(r, like.get(r.id)))} showCategory={liste === TODAY || liste === LIKE || liste === NEW} />
           {shown.length > MAX_ROWS && <p className="text-xs text-slate-500">{MAX_ROWS} premières sur {shown.length} : la suite apparaît au fur et à mesure.</p>}
         </section>
       </div>

@@ -192,6 +192,8 @@ model Company {
   registryCheckedAt DateTime?
   /// Mentions légales du site lues depuis « À contacter » : vrai = email ou téléphone trouvé, faux = rien trouvé (à chercher à la main), vide = pas encore lues.
   legalFound       Boolean?
+  /// Sortie du Tri › À contacter (« Terminé », ou 2 emails et 1 mobile trouvés) : son cycle de prospection démarre ; liste « Nouvelles » des Listes.
+  readyAt          DateTime?
   /// Pain points : segment de la grille (Gestion › Pain points) choisi pour la fiche, et ses problèmes (repris de la grille ou écrits à la main, avec une note).
   painSegmentId    String?
   /// Résultat net (€) et son année, repris de l'annuaire seulement quand aucun chiffre d'affaires n'y est publié ; affiché à la place du CA.
@@ -303,6 +305,8 @@ model CalendarEntry {
   cycleStage     String?
   /// Session de prospection posée dans l'agenda (événement « autre ») : canal CALL, EMAIL ou LINKEDIN ; ce jour-là, elle fixe le volume du canal.
   session        String?
+  /// Réponse de l'invité à l'invitation d'agenda (lue dans Gmail) : accepted, declined ou tentative ; vide : pas de réponse.
+  answer         String?
   parentId       String?
   /// Vide pour une tâche qui ne concerne aucune entreprise (ex. tâche de Management ajoutée au calendrier).
   companyId      String?

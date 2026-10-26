@@ -442,7 +442,10 @@ async function main() {
   const s7 = await syncNow();
   check(s7.auto === 1 && s7.replies === 0 && (await prisma.calendarEntry.count({ where: { companyId: gco.id } })) === before, "réponse automatique : notée sans arrêter la séquence", `auto : ${JSON.stringify(s7)}`);
 
-  // 7a. Call de démo accepté (Google Agenda, puis Outlook) : noté dans l'historique, jamais un mail « à répondre »
+  // 7a. Call de démo accepté (Google Agenda, puis Outlook) : noté sur la démo prévue et dans l'historique, jamais un mail « à répondre »
+  const demoAt = new Date(Date.now() + 2 * 86400_000);
+  demoAt.setHours(10, 0, 0, 0);
+  const demo = await prisma.calendarEntry.create({ data: { companyId: gco.id, contactId: lea.id, type: "DEMO", date: demoAt, durationMin: 45 } });
   await control("messages", {
     labelIds: ["INBOX"],
     snippet: "Léa a accepté cette invitation.",
@@ -450,12 +453,34 @@ async function main() {
   });
   await control("messages", { labelIds: ["INBOX"], snippet: "", headers: { From: "lea@smokegmail.test", To: "balthazar@example.test", Subject: "Accepted: Démo Parcel", "Content-Type": "multipart/alternative; boundary=x; method=REPLY" } });
   const s7a = await syncNow();
-  const agendaNotes = await prisma.interaction.count({ where: { companyId: gco.id, subject: "Agenda", content: { startsWith: "Invitation acceptée" } } });
+  const agendaNotes = await prisma.interaction.count({ where: { companyId: gco.id, subject: "Agenda", content: { startsWith: "Démo du", contains: "invitation acceptée" } } });
+  const demoAfter = await prisma.calendarEntry.findUniqueOrThrow({ where: { id: demo.id } });
   check(
-    s7a.calendar === 2 && s7a.replies === 0 && agendaNotes === 2 && (await prisma.calendarEntry.count({ where: { companyId: gco.id } })) === before,
-    "invitation de démo acceptée : notée dans l'historique, aucune tâche « Répondre »",
-    `agenda : ${JSON.stringify(s7a)} notes=${agendaNotes}`
+    s7a.calendar === 2 && s7a.replies === 0 && agendaNotes === 2 && demoAfter.answer === "accepted" && (await prisma.calendarEntry.count({ where: { companyId: gco.id } })) === before + 1,
+    "invitation de démo acceptée : notée sur la démo (✓ acceptée) et dans l'historique, aucune tâche « Répondre »",
+    `agenda : ${JSON.stringify(s7a)} notes=${agendaNotes} answer=${demoAfter.answer}`
   );
+  const demoFiche = await get(`/companies/${gco.id}`, admin);
+  check(demoFiche.html.includes("✓ acceptée"), "fiche : la démo affiche « ✓ acceptée »", "fiche : réponse à l'invitation absente");
+
+  // 7a bis. Rendez-vous accepté par mail (lu par l'IA) : la démo prévue d'un prospect est acceptée (pas de « Répondre ») ;
+  // un client fixe un point d'avancement : il entre dans l'agenda à l'heure dite.
+  await control("messages", { labelIds: ["INBOX"], snippet: "Ok pour la démo, à bientôt", headers: { From: "lea@smokegmail.test", To: "balthazar@example.test", Subject: "Re: Démo Parcel" } });
+  const callAt = new Date(Date.now() + 3 * 86400_000);
+  callAt.setHours(10, 30, 0, 0);
+  const ymdhm = `${callAt.getFullYear()}-${String(callAt.getMonth() + 1).padStart(2, "0")}-${String(callAt.getDate()).padStart(2, "0")}T10:30`;
+  const client = await prisma.company.create({
+    data: { name: "SmokeGmail Client", status: "PILOT_1", assignedToId: owner0.id, contacts: { create: [{ name: "Hugo Client", email: "hugo@smokegmail-client.test", isPrimary: true }] } },
+  });
+  await control("messages", { labelIds: ["INBOX"], snippet: `Ok pour le point d'avancement le ${ymdhm}`, headers: { From: "hugo@smokegmail-client.test", To: "balthazar@example.test", Subject: "Re: Point pilote" } });
+  const s7m = await syncNow();
+  const progress = await prisma.calendarEntry.findFirst({ where: { companyId: client.id, title: "Call d'avancement" } });
+  check(
+    s7m.replies === 2 && progress?.date.getTime() === callAt.getTime() && progress.answer === "accepted" && !(await prisma.calendarEntry.count({ where: { companyId: { in: [gco.id, client.id] }, notes: { startsWith: "↩ Réponse reçue" }, status: "PLANNED" } })),
+    "réponse « ok pour… » : démo du prospect acceptée sans tâche « Répondre », call d'avancement du client posé dans l'agenda",
+    `rendez-vous : ${JSON.stringify([s7m, progress?.date, progress?.answer])}`
+  );
+  await prisma.company.delete({ where: { id: client.id } });
 
   // 7b. Mail rejeté archivé (hors boîte de réception) : la synchro ne le voit pas, la recherche des adresses invalides le trouve
   await control("messages", { labelIds: ["CATEGORY_UPDATES"], snippet: "Your message to lea@smokegmail.test couldn't be delivered.", headers: { From: "Microsoft Outlook <postmaster@outlook.com>", To: "balthazar@example.test", Subject: "Undeliverable: Parcel" } });

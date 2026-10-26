@@ -42,6 +42,8 @@ export type CycleRow = {
   /** À traiter aujourd'hui : tâche du jour ou en retard, ou entreprise à démarrer. */
   due: boolean;
   snoozedUntil: Date | null;
+  /** Sortie du Tri › À contacter (liste « Nouvelles »). */
+  readyAt: Date | null;
   contact: { name: string; role: string | null; phone: string | null; email: string | null } | null;
 };
 
@@ -60,7 +62,7 @@ export async function loadCycleRows(opts: { userId: string; scope: "mine" | "all
     prisma.company.findMany({
       where,
       select: {
-        id: true, name: true, website: true, city: true, sector: true, shopCategory: true, tags: true, relevance: true, score: true, snoozedUntil: true, tier: true, cms: true,
+        id: true, name: true, website: true, city: true, sector: true, shopCategory: true, tags: true, relevance: true, score: true, snoozedUntil: true, tier: true, cms: true, readyAt: true,
         productCount: true, monthlyVisits: true, trafficRank: true,
         contacts: true,
         calendarEntries: {
@@ -110,6 +112,7 @@ export async function loadCycleRows(opts: { userId: string; scope: "mine" | "all
       task: task && { id: task.id, date: task.date, type: task.type, notes: task.notes, followUpNumber: task.followUpNumber, ownerId: task.ownerId },
       due: c.tier !== "C" && !isSnoozed(c.snoozedUntil) && stage !== null && (!task || task.date.getTime() <= end),
       snoozedUntil: isSnoozed(c.snoozedUntil) ? c.snoozedUntil : null,
+      readyAt: c.readyAt,
       contact: who ? { name: who.name, role: who.role, phone: who.phone ?? who.phone2, email: who.email ?? who.email2 } : null,
     };
   });

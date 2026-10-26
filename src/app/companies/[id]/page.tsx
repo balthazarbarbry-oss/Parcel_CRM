@@ -109,6 +109,9 @@ const input = field;
 const primaryBtn = btn("primary");
 const link = "text-blue-800 hover:underline wrap-anywhere";
 
+/** Réponse de l'invité à l'invitation (lue dans Gmail). */
+const answerText = (a: string | null) => (a === "accepted" ? " · ✓ acceptée" : a === "declined" ? " · ✗ refusée" : a === "tentative" ? " · acceptée provisoirement" : "");
+
 export default async function CompanyDetailPage({
   params,
 }: {
@@ -290,7 +293,7 @@ export default async function CompanyDetailPage({
       : format(next.date, hasTime(next.type) ? "EEEE d MMMM 'à' HH:mm" : "EEEE d MMMM", { locale: fr })
     : null;
   const nextTitle = next
-    ? `${nextStage ?? calendarEntryTypeLabels[next.type]}${nextWho ? ` · ${nextWho.name}` : ""}`
+    ? `${nextStage ?? (next.title || calendarEntryTypeLabels[next.type])}${nextWho ? ` · ${nextWho.name}` : ""}${answerText(next.answer)}`
     : pipeline.cycle?.snoozedUntil
       ? "En pause"
       : pipeline.cycle?.stage
@@ -549,7 +552,8 @@ export default async function CompanyDetailPage({
                         <Link href={agendaHref(e)} className="w-24 shrink-0 tabular-nums text-slate-500 hover:text-slate-900 hover:underline" title="Voir dans l'agenda">
                           {format(e.date, hasTime(e.type) ? "dd/MM HH:mm" : "dd/MM/yyyy")}
                         </Link>
-                        <span className="inline-flex h-6 items-center rounded-full bg-blue-50 px-2.5 text-xs font-semibold text-blue-800 ring-1 ring-inset ring-blue-200">{calendarEntryTypeLabels[e.type]}</span>
+                        <span className="inline-flex h-6 items-center rounded-full bg-blue-50 px-2.5 text-xs font-semibold text-blue-800 ring-1 ring-inset ring-blue-200">{e.title || calendarEntryTypeLabels[e.type]}</span>
+                        {e.answer && <span className={`text-xs font-semibold ${e.answer === "declined" ? "text-red-700" : "text-emerald-700"}`}>{answerText(e.answer).slice(3)}</span>}
                         <FollowUpBadge n={e.followUpNumber} />
                         {e.contact && <span className="text-slate-500">{e.contact.name}</span>}
                         {e.notes && <LinkedText text={e.notes} className="text-slate-500" />}

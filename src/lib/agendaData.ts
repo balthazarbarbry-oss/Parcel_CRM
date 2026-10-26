@@ -68,6 +68,8 @@ type EntryInput = {
   participants?: { id: string; displayName: string }[];
   volet: Volet;
   session?: string | null;
+  /** Réponse de l'invité lue dans Gmail (accepted, declined, tentative). */
+  answer?: string | null;
 };
 
 /** Lien Meet noté sur un événement du CRM (« Lien Meet : … » dans ses notes). */
@@ -91,6 +93,7 @@ export function agendaEvents(entries: EntryInput[], external: ExternalEvent[]): 
     const startMin = minutesOf(e.date);
     const endMin = Math.min(24 * 60, startMin + (e.durationMin ?? entryMinutes(e.type, fixed)));
     const session = isSessionChannel(e.session) ? e.session : null;
+    const answer = e.answer === "accepted" ? " · ✓ acceptée" : e.answer === "declined" ? " · ✗ refusée" : e.answer === "tentative" ? " · acceptée provisoirement" : "";
     events.push({
       id: e.id,
       source: "crm",
@@ -102,7 +105,7 @@ export function agendaEvents(entries: EntryInput[], external: ExternalEvent[]): 
           ? e.type === "CALL"
             ? "Rappel promis"
             : `${calendarEntryTypeLabels[e.type]} à heure fixe`
-          : calendarEntryTypeLabels[e.type],
+          : `${e.company && e.title ? e.title : calendarEntryTypeLabels[e.type]}${answer}`,
       dayKey: format(e.date, "yyyy-MM-dd"),
       startMin,
       endMin,

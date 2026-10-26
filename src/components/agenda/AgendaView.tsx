@@ -578,7 +578,7 @@ export function AgendaView(p: Props) {
           {p.days.map((d) => {
             const dayEvents = events.filter((e) => e.dayKey === d.key && e.status !== "CANCELLED");
             const dayAll = p.allDay.filter((x) => x.dayKey === d.key);
-            if (!dayEvents.length && !dayAll.length && !d.sessions.length) return null;
+            if (!dayEvents.length && !dayAll.length) return null;
             return (
               <section key={d.key} className="flex gap-4 border-b border-slate-100 px-4 py-3 last:border-b-0">
                 <Link href={`${p.nav.dayBase}&date=${d.key}`} className="flex w-28 shrink-0 items-center gap-2 self-start" title="Voir la journée">
@@ -589,7 +589,6 @@ export function AgendaView(p: Props) {
                 </Link>
                 <div className="flex min-w-0 flex-1 flex-col gap-1">
                   {dayAll.map((x) => allDayChip(x))}
-                  {d.sessions.map((x) => sessionPill(d, x, false))}
                   {dayEvents.map((e) => (
                     <button
                       key={e.id}
@@ -616,7 +615,7 @@ export function AgendaView(p: Props) {
               </section>
             );
           })}
-          {p.days.every((d) => !d.sessions.length && !events.some((e) => e.dayKey === d.key && e.status !== "CANCELLED") && !p.allDay.some((x) => x.dayKey === d.key)) && (
+          {p.days.every((d) => !events.some((e) => e.dayKey === d.key && e.status !== "CANCELLED") && !p.allDay.some((x) => x.dayKey === d.key)) && (
             <p className="px-4 py-10 text-center text-sm text-slate-500">Rien de prévu sur ces {p.days.length} jours.</p>
           )}
         </div>
@@ -684,7 +683,7 @@ export function AgendaView(p: Props) {
             <div className="flex flex-col gap-2 md:hidden">
               {visibleDays.map((d) => {
                 const dayEvents = events.filter((e) => e.dayKey === d.key && e.status !== "CANCELLED");
-                const empty = !dayEvents.length && !d.sessions.length;
+                const empty = !dayEvents.length;
                 return (
                   <section key={d.key} className={`rounded-xl border bg-white p-3 ${d.isToday ? "border-blue-950/40 ring-1 ring-blue-950/10" : "border-slate-200"}`}>
                     <Link href={`${p.nav.dayBase}&date=${d.key}`} className="mb-1.5 flex items-baseline gap-2">
@@ -695,7 +694,6 @@ export function AgendaView(p: Props) {
                       <p className="text-xs text-slate-400">Rien de prévu</p>
                     ) : (
                       <div className="flex flex-col gap-1">
-                        {d.sessions.map((s) => sessionPill(d, s, false))}
                         {dayEvents.map((e) => eventChip(e))}
                       </div>
                     )}
@@ -706,7 +704,7 @@ export function AgendaView(p: Props) {
           )}
 
           <div className={`overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm ${p.view === "week" ? "hidden md:block" : ""}`}>
-            {/* En-têtes des jours + tâches sans heure (sessions de prospection) et événements « toute la journée ». */}
+            {/* En-têtes des jours + événements « toute la journée » (les tâches de prospection du jour restent dans Prospecter, pas au-dessus des heures). */}
             <div className="grid border-b border-slate-200" style={{ gridTemplateColumns: `56px repeat(${cols}, minmax(0, 1fr))` }}>
               <div className="flex items-end justify-end border-r border-slate-100 px-1.5 pb-1.5 text-[10px] font-medium uppercase text-slate-400">
                 Jour
@@ -725,7 +723,6 @@ export function AgendaView(p: Props) {
                       <span className={`flex h-8 min-w-8 items-center justify-center rounded-full px-1 text-lg font-semibold ${d.isToday ? "bg-brand text-on-brand" : "text-slate-800"}`}>{d.dayNum}</span>
                     </Link>
                     {dayAll.map((x) => allDayChip(x))}
-                    {d.sessions.map((s) => sessionPill(d, s, false))}
                   </div>
                 );
               })}

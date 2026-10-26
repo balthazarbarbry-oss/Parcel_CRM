@@ -5,10 +5,11 @@ import { aiConfigured, askClaude } from "@/lib/ai";
 /** Modèle des analyses (classement des réponses, brief de fiche). */
 const MODEL = "claude-opus-5-5";
 
-export const REPLY_CATEGORIES = ["INTERESTED", "NOT_NOW", "NOT_INTERESTED", "WRONG_PERSON", "OUT_OF_OFFICE", "UNSUBSCRIBE", "OTHER"] as const;
+export const REPLY_CATEGORIES = ["INTERESTED", "MEETING", "NOT_NOW", "NOT_INTERESTED", "WRONG_PERSON", "OUT_OF_OFFICE", "UNSUBSCRIBE", "OTHER"] as const;
 export type ReplyCategory = (typeof REPLY_CATEGORIES)[number];
 export const replyCategoryLabels: Record<ReplyCategory, string> = {
   INTERESTED: "intéressé",
+  MEETING: "rendez-vous accepté",
   NOT_NOW: "pas maintenant",
   NOT_INTERESTED: "pas intéressé",
   WRONG_PERSON: "mauvaise personne",
@@ -16,27 +17,28 @@ export const replyCategoryLabels: Record<ReplyCategory, string> = {
   UNSUBSCRIBE: "ne plus être contacté",
   OTHER: "autre",
 };
-export type ReplyVerdict = { category: ReplyCategory; returnDate: string | null; referralName: string | null; referralEmail: string | null; summary: string };
+export type ReplyVerdict = { category: ReplyCategory; returnDate: string | null; meetingAt: string | null; referralName: string | null; referralEmail: string | null; summary: string };
 
 const VERDICT_SCHEMA = {
   type: "object",
   properties: {
     category: { type: "string", enum: [...REPLY_CATEGORIES] },
     returnDate: { type: ["string", "null"], description: "AAAA-MM-JJ : date de retour (absence) ou date à laquelle recontacter (pas maintenant), sinon null" },
+    meetingAt: { type: ["string", "null"], description: "AAAA-MM-JJTHH:MM (heure de Paris) : date et heure du rendez-vous accepté ou fixé, si la réponse les donne, sinon null" },
     referralName: { type: ["string", "null"], description: "Personne à contacter à la place, si la réponse en indique une" },
     referralEmail: { type: ["string", "null"], description: "Son adresse mail, si elle est écrite dans la réponse" },
     summary: { type: "string", description: "Une phrase en français : ce que dit la réponse" },
   },
-  required: ["category", "returnDate", "referralName", "referralEmail", "summary"],
+  required: ["category", "returnDate", "meetingAt", "referralName", "referralEmail", "summary"],
   additionalProperties: false,
 };
 
 /**
- * Classe la réponse d'un prospect à un mail de prospection, pour que l'action suivante se crée seule.
+ * Classe la réponse d'un prospect à un mail de prospection (ou d'un client), pour que l'action suivante se crée seule.
  * ponytail: lit l'objet et l'extrait fourni par Gmail (début du message), pas le corps complet : à étendre si les longues réponses sont mal classées.
  * Renvoie null si l'IA n'est pas configurée ou ne répond pas (le CRM garde alors le traitement habituel).
  */
-export async function classifyReply(input: { subject: string; snippet: string; contactName: string; companyName: string }): Promise<ReplyVerdict | null> {
+export async function classifyReply(input: { subject: string; snippet: string; contactName: string; companyName: string; client?: boolean }): Promise<ReplyVerdict | null> {
   if (!aiConfigured()) return null;
   try {
     const text = await askClaude({
@@ -46,13 +48,14 @@ export async function classifyReply(input: { subject: string; snippet: string; c
       timeoutMs: 30_000,
       schema: VERDICT_SCHEMA,
       system:
-        "Classe la réponse d'un prospect B2B à un mail de prospection (Parcel, vendeur IA pour boutiques en ligne). " +
-        "INTERESTED : veut en savoir plus ou un rendez-vous. NOT_NOW : intéressé plus tard (indique la date s'il en donne une). " +
+        "Classe la réponse d'un prospect B2B à un mail de prospection, ou d'un client à un mail de suivi (Parcel, vendeur IA pour boutiques en ligne). " +
+        "MEETING : accepte ou confirme un rendez-vous, un call de démo ou un point d'avancement, ou en fixe un à une date précise. " +
+        "INTERESTED : veut en savoir plus ou un rendez-vous, sans date convenue. NOT_NOW : intéressé plus tard (indique la date s'il en donne une). " +
         "NOT_INTERESTED : refus. WRONG_PERSON : renvoie vers quelqu'un d'autre. OUT_OF_OFFICE : absence ou congés (date de retour si donnée). " +
         "UNSUBSCRIBE : demande à ne plus être contacté. OTHER : tout le reste. Les dates relatives se calculent à partir de la date du jour.",
       prompt: [
         `Date du jour : ${format(new Date(), "yyyy-MM-dd (EEEE)", { locale: fr })}`,
-        `Entreprise : ${input.companyName}`,
+        `Entreprise : ${input.companyName}${input.client ? " (déjà cliente : test, pilote ou déploiement)" : ""}`,
         `Expéditeur : ${input.contactName}`,
         `Objet : ${input.subject}`,
         `Début du message : ${input.snippet}`,
@@ -61,6 +64,7 @@ export async function classifyReply(input: { subject: string; snippet: string; c
     const v = JSON.parse(text) as ReplyVerdict;
     if (!REPLY_CATEGORIES.includes(v.category)) return null;
     if (v.returnDate && !/^\d{4}-\d{2}-\d{2}$/.test(v.returnDate)) v.returnDate = null;
+    if (v.meetingAt && !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(v.meetingAt)) v.meetingAt = null;
     return v;
   } catch (e) {
     console.warn("[ia] classement de la réponse impossible", (e as Error).message);

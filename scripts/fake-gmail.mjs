@@ -227,10 +227,11 @@ export function createFakeGmail() {
         const msg = prompt.match(/Début du message : (.*)/)?.[1] ?? "";
         const date = msg.match(/(\d{4}-\d{2}-\d{2})/)?.[1] ?? null;
         const email = msg.match(/[\w.+-]+@[\w.-]+\.\w+/)?.[0] ?? null;
-        const category = /absent|congés/i.test(msg) ? "OUT_OF_OFFICE" : /ne plus (me )?contacter|désinscri/i.test(msg) ? "UNSUBSCRIBE" : /pas intéressé/i.test(msg) ? "NOT_INTERESTED"
+        const meetingAt = msg.match(/(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})/)?.[1] ?? null;
+        const category = /\bok pour\b|c'est noté pour/i.test(msg) ? "MEETING" : /absent|congés/i.test(msg) ? "OUT_OF_OFFICE" : /ne plus (me )?contacter|désinscri/i.test(msg) ? "UNSUBSCRIBE" : /pas intéressé/i.test(msg) ? "NOT_INTERESTED"
           : /voyez plutôt|contactez plutôt/i.test(msg) ? "WRONG_PERSON" : /plus tard|pas le moment|recontactez/i.test(msg) ? "NOT_NOW" : "INTERESTED";
         const referralName = category === "WRONG_PERSON" ? (msg.match(/plutôt ([A-ZÉ][\wé]+ [A-ZÉ][\wé]+)/)?.[1] ?? null) : null;
-        return reply(JSON.stringify({ category, returnDate: date, referralName, referralEmail: category === "WRONG_PERSON" ? email : null, summary: `Résumé : ${msg.slice(0, 60)}` }));
+        return reply(JSON.stringify({ category, returnDate: meetingAt ? null : date, meetingAt, referralName, referralEmail: category === "WRONG_PERSON" ? email : null, summary: `Résumé : ${msg.slice(0, 60)}` }));
       }
       // Personnalisation des mails (lib/pitchVars) : champs prévisibles, tirés du nom de l'entreprise.
       if (/personnalisation d'un mail/.test(String(body.system))) {

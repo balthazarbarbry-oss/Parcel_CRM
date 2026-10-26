@@ -7,6 +7,7 @@ import { scoreCompany } from "../src/lib/relevanceScore.ts";
 import { dayShuffle } from "../src/lib/dayShuffle.ts";
 // Jours ouvrés : les mêmes fonctions que le serveur (week-ends et jours fériés), pour des tests justes quel que soit le jour où ils tournent.
 import { isOffDay, workday as serverWorkday } from "../src/lib/dates.ts";
+import { sectorOfNaf } from "../src/lib/entreprisesApi.ts";
 
 const BASE = process.env.SMOKE_BASE ?? "http://localhost:3100";
 const SECRET = process.env.SESSION_SECRET_TEST ?? "local-test-secret-not-for-production";
@@ -2330,11 +2331,15 @@ async function main() {
     check(before.includes(c.name) && before.includes('data-testid="tri-done"') && !before.includes("Pas de contact supplémentaire"), "fiche avec 1 adresse et sans mobile : dans « À contacter », bouton « Terminé »");
     const r = await act("triNoMoreContacts", c.id);
     check(r.ok && !(await view()).includes(c.name), "« Terminé » : elle sort de « À contacter » pour de bon (même s'il manque un mail et un mobile)", r.error);
+    check((await prisma.company.findUnique({ where: { id: c.id } })).readyAt && (await get("/listes?liste=nouvelles")).includes(`data-company="${c.id}"`), "« Terminé » : dans la liste « Nouvelles » des Listes");
     const lists = await get(`/listes?liste=${encodeURIComponent("ZZ Peu Contacts")}`);
     check(lists.includes(`data-company="${c.id}"`), "elle est dans les Listes de son secteur, prête à être prospectée");
     check(await prisma.activity.findFirst({ where: { companyId: c.id, summary: { contains: "terminée, poussée dans la pipeline" } } }), "noté dans l'historique de la fiche");
     await act("triNoMoreContacts", c.id, false);
-    check((await view()).includes(c.name), "« Annuler » : elle revient dans « À contacter »");
+    check(
+      (await view()).includes(c.name) && !(await prisma.company.findUnique({ where: { id: c.id } })).readyAt && (await planned(c.id, { type: { in: ["CALL", "EMAIL", "LINKEDIN", "WHATSAPP"] } })).length === 0,
+      "« Annuler » : elle revient dans « À contacter », sans les étapes posées à sa sortie"
+    );
     await act("triNoMoreContacts", c.id);
     // Son adresse est plus tard qualifiée invalide : retirée de la fiche, elle revient dans « À contacter » pour en trouver une autre.
     const mail = await task(c, "EMAIL");
@@ -2342,6 +2347,50 @@ async function main() {
     check(bounced.ok && (await view()).includes(c.name), "adresse invalide retirée plus tard : de retour dans « À contacter »", bounced.error);
     await prisma.setting.deleteMany({ where: { key: { in: ["dead:EMAIL:seule@peu.test", `contacts-ok:${c.id}`] } } });
     await prisma.company.deleteMany({ where: { id: c.id } });
+  }
+
+  console.log("Sortie du Tri (2 emails et 1 mobile) : cycle démarré tout de suite, dans « Tâches du jour » et la liste « Nouvelles »");
+  {
+    const get = async (path) => (await fetch(`${BASE}${path}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    const c = await company("Sortie Tri", {
+      status: "TO_CONTACT",
+      tier: "A",
+      sector: "ZZ Sortie Tri",
+      contacts: [{ name: "Marc Dupont", email: "marc.dupont@sortie-tri.test", phone: "06 11 22 33 44", isPrimary: true, isDecisionMaker: true }],
+    });
+    const prospecting = () => planned(c.id, { type: { in: ["CALL", "EMAIL", "LINKEDIN", "WHATSAPP"] } });
+    check(!(await prisma.company.findUnique({ where: { id: c.id } })).readyAt && (await prospecting()).length === 0, "1 email et 1 mobile : toujours dans « À contacter », aucun cycle");
+    const added = await act("triAddContact", c.id, form({ name: "Julie Martin", email: "julie.martin@sortie-tri.test", role: "Marketing" }));
+    const after = await prisma.company.findUnique({ where: { id: c.id } });
+    const tasks = await prospecting();
+    check(
+      added.ok && after.readyAt && after.cycleStartedAt && tasks.some((t) => t.type === "CALL" && t.date <= day(0, 23)) && tasks.some((t) => t.type === "EMAIL"),
+      "2 emails et 1 mobile : sortie du Tri, cycle démarré (appel 1 et mail 1 aujourd'hui)",
+      JSON.stringify([added.error, tasks.map((t) => [t.type, t.cycleStage])])
+    );
+    check((await get("/listes?liste=jour")).includes(`data-company="${c.id}"`), "elle est dans « Tâches du jour »");
+    const fresh = await get("/listes?liste=nouvelles");
+    check(fresh.includes('data-testid="list-new"') && fresh.includes(`data-company="${c.id}"`), "et dans la liste « Nouvelles »");
+    // Fiche A avec seulement contact@ : prévenue sur la carte du Tri (le mail d'un A ne part qu'à une personne nommée).
+    const g = await company("Sortie Generique", { status: "TO_CONTACT", sector: "ZZ Sortie Generique", contacts: [{ name: "Contact", email: "contact@sortie-generique.test", isPrimary: true }] });
+    check((await get(`/tri?mode=contacts&sector=${encodeURIComponent("ZZ Sortie Generique")}`)).includes('data-testid="tri-a-unreachable"'), "fiche A avec seulement contact@ : prévenue sur la carte du Tri");
+    await prisma.calendarEntry.deleteMany({ where: { companyId: { in: [c.id, g.id] } } });
+    await prisma.company.deleteMany({ where: { id: { in: [c.id, g.id] } } });
+  }
+
+  console.log("Secteur d'après le code NAF (fabricants, grossistes), « Autre » remplacé, vente à distance (47.91) laissée au site");
+  {
+    check(
+      sectorOfNaf("14.13Z") === "Mode & accessoires" && sectorOfNaf("15.12Z") === "Mode & accessoires" && sectorOfNaf("46.45Z") === "Beauté & cosmétique" && sectorOfNaf("47.77Z") === "Bijoux & montres" && sectorOfNaf("47.91B") === "",
+      "codes NAF : fabrication et gros reconnus, vente à distance sans secteur"
+    );
+    const n = await prisma.company.create({ data: { name: `${PREFIX}NAF Fabricant`, sector: "Autre", naf: "14.13Z", relevance: "MEDIUM", status: "TO_CONTACT" } });
+    const rn = await act("triCompleteFiche", n.id);
+    check(rn.ok && rn.result.sector === "Mode & accessoires", "secteur « Autre » + NAF 14.13 connu : classée « Mode & accessoires »", JSON.stringify(rn.result?.sector ?? rn.error));
+    const a = await prisma.company.create({ data: { name: `${PREFIX}NAF Autre`, sector: "Autre", relevance: "MEDIUM", status: "TO_CONTACT" } });
+    const ra = await act("triSetPappers", a.id, "900315151");
+    check(ra.ok && (await prisma.company.findUnique({ where: { id: a.id } })).sector === "Sport & outdoor", "secteur « Autre » remplacé par celui de l'annuaire (47.64)", JSON.stringify(ra.error));
+    await prisma.company.deleteMany({ where: { id: { in: [n.id, a.id] } } });
   }
 
   console.log("Corbeille : « Vider la corbeille » efface pour de bon ce qui était affiché, réservé aux administrateurs");

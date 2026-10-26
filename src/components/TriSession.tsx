@@ -8,6 +8,7 @@ import { SectorSelect } from "@/components/CmsSelect";
 import { CompanyFacts, type CompanyFactsData } from "@/components/ProspectInfo";
 import { TRI_EMAILS, TRI_MOBILES, type TriMode } from "@/lib/triQueueShared";
 import { isMobileNumber } from "@/lib/contactPlan";
+import { personalMail } from "@/lib/tierRules";
 import { cleanHref, formatPhone, shortUrl } from "@/lib/format";
 import { MailIcon, PhoneIcon } from "@/components/ChannelIcons";
 import { StatusPill } from "@/components/StatusPill";
@@ -706,6 +707,14 @@ export function TriSession({ mode, items, total, competitorOptions, sectors = []
                 <Counter label="Mobiles 06/07" n={mobiles} target={TRI_MOBILES} />
                 <Counter label="Emails" n={emails} target={TRI_EMAILS} />
               </div>
+              {(current.relevance === "VERY" || current.relevance === "EXTREMELY") &&
+                !current.contacts.some((c) => (!c.stopped.includes("CALL") && c.phones.length) || (!c.stopped.includes("LINKEDIN") && c.linkedin)) &&
+                !current.contacts.some((c) => !c.stopped.includes("EMAIL") && personalMail({ name: c.name, email: c.emails[0] ?? null, email2: c.emails[1] ?? null }, current.name)) && (
+                  <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900" data-testid="tri-a-unreachable">
+                    Fiche A : les mails ne partent qu&apos;à une personne nommée (jamais à contact@…). Ajoute le mail d&apos;un décideur, un numéro ou un LinkedIn, sinon elle ne pourra
+                    pas être prospectée.
+                  </p>
+                )}
 
               {current.contacts.length > 0 ? (
                 <ul className="flex flex-col divide-y divide-black/5 rounded-xl border border-black/10">

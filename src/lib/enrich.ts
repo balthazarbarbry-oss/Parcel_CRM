@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { lookupSiren, type SirenLookup } from "@/lib/entreprisesApi";
+import { lookupSiren, sectorOfNaf, type SirenLookup } from "@/lib/entreprisesApi";
 import { findSiren } from "@/lib/sirenFinder";
 import { readLegalNotice } from "@/lib/legalNotice";
 import { base as triBase } from "@/lib/triQueue";
@@ -19,6 +19,8 @@ const departmentOf = (postalCode: string) => (/^9[78]/.test(postalCode) ? postal
 const num = (v: string | undefined) => (v && Number.isFinite(Number(v)) ? Number(v) : undefined);
 
 type Fill = <K extends keyof Company>(key: K, value: Company[K] | undefined) => void;
+/** Champ encore vide (un secteur « Autre » aussi : celui de l'annuaire le remplace). */
+const isBlank = (key: keyof Company, v: unknown) => v == null || v === "" || (key === "sector" && v === OTHER_SECTOR);
 
 /** Champs de l'annuaire des entreprises reportés sur la fiche (seulement ceux qui y sont vides : voir `fill`). */
 async function fillFromRegistry(f: SirenLookup["fields"], fill: Fill) {
@@ -47,7 +49,7 @@ export async function completeFromRegistry(id: string, opts: { siteRead?: boolea
   const data: Prisma.CompanyUpdateInput = { registryCheckedAt: new Date() };
   const filled: string[] = [];
   const fill: Fill = (key, value) => {
-    if (value != null && value !== "" && (c[key] == null || c[key] === "")) {
+    if (value != null && value !== "" && isBlank(key, c[key])) {
       (data as Record<string, unknown>)[key] = value;
       filled.push(String(key));
     }
@@ -121,21 +123,27 @@ export async function completeFromSite(id: string): Promise<{ found: boolean; fi
 }
 
 /**
- * Chaque nuit : les fiches « À contacter » dont les mentions légales n'ont jamais été lues (les plus pertinentes d'abord), 5 à la fois jusqu'à `untilMs` :
+ * Chaque nuit, et en continu quand la page Tri est ouverte (bandeau) : les fiches « À contacter » dont les mentions légales n'ont jamais été lues
+ * (les plus pertinentes d'abord), 10 à la fois jusqu'à `untilMs` :
  * mentions légales puis Pappers / annuaire.
  */
+const toContactPending = async () =>
+  Number((await prisma.$queryRawUnsafe<{ n: bigint }[]>(`SELECT COUNT(*) AS n FROM "Company" c WHERE ${triBase("contacts", "any")} AND c."legalFound" IS NULL`))[0]?.n ?? 0);
+
 export async function completeToContact({ untilMs }: { untilMs: number }) {
   let done = 0;
   while (Date.now() < untilMs) {
     const rows = await prisma.$queryRawUnsafe<{ id: string }[]>(
       `SELECT c."id" FROM "Company" c WHERE ${triBase("contacts", "any")} AND c."legalFound" IS NULL
-       ORDER BY CASE c."relevance" WHEN 'EXTREMELY' THEN 0 WHEN 'VERY' THEN 1 ELSE 2 END, c."createdAt" ASC LIMIT 5`
+       ORDER BY CASE c."relevance" WHEN 'EXTREMELY' THEN 0 WHEN 'VERY' THEN 1 ELSE 2 END, c."createdAt" ASC LIMIT 10`
     );
     if (!rows.length) break;
     await Promise.all(
       rows.map(async (r) => {
-        // Une erreur ne doit pas faire repasser la fiche en boucle : elle est notée « rien trouvé ».
-        await completeFromSite(r.id).catch(() => prisma.company.update({ where: { id: r.id }, data: { legalFound: false } }));
+        // Réservée avant d'être lue (deux onglets ouverts ne la lisent pas deux fois) ; une erreur la laisse notée « rien trouvé », sans boucle.
+        const { count } = await prisma.company.updateMany({ where: { id: r.id, legalFound: null }, data: { legalFound: false } });
+        if (!count) return;
+        await completeFromSite(r.id).catch(() => null);
         await completeFromRegistry(r.id, { siteRead: true }).catch(() => null);
         const c = await prisma.company.findUnique({ where: { id: r.id }, select: { sector: true } });
         if (noSector(c?.sector)) await readCategory(r.id).catch(() => null);
@@ -158,7 +166,7 @@ export async function enrichCompany(id: string) {
   const data: Prisma.CompanyUpdateInput = { enrichedAt: new Date(), ...(c.website ? { cmsCheckedAt: new Date() } : {}) };
   const filled: string[] = [];
   const fill: Fill = (key, value) => {
-    if (value != null && value !== "" && (c[key] == null || c[key] === "")) {
+    if (value != null && value !== "" && isBlank(key, c[key])) {
       (data as Record<string, unknown>)[key] = value;
       filled.push(String(key));
     }
@@ -256,14 +264,16 @@ const categoryPendingWhere: Prisma.CompanyWhereInput = {
 };
 
 /**
- * Lit la page d'accueil du site (sans site : le nom et les tags seuls) et en déduit le secteur : noté sur la fiche s'il est toujours vide,
+ * Secteur d'après le code NAF s'il est parlant, sinon d'après la page d'accueil du site (sans site : le nom et les tags seuls) : noté sur la fiche s'il est toujours vide,
  * jamais à la place d'un secteur choisi. Rien de reconnu : la fiche reste « sans secteur », à classer à la main.
  */
 export async function readCategory(id: string) {
-  const c = await prisma.company.findUnique({ where: { id }, select: { name: true, website: true, tags: true } });
+  const c = await prisma.company.findUnique({ where: { id }, select: { name: true, website: true, tags: true, naf: true } });
   if (!c) return null;
-  const page = c.website ? await readSitePage(c.website).catch(() => null) : null;
-  const category = inferFromSite(c, page ?? { head: "", body: "" }, sectorNames(await getSectorExtras()));
+  // Code NAF déjà connu (annuaire) et parlant : il suffit, sans lire le site.
+  const fromNaf = sectorOfNaf(c.naf);
+  const page = c.website && !fromNaf ? await readSitePage(c.website).catch(() => null) : null;
+  const category = fromNaf || inferFromSite(c, page ?? { head: "", body: "" }, sectorNames(await getSectorExtras()));
   await prisma.company.update({ where: { id }, data: { shopCategory: category } });
   if (category) await prisma.company.updateMany({ where: { id, OR: NO_SECTOR }, data: { sector: category } });
   return category;
@@ -286,11 +296,16 @@ export async function detectCms(id: string) {
   return cms;
 }
 
-/** Fiches qui attendent d'être complétées (ou dont la plateforme reste à détecter). */
+/** Fiches qui attendent d'être complétées (plateforme, secteur, ou mentions légales d'une fiche « À contacter » encore à lire). */
 export const pendingCount = async () => {
   await repairUrlNames();
-  const [full, cms, category] = await Promise.all([prisma.company.count({ where: pendingWhere }), prisma.company.count({ where: cmsPendingWhere }), prisma.company.count({ where: categoryPendingWhere })]);
-  return full + cms + category;
+  const [full, cms, category, toContact] = await Promise.all([
+    prisma.company.count({ where: pendingWhere }),
+    prisma.company.count({ where: cmsPendingWhere }),
+    prisma.company.count({ where: categoryPendingWhere }),
+    toContactPending(),
+  ]);
+  return full + cms + category + toContact;
 };
 
 /**

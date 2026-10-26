@@ -33,7 +33,7 @@ async function lookupPappers(siren: string): Promise<SirenLookup | null> {
     legalName: tidy(p.denomination ?? p.nom_entreprise),
     siren: p.siren,
     naf,
-    sector: NAF_SECTORS.find(([re]) => re.test(naf))?.[1] ?? "",
+    sector: sectorOfNaf(naf),
     size: (p.tranche_effectif ?? "").trim(),
     address: tidy(p.siege?.adresse_ligne_1),
     postalCode: p.siege?.code_postal ?? "",
@@ -71,19 +71,25 @@ const SIZES: Record<string, string> = {
   "31": "200-249", "32": "250-499", "41": "500-999", "42": "1 000-1 999", "51": "2 000-4 999", "52": "5 000-9 999", "53": "10 000+",
 };
 
-/** Secteurs standard du CRM déduits du code NAF du commerce de détail (suggestion, à corriger si besoin). */
+/**
+ * Secteurs standard du CRM déduits du code NAF : commerce de détail, mais aussi fabrication et commerce de gros (marques qui vendent en ligne).
+ * 47.91 (vente à distance) ne dit rien des produits : le secteur se déduit alors du site.
+ */
 const NAF_SECTORS: [RegExp, string][] = [
-  [/^47\.7[12]/, "Mode & accessoires"],
-  [/^47\.77/, "Bijoux & montres"],
-  [/^47\.64/, "Sport & outdoor"],
-  [/^47\.5[39]/, "Maison & déco"],
-  [/^47\.52/, "Bricolage & jardin"],
-  [/^47\.75/, "Beauté & cosmétique"],
-  [/^47\.4/, "High-tech & électronique"],
-  [/^47\.(2|11)/, "Alimentation & boissons"],
-  [/^47\.6[1235]/, "Culture, jeux & loisirs"],
-  [/^47\.74/, "Santé & bien-être"],
+  [/^(47\.7[12]|14\.|15\.|46\.4[12]|46\.16)/, "Mode & accessoires"],
+  [/^(47\.77|32\.1[23]|26\.52|46\.48)/, "Bijoux & montres"],
+  [/^(47\.64|32\.30|30\.92)/, "Sport & outdoor"],
+  [/^(47\.5[39]|31\.0|13\.92|23\.41|46\.4[47]|46\.15)/, "Maison & déco"],
+  [/^(47\.52|46\.7[34])/, "Bricolage & jardin"],
+  [/^(47\.75|20\.42|46\.45|96\.02)/, "Beauté & cosmétique"],
+  [/^(47\.4|26\.[1-4]|27\.5|46\.43|46\.5[12])/, "High-tech & électronique"],
+  [/^(47\.(2|11)|10\.|11\.|01\.2[1-8]|46\.3)/, "Alimentation & boissons"],
+  [/^(47\.6[1235]|32\.[24]0|58\.11)/, "Culture, jeux & loisirs"],
+  [/^(47\.7[34]|21\.|32\.50|46\.46)/, "Santé & bien-être"],
 ];
+
+/** Secteur standard d'un code NAF (« 14.13Z » → « Mode & accessoires ») ; vide quand le code ne dit rien des produits. */
+export const sectorOfNaf = (naf: string | null | undefined) => NAF_SECTORS.find(([re]) => re.test((naf ?? "").trim()))?.[1] ?? "";
 
 /** Met en forme un nom écrit tout en majuscules (« CASAMBU » → « Casambu »). */
 function tidy(s: string | null | undefined): string {
@@ -143,7 +149,7 @@ export async function lookupSiren(siren: string): Promise<SirenLookup | null> {
     legalName: tidy(r.nom_raison_sociale ?? r.nom_complet),
     siren: r.siren,
     naf,
-    sector: NAF_SECTORS.find(([re]) => re.test(naf))?.[1] ?? "",
+    sector: sectorOfNaf(naf),
     size: size ? `${size}${r.categorie_entreprise ? ` · ${r.categorie_entreprise}` : ""}` : "",
     address,
     postalCode: siege.code_postal ?? "",

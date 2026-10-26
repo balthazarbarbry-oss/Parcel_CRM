@@ -3,7 +3,7 @@
 import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { addDays, endOfDay, format, isToday } from "date-fns";
+import { addDays, endOfDay, format, isToday, startOfDay } from "date-fns";
 import { fr } from "date-fns/locale";
 import { logActivity, prisma } from "@/lib/prisma";
 import { CONTACTS_OK_PREFIX } from "@/lib/triQueueShared";
@@ -69,6 +69,7 @@ import { hashPassword } from "@/lib/auth";
 import { domainOf, normalizeName } from "@/lib/dedupe";
 import { hasRealName, pickForChannel, sortContacts } from "@/lib/contactPlan";
 import { completeFromRegistry, completeFromSite, readCategory } from "@/lib/enrich";
+import { backToTri, leaveTri } from "@/lib/triExit";
 import { extractSiren } from "@/lib/entreprisesApi";
 import { REPORT_TO, SECTION_TITLES, buildWeekReport, getExtras, reportTitle, updateExtras, weekKey } from "@/lib/weekReport";
 import { reportPdf } from "@/lib/reportPdf";
@@ -465,8 +466,8 @@ export async function triSetRelevance(companyId: string, relevance: string) {
 }
 
 /**
- * Tri › À contacter : « Terminé ». La fiche part en prospection avec les contacts qu'elle a (même s'il en manque) :
- * elle sort de « À contacter » pour de bon (elle y revient si une adresse mail est plus tard retirée). `on` faux : annulation.
+ * Tri › À contacter : « Terminé ». La fiche part en prospection avec les contacts qu'elle a (même s'il en manque) : son cycle démarre aujourd'hui
+ * (leaveTri) et elle sort de « À contacter » pour de bon (elle y revient si une adresse mail est plus tard retirée). `on` faux : annulation.
  */
 export async function triNoMoreContacts(companyId: string, on = true) {
   const user = await currentUser();
@@ -476,8 +477,10 @@ export async function triNoMoreContacts(companyId: string, on = true) {
     if (!(await prisma.company.findUnique({ where: { id: companyId }, select: { id: true } }))) throw new Error("Entreprise introuvable");
     await prisma.setting.upsert({ where: { key }, create: { key, value: JSON.stringify({ at: new Date().toISOString(), by: user.displayName }) }, update: {} });
     await logActivity({ kind: "company", action: "update", companyId, summary: "Tri › À contacter : terminée, poussée dans la pipeline avec ses contacts actuels" });
+    await leaveTri(companyId, user.uid);
   } else {
     await prisma.setting.deleteMany({ where: { key } });
+    await backToTri(companyId);
   }
 }
 
@@ -512,7 +515,8 @@ export async function triRestoreCompany(trashId: string): Promise<void> {
 
 /** Ajoute un contact depuis « Tri » : un nom, un numéro ou un email suffit. */
 export async function triAddContact(companyId: string, formData: FormData): Promise<TriContact> {
-  if (!(await currentUser())) throw new Error("Non connecté");
+  const me = await currentUser();
+  if (!me) throw new Error("Non connecté");
   const text = (k: string) => String(formData.get(k) ?? "").trim();
   const phone = text("phone");
   const email = text("email");
@@ -535,6 +539,8 @@ export async function triAddContact(companyId: string, formData: FormData): Prom
     },
   });
   if (email) await restartMailIfAwaiting(created.id);
+  // 2 emails et 1 mobile atteints : la fiche quitte « À contacter » et son cycle démarre.
+  await leaveTri(companyId, me.uid);
   return triContact(created);
 }
 
@@ -557,10 +563,12 @@ async function restartMailIfAwaiting(contactId: string) {
 
 /** Ajoute un numéro, un email ou un profil LinkedIn à un contact existant depuis « Tri ». */
 export async function triSaveContactDetail(contactId: string, field: "phone" | "email" | "linkedin", value: string): Promise<TriContact & { warning: string | null }> {
-  if (!(await currentUser())) throw new Error("Non connecté");
+  const me = await currentUser();
+  if (!me) throw new Error("Non connecté");
   const { warning } = await applyContactDetail(contactId, field, value);
   if (field === "email") await restartMailIfAwaiting(contactId);
   const contact = await prisma.contact.findUniqueOrThrow({ where: { id: contactId } });
+  await leaveTri(contact.companyId, me.uid);
   return { ...triContact(contact), warning };
 }
 
@@ -3201,6 +3209,25 @@ async function claimMail(
   }
 }
 
+/** Suivi client (après la démo) : un rendez-vous convenu avec lui est un call d'avancement. */
+const inFollowUp = (status: PipelineStatus) => !isProspectStatus(status) && status !== "DEMO_SCHEDULED" && status !== "LOST";
+
+/** Prochain rendez-vous prévu avec l'entreprise (démo, visite, rendez-vous, pas une session) : le plus proche de `near`, sinon le premier à venir. */
+async function upcomingMeeting(companyId: string, near?: Date | null) {
+  const list = await prisma.calendarEntry.findMany({
+    where: { companyId, status: "PLANNED", session: null, type: { in: ["DEMO", "VISIT", "OTHER"] }, date: { gte: startOfDay(new Date()) } },
+    orderBy: { date: "asc" },
+    select: { id: true, type: true, date: true },
+  });
+  if (!near) return list[0] ?? null;
+  // Un rendez-vous à plus de 2 h de l'heure convenue n'est pas celui-là.
+  const close = list.filter((e) => Math.abs(e.date.getTime() - near.getTime()) <= 2 * 3600_000);
+  return close.sort((a, b) => Math.abs(a.date.getTime() - near.getTime()) - Math.abs(b.date.getTime() - near.getTime()))[0] ?? null;
+}
+
+/** Nom d'un rendez-vous dans l'historique : la démo d'un prospect, le call d'avancement d'un client. */
+const meetingName = (type: CalendarEntryType, status: PipelineStatus) => (inFollowUp(status) ? "Call d'avancement" : type === "DEMO" ? "Démo" : "Rendez-vous");
+
 async function applyMailEvent(ev: MailEvent, me: NonNullable<Awaited<ReturnType<typeof currentUser>>>, result: MailSyncResult) {
   const company = await prisma.company.findUnique({ where: { id: ev.companyId }, include: { contacts: true } });
   if (!company) return;
@@ -3209,19 +3236,23 @@ async function applyMailEvent(ev: MailEvent, me: NonNullable<Awaited<ReturnType<
   const contactName = contact && hasRealName(contact.name) ? contact.name : ev.kind === "reply" || ev.kind === "auto" || ev.kind === "calendar" ? ev.senderName : "ce contact";
   const snippet = ev.msg.snippet.replace(/\s+/g, " ").trim().slice(0, 300);
 
-  // Invitation acceptée (refusée, provisoire) : simple note dans l'historique ; ce n'est pas un mail auquel répondre.
+  // Invitation acceptée (refusée, provisoire) : notée sur le rendez-vous qu'elle concerne (démo, call d'avancement) et dans l'historique ;
+  // ce n'est pas un mail auquel répondre.
   if (ev.kind === "calendar") {
     const word = ev.answer === "accepted" ? "acceptée" : ev.answer === "declined" ? "refusée" : "acceptée provisoirement";
+    const meeting = await upcomingMeeting(company.id);
+    const what = meeting ? `${meetingName(meeting.type, company.status)} du ${format(meeting.date, "EEE d MMM 'à' HH:mm", { locale: fr })} : invitation` : "Invitation";
     const claimed = await claimMail(ev, {
       type: "NOTE",
       subject: "Agenda",
-      content: `Invitation ${word} par ${ev.senderName} — « ${ev.subject} »`,
+      content: `${what} ${word} par ${ev.senderName} — « ${ev.subject} »`,
       contactId: ev.contactId,
       authorName: contactName,
     });
     if (!claimed) return;
     result.calendar++;
-    if (ev.answer === "declined") result.details.push(`${company.name} : ${contactName} a refusé l'invitation (« ${ev.subject} »)`);
+    if (meeting) await prisma.calendarEntry.update({ where: { id: meeting.id }, data: { answer: ev.answer } });
+    if (meeting || ev.answer === "declined") result.details.push(`${company.name} : ${what.charAt(0).toLowerCase()}${what.slice(1)} ${word} par ${contactName}`);
     return;
   }
 
@@ -3239,7 +3270,7 @@ async function applyMailEvent(ev: MailEvent, me: NonNullable<Awaited<ReturnType<
 
   if (ev.kind === "reply") {
     // L'IA lit la réponse : l'action suivante se crée seule (sans IA, le traitement habituel s'applique).
-    const verdict = await classifyReply({ subject: ev.subject, snippet, contactName, companyName: company.name });
+    const verdict = await classifyReply({ subject: ev.subject, snippet, contactName, companyName: company.name, client: inFollowUp(company.status) });
     const aiLabel = verdict ? `IA : ${replyCategoryLabels[verdict.category]}` : "";
     const claimed = await claimMail(ev, {
       type: "NOTE",
@@ -3251,6 +3282,37 @@ async function applyMailEvent(ev: MailEvent, me: NonNullable<Awaited<ReturnType<
     if (!claimed) return;
     try {
       result.replies++;
+      // Rendez-vous convenu par mail : la démo prévue est acceptée ; avec un client, le call d'avancement entre dans l'agenda à l'heure dite.
+      if (verdict?.category === "MEETING") {
+        const at = verdict.meetingAt ? new Date(`${verdict.meetingAt}:00`) : null;
+        const meeting = await upcomingMeeting(company.id, at);
+        let when = meeting?.date ?? null;
+        if (meeting) await prisma.calendarEntry.update({ where: { id: meeting.id }, data: { answer: "accepted" } });
+        else if (inFollowUp(company.status) && at && at > new Date()) {
+          const call = await prisma.calendarEntry.create({
+            data: {
+              companyId: company.id,
+              contactId: ev.contactId,
+              ownerId: company.assignedToId ?? me.uid,
+              volet: "SALES",
+              type: "OTHER",
+              title: "Call d'avancement",
+              date: at,
+              durationMin: 30,
+              answer: "accepted",
+              notes: `Convenu par mail avec ${contactName} : ${verdict.summary}`,
+            },
+          });
+          await pushEntry(call.id);
+          when = at;
+        }
+        // Rien à répondre : le rendez-vous est posé. Sans date ni rendez-vous prévu, la réponse suit le traitement habituel (tâche « Répondre »).
+        if (when) {
+          const name = meeting ? meetingName(meeting.type, company.status) : "Call d'avancement";
+          result.details.push(`${company.name} : ${name.toLowerCase()} du ${format(when, "dd/MM 'à' HH:mm")} accepté(e) par ${contactName}`);
+          return;
+        }
+      }
       if (CLIENT_STATUSES.includes(company.status)) {
         result.details.push(`${company.name} : réponse de ${contactName} (client, notée sur la fiche)`);
         return;

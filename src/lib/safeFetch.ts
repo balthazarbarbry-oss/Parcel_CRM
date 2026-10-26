@@ -45,7 +45,7 @@ export async function safeFetchText(
   input: string,
   opts: { timeoutMs?: number; maxBytes?: number; accept?: string } = {}
 ): Promise<FetchedPage> {
-  const { timeoutMs = 8000, maxBytes = 1_500_000, accept = "text/html,application/xhtml+xml,application/json,application/xml;q=0.9,*/*;q=0.5" } = opts;
+  const { timeoutMs = 8000, maxBytes = 1_500_000, accept = "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8" } = opts;
   const signal = AbortSignal.timeout(timeoutMs);
   let url = new URL(input);
   for (let hop = 0; hop < 5; hop++) {
