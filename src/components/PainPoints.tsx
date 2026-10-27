@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import Link from "next/link";
 import { X } from "lucide-react";
 import { addCompanyPain, removeCompanyPain, setCompanyPainNote, setCompanyPainSegment, toggleCompanyPain } from "@/app/actions";
-import { childrenOf, painText, pathTo, rootFor, type CompanyPain, type PainNode } from "@/lib/painPoints";
+import { byMoment, childrenOf, gridProblem, painText, pathTo, rootFor, type CompanyPain, type PainNode } from "@/lib/painPoints";
 import { btn, field, fieldLabel, textarea } from "@/lib/ui";
 
 /**
@@ -82,6 +82,17 @@ export function PainPoints({
             ))}
           </div>
         )}
+        {(path[0]?.fit || path[0]?.caution) && (
+          <p className="text-xs text-slate-500" data-testid="pain-sector-info">
+            {path[0].fit && (
+              <>
+                Pertinence pour Parcel : <strong className="font-semibold text-slate-700">{path[0].fit}</strong>
+              </>
+            )}
+            {path[0].fit && path[0].caution && " · "}
+            {path[0].caution}
+          </p>
+        )}
       </div>
 
       {path.some((n) => n.problems.length) && (
@@ -92,11 +103,15 @@ export function PainPoints({
               n.problems.length > 0 && (
                 <fieldset key={n.id} className="flex flex-col gap-1">
                   <legend className="mb-0.5 text-xs font-semibold text-slate-500">{n.name}</legend>
-                  {n.problems.map((p) => (
-                    <label key={p.id} className="flex items-start gap-2 text-sm text-slate-800">
-                      <input type="checkbox" className="mt-0.5" checked={checked.has(p.id)} disabled={pending} onChange={(e) => run(() => toggleCompanyPain(companyId, p.id, e.target.checked))} />
-                      {p.text}
-                    </label>
+                  {/* Dans l'ordre du parcours d'achat ; la description et la question de découverte au survol. */}
+                  {byMoment(n.problems).map((p, i, list) => (
+                    <div key={p.id} className="flex flex-col">
+                      {p.moment && p.moment !== list[i - 1]?.moment && <span className="mt-1 text-[11px] font-medium uppercase tracking-wide text-slate-400">{p.moment}</span>}
+                      <label className="flex items-start gap-2 text-sm text-slate-800" title={[p.description, p.question && `Question : ${p.question}`].filter(Boolean).join("\n") || undefined}>
+                        <input type="checkbox" className="mt-0.5" checked={checked.has(p.id)} disabled={pending} onChange={(e) => run(() => toggleCompanyPain(companyId, p.id, e.target.checked))} />
+                        {p.text}
+                      </label>
+                    </div>
                   ))}
                 </fieldset>
               )
@@ -107,27 +122,45 @@ export function PainPoints({
       <div className="flex flex-col gap-2">
         <span className={fieldLabel}>Pain points de cette entreprise ({state.points.length})</span>
         {state.points.length === 0 && <p className="text-sm text-slate-400">Aucun pour l&apos;instant : coche ceux de la grille ou écris le tien.</p>}
-        {state.points.map((p) => (
-          <div key={p.id} className="flex flex-col gap-1.5 rounded-lg bg-slate-50 px-3 py-2" data-testid="company-pain">
-            <div className="flex items-start justify-between gap-2">
-              <p className="text-sm font-semibold text-slate-900">
-                {painText(grid, p)}
-                <span className="ml-2 text-xs font-normal text-slate-400">{p.problemId ? "grille" : "à la main"}</span>
-              </p>
-              <button type="button" disabled={pending} onClick={() => run(() => removeCompanyPain(companyId, p.id))} title="Retirer" aria-label={`Retirer : ${p.text}`} className="rounded p-0.5 text-slate-400 hover:bg-slate-200 hover:text-slate-700">
-                <X aria-hidden className="h-4 w-4" />
-              </button>
+        {state.points.map((p) => {
+          const g = gridProblem(grid, p.problemId);
+          return (
+            <div key={p.id} className="flex flex-col gap-1.5 rounded-lg bg-slate-50 px-3 py-2" data-testid="company-pain">
+              <div className="flex items-start justify-between gap-2">
+                <p className="text-sm font-semibold text-slate-900">
+                  {painText(grid, p)}
+                  <span className="ml-2 text-xs font-normal text-slate-400">{p.problemId ? "grille" : "à la main"}</span>
+                </p>
+                <button type="button" disabled={pending} onClick={() => run(() => removeCompanyPain(companyId, p.id))} title="Retirer" aria-label={`Retirer : ${p.text}`} className="rounded p-0.5 text-slate-400 hover:bg-slate-200 hover:text-slate-700">
+                  <X aria-hidden className="h-4 w-4" />
+                </button>
+              </div>
+              {/* À l'appel : la question qui fait parler le prospect de ce problème, et ce que Parcel y répond. */}
+              {(g?.question || g?.answer) && (
+                <div className="flex flex-col gap-0.5 text-xs text-slate-600" data-testid="pain-pitch">
+                  {g.question && (
+                    <p>
+                      <span className="font-semibold text-slate-700">Question :</span> {g.question}
+                    </p>
+                  )}
+                  {g.answer && (
+                    <p>
+                      <span className="font-semibold text-slate-700">Parcel :</span> {g.answer}
+                    </p>
+                  )}
+                </div>
+              )}
+              <textarea
+                defaultValue={p.note}
+                rows={1}
+                placeholder="Précision pour cette boutique (ex. 200 modèles de VTT, aucun guide de taille)…"
+                aria-label={`Précision : ${p.text}`}
+                onBlur={(e) => e.target.value.trim() !== p.note && run(() => setCompanyPainNote(companyId, p.id, e.target.value))}
+                className={`${textarea} min-h-9 text-sm`}
+              />
             </div>
-            <textarea
-              defaultValue={p.note}
-              rows={1}
-              placeholder="Précision pour cette boutique (ex. 200 modèles de VTT, aucun guide de taille)…"
-              aria-label={`Précision : ${p.text}`}
-              onBlur={(e) => e.target.value.trim() !== p.note && run(() => setCompanyPainNote(companyId, p.id, e.target.value))}
-              className={`${textarea} min-h-9 text-sm`}
-            />
-          </div>
-        ))}
+          );
+        })}
         <form
           className="flex flex-col gap-1.5"
           onSubmit={(e) => {

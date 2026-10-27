@@ -1532,6 +1532,34 @@ async function main() {
     );
     const fiche = (await fetch(`${BASE}/companies/${co.id}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
     check(fiche.includes('data-testid="pain-points"') && fiche.includes("taille du cadre selon la morphologie") && fiche.includes("200 modèles, aucun guide de taille"), "fiche entreprise : partie « Pain points » avec les problèmes et leurs précisions");
+    // Import CSV (Gestion › Pain points) : secteur reconnu sans tenir compte de la casse, problème existant complété, nouveaux ajoutés, réimport sans doublon.
+    const csv = [
+      "Secteur;Pertinence pour Parcel;Moment;Problème;Description;Question de découverte;Apport de Parcel;Vigilance secteur",
+      "sport & OUTDOOR;Forte;Pendant l'achat;Flow pain : le client ne sait pas quel produit choisir;Trop de choix;Comment choisissent-ils ?;Match recommande;\"Vigilance ; démo outdoor\"",
+      "Sport & outdoor;Forte;Avant l'achat;Flow pain : import projet complexe;Tour du Mont-Blanc;Liste ou projet ?;Project compose le kit;\"Vigilance ; démo outdoor\"",
+      "Flow Import Secteur;Faible;Après l'achat;Flow pain : import SAV;Questions répétitives;Quelles questions ?;Répond depuis les fiches;Au cas par cas",
+    ].join("\n");
+    const file = { __file: { name: "pains.csv", content: csv } };
+    const imp = await act("importPainCsv", form({ file }));
+    const g1 = await grid();
+    const sportRoot = g1.find((n) => n.parentId === null && n.name === "Sport & outdoor");
+    const existing = sportRoot?.problems.find((p) => p.id === sportProblem.id);
+    const added = sportRoot?.problems.find((p) => p.text === "Flow pain : import projet complexe");
+    const otherRoot = g1.find((n) => n.parentId === null && n.name === "Flow Import Secteur");
+    check(
+      imp.ok && /3 ligne\(s\) lue\(s\), 2 secteur\(s\) : 2 problème\(s\) ajouté\(s\), 1 complété\(s\)/.test(imp.result) &&
+        sportRoot.fit === "Forte" && sportRoot.caution === "Vigilance ; démo outdoor" &&
+        existing?.moment === "Pendant l'achat" && existing.question === "Comment choisissent-ils ?" && existing.answer === "Match recommande" &&
+        added?.moment === "Avant l'achat" && added.description === "Tour du Mont-Blanc" && otherRoot?.fit === "Faible" && otherRoot.problems.length === 1,
+      "import CSV : secteur reconnu, problème existant complété (moment, question, apport), nouveaux problèmes et secteur ajoutés, pertinence et vigilance du secteur",
+      JSON.stringify([imp, sportRoot?.fit, existing, added, otherRoot])
+    );
+    const again = await act("importPainCsv", form({ file }));
+    check(again.ok && /0 problème\(s\) ajouté\(s\), 3 complété\(s\)/.test(again.result) && (await grid()).find((n) => n.id === sportRoot.id).problems.length === sportRoot.problems.length, "réimport du même fichier : aucun doublon", JSON.stringify(again));
+    const bad = await act("importPainCsv", form({ file: { __file: { name: "x.csv", content: "Nom;Ville\nA;Paris" } } }));
+    check(!bad.ok && /Secteur.*Problème/.test(bad.error ?? ""), "import CSV sans colonnes Secteur / Problème : refusé avec un message clair", JSON.stringify(bad));
+    const ficheWithPitch = (await fetch(`${BASE}/companies/${co.id}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    check(ficheWithPitch.includes('data-testid="pain-pitch"') && ficheWithPitch.includes("Comment choisissent-ils ?") && ficheWithPitch.includes("Match recommande") && ficheWithPitch.includes('data-testid="pain-sector-info"'), "fiche : question de découverte et apport de Parcel sous le pain point retenu, pertinence et vigilance du secteur");
     await act("toggleCompanyPain", co.id, sportProblem.id, false);
     const removed = await act("removeCompanyPain", co.id, (await prisma.company.findUnique({ where: { id: co.id } })).painPoints.find((p) => p.text.includes("retours")).id);
     check(removed.ok && removed.result.points.length === 1, "décocher et retirer : il reste un pain point");
@@ -1542,6 +1570,8 @@ async function main() {
     }
     await act("deletePainSegment", velo.id);
     await act("deletePainProblem", sportProblem.id);
+    await act("deletePainProblem", added.id);
+    await act("deletePainSegment", otherRoot.id);
     const after = await grid();
     check(!after.some((n) => n.name.startsWith("Flow ")) && !after.flatMap((n) => n.problems).some((p) => p.text.startsWith("Flow pain")), "segment supprimé avec ses sous-segments ; problème supprimé");
     const kept = await prisma.company.findUnique({ where: { id: co.id } });

@@ -1,8 +1,9 @@
 import { Trash2 } from "lucide-react";
-import { addPainProblem, addPainSegment, deletePainProblem, deletePainSegment, renamePainSegment, updatePainProblem } from "@/app/actions";
+import { addPainProblem, addPainSegment, deletePainProblem, deletePainSegment, renamePainSegment, updatePainProblem, updatePainSegmentInfo } from "@/app/actions";
 import { ConfirmButton } from "@/components/ConfirmButton";
-import { childrenOf, rootFor, subtree, type PainNode } from "@/lib/painPoints";
-import { btn, field } from "@/lib/ui";
+import { PainCsvImport } from "@/components/PainCsvImport";
+import { PAIN_MOMENTS, byMoment, childrenOf, rootFor, subtree, type PainNode } from "@/lib/painPoints";
+import { btn, field, textarea } from "@/lib/ui";
 
 /**
  * Gestion › Pain points : la grille des problèmes récurrents, par secteur du CRM › sous-secteur › sous-sous-secteur.
@@ -12,12 +13,14 @@ export function PainGridEditor({ grid, sectors }: { grid: PainNode[]; sectors: s
   const extraRoots = childrenOf(grid, null).filter((n) => !sectors.some((s) => s.trim().toLowerCase() === n.name.trim().toLowerCase()));
   return (
     <section className="flex max-w-4xl flex-col gap-4 rounded-xl border border-slate-200 bg-white p-5" data-testid="pain-grid">
-      <div>
-        <h2 className="text-lg font-medium">Pain points</h2>
-        <p className="mt-1 text-sm text-slate-600">
-          Les gros problèmes de vente que Parcel résout, rangés par secteur puis par sous-secteur (Sport & outdoor › Vélo › VTT). Les problèmes d&apos;un segment valent
-          pour ses sous-segments. Sur chaque fiche, partie « Pain points » : on choisit le segment, on coche les problèmes et on les précise.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-medium">Pain points</h2>
+          <p className="mt-1 text-sm text-slate-600">
+            Les problèmes de vente que Parcel résout, par secteur puis sous-secteur (Sport & outdoor › Vélo › VTT). Ceux d&apos;un segment valent pour ses sous-segments.
+          </p>
+        </div>
+        <PainCsvImport />
       </div>
       {sectors.map((name) => {
         const root = rootFor(grid, name);
@@ -37,8 +40,16 @@ function SegmentBlock({ name, node, target, grid, depth = 0 }: { name: string; n
     <details className={depth === 0 ? "rounded-lg border border-slate-200 px-3 py-2" : "border-l-2 border-slate-200 pl-3"} open={depth > 0 || undefined} data-keep-open data-testid={`pain-segment-${name}`}>
       <summary className="cursor-pointer py-1 text-sm font-semibold text-slate-900">
         {name} <span className="font-normal text-slate-400">· {total} problème{total > 1 ? "s" : ""}</span>
+        {node?.fit && <span className="font-normal text-slate-400"> · pertinence {node.fit.toLowerCase()}</span>}
       </summary>
       <div className="mt-2 flex flex-col gap-3 pb-1">
+        {node && depth === 0 && (
+          <form action={updatePainSegmentInfo.bind(null, node.id)} className="flex flex-wrap items-start gap-2" data-testid="pain-sector-info">
+            <input name="fit" defaultValue={node.fit ?? ""} placeholder="Pertinence pour Parcel…" aria-label={`Pertinence de ${name} pour Parcel`} className={`${field} h-8 w-48`} />
+            <textarea name="caution" defaultValue={node.caution ?? ""} rows={1} placeholder="Vigilance propre au secteur…" aria-label={`Vigilance : ${name}`} className={`${textarea} min-h-8 min-w-0 flex-1 text-sm`} />
+            <button className={btn("ghost", "sm")}>Enregistrer</button>
+          </form>
+        )}
         {node && depth > 0 && (
           <div className="flex flex-wrap items-center gap-2">
             <form action={renamePainSegment.bind(null, node.id)} className="flex items-center gap-2">
@@ -52,11 +63,28 @@ function SegmentBlock({ name, node, target, grid, depth = 0 }: { name: string; n
         )}
         {node?.problems.length ? (
           <ul className="flex flex-col gap-1.5">
-            {node.problems.map((p) => (
-              <li key={p.id} className="flex items-center gap-2">
-                <form action={updatePainProblem.bind(null, p.id)} className="flex min-w-0 flex-1 items-center gap-2">
-                  <input name="text" defaultValue={p.text} aria-label="Problème" className={`${field} h-8 min-w-0 flex-1`} />
-                  <button className={btn("ghost", "sm")}>Enregistrer</button>
+            {byMoment(node.problems).map((p) => (
+              <li key={p.id} className="flex items-start gap-2">
+                {/* Le détail (description, question, apport) reste replié : il part avec « Enregistrer » même fermé. */}
+                <form action={updatePainProblem.bind(null, p.id)} className="flex min-w-0 flex-1 flex-col gap-1">
+                  <div className="flex items-center gap-2">
+                    <select name="moment" defaultValue={p.moment ?? ""} aria-label="Moment d'achat" className={`${field} h-8 w-40 shrink-0`}>
+                      <option value="">Moment…</option>
+                      {PAIN_MOMENTS.map((m) => (
+                        <option key={m}>{m}</option>
+                      ))}
+                    </select>
+                    <input name="text" defaultValue={p.text} aria-label="Problème" className={`${field} h-8 min-w-0 flex-1`} />
+                    <button className={btn("ghost", "sm")}>Enregistrer</button>
+                  </div>
+                  <details className="text-xs">
+                    <summary className="cursor-pointer text-slate-500">Description, question de découverte, apport de Parcel</summary>
+                    <div className="mt-1.5 grid gap-1.5">
+                      <textarea name="description" defaultValue={p.description ?? ""} rows={2} placeholder="Ce que vit le client…" aria-label="Description" className={`${textarea} text-sm`} />
+                      <textarea name="question" defaultValue={p.question ?? ""} rows={1} placeholder="Question de découverte…" aria-label="Question de découverte" className={`${textarea} text-sm`} />
+                      <textarea name="answer" defaultValue={p.answer ?? ""} rows={2} placeholder="Ce que Parcel apporte…" aria-label="Apport de Parcel" className={`${textarea} text-sm`} />
+                    </div>
+                  </details>
                 </form>
                 <form action={deletePainProblem.bind(null, p.id)}>
                   <button title="Supprimer le problème" aria-label={`Supprimer : ${p.text}`} className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-red-600">

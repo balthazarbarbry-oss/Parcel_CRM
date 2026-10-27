@@ -74,7 +74,8 @@ import { extractSiren } from "@/lib/entreprisesApi";
 import { REPORT_TO, SECTION_TITLES, buildWeekReport, getExtras, reportTitle, updateExtras, weekKey } from "@/lib/weekReport";
 import { reportPdf } from "@/lib/reportPdf";
 import { getPainGrid, updatePainGrid } from "@/lib/painGrid";
-import { childrenOf, parsePains, rootFor, subtree, type CompanyPain, type PainNode } from "@/lib/painPoints";
+import { PAIN_MOMENTS, childrenOf, mergePainRows, parsePains, rootFor, subtree, type CompanyPain, type PainNode, type PainRow } from "@/lib/painPoints";
+import { parseCsv } from "@/lib/csv";
 import { PNL_START, isMonthKey } from "@/lib/pnl";
 import { getMyVars, setMyVars } from "@/lib/myVars";
 import { startSubjectTest, stopSubjectTest } from "@/lib/subjectTest";
@@ -91,7 +92,7 @@ import { buildLinks, type OpenLink } from "@/lib/openLinks";
 import { NO_GOOGLE_EVENT } from "@/lib/calendarFlags";
 import { competitorTag, competitorsOf, isCompetitorTag } from "@/lib/competitors";
 import { getCompetitorExtras, setCompetitorExtras } from "@/lib/competitorSettings";
-import { exactSector, standardizeSector } from "@/lib/sectors";
+import { exactSector, normalizeText, standardizeSector } from "@/lib/sectors";
 import type {
   Prisma,
   GoalPeriod,
@@ -731,12 +732,54 @@ export async function addPainProblem(parent: string, formData: FormData) {
   revalidatePath("/gestion");
 }
 
+/** Problème de la grille : texte, et (si le formulaire les envoie) moment d'achat, description, question de découverte, apport de Parcel. */
 export async function updatePainProblem(id: string, formData: FormData) {
   await adminOnly();
   const text = cleanText(formData.get("text"), 300);
   if (!text) throw new Error("Décris le problème");
-  await updatePainGrid((all) => all.map((n) => ({ ...n, problems: n.problems.map((p) => (p.id === id ? { ...p, text } : p)) })));
+  const details = Object.fromEntries(
+    (["moment", "description", "question", "answer"] as const).filter((k) => formData.has(k)).map((k) => [k, cleanText(formData.get(k), 1000) || undefined])
+  );
+  if (details.moment && !PAIN_MOMENTS.includes(details.moment)) throw new Error("Moment inconnu");
+  await updatePainGrid((all) => all.map((n) => ({ ...n, problems: n.problems.map((p) => (p.id === id ? { ...p, ...details, text } : p)) })));
   revalidatePath("/gestion");
+}
+
+/** Racine d'un secteur : sa pertinence pour Parcel et la vigilance propre au secteur (vide : retirée). */
+export async function updatePainSegmentInfo(id: string, formData: FormData) {
+  await adminOnly();
+  const fit = cleanText(formData.get("fit"), 60) || undefined;
+  const caution = cleanText(formData.get("caution"), 1000) || undefined;
+  await updatePainGrid((all) => all.map((n) => (n.id === id ? { ...n, fit, caution } : n)));
+  revalidatePath("/gestion");
+}
+
+/**
+ * Gestion › Pain points : importe un fichier CSV de problèmes par secteur (colonnes Secteur ; Pertinence pour Parcel ; Moment ; Problème ;
+ * Description ; Question de découverte ; Apport de Parcel ; Vigilance secteur). Un problème déjà dans la grille (même texte) est complété.
+ */
+export async function importPainCsv(formData: FormData): Promise<string> {
+  await adminOnly();
+  const file = formData.get("file");
+  if (!(file instanceof File) || !file.size) throw new Error("Choisis un fichier CSV");
+  const extras = await getSectorExtras();
+  const rows: PainRow[] = parseCsv(await file.text()).flatMap((r) => {
+    const col = (start: string, max = 1000) => cleanText(Object.entries(r).find(([k]) => normalizeText(k).startsWith(start))?.[1] ?? "", max);
+    const sector = exactSector(col("secteur", 80), extras) ?? col("secteur", 80);
+    const text = col("probleme", 300);
+    if (!sector || !text) return [];
+    const moment = PAIN_MOMENTS.find((m) => normalizeText(m) === normalizeText(col("moment"))) ?? "";
+    return [{ sector, text, moment, fit: col("pertinence", 60), description: col("description"), question: col("question"), answer: col("apport"), caution: col("vigilance") }];
+  });
+  if (!rows.length) throw new Error("Aucune ligne lue : il faut au moins les colonnes « Secteur » et « Problème »");
+  let result = { added: 0, updated: 0, sectors: 0 };
+  await updatePainGrid((all) => {
+    const merged = mergePainRows(all, rows, () => crypto.randomUUID());
+    result = merged;
+    return merged.nodes;
+  });
+  revalidatePath("/gestion");
+  return `${rows.length} ligne(s) lue(s), ${result.sectors} secteur(s) : ${result.added} problème(s) ajouté(s), ${result.updated} complété(s)`;
 }
 
 export async function deletePainProblem(id: string) {
