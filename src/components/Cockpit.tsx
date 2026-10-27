@@ -46,6 +46,7 @@ import { RelevanceSelect } from "@/components/RelevanceSelect";
 import { LastCompaniesLink } from "@/components/CompaniesListMemory";
 import { CmsSelect } from "@/components/CmsSelect";
 import { fillTemplate, fillTemplateNodes, templateVarsFrom } from "@/lib/templateVars";
+import { mailPain, type CompanyPain, type PainNode } from "@/lib/painPoints";
 import { gmailComposeUrl } from "@/lib/gmailCompose";
 import { shortRevenue, shortUrl } from "@/lib/format";
 import { FAMILY_PATTERN, isStageStatus, playFor, type StageOutcomeDef } from "@/lib/stagePlaybook";
@@ -126,13 +127,16 @@ export type CockpitItem = {
     /** Concurrents déjà en place (Ask Dialog, iAdvize…). */
     competitors: string[];
     notes: string | null;
+    /** Pain points : segment de la grille et problèmes retenus sur la fiche (variables [Problème], [Apport Parcel]…). */
+    painSegmentId: string | null;
+    painPoints: CompanyPain[];
   };
   contact: CockpitContact | null;
   others: (CockpitContact & { stopped: boolean; /** Arrêté sur le canal de la file (pas de « Cibler »). */ stoppedHere: boolean })[];
   history: { id: string; date: string; type: InteractionType; content: string; authorName: string | null }[];
 };
 
-type Template = { id: string; name: string; subject: string; body: string; roles?: string[]; cms?: string[]; stage?: string | null };
+type Template = { id: string; name: string; subject: string; body: string; roles?: string[]; cms?: string[]; sectors?: string[]; stage?: string | null };
 
 const CELEBRATE: Record<string, string> = { INTERESTED: "Démo décrochée !", ST_REVIVED: "Il revient : démo planifiée !", ST_DEPLOYED: "Déployé ! 🏆", ST_PILOT_1: "Pilote lancé !", ST_DEMO_DONE: "Démo faite !" };
 type Confetto = { left: number; delay: number; emoji: string };
@@ -213,6 +217,7 @@ export function Cockpit({
   gmailAccountEmail,
   mailDrafts,
   myVars,
+  painGrid = [],
   favoriteTemplateId = null,
   session,
   unratedHidden = 0,
@@ -262,6 +267,8 @@ export function Cockpit({
   mailDrafts: boolean;
   /** Variables personnelles de l'utilisateur pour les modèles (Gestion › Mes variables). */
   myVars: Record<string, string>;
+  /** Grille des pain points (Gestion › Pain points) : le problème du secteur mis en avant dans les modèles. */
+  painGrid?: PainNode[];
   /** ★ Modèle de mail favori de l'utilisateur. */
   favoriteTemplateId?: string | null;
   /** Session lancée depuis la liste des entreprises : seules ces entreprises sont dans la file. */
@@ -322,6 +329,8 @@ export function Cockpit({
     competitors: current?.company.competitors,
     demoUrl: current?.company.demoUrl,
     pitch: current?.company.pitch,
+    // Problème du secteur : un autre à chaque relance (Mail 1, Relance 1…), choisi selon la fonction du contact.
+    pain: current ? mailPain(painGrid, current.company, roleFamilyOf(current.contact?.role), current.followUpNumber) : null,
     meName,
     custom: myVars,
   });
@@ -339,7 +348,7 @@ export function Cockpit({
   // Poste du contact : le modèle proposé est celui écrit pour sa fonction (et le CMS de la boutique), et l'accroche et les questions des modèles
   // ([Accroche poste], [Questions poste]) s'y adaptent.
   const roleFamily = roleFamilyOf(current?.contact?.role);
-  const best = (list: Template[], match: (t: Template) => boolean) => bestTemplate(list.filter(match), roleFamily, current?.company.cms, !!current?.company.demoUrl)?.id;
+  const best = (list: Template[], match: (t: Template) => boolean) => bestTemplate(list.filter(match), roleFamily, current?.company.cms, !!current?.company.demoUrl, current?.company.sector)?.id;
   // Mail demandé au téléphone (« Veut un mail », documentation) : un mail « Après appel », pas un premier contact.
   const afterCall = channel === "EMAIL" && (docsTask || !!current?.notes?.startsWith(WANTS_MAIL_NOTE));
   const templateId =

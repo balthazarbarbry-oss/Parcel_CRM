@@ -32,7 +32,7 @@ import { RelevanceSelect } from "@/components/RelevanceSelect";
 import { TierSelect } from "@/components/TierSelect";
 import { TIER_COLORS, TIER_LABELS, hasNamedDecider, tierFor, tierOf, tierReason } from "@/lib/tierRules";
 import { isCycleStage, stageDef, stageLabel, stageOfEntry } from "@/lib/salesCycle";
-import { conversationStages } from "@/lib/cycleEngine";
+import { conversationStages, sentMailCounts } from "@/lib/cycleEngine";
 import { FindDeciderButton } from "@/components/FindDeciderButton";
 import { pitchOf } from "@/lib/pitchTypes";
 import { AUTO_STEPS } from "@/lib/autoSequence";
@@ -167,7 +167,7 @@ export default async function CompanyDetailPage({
   if (!company) notFound();
   // Message WhatsApp de prospection : le tien écrit pour la fonction du contact (et le CMS), sinon celui par défaut.
   const waContact = sortContacts(company.contacts).find((c) => isMobileNumber(c.phone) || isMobileNumber(c.phone2));
-  const whatsappTemplate = (bestTemplate(whatsappTemplates, roleFamilyOf(waContact?.role), company.cms, !!company.demoUrl) ?? WHATSAPP_TEMPLATE).body;
+  const whatsappTemplate = (bestTemplate(whatsappTemplates, roleFamilyOf(waContact?.role), company.cms, !!company.demoUrl, company.sector) ?? WHATSAPP_TEMPLATE).body;
   const reach = reachOf(company.contacts);
 
   // Passerelles vers le reste du CRM : mêmes contacts ailleurs, clients du même secteur, messages de l'équipe sur la fiche.
@@ -175,7 +175,7 @@ export default async function CompanyDetailPage({
   const linkedins = company.contacts.map((c) => c.linkedin).filter((l): l is string => !!l?.trim());
   // Historique complet de la fiche : échanges, notes, statuts, tâches et modifications, toute l'équipe confondue.
   const history = await activityFeed({ companyId: company.id, limit: 150 });
-  const [mailAccount, calendarAccount, elsewhere, sectorClients, discussions, painGrid] = await Promise.all([
+  const [mailAccount, calendarAccount, elsewhere, sectorClients, discussions, painGrid, mailsSent] = await Promise.all([
     user ? getGoogleAccount(user.uid, "MAIL") : null,
     user && isGoogleConfigured() ? getGoogleAccount(user.uid, "CALENDAR") : null,
     emails.length || linkedins.length
@@ -198,6 +198,7 @@ export default async function CompanyDetailPage({
       : [],
     user ? messagesAbout(company.id, user.uid) : [],
     getPainGrid(),
+    sentMailCounts(company.id),
   ]);
   const assignee = users.find((u) => u.id === company.assignedToId);
   const competitorTags = company.tags.filter(isCompetitorTag);
@@ -521,9 +522,9 @@ export default async function CompanyDetailPage({
               contact={knownContact}
               contacts={quickContacts}
               templates={{
-                EMAIL: withBuiltinTemplates("EMAIL", templates.map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body, roles: t.roles, cms: t.cms }))),
-                LINKEDIN: withBuiltinTemplates("LINKEDIN", linkedinTemplates.map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body, roles: t.roles, cms: t.cms }))),
-                CALL: withBuiltinTemplates("CALL", callTemplates.map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body, roles: t.roles, cms: t.cms }))),
+                EMAIL: withBuiltinTemplates("EMAIL", templates.map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body, roles: t.roles, cms: t.cms, sectors: t.sectors }))),
+                LINKEDIN: withBuiltinTemplates("LINKEDIN", linkedinTemplates.map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body, roles: t.roles, cms: t.cms, sectors: t.sectors }))),
+                CALL: withBuiltinTemplates("CALL", callTemplates.map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body, roles: t.roles, cms: t.cms, sectors: t.sectors }))),
               }}
               status={company.status}
               canEditTemplates={user?.role !== "RESTRICTED"}
@@ -538,6 +539,7 @@ export default async function CompanyDetailPage({
               pitch={pitchOf(company.pitch)}
               mailDrafts={hasGmailAccess(mailAccount)}
               myVars={await getMyVars(user?.uid)}
+              pains={{ grid: painGrid, segmentId: company.painSegmentId, points: parsePains(company.painPoints), sent: Object.fromEntries([...mailsSent].filter(([k]) => k)) }}
               primary={nextChannel}
               whatsappTemplate={whatsappTemplate}
             />

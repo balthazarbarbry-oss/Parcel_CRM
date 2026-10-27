@@ -18,21 +18,25 @@ import { MailComposer, type MailRequest } from "@/components/MailComposer";
 import { FavoriteStar } from "@/components/FavoriteStar";
 import type { CompanyCms, PipelineStatus } from "@/generated/prisma";
 import { bestTemplate } from "@/lib/templateTarget";
+import { mailPain, type CompanyPain, type PainNode } from "@/lib/painPoints";
+import { MAIL_STEPS } from "@/lib/salesCycle";
 import { roleFamilyOf, type RoleFamily } from "@/lib/rolePitch";
 import type { PitchVars } from "@/lib/pitchTypes";
 import { PersonalizeButton } from "@/components/PersonalizeButton";
 
-type TemplateData = { id: string; name: string; subject: string; body: string; roles?: string[]; cms?: string[] };
+type TemplateData = { id: string; name: string; subject: string; body: string; roles?: string[]; cms?: string[]; sectors?: string[] };
 type Channel = "CALL" | "EMAIL" | "LINKEDIN";
 
 /**
  * Modèle proposé par défaut : celui de la famille de l'action (relance, confirmation de démo…) écrit pour la fonction du contact et le CMS
  * de la boutique, sinon le premier contact.
  */
-function pickDefault(templates: TemplateData[], family: keyof typeof FAMILY_PATTERN, favorite: string | null, role: RoleFamily, cms: CompanyCms | null, demo: boolean) {
+function pickDefault(templates: TemplateData[], family: keyof typeof FAMILY_PATTERN, favorite: string | null, role: RoleFamily, cms: CompanyCms | null, demo: boolean, sector: string | null) {
+  const own = bestTemplate(templates.filter((t) => FAMILY_PATTERN[family].test(t.name)), role, cms, demo, sector);
+  // Un modèle écrit pour le secteur de la boutique passe avant tout, même le favori.
+  if (own?.sectors?.length) return own.id;
   // ★ Modèle favori : par défaut pour un nouveau mail (les autres actions gardent le modèle de leur famille).
   if (family === "FIRST" && favorite && templates.some((t) => t.id === favorite)) return favorite;
-  const own = bestTemplate(templates.filter((t) => FAMILY_PATTERN[family].test(t.name)), role, cms, demo);
   if (own) return own.id;
   if (family === "FIRST") return templates[0]?.id ?? "";
   return templates.find((t) => FAMILY_PATTERN.FIRST.test(t.name) && !t.id.startsWith("builtin:"))?.id ?? templates.find((t) => !t.id.startsWith("builtin:"))?.id ?? "";
@@ -65,6 +69,7 @@ export function QuickLaunch({
   pitch = {},
   mailDrafts = false,
   myVars,
+  pains,
   status,
   contacted = { CALL: false, EMAIL: false, LINKEDIN: false },
   canEditTemplates = false,
@@ -93,6 +98,8 @@ export function QuickLaunch({
   /** Gmail connecté avec les droits nécessaires : « Créer le brouillon » enregistre un vrai brouillon pré-rempli dans Gmail. */
   mailDrafts?: boolean;
   myVars?: Record<string, string>;
+  /** Pain points (grille, segment et problèmes retenus) et mails déjà envoyés à chaque contact : le problème du secteur de chaque mail. */
+  pains?: { grid: PainNode[]; segmentId: string | null; points: CompanyPain[]; sent: Record<string, number> };
   /** Étape de la pipeline : les boutons, les modèles et les résultats proposés s'y adaptent. */
   status: PipelineStatus;
   /** Un premier essai a déjà été fait sur ce canal : les boutons passent en « Relance ». */
@@ -139,6 +146,7 @@ export function QuickLaunch({
             competitors: company.companyCompetitors,
             demoUrl,
             pitch,
+            pain: pains ? mailPain(pains.grid, { sector: company.companySector, painSegmentId: pains.segmentId, painPoints: pains.points }, roleFamilyOf(waContact.role), 0) : null,
             meName,
             custom: myVars,
           })
@@ -237,8 +245,11 @@ export function QuickLaunch({
   // Ses modèles, plus les modèles par défaut de l'action en cours (jamais ceux des autres étapes).
   const list = open && play ? templates[open].filter((t) => !t.id.startsWith("builtin:") || [play.family, ...(play.also ?? [])].some((f) => t.id.startsWith(`builtin:${f}:`))) : [];
   const pickKey = open && play ? `${open}:${play.family}` : "";
-  const templateId = open && play ? (picked[pickKey] && list.some((t) => t.id === picked[pickKey]) ? picked[pickKey] : pickDefault(list, play.family, open === "EMAIL" ? favoriteTemplateId : null, roleFamilyOf(contact?.role), companyCms, !!demoUrl)) : "";
+  const templateId = open && play ? (picked[pickKey] && list.some((t) => t.id === picked[pickKey]) ? picked[pickKey] : pickDefault(list, play.family, open === "EMAIL" ? favoriteTemplateId : null, roleFamilyOf(contact?.role), companyCms, !!demoUrl, company.companySector ?? null)) : "";
   const template = list.find((t) => t.id === templateId);
+  // Problème du secteur : un autre à chaque relance (Mail 1, Relance 1…), choisi selon la fonction du contact.
+  const mailStep = open === "EMAIL" && contact ? Math.min(pains?.sent[contact.id] ?? 0, MAIL_STEPS.length - 1) : 0;
+  const pain = pains ? mailPain(pains.grid, { sector: company.companySector, painSegmentId: pains.segmentId, painPoints: pains.points }, roleFamilyOf(contact?.role), mailStep) : null;
   const vars = templateVarsFrom({
     contactName: contact?.name,
     contactRole: contact?.role,
@@ -253,6 +264,7 @@ export function QuickLaunch({
     competitors: company.companyCompetitors,
     demoUrl,
     pitch,
+    pain,
     meName,
     custom: myVars,
   });

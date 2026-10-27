@@ -897,7 +897,7 @@ export default async function GestionPage({
                                   </button>
                                 </form>
                               )}
-                              <TemplateEditButton template={{ id: t.id, name: t.name, subject: t.subject, body: t.body, roles: t.roles, cms: t.cms, stage: t.stage }} channel={activeChannel.key} previewVars={sampleVars} />
+                              <TemplateEditButton template={{ id: t.id, name: t.name, subject: t.subject, body: t.body, roles: t.roles, cms: t.cms, sectors: t.sectors, stage: t.stage }} channel={activeChannel.key} previewVars={sampleVars} />
                               <form action={deleteEmailTemplate.bind(null, t.id)}>
                                 <button className="text-red-600 text-xs hover:underline">Supprimer</button>
                               </form>

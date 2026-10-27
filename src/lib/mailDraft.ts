@@ -13,6 +13,10 @@ import { getMyVars } from "@/lib/myVars";
 import { companyCmsLabels } from "@/lib/labels";
 import { DOCS_TEMPLATE_ID, builtinTemplate } from "@/lib/stageTemplates";
 import { bestTemplate } from "@/lib/templateTarget";
+import { getPainGrid } from "@/lib/painGrid";
+import { mailPain } from "@/lib/painPoints";
+import { sentMailCounts } from "@/lib/cycleEngine";
+import { MAIL_STEPS } from "@/lib/salesCycle";
 import { roleFamilyOf } from "@/lib/rolePitch";
 import { competitorsOf } from "@/lib/competitors";
 import { pitchOf } from "@/lib/pitchTypes";
@@ -78,16 +82,19 @@ async function prepareMail(input: MailInput) {
   const favorite = !contactedBefore && !input.reply ? await getFavoriteTemplate(user.uid) : null;
   // Sans modèle choisi : celui de l'étape (premier contact ou relance) écrit pour la fonction du contact et le CMS de la boutique.
   const family = roleFamilyOf(contact.role);
+  // Un modèle écrit pour le secteur de la boutique (à cette étape) passe avant le favori.
+  const forSector = bestTemplate(templates.filter((t) => t.sectors.length && pattern.test(t.name)), family, company.cms, !!company.demoUrl, company.sector);
   const found =
     // Mail d'envoi de documentation : ton propre modèle « Documentation… » s'il existe, sinon celui par défaut du CRM.
     (input.templateId === DOCS_TEMPLATE_ID ? templates.find((t) => /documentation|plaquette/i.test(t.name)) : undefined) ??
     templates.find((t) => t.id === input.templateId) ??
     builtinTemplate(input.templateId) ??
+    forSector ??
     // Modèle favori (★) : proposé par défaut pour un nouveau mail ; une relance garde le modèle de relance.
     (favorite ? templates.find((t) => t.id === favorite) : undefined) ??
-    bestTemplate(templates.filter((t) => pattern.test(t.name)), family, company.cms, !!company.demoUrl) ??
-    bestTemplate(templates.filter((t) => /premier|contact/i.test(t.name)), family, company.cms, !!company.demoUrl) ??
-    bestTemplate(templates, family, company.cms, !!company.demoUrl) ??
+    bestTemplate(templates.filter((t) => pattern.test(t.name)), family, company.cms, !!company.demoUrl, company.sector) ??
+    bestTemplate(templates.filter((t) => /premier|contact/i.test(t.name)), family, company.cms, !!company.demoUrl, company.sector) ??
+    bestTemplate(templates, family, company.cms, !!company.demoUrl, company.sector) ??
     templates[0];
   const custom = input.custom && input.custom.subject.trim() && input.custom.body.trim()
     ? { subject: input.custom.subject.trim().slice(0, 300), body: input.custom.body.trim().slice(0, 8000) }
@@ -112,6 +119,9 @@ async function prepareMail(input: MailInput) {
       : { html: null, source: null };
   const docs = await mailDocuments(user.uid);
 
+  // Problème du secteur de ce mail : un autre à chaque relance (Mail 1, Relance 1…), choisi selon la fonction du contact.
+  const step = Math.min((await sentMailCounts(company.id)).get(contact.id) ?? 0, MAIL_STEPS.length - 1);
+  const pain = mailPain(await getPainGrid(), company, family, step);
   const vars = templateVarsFrom({
     contactName: contact.name,
     contactRole: contact.role,
@@ -126,6 +136,7 @@ async function prepareMail(input: MailInput) {
     competitors: competitorsOf(company.tags),
     demoUrl: company.demoUrl,
     pitch: pitchOf(company.pitch),
+    pain,
     meName: user.displayName,
     custom: await getMyVars(user.uid),
   });

@@ -97,3 +97,40 @@ export function subtree(grid: PainNode[], id: string): Set<string> {
 export const painText = (grid: PainNode[], p: CompanyPain) => gridProblem(grid, p.problemId)?.text ?? p.text;
 
 export const parsePains = (v: unknown): CompanyPain[] => (Array.isArray(v) ? (v as CompanyPain[]).filter((p) => p && typeof p.text === "string") : []);
+
+/**
+ * Moments d'achat mis en avant selon la fonction du contact (le focus du mail) : le dirigeant et l'e-commerce d'abord ce qui fait vendre
+ * (pendant l'achat), le marketing et le merchandising ce qui fait choisir (avant), le SAV l'après-vente. Les familles sont celles de rolePitch.
+ */
+const ROLE_MOMENTS: Record<string, string[]> = {
+  DIRIGEANT: ["Pendant l'achat", "Avant l'achat", "Après l'achat"],
+  ECOMMERCE: ["Pendant l'achat", "Avant l'achat", "Après l'achat"],
+  TECH: ["Pendant l'achat", "Avant l'achat", "Après l'achat"],
+  DIGITAL: ["Avant l'achat", "Pendant l'achat", "Après l'achat"],
+  MARKETING: ["Avant l'achat", "Pendant l'achat", "Après l'achat"],
+  MERCHANDISING: ["Avant l'achat", "Pendant l'achat", "Après l'achat"],
+  SERVICE_CLIENT: ["Après l'achat", "Avant l'achat", "Pendant l'achat"],
+};
+/** Problème que Parcel ne résout pas (« Hors périmètre ») : jamais mis en avant dans un mail ; un effet indirect ou limité passe en dernier. */
+const OUT_OF_SCOPE = /^hors p[ée]rim[eè]tre/i;
+const WEAK = /^(effet indirect|limit[ée])/i;
+
+/**
+ * Problème mis en avant dans le mail n° `step` + 1 à ce contact (0 : Mail 1, 1 : Relance 1…) : chaque relance parle d'un autre problème.
+ * D'abord les pain points retenus sur la fiche, puis ceux de son segment (du plus précis au secteur), dans l'ordre du focus de la fonction.
+ */
+export function mailPain(
+  grid: PainNode[],
+  company: { sector?: string | null; painSegmentId?: string | null; painPoints?: unknown },
+  family: string,
+  step: number
+): PainProblem | null {
+  const retained = parsePains(company.painPoints).map((p) => gridProblem(grid, p.problemId) ?? { id: p.id, text: p.text });
+  const path = pathTo(grid, company.painSegmentId);
+  const nodes = (path.length ? path : pathTo(grid, rootFor(grid, company.sector)?.id)).reverse();
+  const order = ROLE_MOMENTS[family] ?? PAIN_MOMENTS;
+  const rank = (p: PainProblem) => (WEAK.test(p.answer ?? "") ? 10 : 0) + (order.findIndex((m) => same(m, p.moment ?? "")) + 1 || 4);
+  const fromGrid = nodes.flatMap((n) => n.problems.filter((p) => !OUT_OF_SCOPE.test(p.answer ?? "")).sort((a, b) => rank(a) - rank(b)));
+  const list = [...retained, ...fromGrid].filter((p, i, all) => all.findIndex((x) => x.id === p.id) === i);
+  return list.length ? list[Math.max(0, step) % list.length] : null;
+}

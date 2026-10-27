@@ -23,7 +23,7 @@ export function TemplateEditDialog({
   onClose,
   onSaved,
 }: {
-  template: { id: string; name: string; subject: string; body: string; roles?: string[]; cms?: string[]; stage?: string | null };
+  template: { id: string; name: string; subject: string; body: string; roles?: string[]; cms?: string[]; sectors?: string[]; stage?: string | null };
   channel: Channel;
   /** Fiche en cours : l'aperçu montre le modèle rempli avec ses informations. */
   previewVars?: TemplateVars;
@@ -68,10 +68,11 @@ export function TemplateEditDialog({
     const fd = new FormData(form);
     const roles = fd.getAll("roles").map(String);
     const cms = fd.getAll("cms").map(String);
+    const sectors = fd.getAll("sectors").map(String);
     const stage = String(fd.get("stage") ?? "") || null;
     startTransition(async () => {
       try {
-        const r = await saveTemplate({ id: template.id, channel, name, subject, body, roles, cms, stage });
+        const r = await saveTemplate({ id: template.id, channel, name, subject, body, roles, cms, sectors, stage });
         onSaved(r.id);
       } catch (e) {
         setError(e instanceof Error ? e.message : "Enregistrement impossible");
@@ -124,7 +125,7 @@ export function TemplateEditDialog({
               ))}
             </div>
           </div>
-          <TemplateTargetFields roles={template.roles} cms={template.cms} stage={template.stage} channel={channel} />
+          <TemplateTargetFields roles={template.roles} cms={template.cms} sectors={template.sectors} stage={template.stage} channel={channel} />
           {previewVars && (
             <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
               <p className="mb-1 text-xs font-bold uppercase tracking-wide text-slate-500">Aperçu avec cette fiche</p>

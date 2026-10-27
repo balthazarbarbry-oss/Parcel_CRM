@@ -9,6 +9,8 @@ import { withCompany } from "@/lib/entries";
 import { loadProspectSession } from "@/lib/prospectSession";
 import { CHANNEL_ENTRY_TYPES, REPLY_NOTE_PREFIX, isChannel, isReplyTask, type Channel } from "@/lib/outcomes";
 import { Cockpit, type CockpitItem } from "@/components/Cockpit";
+import { getPainGrid } from "@/lib/painGrid";
+import { parsePains } from "@/lib/painPoints";
 import { companyRelevanceOrder, reachOf, statusKey } from "@/lib/labels";
 import { eligibleFor, pickForChannel, sortContacts } from "@/lib/contactPlan";
 import type { Prisma } from "@/generated/prisma";
@@ -44,9 +46,9 @@ const relevanceRank = (r: string | null) => {
   return i === -1 ? companyRelevanceOrder.length : i;
 };
 
-type TemplateRow = { id: string; name: string; subject: string; body: string; channel: string; roles: string[]; cms: string[]; stage: string | null };
+type TemplateRow = { id: string; name: string; subject: string; body: string; channel: string; roles: string[]; cms: string[]; sectors: string[]; stage: string | null };
 const pick = (rows: TemplateRow[], channel: Channel) =>
-  rows.filter((t) => t.channel === channel).map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body, roles: t.roles, cms: t.cms, stage: t.stage }));
+  rows.filter((t) => t.channel === channel).map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body, roles: t.roles, cms: t.cms, sectors: t.sectors, stage: t.stage }));
 
 /**
  * File de travail du cockpit : « Prospecter » (mode prospect : entreprises pas encore en démo) ou « Suivre » (mode follow :
@@ -263,6 +265,8 @@ export async function CockpitPage({
           pitch: pitchOf(e.company.pitch),
           competitors: competitorsOf(e.company.tags),
           notes: e.company.notes,
+          painSegmentId: e.company.painSegmentId,
+          painPoints: parsePains(e.company.painPoints),
         },
         contact: contact ? summarize(contact) : null,
         others: all.filter((c) => c.id !== contact?.id).map((c) => ({ ...summarize(c), stopped: c.stoppedChannels.length > 0, stoppedHere: c.stoppedChannels.includes(channel) })),
@@ -423,6 +427,7 @@ export async function CockpitPage({
       gmailAccountEmail={mailAccount?.email ?? null}
       mailDrafts={hasGmailAccess(mailAccount)}
       myVars={await getMyVars(user?.uid)}
+      painGrid={await getPainGrid()}
       favoriteTemplateId={user ? await getFavoriteTemplate(user.uid) : null}
       session={session ? { id: sp.session!, total: session.companyIds.length, skipped: session.skipped, fromLists: !!session.fromLists } : null}
     />

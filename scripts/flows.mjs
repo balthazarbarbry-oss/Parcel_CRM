@@ -1579,6 +1579,64 @@ async function main() {
     await prisma.company.delete({ where: { id: co.id } });
   }
 
+  console.log("Mails : modèle du secteur, un problème du secteur différent à chaque relance, focus selon la fonction du contact");
+  {
+    const S = "Flow Secteur Mail";
+    const csv = [
+      "Secteur;Pertinence pour Parcel;Moment;Problème;Description;Question de découverte;Apport de Parcel;Vigilance secteur",
+      `${S};Forte;Avant l'achat;Flow mail : choisir sans conseil;Avant desc;Question avant ?;Apport avant;`,
+      `${S};Forte;Pendant l'achat;Flow mail : panier incomplet;Pendant desc;Question pendant ?;Apport pendant;`,
+      `${S};Forte;Après l'achat;Flow mail : réachat oublié;Après desc;Question après ?;Hors périmètre direct : votre CRM;`,
+    ].join("\n");
+    await act("importPainCsv", form({ file: { __file: { name: "mail.csv", content: csv } } }));
+    const favKey = `favoriteTemplate:${owner.id}:EMAIL`;
+    const savedFav = await prisma.setting.findUnique({ where: { key: favKey } });
+    const generic = await prisma.emailTemplate.create({ data: { name: "Premier contact Flow générique", subject: "Flow générique", body: "Bonjour [Prénom], générique" } });
+    const forSector = await prisma.emailTemplate.create({ data: { name: "Premier contact Flow secteur", subject: "Flow secteur [Entreprise]", body: "Bonjour [Prénom], [Problème] — [Description problème] — [Question découverte] — [Apport Parcel]", sectors: [S] } });
+    const elsewhere = await prisma.emailTemplate.create({ data: { name: "Premier contact Flow autre secteur", subject: "Flow autre secteur", body: "Bonjour, autre secteur", sectors: ["Flow Autre Secteur"] } });
+    const relance = await prisma.emailTemplate.create({ data: { name: "Relance Flow secteur", subject: "Flow relance", body: "Relance : [Problème]", sectors: [S] } });
+    // Le favori (★) est le modèle générique : le modèle du secteur passe quand même avant.
+    await prisma.setting.upsert({ where: { key: favKey }, create: { key: favKey, value: generic.id }, update: { value: generic.id } });
+    const boss = await company("Mail Secteur Dirigeant", { sector: S, status: "TO_CONTACT", contacts: [{ name: "Paul Patron", role: "Gérant", email: "paul@mailsecteur.test", isPrimary: true, isDecisionMaker: true }] });
+    const preview = async (c) => fetch(`${BASE}/api/mail/preview`, { method: "POST", headers: { "content-type": "application/json", cookie }, body: JSON.stringify({ companyId: c.id }) }).then((r) => r.json());
+    const sendOne = async (c) => {
+      await prisma.interaction.create({ data: { companyId: c.id, contactId: c.contacts[0].id, type: "EMAIL", content: "Mail envoyé : test" } });
+      await prisma.calendarEntry.create({ data: { companyId: c.id, contactId: c.contacts[0].id, ownerId: owner.id, type: "EMAIL", date: new Date(), status: "DONE", outcome: "SENT" } });
+    };
+    const m1 = await preview(boss);
+    check(
+      m1.ok && m1.subject === `Flow secteur ${boss.name}` && m1.body.includes("Flow mail : panier incomplet — Pendant desc — Question pendant ? — Apport pendant"),
+      "Mail 1 à un dirigeant : modèle du secteur (avant le favori et le générique), problème « pendant l'achat » en premier, avec sa description, sa question et l'apport de Parcel",
+      JSON.stringify([m1.subject, m1.body, m1.error])
+    );
+    await sendOne(boss);
+    const r1 = await preview(boss);
+    await sendOne(boss);
+    const r2 = await preview(boss);
+    check(
+      r1.ok && r1.subject === "Flow relance" && r1.body.includes("Relance : Flow mail : choisir sans conseil") && r2.body.includes("Relance : Flow mail : panier incomplet") && ![r1, r2].some((r) => r.body.includes("réachat")),
+      "Relance 1 puis 2 : modèle de relance du secteur, un autre problème à chaque fois ; un problème « hors périmètre » n'est jamais mis en avant",
+      JSON.stringify([r1.body, r2.body])
+    );
+    const mkt = await company("Mail Secteur Marketing", { sector: S, status: "TO_CONTACT", contacts: [{ name: "Mia Market", role: "Responsable marketing", email: "mia@mailsecteur.test", isPrimary: true }] });
+    const mm = await preview(mkt);
+    check(mm.ok && mm.body.includes("Flow mail : choisir sans conseil — Avant desc"), "Mail 1 au marketing : le problème « avant l'achat » d'abord (focus de la fonction)", JSON.stringify(mm.body));
+    // Pain point retenu sur la fiche : il passe avant ceux du secteur, même hors périmètre.
+    const grid1 = JSON.parse((await prisma.setting.findUnique({ where: { key: "pain-grid" } })).value).nodes;
+    const root = grid1.find((n) => n.parentId === null && n.name === S);
+    await act("toggleCompanyPain", mkt.id, root.problems.find((p) => p.text.includes("réachat")).id, true);
+    const kept = await preview(mkt);
+    check(kept.ok && kept.body.includes("Flow mail : réachat oublié — Après desc"), "pain point retenu sur la fiche : mis en avant dans le Mail 1", JSON.stringify(kept.body));
+    const other = await company("Mail Autre Secteur", { sector: "Sport & outdoor", status: "TO_CONTACT", contacts: [{ name: "Olga Autre", role: "Gérante", email: "olga@mailsecteur.test", isPrimary: true }] });
+    const om = await preview(other);
+    check(om.ok && !/Flow (secteur|autre secteur)/.test(om.subject), "entreprise d'un autre secteur : jamais un modèle écrit pour un autre secteur", JSON.stringify(om.subject));
+    if (savedFav) await prisma.setting.update({ where: { key: favKey }, data: { value: savedFav.value } });
+    else await prisma.setting.deleteMany({ where: { key: favKey } });
+    await prisma.emailTemplate.deleteMany({ where: { id: { in: [generic.id, forSector.id, elsewhere.id, relance.id] } } });
+    await prisma.company.deleteMany({ where: { id: { in: [boss.id, mkt.id, other.id] } } });
+    await act("deletePainSegment", root.id);
+  }
+
   console.log("« J'ai fait… » : WhatsApp noté comme les autres canaux");
   {
     const co = await prisma.company.create({ data: { name: `${PREFIX}Jai Fait WhatsApp`, relevance: "VERY", status: "TO_CONTACT", contacts: { create: [{ name: "Nina Whats", phone: "06 12 34 56 78", isPrimary: true }] } } });

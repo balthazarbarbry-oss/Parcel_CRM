@@ -4,6 +4,12 @@ import { safeFetchText } from "@/lib/safeFetch";
 import { companyCmsLabels } from "@/lib/labels";
 import { pickForChannel } from "@/lib/contactPlan";
 import { getMyVars } from "@/lib/myVars";
+import { getPainGrid } from "@/lib/painGrid";
+import { mailPain } from "@/lib/painPoints";
+import { sentMailCounts } from "@/lib/cycleEngine";
+import { MAIL_STEPS } from "@/lib/salesCycle";
+import { ROLE_LABELS, roleFamilyOf, rolePitch } from "@/lib/rolePitch";
+import { bestTemplate } from "@/lib/templateTarget";
 
 /**
  * Rédaction assistée d'un mail de prospection : Claude écrit un premier mail ou une relance personnalisés d'après la fiche (secteur, CMS,
@@ -68,15 +74,22 @@ export async function draftWithAi(input: { companyId: string; contactId?: string
   const to = contact?.email ?? contact?.email2;
   if (!contact || !to) throw new Error("Aucun email connu pour cette entreprise : ajoute-le sur la fiche.");
 
-  const [sentBefore, history, templates, vars, site] = await Promise.all([
+  const [sentBefore, history, templates, vars, site, grid, sent] = await Promise.all([
     prisma.calendarEntry.count({ where: { companyId: company.id, status: "DONE", type: { in: ["EMAIL", "FOLLOW_UP"] }, OR: [{ contactId: contact.id }, { contactId: null }] } }),
     prisma.interaction.findMany({ where: { companyId: company.id }, orderBy: { date: "desc" }, take: 8, select: { type: true, subject: true, content: true, date: true } }),
-    prisma.emailTemplate.findMany({ where: { channel: "EMAIL" }, orderBy: { createdAt: "desc" }, take: 6, select: { name: true, subject: true, body: true } }),
+    prisma.emailTemplate.findMany({ where: { channel: "EMAIL" }, orderBy: { createdAt: "desc" }, select: { name: true, subject: true, body: true, roles: true, cms: true, sectors: true } }),
     getMyVars(input.me.uid),
     siteText(company.id, company.website),
+    getPainGrid(),
+    sentMailCounts(company.id),
   ]);
   const kind: AiMail["kind"] = sentBefore > 0 ? "relance" : "first";
-  const reference = templates.filter((t) => (kind === "relance" ? /relance/i : /premier|contact/i).test(t.name)).concat(templates).slice(0, 2);
+  // Mêmes critères que les modèles : l'étape (premier mail ou relance), le secteur de la boutique et la fonction du contact.
+  const family = roleFamilyOf(contact.role);
+  const ofKind = templates.filter((t) => (kind === "relance" ? /relance/i : /premier|contact/i).test(t.name));
+  const best = bestTemplate(ofKind, family, company.cms, !!company.demoUrl, company.sector);
+  const reference = [...(best ? [best] : []), ...ofKind, ...templates].filter((t, i, all) => all.indexOf(t) === i).slice(0, 2);
+  const pain = mailPain(grid, company, family, Math.min(sent.get(contact.id) ?? 0, MAIL_STEPS.length - 1));
 
   const system = [
     "Tu écris des mails de prospection B2B en français pour l'équipe commerciale de Parcel.",
@@ -100,6 +113,10 @@ export async function draftWithAi(input: { companyId: string; contactId?: string
     company.productCount ? `Nombre de produits en ligne : ${company.productCount}` : null,
     company.website ? `Site : ${company.website}` : null,
     company.notes ? `Notes internes sur l'entreprise : ${company.notes.slice(0, 600)}` : null,
+    pain
+      ? `Problème à mettre en avant dans ce mail (un autre à chaque relance) : ${pain.text}${pain.description ? `. ${pain.description}` : ""}${pain.answer ? `\nCe que Parcel y apporte : ${pain.answer}` : ""}${pain.question ? `\nQuestion de découverte possible : ${pain.question}` : ""}`
+      : null,
+    `Focus pour sa fonction (${ROLE_LABELS[family]}) : ${rolePitch(contact.role, company.name).accroche}`,
     history.length
       ? `Historique récent :\n${history.map((h) => `- ${h.date.toISOString().slice(0, 10)} ${h.type}${h.subject ? ` (${h.subject})` : ""} : ${h.content.slice(0, 200)}`).join("\n")}`
       : null,

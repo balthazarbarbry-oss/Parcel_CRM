@@ -357,6 +357,8 @@ model EmailTemplate {
   cms       CompanyCms[]    @default([])
   /// Étape du schéma de prospection où le modèle sert (MAIL_1…MAIL_4, LINKEDIN_1…3, COLD_CALL…) ; vide = choisi d'après son nom.
   stage     String?
+  /// Secteurs visés (noms des secteurs du CRM) ; vide = tous. Un modèle écrit pour un secteur passe avant les autres pour ce secteur, et n'est jamais proposé ailleurs.
+  sectors   String[]        @default([])
   createdAt DateTime        @default(now())
 }
 

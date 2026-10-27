@@ -2,6 +2,7 @@ import { shortUrl } from "@/lib/format";
 import { createElement, type ReactNode } from "react";
 import { clientQuestion, rolePitch } from "@/lib/rolePitch";
 import type { PitchVars } from "@/lib/pitchTypes";
+import type { PainProblem } from "@/lib/painPoints";
 
 /** Valeurs disponibles pour personnaliser les modèles (issues de la fiche client et du compte connecté). */
 export type TemplateVars = {
@@ -36,6 +37,11 @@ export type TemplateVars = {
   besoin?: string | null;
   produitA?: string | null;
   produitB?: string | null;
+  /** Problème du secteur mis en avant dans ce mail (lib/painPoints › mailPain) : intitulé, ce que vit le client, question, apport de Parcel. */
+  probleme?: string | null;
+  descriptionProbleme?: string | null;
+  questionDecouverte?: string | null;
+  apportParcel?: string | null;
   /** Variables personnelles de l'utilisateur (« Lien Calendly », « Signature »…), indexées par nom normalisé. */
   custom?: Record<string, string>;
 };
@@ -119,6 +125,17 @@ const ALIASES: Record<string, VarKey> = {
   besoin: "besoin",
   produita: "produitA",
   produitb: "produitB",
+  probleme: "probleme",
+  problemesecteur: "probleme",
+  painpoint: "probleme",
+  descriptionprobleme: "descriptionProbleme",
+  detailprobleme: "descriptionProbleme",
+  questiondecouverte: "questionDecouverte",
+  questiondedecouverte: "questionDecouverte",
+  questionprobleme: "questionDecouverte",
+  apportparcel: "apportParcel",
+  apportdeparcel: "apportParcel",
+  reponseparcel: "apportParcel",
 };
 
 const LEGACY: Record<string, VarKey> = { "{{prenom}}": "prenom", "{{nom}}": "nom", "{{entreprise}}": "entreprise" };
@@ -227,6 +244,8 @@ export function templateVarsFrom(input: {
   demoUrl?: string | null;
   /** Personnalisation écrite par l'IA (Company.pitch). */
   pitch?: PitchVars | null;
+  /** Problème du secteur mis en avant (mailPain : selon l'étape du mail, le secteur et la fonction du contact). */
+  pain?: PainProblem | null;
   meName?: string | null;
   /** Variables personnelles (nom → valeur), voir Gestion › Mes variables. */
   custom?: Record<string, string>;
@@ -262,6 +281,10 @@ export function templateVarsFrom(input: {
     besoin: input.pitch?.besoin,
     produitA: input.pitch?.produitA,
     produitB: input.pitch?.produitB,
+    probleme: input.pain?.text,
+    descriptionProbleme: input.pain?.description,
+    questionDecouverte: input.pain?.question,
+    apportParcel: input.pain?.answer,
     custom: Object.fromEntries(Object.entries(input.custom ?? {}).map(([name, value]) => [normalize(name), value])),
   };
 }
@@ -283,6 +306,10 @@ export const TEMPLATE_HELP = [
   "[Accroche poste]",
   "[Questions poste]",
   "[Question client]",
+  "[Problème]",
+  "[Description problème]",
+  "[Question découverte]",
+  "[Apport Parcel]",
   "[Concurrent]",
   "[Lien démo]",
   "[Mon prénom]",
@@ -305,6 +332,13 @@ export const sampleTemplateVars = (meName: string | null | undefined, custom: Re
     website: "https://www.maison-lumiere.fr",
     productCount: 320,
     cms: "Shopify",
+    pain: {
+      id: "exemple",
+      text: "Dimensions et place disponible",
+      description: "Le canapé passe-t-il la porte ? La table tient-elle dans la pièce ? Le client n'ose pas commander.",
+      question: "Combien de retours sont dus à une erreur de dimensions ?",
+      answer: "Vérifie les dimensions du produit par rapport aux contraintes données par le client.",
+    },
     meName,
     custom,
   });

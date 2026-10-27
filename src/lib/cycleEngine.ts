@@ -346,3 +346,18 @@ export async function conversationStages(tasks: { id: string; companyId: string;
   }
   return out;
 }
+
+/**
+ * Mails déjà envoyés à chaque contact de la fiche depuis J0 (même règle que conversationStages) : 0 → le prochain est le Mail 1,
+ * 1 → la Relance 1… Clé : l'identifiant du contact (null : mail envoyé sans contact précis).
+ */
+export async function sentMailCounts(companyId: string): Promise<Map<string | null, number>> {
+  const [company, rows] = await Promise.all([
+    prisma.company.findUnique({ where: { id: companyId }, select: { cycleStartedAt: true } }),
+    prisma.interaction.findMany({ where: { companyId, type: "EMAIL", content: { startsWith: SENT_MAIL_PREFIX } }, select: { contactId: true, date: true } }),
+  ]);
+  const j0 = company?.cycleStartedAt ? startOfDay(company.cycleStartedAt).getTime() : 0;
+  const out = new Map<string | null, number>();
+  for (const r of rows) if (r.date.getTime() >= j0) out.set(r.contactId, (out.get(r.contactId) ?? 0) + 1);
+  return out;
+}

@@ -2,12 +2,15 @@ import { companyCmsLabels } from "@/lib/labels";
 import { ROLE_LABELS } from "@/lib/rolePitch";
 import { TARGET_CMS, TARGET_ROLES, type Targeted } from "@/lib/templateTarget";
 import { CYCLE } from "@/lib/salesCycle";
+import { OTHER_SECTOR, STANDARD_SECTORS } from "@/lib/sectors";
 
 /**
- * Étape du schéma, cases « fonctions » et « CMS » d'un modèle (champs `stage`, `roles` et `cms` du formulaire) : rien de coché = pour tous.
- * `channel` : seules les étapes de ce canal sont proposées.
+ * Étape du schéma, cases « secteurs », « fonctions » et « CMS » d'un modèle (champs `stage`, `sectors`, `roles` et `cms` du formulaire) :
+ * rien de coché = pour tous. `channel` : seules les étapes de ce canal sont proposées.
  */
-export function TemplateTargetFields({ roles = [], cms = [], stage = null, channel }: Targeted & { channel?: "CALL" | "EMAIL" | "LINKEDIN" | "WHATSAPP" }) {
+export function TemplateTargetFields({ roles = [], cms = [], sectors = [], stage = null, channel }: Targeted & { channel?: "CALL" | "EMAIL" | "LINKEDIN" | "WHATSAPP" }) {
+  // Secteurs du CRM, plus ceux déjà cochés qui n'y sont plus (secteur ajouté à la main puis retiré).
+  const sectorList = [...STANDARD_SECTORS.map((s) => s.name).filter((s) => s !== OTHER_SECTOR), ...sectors.filter((s) => !STANDARD_SECTORS.some((x) => x.name === s))];
   const box = "inline-flex items-center gap-1.5 text-sm text-slate-700";
   return (
     <fieldset className="flex flex-col gap-2 rounded-lg border border-slate-200 p-3" data-testid="template-targets">
@@ -23,6 +26,19 @@ export function TemplateTargetFields({ roles = [], cms = [], stage = null, chann
           ))}
         </select>
       </label>
+      <details className="flex flex-col gap-1" open={sectors.length > 0 || undefined}>
+        <summary className="cursor-pointer text-xs text-slate-500">
+          Secteur de la boutique (rien de coché : tous){sectors.length ? ` · ${sectors.join(", ")}` : ""}
+        </summary>
+        <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+          {sectorList.map((s) => (
+            <label key={s} className={box}>
+              <input type="checkbox" name="sectors" value={s} defaultChecked={sectors.includes(s)} />
+              {s}
+            </label>
+          ))}
+        </div>
+      </details>
       <div className="flex flex-wrap gap-x-4 gap-y-1">
         <span className="w-full text-xs text-slate-500">Fonction du contact (rien de coché : toutes)</span>
         {TARGET_ROLES.map((r) => (
