@@ -44,15 +44,18 @@ const TONES = {
   plain: `${action} bg-white text-slate-700 ring-slate-200 hover:bg-slate-50`,
 };
 
-/** Une liste à prospecter : toutes ses entreprises d'un coup, avec les résultats du cycle à portée de clic (pas de fiche à ouvrir l'une après l'autre). */
-export function CycleListTable({ rows, showCategory }: { rows: ListRow[]; showCategory: boolean }) {
+/**
+ * Une liste à prospecter : toutes ses entreprises d'un coup, avec les résultats du cycle à portée de clic (pas de fiche à ouvrir l'une après l'autre).
+ * `stay` (Top Targets) : une fiche traitée reste affichée, avec sa nouvelle étape.
+ */
+export function CycleListTable({ rows, showCategory, stay = false }: { rows: ListRow[]; showCategory: boolean; stay?: boolean }) {
   const router = useRouter();
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [planning, setPlanning] = useState<string | null>(null);
   const [refusing, setRefusing] = useState<string | null>(null);
   const [toast, setToast] = useState<{ ok: boolean; text: string; undo?: UndoToken; id?: string } | null>(null);
   const [pending, start] = useTransition();
-  const visible = rows.filter((r) => !hidden.has(r.id));
+  const visible = stay ? rows : rows.filter((r) => !hidden.has(r.id));
 
   const hide = (id: string, on: boolean) =>
     setHidden((s) => {

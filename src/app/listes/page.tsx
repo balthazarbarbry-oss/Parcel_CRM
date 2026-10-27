@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { endOfDay, format, startOfDay, subDays } from "date-fns";
 import { fr } from "date-fns/locale";
+import { Target } from "lucide-react";
 import { currentUser } from "@/lib/currentUser";
 import { byCycleOrder, categoryCounts, loadCycleRows, lookalikes, type CycleRow } from "@/lib/cycleData";
 import { CycleListTable, type ListRow } from "@/components/CycleListTable";
@@ -14,6 +15,8 @@ import { todayObjective } from "@/lib/weekly";
 import { startReady } from "@/lib/triExit";
 import { TIER_COLORS, TIER_HINTS, TIER_LABELS, TIERS } from "@/lib/tierRules";
 import type { Channel } from "@/lib/outcomes";
+import { calendarEntryTypeLabels, companyCmsLabels, isProspectStatus, pipelineStatusLabels } from "@/lib/labels";
+import type { CalendarEntryType } from "@/generated/prisma";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +26,9 @@ const LIKE = "comme-nos-clients";
 /** Fiches fraîchement sorties du Tri › À contacter (NEW_DAYS derniers jours), les dernières d'abord. */
 const NEW = "nouvelles";
 const NEW_DAYS = 14;
+/** Top Targets : fiches cochées « Top Target », où qu'elles en soient (filtrables par CMS et par secteur). */
+const TOP = "top-targets";
+const NO_CMS = "inconnu";
 const MAX_ROWS = 150;
 
 const CHANNELS: [Channel, string][] = [
@@ -47,10 +53,15 @@ function toListRow(r: CycleRow, like?: { client: string } | null): ListRow {
     relevance: r.relevance,
     stage: r.stage,
     step: r.step,
-    stageLabel: stageLabel(r.step),
+    // Hors schéma (Top Targets) : le statut après la démo, sinon le type de la tâche prévue.
+    stageLabel: r.stage ? stageLabel(r.step) : !isProspectStatus(r.status) ? pipelineStatusLabels[r.status] : r.task ? calendarEntryTypeLabels[r.task.type as CalendarEntryType] : null,
     channel: r.stage ? stageDef(r.stage).channel : null,
-    when: !r.task
-      ? "À démarrer"
+    when: r.snoozedUntil
+      ? `En pause jusqu'au ${format(r.snoozedUntil, "d MMM", { locale: fr })}`
+      : !r.task
+      ? isProspectStatus(r.status)
+        ? "À démarrer"
+        : ""
       : late
         ? `En retard (${format(r.task.date, "EEE d MMM", { locale: fr })})`
         : r.task.date > endOfDay(new Date())
@@ -66,7 +77,7 @@ function toListRow(r: CycleRow, like?: { client: string } | null): ListRow {
  * Page d'accueil des Sales : les listes à prospecter. Une liste par secteur (on garde les mêmes arguments d'un appel à l'autre)
  * et « Tâches du jour » (les étapes datées d'aujourd'hui et en retard). Toutes les entreprises de la liste sont visibles d'un coup.
  */
-export default async function ListesPage({ searchParams }: { searchParams: Promise<{ liste?: string; canal?: string; who?: string }> }) {
+export default async function ListesPage({ searchParams }: { searchParams: Promise<{ liste?: string; canal?: string; who?: string; cms?: string; secteur?: string }> }) {
   const sp = await searchParams;
   const user = await currentUser();
   if (!user) redirect("/login");
@@ -77,7 +88,11 @@ export default async function ListesPage({ searchParams }: { searchParams: Promi
   await rerouteDueFor(scope === "all" ? {} : { OR: [{ ownerId: user.uid }, { ownerId: null }] });
   // Fiches sorties du Tri dont le cycle n'a pas encore démarré (« Terminé » d'avant cette version, contact ajouté hors Tri) : J0 aujourd'hui.
   await startReady(scope === "all" ? {} : { OR: [{ assignedToId: user.uid }, { assignedToId: null }] }, user.uid);
-  const [rows, goal] = await Promise.all([loadCycleRows({ userId: user.uid, scope }), todayObjective(user).catch(() => null)]);
+  const [rows, targets, goal] = await Promise.all([
+    loadCycleRows({ userId: user.uid, scope }),
+    loadCycleRows({ userId: user.uid, scope, targets: true }),
+    todayObjective(user).catch(() => null),
+  ]);
   const tierCount = (t: string) => rows.filter((r) => r.tier === t && !r.snoozedUntil).length;
   const due = rows.filter((r) => r.due);
   const todays = due.filter((r) => r.task && (scope === "all" || !r.task.ownerId || r.task.ownerId === user.uid));
@@ -87,27 +102,41 @@ export default async function ListesPage({ searchParams }: { searchParams: Promi
   const since = subDays(new Date(), NEW_DAYS);
   const newRows = rows.filter((r) => r.readyAt && r.readyAt >= since).sort((a, b) => b.readyAt!.getTime() - a.readyAt!.getTime());
   const liste =
-    sp.liste === TODAY || sp.liste === NEW || (sp.liste === LIKE && likeRows.length) || sectors.some((s) => s.category === sp.liste)
+    sp.liste === TODAY || sp.liste === NEW || sp.liste === TOP || (sp.liste === LIKE && likeRows.length) || sectors.some((s) => s.category === sp.liste)
       ? sp.liste!
       : todays.length || !sectors.length
         ? TODAY
         : sectors[0].category;
   const canal = CHANNELS.find(([c]) => c === sp.canal)?.[0] ?? null;
-  const inList = liste === LIKE ? likeRows : liste === NEW ? newRows : (liste === TODAY ? todays : due.filter((r) => r.category === liste)).sort(byCycleOrder);
+  const cms = liste === TOP ? (sp.cms ?? null) : null;
+  const secteur = liste === TOP ? (sp.secteur ?? null) : null;
+  const cmsOf = (r: CycleRow) => r.cms ?? NO_CMS;
+  const topRows = targets.filter((r) => (!cms || cmsOf(r) === cms) && (!secteur || r.category === secteur)).sort(byCycleOrder);
+  const inList =
+    liste === TOP ? topRows : liste === LIKE ? likeRows : liste === NEW ? newRows : (liste === TODAY ? todays : due.filter((r) => r.category === liste)).sort(byCycleOrder);
   const shown = inList.filter((r) => !canal || (r.stage && stageDef(r.stage).channel === canal));
-  const waiting = liste === TODAY || liste === LIKE || liste === NEW ? 0 : rows.filter((r) => r.category === liste && !r.due && !r.snoozedUntil && r.stage && r.tier !== "C").length;
-  const paused = liste === TODAY || liste === LIKE || liste === NEW ? 0 : rows.filter((r) => r.category === liste && r.snoozedUntil).length;
-  const href = (p: { liste?: string; canal?: string | null; who?: string }) => {
+  const special = [TODAY, LIKE, NEW, TOP].includes(liste);
+  const waiting = special ? 0 : rows.filter((r) => r.category === liste && !r.due && !r.snoozedUntil && r.stage && r.tier !== "C").length;
+  const paused = special ? 0 : rows.filter((r) => r.category === liste && r.snoozedUntil).length;
+  const href = (p: { liste?: string; canal?: string | null; who?: string; cms?: string | null; secteur?: string | null }) => {
     const q = new URLSearchParams();
     q.set("liste", p.liste ?? liste);
     const c = p.canal === undefined ? canal : p.canal;
     if (c) q.set("canal", c);
+    if ((p.liste ?? liste) === TOP) {
+      const m = p.cms === undefined ? cms : p.cms;
+      const s = p.secteur === undefined ? secteur : p.secteur;
+      if (m) q.set("cms", m);
+      if (s) q.set("secteur", s);
+    }
     if ((p.who ?? scope) === "all") q.set("who", "all");
     return `/listes?${q}`;
   };
   // Lancer la liste par canal : les trois canaux tournent en parallèle, chaque bouton prend les fiches joignables sur son canal.
   const idsAt = (c: Channel) => inList.filter((r) => r.reach[c]).map((r) => r.id);
   const count = (c: Channel) => idsAt(c).length;
+  const cmsChips = [...new Set(targets.map(cmsOf))].map((v) => ({ v, label: v === NO_CMS ? "CMS inconnu" : companyCmsLabels[v as keyof typeof companyCmsLabels], n: targets.filter((r) => cmsOf(r) === v).length }));
+  const sectorChips = categoryCounts(targets).map((x) => ({ v: x.category, label: x.category, n: x.n }));
   const launchIds = { CALL: idsAt("CALL"), EMAIL: idsAt("EMAIL"), LINKEDIN: idsAt("LINKEDIN"), WHATSAPP: idsAt("WHATSAPP") };
 
   return (
@@ -153,6 +182,18 @@ export default async function ListesPage({ searchParams }: { searchParams: Promi
             📅 Tâches du jour <span className={liste === TODAY ? "text-blue-200" : "text-slate-400"}>{todays.length}</span>
           </Link>
           <Link
+            href={href({ liste: TOP, canal: null, cms: null, secteur: null })}
+            aria-current={liste === TOP ? "page" : undefined}
+            title="Entreprises cochées « Top Target » sur leur fiche, où qu'elles en soient"
+            className={`flex shrink-0 items-center justify-between gap-2 rounded-lg px-3 py-2 font-semibold ${liste === TOP ? "bg-red-600 text-white" : "text-red-700 hover:bg-red-50"}`}
+            data-testid="list-top-targets"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <Target aria-hidden className="h-4 w-4" /> Top Targets
+            </span>
+            <span className={liste === TOP ? "text-red-100" : "text-red-300"}>{targets.length}</span>
+          </Link>
+          <Link
             href={href({ liste: NEW, canal: null })}
             aria-current={liste === NEW ? "page" : undefined}
             title={`Fiches sorties du Tri › À contacter ces ${NEW_DAYS} derniers jours (« Terminé », ou 2 emails et 1 mobile trouvés), les dernières d'abord`}
@@ -189,7 +230,7 @@ export default async function ListesPage({ searchParams }: { searchParams: Promi
 
         <section className="flex min-w-0 flex-col gap-3">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="mr-2 text-lg font-semibold">{liste === TODAY ? "Tâches du jour" : liste === LIKE ? "Comme nos clients" : liste === NEW ? `Nouvelles (sorties du Tri, ${NEW_DAYS} j)` : liste}</h2>
+            <h2 className="mr-2 text-lg font-semibold">{liste === TODAY ? "Tâches du jour" : liste === TOP ? "Top Targets" : liste === LIKE ? "Comme nos clients" : liste === NEW ? `Nouvelles (sorties du Tri, ${NEW_DAYS} j)` : liste}</h2>
             <LaunchListSession
               ids={launchIds}
               chips={[
@@ -198,13 +239,45 @@ export default async function ListesPage({ searchParams }: { searchParams: Promi
               ]}
             />
           </div>
+          {liste === TOP && targets.length > 0 && (
+            <div className="flex flex-col gap-1.5 text-sm" data-testid="top-filters">
+              {(
+                [
+                  ["CMS", "cms", cms, cmsChips],
+                  ["Secteur", "secteur", secteur, sectorChips],
+                ] as const
+              ).map(([title, key, value, chips]) => (
+                <div key={key} className="flex flex-wrap items-center gap-1.5">
+                  <span className="w-16 text-xs font-semibold uppercase tracking-wide text-slate-500">{title}</span>
+                  {[{ v: null, label: "Tous", n: targets.length }, ...chips].map((c) => (
+                    <Link
+                      key={c.v ?? ""}
+                      href={href({ [key]: c.v })}
+                      aria-current={value === c.v ? "true" : undefined}
+                      data-filter={`${key}:${c.v ?? ""}`}
+                      className={`rounded-full border border-black/10 px-3 py-1 font-medium ${value === c.v ? "bg-brand text-on-brand" : "bg-white text-slate-600 hover:bg-slate-100"}`}
+                    >
+                      {c.label} <span className="opacity-60">{c.n}</span>
+                    </Link>
+                  ))}
+                </div>
+              ))}
+            </div>
+          )}
+          {liste === TOP && !targets.length && (
+            <p className="rounded-xl border border-dashed border-red-200 bg-white px-4 py-10 text-center text-sm text-slate-500">
+              Aucune Top Target : coche « Top Target » en haut à droite d&apos;une fiche entreprise.
+            </p>
+          )}
           {(waiting > 0 || paused > 0) && (
             <p className="text-xs text-slate-500">
               {waiting > 0 && `${waiting} autre(s) attendent leur prochaine étape. `}
               {paused > 0 && `${paused} en pause (pas intéressé ou fin de cycle), de retour en Cold call au bout de 3 semaines.`}
             </p>
           )}
-          <CycleListTable rows={shown.slice(0, MAX_ROWS).map((r) => toListRow(r, like.get(r.id)))} showCategory={liste === TODAY || liste === LIKE || liste === NEW} />
+          {!(liste === TOP && !targets.length) && (
+            <CycleListTable rows={shown.slice(0, MAX_ROWS).map((r) => toListRow(r, like.get(r.id)))} showCategory={liste === TODAY || liste === LIKE || liste === NEW || liste === TOP} stay={liste === TOP} />
+          )}
           {shown.length > MAX_ROWS && <p className="text-xs text-slate-500">{MAX_ROWS} premières sur {shown.length} : la suite apparaît au fur et à mesure.</p>}
         </section>
       </div>

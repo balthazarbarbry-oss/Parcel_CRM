@@ -1,6 +1,6 @@
 import { endOfDay } from "date-fns";
 import { prisma } from "@/lib/prisma";
-import type { CompanyCms, CompanyRelevance, Prisma } from "@/generated/prisma";
+import type { CompanyCms, CompanyRelevance, PipelineStatus, Prisma } from "@/generated/prisma";
 import { IN_PIPELINE, RATED } from "@/lib/companyFilters";
 import { PRE_DEMO_STATUSES, companyRelevanceOrder } from "@/lib/labels";
 import { categoryOf, GENERAL_CATEGORY } from "@/lib/shopCategory";
@@ -25,6 +25,8 @@ export type CycleRow = {
   /** Niveau de prospection : A appels + mails, B mails, C hors prospection (null : pas encore calculé). */
   tier: Tier | null;
   cms: CompanyCms | null;
+  /** Statut du pipeline : hors prospection (démo, test, client…), la fiche n'a pas d'étape du cycle (liste Top Targets seulement). */
+  status: PipelineStatus;
   /** Un décideur nommé est parmi les contacts (attendu pour un A). */
   namedDecider: boolean;
   /** Taille de la boutique (visites par mois, réelles ou estimées d'après la popularité ; produits) et concurrents en place : pour « Comme nos clients ». */
@@ -53,16 +55,20 @@ const relevanceRank = (r: CompanyRelevance | null) => (r ? companyRelevanceOrder
 /**
  * Prospects du cycle de vente (classés, hors « Peu », avant le call de démo) : les miens et ceux sans responsable, ou toute l'équipe.
  * La catégorie est celle du Tri (secteur, sinon catégorie de boutique, sinon « Généraliste & divers ») : chaque entreprise est dans une liste.
+ * `targets` : les Top Targets à la place, où qu'elles en soient (une fiche après la démo n'a alors ni étape ni canal).
  */
-export async function loadCycleRows(opts: { userId: string; scope: "mine" | "all" }): Promise<CycleRow[]> {
+export async function loadCycleRows(opts: { userId: string; scope: "mine" | "all"; targets?: boolean }): Promise<CycleRow[]> {
   const where: Prisma.CompanyWhereInput = {
-    AND: [IN_PIPELINE, RATED, { status: { in: PRE_DEMO_STATUSES } }, ...(opts.scope === "mine" ? [{ OR: [{ assignedToId: opts.userId }, { assignedToId: null }] }] : [])],
+    AND: [
+      ...(opts.targets ? [{ topTarget: true }] : [IN_PIPELINE, RATED, { status: { in: PRE_DEMO_STATUSES } }]),
+      ...(opts.scope === "mine" ? [{ OR: [{ assignedToId: opts.userId }, { assignedToId: null }] }] : []),
+    ],
   };
   const [companies, extras] = await Promise.all([
     prisma.company.findMany({
       where,
       select: {
-        id: true, name: true, website: true, city: true, sector: true, shopCategory: true, tags: true, relevance: true, score: true, snoozedUntil: true, tier: true, cms: true, readyAt: true,
+        id: true, name: true, website: true, city: true, sector: true, shopCategory: true, tags: true, relevance: true, score: true, snoozedUntil: true, tier: true, cms: true, readyAt: true, status: true,
         productCount: true, monthlyVisits: true, trafficRank: true,
         contacts: true,
         calendarEntries: {
@@ -83,13 +89,14 @@ export async function loadCycleRows(opts: { userId: string; scope: "mine" | "all
   const rows = companies.map((c): CycleRow => {
     const task = c.calendarEntries[0] ?? null;
     // Même règle que le schéma : B sans appels, C hors schéma, A en mail seulement vers une personne nommée.
+    const prospect = PRE_DEMO_STATUSES.includes(c.status);
     const can = {
-      CALL: c.tier !== "B" && c.tier !== "C" && c.contacts.some((k) => eligibleFor(k, "CALL")),
-      EMAIL: c.tier !== "C" && c.contacts.some((k) => eligibleFor(k, "EMAIL") && (c.tier !== "A" || personalMail(k, c.name))),
-      LINKEDIN: c.tier !== "C" && c.contacts.some((k) => eligibleFor(k, "LINKEDIN")),
-      WHATSAPP: c.tier === "A" && c.contacts.some((k) => eligibleFor(k, "WHATSAPP")),
+      CALL: prospect && c.tier !== "B" && c.tier !== "C" && c.contacts.some((k) => eligibleFor(k, "CALL")),
+      EMAIL: prospect && c.tier !== "C" && c.contacts.some((k) => eligibleFor(k, "EMAIL") && (c.tier !== "A" || personalMail(k, c.name))),
+      LINKEDIN: prospect && c.tier !== "C" && c.contacts.some((k) => eligibleFor(k, "LINKEDIN")),
+      WHATSAPP: prospect && c.tier === "A" && c.contacts.some((k) => eligibleFor(k, "WHATSAPP")),
     };
-    const stage = task ? stageOfEntry(task) : firstStage(can);
+    const stage = !prospect ? null : task ? stageOfEntry(task) : firstStage(can);
     const who = (task?.contactId && c.contacts.find((k) => k.id === task.contactId)) || (stage ? pickForChannel(c.contacts, stageDef(stage).channel) : null) || sortContacts(c.contacts)[0];
     if (task && (isCycleStage(task.cycleStage) || !task.notes)) convoTasks.push({ id: task.id, companyId: c.id, contactId: who?.id ?? null, stage });
     return {
@@ -102,6 +109,7 @@ export async function loadCycleRows(opts: { userId: string; scope: "mine" | "all
       score: c.score,
       tier: c.tier === "A" || c.tier === "B" || c.tier === "C" ? c.tier : null,
       cms: c.cms,
+      status: c.status,
       namedDecider: hasNamedDecider(c.contacts),
       visits: c.monthlyVisits ?? (c.trafficRank != null ? visitsFromRank(c.trafficRank) : null),
       products: c.productCount,

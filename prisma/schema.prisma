@@ -200,6 +200,8 @@ model Company {
   netIncome        Float?
   netIncomeYear    String?
   painPoints       Json?
+  /// « Top Target » coché sur la fiche : liste dédiée dans Prospection, où qu'en soit l'entreprise.
+  topTarget        Boolean           @default(false)
   status           PipelineStatus    @default(TO_CONTACT)
   firstContactDate DateTime?
   assignedToId     String?

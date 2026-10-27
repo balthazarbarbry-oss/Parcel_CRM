@@ -1082,6 +1082,12 @@ export async function updateCompanyRelevance(companyId: string, relevance: strin
   refreshAll();
 }
 
+/** Case « Top Target » de la fiche : l'entreprise entre (ou sort) de la liste Top Targets de Prospection. */
+export async function setTopTarget(companyId: string, on: boolean) {
+  await prisma.company.update({ where: { id: companyId }, data: { topTarget: on } });
+  refreshAll();
+}
+
 /** Classée « Très » ou « Extrêmement » : en A tout de suite (même si un autre niveau avait été choisi à la main avant ce classement). */
 async function topRelevanceToA(companyId: string, relevance: CompanyRelevance | null) {
   if (isTopRelevance(relevance)) await setTier(companyId, null);

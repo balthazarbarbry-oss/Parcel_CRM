@@ -30,6 +30,7 @@ import { FollowUpBadge } from "@/components/FollowUpBadge";
 import { StatusSelect } from "@/components/StatusSelect";
 import { RelevanceSelect } from "@/components/RelevanceSelect";
 import { TierSelect } from "@/components/TierSelect";
+import { TopTargetToggle } from "@/components/TopTargetToggle";
 import { TIER_COLORS, TIER_LABELS, hasNamedDecider, tierFor, tierOf, tierReason } from "@/lib/tierRules";
 import { isCycleStage, stageDef, stageLabel, stageOfEntry } from "@/lib/salesCycle";
 import { conversationStages, sentMailCounts } from "@/lib/cycleEngine";
@@ -429,6 +430,7 @@ export default async function CompanyDetailPage({
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <TopTargetToggle companyId={company.id} on={company.topTarget} />
             <AiMailButton companyId={company.id} label="Mail IA" />
             <ShareButton kind="company" id={company.id} />
             <MoreMenu>

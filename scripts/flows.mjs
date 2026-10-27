@@ -1637,6 +1637,32 @@ async function main() {
     await act("deletePainSegment", root.id);
   }
 
+  console.log("Top Targets : case sur la fiche, liste dédiée dans Prospection (où qu'elles en soient), filtres CMS et secteur");
+  {
+    const shop = await company("Top Target Shopify", { sector: "Sport & outdoor", cms: "SHOPIFY" });
+    const demo = await company("Top Target Démo", { sector: "Mode & accessoires", cms: "PRESTASHOP", status: "DEMO_SCHEDULED" });
+    const plain = await company("Pas Top Target", { sector: "Sport & outdoor", cms: "SHOPIFY" });
+    const fiche = (await fetch(`${BASE}/companies/${shop.id}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    check(fiche.includes('data-testid="top-target"') && fiche.includes("Top Target"), "fiche : case « Top Target » dans l'en-tête");
+    await act("setTopTarget", shop.id, true);
+    await act("setTopTarget", demo.id, true);
+    const list = async (q = "") => (await fetch(`${BASE}/listes?liste=top-targets&who=all${q}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    const all = await list();
+    check(
+      all.includes(`data-company="${shop.id}"`) && all.includes(`data-company="${demo.id}"`) && !all.includes(`data-company="${plain.id}"`) && all.includes("Call de démo planifié") && all.includes('data-testid="top-filters"'),
+      "Prospection › Top Targets : les fiches cochées seulement, une démo planifiée affichée avec son statut, filtres CMS et secteur"
+    );
+    const shopify = await list("&cms=SHOPIFY");
+    const mode = await list(`&secteur=${encodeURIComponent("Mode & accessoires")}`);
+    check(
+      shopify.includes(`data-company="${shop.id}"`) && !shopify.includes(`data-company="${demo.id}"`) && mode.includes(`data-company="${demo.id}"`) && !mode.includes(`data-company="${shop.id}"`),
+      "filtres CMS (Shopify) et secteur (Mode & accessoires) de la liste Top Targets"
+    );
+    await act("setTopTarget", shop.id, false);
+    check(!(await list()).includes(`data-company="${shop.id}"`), "case décochée : la fiche quitte la liste Top Targets");
+    await prisma.company.deleteMany({ where: { id: { in: [shop.id, demo.id, plain.id] } } });
+  }
+
   console.log("« J'ai fait… » : WhatsApp noté comme les autres canaux");
   {
     const co = await prisma.company.create({ data: { name: `${PREFIX}Jai Fait WhatsApp`, relevance: "VERY", status: "TO_CONTACT", contacts: { create: [{ name: "Nina Whats", phone: "06 12 34 56 78", isPrimary: true }] } } });
