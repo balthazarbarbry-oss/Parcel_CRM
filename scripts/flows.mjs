@@ -1773,6 +1773,24 @@ async function main() {
     await prisma.company.delete({ where: { id: co.id } });
   }
 
+  console.log("Fiche › Informations : lien Pappers à copier, lien collé = fiche mise à jour depuis l'annuaire (le lien collé fait foi)");
+  {
+    const co = await company("Pappers Fiche", { sector: "Mode & accessoires", siren: "123456789", legalName: "Ancienne Raison", city: "Lyon", revenue: 999999, revenueYear: "2020" });
+    const page = (await fetch(`${BASE}/companies/${co.id}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    check(page.includes('data-testid="pappers-link"') && page.includes("pappers.fr/entreprise/123456789"), "fiche › Informations : lien Pappers de l'entreprise et case pour coller le bon lien");
+    const r = await act("triSetPappers", co.id, "https://www.pappers.fr/entreprise/casambu-900315151");
+    const a = await prisma.company.findUnique({ where: { id: co.id } });
+    check(
+      r.ok && a.siren === "900315151" && a.legalName === "Casambu" && a.city === "Paris" && a.revenue === 152000 && a.sector === "Mode & accessoires" && r.result.filled.includes("legalName"),
+      "lien collé : SIREN, raison sociale, ville et CA remplacés par ceux de l'annuaire ; le secteur choisi dans le CRM reste",
+      JSON.stringify([r.error, a.siren, a.legalName, a.city, a.revenue, a.sector])
+    );
+    await act("triSetPappers", co.id, "443061841");
+    const b = await prisma.company.findUnique({ where: { id: co.id } });
+    check(b.siren === "443061841" && b.revenue === null && b.revenueYear === null && b.netIncome === -12000, "autre lien sans CA publié : l'ancien CA disparaît, le résultat net de la nouvelle entreprise s'affiche", JSON.stringify([b.revenue, b.netIncome]));
+    await prisma.company.delete({ where: { id: co.id } });
+  }
+
   console.log("À contacter : SIREN lu dans les mentions légales (même dans le n° de TVA, page PrestaShop par défaut), fiche remplie par Pappers, secteur déduit");
   {
     const co = await prisma.company.create({ data: { name: `${PREFIX}Atelier Velo`, website: "http://localhost:54334", relevance: "VERY", status: "TO_CONTACT" } });

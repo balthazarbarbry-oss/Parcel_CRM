@@ -655,15 +655,15 @@ async function triCard(companyId: string, filled: string[], warning: string | nu
 }
 
 /**
- * « À contacter » : lien Pappers (ou SIREN) trouvé à la main. Le SIREN est enregistré (il remplace celui de la fiche), puis la fiche se remplit
- * depuis l'annuaire : raison sociale, NAF, adresse, CA, effectif (champs vides seulement) et dirigeants.
+ * Lien Pappers (ou SIREN) collé à la main, dans « À contacter » ou sur la fiche (Informations). Le SIREN est enregistré (il remplace celui de la fiche),
+ * puis la fiche est mise à jour depuis l'annuaire : raison sociale, NAF, adresse, CA, effectif (remplacés : le lien collé fait foi) et dirigeants.
  */
 export async function triSetPappers(companyId: string, input: string) {
   if (!(await currentUser())) throw new Error("Non connecté");
   const siren = extractSiren(input);
   if (!siren) throw new Error("Lien Pappers ou SIREN non reconnu (ex. https://www.pappers.fr/entreprise/nom-900315151)");
   await prisma.company.update({ where: { id: companyId }, data: { siren } });
-  const r = await completeFromRegistry(companyId, { siteRead: true });
+  const r = await completeFromRegistry(companyId, { siteRead: true, overwrite: true });
   const sector = await sectorFromSite(companyId);
   return triCard(companyId, [...r.filled, ...sector], r.known ? null : "SIREN enregistré, mais l'annuaire n'a pas de fiche pour ce numéro : complète le reste à la main.");
 }

@@ -43,13 +43,14 @@ async function fillFromRegistry(f: SirenLookup["fields"], fill: Fill) {
  * officiel), puis l'annuaire des entreprises : champs vides remplis, dirigeants (personnes, 2 au plus) ajoutés comme décideurs.
  * La fiche est notée « cherchée » ; sans SIREN, elle affiche qu'il faut la compléter à la main. Annuaire en erreur à la lecture du SIREN : rien n'est noté (nouvel essai plus tard).
  */
-export async function completeFromRegistry(id: string, opts: { siteRead?: boolean } = {}): Promise<{ found: boolean; known: boolean; filled: string[] }> {
+export async function completeFromRegistry(id: string, opts: { siteRead?: boolean; overwrite?: boolean } = {}): Promise<{ found: boolean; known: boolean; filled: string[] }> {
   const c = await prisma.company.findUnique({ where: { id }, include: { contacts: { select: { name: true, isPrimary: true } } } });
   if (!c) return { found: false, known: false, filled: [] };
   const data: Prisma.CompanyUpdateInput = { registryCheckedAt: new Date() };
   const filled: string[] = [];
+  // Lien Pappers collé à la main (`overwrite`) : l'annuaire fait foi et met la fiche à jour ; le secteur, choisi dans le CRM, n'est rempli que s'il manque.
   const fill: Fill = (key, value) => {
-    if (value != null && value !== "" && isBlank(key, c[key])) {
+    if (value != null && value !== "" && (opts.overwrite && key !== "sector" ? c[key] !== value : isBlank(key, c[key]))) {
       (data as Record<string, unknown>)[key] = value;
       filled.push(String(key));
     }
@@ -66,6 +67,9 @@ export async function completeFromRegistry(id: string, opts: { siteRead?: boolea
   const found = siren ? await lookupSiren(siren) : null;
   if (found) {
     await fillFromRegistry(found.fields, fill);
+    // CA et résultat net vont ensemble : pas de CA d'une autre entreprise (ancien SIREN) à côté du résultat de celle-ci.
+    if (opts.overwrite && (found.fields.revenue || found.fields.netIncome))
+      for (const k of ["revenue", "revenueYear", "netIncome", "netIncomeYear"] as const) if (!(k in data) && c[k] != null) data[k] = null;
     const known = new Set(c.contacts.map((k) => k.name.trim().toLowerCase()));
     const bosses = found.people.filter((p) => p.physical && !known.has(p.name.trim().toLowerCase())).slice(0, 2);
     if (bosses.length) {

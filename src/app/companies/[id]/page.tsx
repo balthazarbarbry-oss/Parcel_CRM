@@ -84,6 +84,7 @@ import {
 } from "@/lib/labels";
 import { GroupPicker } from "@/components/GroupPicker";
 import { ContactSlider } from "@/components/ContactSlider";
+import { PappersLink } from "@/components/PappersLink";
 
 // Envoi de mails depuis cette page (pièces jointes lourdes comprises) : jusqu'à 60 secondes.
 export const maxDuration = 60;
@@ -742,6 +743,7 @@ export default async function CompanyDetailPage({
             </Sub>
           </div>
           <Sub title="Identité">
+            <PappersLink companyId={company.id} siren={company.siren} name={company.name} />
             <CompanyInfoSection
               sectors={await getSectorOptions()}
               initial={{

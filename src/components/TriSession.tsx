@@ -12,6 +12,7 @@ import { personalMail } from "@/lib/tierRules";
 import { cleanHref, formatPhone, shortUrl } from "@/lib/format";
 import { MailIcon, PhoneIcon } from "@/components/ChannelIcons";
 import { StatusPill } from "@/components/StatusPill";
+import { FILLED_LABELS, pappersSearch } from "@/lib/pappersLinks";
 import { companyRelevanceColors, companyRelevanceLabels, reachOf, statusKey } from "@/lib/labels";
 import type { CompanyRelevance, PipelineStatus } from "@/generated/prisma";
 import type { Suggestion } from "@/lib/relevanceScore";
@@ -149,8 +150,6 @@ function QuickField({ onSave, placeholder, label }: { onSave: (value: string) =>
  * Tri des fiches une par une, au geste : glisse la carte (ou touches / boutons) pour choisir la pertinence,
  * ou complète les contacts. Chaque geste est enregistré tout de suite, sans recharger la page, et s'annule.
  */
-const FILLED: Record<string, string> = { siren: "SIREN", legalName: "raison sociale", naf: "NAF", sector: "secteur", size: "effectif", address: "adresse", city: "ville", revenue: "CA", netIncome: "résultat net" };
-const pappersSearch = (q: string) => `https://www.pappers.fr/recherche?q=${encodeURIComponent(q)}`;
 const warn = "rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900";
 
 /**
@@ -195,7 +194,7 @@ function CompletionNote({ item, result, onPappers }: { item: TriItem; result?: s
         {result === "error" ? "Recherche impossible pour l'instant (nouvel essai au prochain passage)." : "Lecture des mentions légales et recherche Pappers en cours…"}
       </p>
     );
-  const added = Array.isArray(result) ? result.map((f) => FILLED[f] ?? (f.startsWith("dirigeant") ? f : null)).filter(Boolean) : [];
+  const added = Array.isArray(result) ? result.map((f) => FILLED_LABELS[f] ?? (f.startsWith("dirigeant") ? f : null)).filter(Boolean) : [];
   return (
     <div className="flex flex-col gap-1.5">
       {item.legal === "none" ? (
