@@ -1489,7 +1489,7 @@ async function main() {
     const onlyNotes = await fetch(`${BASE}/historique?period=today&cat=note&q=${encodeURIComponent(`${PREFIX}Histo`)}`, { headers: { cookie } }).then((r) => r.text());
     check(!onlyNotes.includes("Fiche modifiée"), "page Historique : filtre par type");
     const fiche = (await fetch(`${BASE}/companies/${c.id}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
-    check(fiche.includes("Fiche modifiée") && fiche.includes("Entrée d&#x27;historique supprimée") || fiche.includes("Entrée d'historique supprimée"), "fiche : historique complet (modifications et suppressions comprises)");
+    check(!fiche.includes("Fiche modifiée") && !fiche.includes("Entrée d&#x27;historique supprimée") && !fiche.includes("Entrée d'historique supprimée"), "fiche : historique des échanges et statuts seulement (les modifications restent dans la page Historique)");
     // Profil restreint : seulement ce qu'il a fait lui-même.
     cookie = await sessionCookie("alexis");
     const restricted = await fetch(`${BASE}/historique?period=today`, { headers: { cookie } }).then((r) => r.text());
@@ -2902,15 +2902,25 @@ async function main() {
     await prisma.company.delete({ where: { id: shop.id } });
   }
 
-  console.log("Fiche entreprise : en-tête avec chiffres clés, une seule prochaine étape (bouton principal), contacts compacts, qualification");
+  console.log("Fiche entreprise : en-tête (pastilles, site, actions), trois blocs Contacts · Historique · Prochaine étape, puis Pain points et Informations");
   {
     const visible = (h) => h.replace(/<!-- -->/g, "").replace(/<script[\s\S]*?<\/script>/g, "");
     const f = await company("Fiche Refaite", { relevance: "VERY", website: "https://fiche-refaite.fr", productCount: 320, contacts: [{ name: "Fanny Fiche", role: "Gérante", phone: "06 41 41 41 41", email: "fanny@fiche-refaite.fr", isDecisionMaker: true, isPrimary: true }] });
+    await prisma.contact.create({ data: { companyId: f.id, name: "Paul Second", role: "Assistant", email: "paul@fiche-refaite.fr" } });
     await task(f, "CALL", { cycleStage: "COLD_CALL" });
+    await task(f, "EMAIL", { date: day(3), notes: "Tâche suivante de la fiche refaite" });
+    await prisma.activity.create({ data: { companyId: f.id, companyName: f.name, kind: "company", action: "update", summary: "Fiche refaite : modification de test", userId: owner.id } });
     const html = visible(await fetch(`${BASE}/companies/${f.id}`, { headers: { cookie } }).then((r) => r.text()));
-    check(html.includes('data-testid="key-figures"') && html.includes("320") && html.includes('data-testid="fiche-website"') && html.includes('data-testid="fiche-tier"'), "en-tête : niveau, site et chiffres clés (produits…)");
+    check(html.includes('data-testid="fiche-website"') && html.includes('data-testid="fiche-tier"') && html.includes("CMS") && !html.includes("Mail IA") && html.includes('data-testid="top-target"'), "en-tête : niveau, pertinence, CMS et statut, site ; Top Target et Partager (plus de « Mail IA »)");
+    // Le HTML arrive en flux (parties asynchrones envoyées plus tard) : on vérifie la présence des blocs, pas leur position dans le texte.
+    check(['id="quick-actions"', 'id="contacts"', 'id="historique"', 'id="prochaine-action"', 'id="pain-points"', 'id="infos"'].every((k) => html.includes(k)), "blocs : actions dans l'en-tête, Contacts, Historique, Prochaine étape, Pain points, Informations");
+    const slider = html.slice(html.indexOf('data-testid="contact-slider"'));
+    check(slider.indexOf("Fanny Fiche") >= 0 && slider.indexOf("Fanny Fiche") < slider.indexOf("Paul Second") && html.includes('data-testid="contact-slider"') && html.includes('data-testid="contact-add"'), "contacts : le décideur en premier, les autres en glissant, la carte d'ajout à la fin");
+    check(!html.includes("Ensuite (") && !html.includes("Tâche suivante de la fiche refaite") && !html.includes("Fiche refaite : modification de test"), "ni « Ensuite », ni tâches, ni modifications de fiche dans les trois blocs");
+    check(html.includes('data-testid="key-figures"') && html.includes("320") && html.includes('id="groupe"') && html.includes('id="qualification"'), "Informations : chiffres clés, qualification, groupe");
     check(/data-launch="CALL"[^>]*data-primary="1"/.test(html) && html.includes('data-testid="next-step"') && html.includes("Cold call · Fanny Fiche"), "prochaine étape : Cold call de Fanny, l'appel est le bouton principal");
     check(html.includes('data-testid="tier-reason"') && html.includes("classée « Très » dans le Tri") && html.includes("Chercher sur LinkedIn") && html.includes("À privilégier"), "qualification : raison du niveau ; contact : recherche LinkedIn et canal à privilégier");
+    await prisma.activity.deleteMany({ where: { companyId: f.id } });
     await prisma.company.delete({ where: { id: f.id } });
   }
 

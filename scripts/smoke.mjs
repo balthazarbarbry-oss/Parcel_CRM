@@ -553,7 +553,6 @@ async function main() {
 
   const cockpitAi = await get(`/prospecter?canal=EMAIL&who=all`, admin);
   check(cockpitAi.status === 200, "Prospecter (mails) s'affiche avec le bouton IA");
-  check((await get(`/companies/${aiCo.id}`, admin)).html.includes("Mail IA"), "fiche entreprise : bouton « Mail IA »");
 
   // Synchro Gmail côté serveur (tâche planifiée, sans onglet ouvert) + réponses classées par l'IA.
   console.log("Gmail traité par le serveur, réponses lues par l'IA, brief");
@@ -889,7 +888,7 @@ async function main() {
   check(!/role="tablist"/.test(flat) && ["prochaine-action", "contacts", "taches", "historique", "infos"].every((id) => flat.includes(`id="${id}"`)), "fiche : tout est visible sans onglets (prochaine action, contacts, tâches, historique, informations)", "fiche : sections absentes ou encore en onglets");
   check(flat.includes('data-testid="quick-actions-sticky"') && flat.includes('id="quick-actions"'), "fiche : barre d'actions (Appel, Mail, Message) qui reste visible en descendant", "fiche : barre d'actions fixe absente");
   check(/aria-label="Plus d&#x27;actions"|aria-label="Plus d'actions"/.test(flat) && !/>Supprimer<\/button>\s*<\/form>\s*<\/div>\s*<\/div>\s*<div class="mt-3">/.test(flat), "fiche : « Supprimer » rangé dans le menu « … »", "fiche : menu « … » absent");
-  check(flat.includes('data-testid="key-figures"') && flat.includes("Informations") && !/<h2[^>]*>Infos<\/h2>/.test(flat) && !flat.includes("Infos clés"), "fiche : chiffres clés dans l'en-tête, puis « Informations » (identité), sans doublon", "fiche : titres Infos / Informations encore en double");
+  check(flat.includes('data-testid="key-figures"') && flat.includes("Informations") && !/<h2[^>]*>Infos<\/h2>/.test(flat) && !flat.includes("Infos clés"), "fiche : chiffres clés et identité dans « Informations », sans doublon", "fiche : titres Infos / Informations encore en double");
   check(flat.includes('aria-label="Note rapide"'), "fiche : note rapide toujours visible (touche N)", "fiche : note rapide absente");
   check(!flat.includes("border-amber-300 bg-amber-50 px-5 py-4") && (flat.includes("Suivi de prospection") ? flat.includes("rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5") : true), "fiche : encadré « Suivi de prospection » compact", "fiche : encadré « Suivi de prospection » encore volumineux");
   check(flat.includes("Dernier échange") || flat.includes("Aucun échange pour le moment"), "fiche : contacts avec dernier échange et canal à privilégier", "fiche : contacts non enrichis");
