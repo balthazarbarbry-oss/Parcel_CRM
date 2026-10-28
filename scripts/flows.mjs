@@ -1663,6 +1663,29 @@ async function main() {
     await prisma.company.deleteMany({ where: { id: { in: [shop.id, demo.id, plain.id] } } });
   }
 
+  console.log("Pipeline : ligne verte = un 06/07, pas appelée aujourd'hui, pas eue au téléphone les 3 jours d'avant");
+  {
+    const mobile = [{ name: "Marc Mobile", phone: "06 12 12 12 12", isPrimary: true }];
+    const done = (c, daysAgo, outcome) =>
+      prisma.calendarEntry.create({ data: { companyId: c.id, contactId: c.contacts[0].id, ownerId: owner.id, type: "CALL", status: "DONE", outcome, date: day(-daysAgo), completedAt: new Date(Date.now() - daysAgo * 86_400_000) } });
+    const never = await company("Vert Jamais Appelee", { contacts: mobile });
+    const today = await company("Vert Appelee Ce Jour", { contacts: mobile });
+    await done(today, 0, "NO_ANSWER");
+    const reached = await company("Vert Eue Avant Hier", { contacts: mobile });
+    await done(reached, 2, "TALKED");
+    const missed = await company("Vert Pas De Reponse", { contacts: mobile });
+    await done(missed, 2, "NO_ANSWER");
+    const old = await company("Vert Eue Il Y A 5 Jours", { contacts: mobile });
+    await done(old, 5, "INTERESTED");
+    const fixe = await company("Vert Ligne Fixe", { contacts: [{ name: "Fanny Fixe", phone: "01 44 44 44 44", isPrimary: true }] });
+    const lost = await company("Vert Perdue", { contacts: mobile, status: "LOST" });
+    const html = await fetch(`${BASE}/companies?q=${encodeURIComponent(`${PREFIX}Vert`)}&size=100`, { headers: { cookie } }).then((r) => r.text());
+    const green = (c) => new RegExp(`data-company="${c.id}"[^>]*data-to-call="1"`).test(html);
+    check(html.includes(`data-company="${never.id}"`) && green(never) && green(missed) && green(old), "en vert : jamais appelée, appel sans réponse il y a 2 jours, eue au téléphone il y a 5 jours");
+    check(!green(today) && !green(reached) && !green(fixe) && !green(lost), "pas en vert : appelée aujourd'hui, eue au téléphone avant-hier, ligne fixe seulement, perdue");
+    await prisma.company.deleteMany({ where: { id: { in: [never, today, reached, missed, old, fixe, lost].map((c) => c.id) } } });
+  }
+
   console.log("« J'ai fait… » : WhatsApp noté comme les autres canaux");
   {
     const co = await prisma.company.create({ data: { name: `${PREFIX}Jai Fait WhatsApp`, relevance: "VERY", status: "TO_CONTACT", contacts: { create: [{ name: "Nina Whats", phone: "06 12 34 56 78", isPrimary: true }] } } });

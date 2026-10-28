@@ -75,6 +75,9 @@ export const OUTCOMES: Record<Channel, OutcomeDef[]> = {
   ],
 };
 
+/** Appel sans avoir eu la personne (pas de réponse, messagerie, standard, mauvais numéro) ; tout autre résultat d'un appel : on l'a eue. */
+export const UNREACHED_CALL_OUTCOMES = ["NO_ANSWER", "VOICEMAIL", "GATEKEEPER", "WRONG_NUMBER", "ST_NO_ANSWER"];
+
 /**
  * Anciens résultats retirés de l'écran (fusionnés dans « Pas de réponse » et « En attente d'acceptation ») : le serveur les comprend
  * toujours, pour une page restée ouverte ou un historique existant.

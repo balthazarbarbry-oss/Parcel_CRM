@@ -3,7 +3,7 @@ import { Eraser, ChevronDown, ChevronLeft, ChevronRight, Columns3, Copy, Downloa
 import { redirect } from "next/navigation";
 import { TRASH_DAYS } from "@/lib/trash";
 import { btn, card, field, pageTitle, textarea, toolPageInner, toolPageOuter } from "@/lib/ui";
-import { endOfDay, format, formatDistanceToNowStrict, startOfDay } from "date-fns";
+import { endOfDay, format, formatDistanceToNowStrict, startOfDay, subDays } from "date-fns";
 import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
 import { rollOverdueDaily } from "@/lib/rollover";
@@ -12,7 +12,8 @@ import { EnrichProgress } from "@/components/EnrichProgress";
 import { currentUser } from "@/lib/currentUser";
 import { deleteView, importCompaniesCsv, quickAddFromLinkedin, restoreDeletedCompany, saveView, splitToContact } from "@/app/actions";
 import { CompaniesTable, type Column } from "@/components/CompaniesTable";
-import { phonesOf } from "@/lib/contactPlan";
+import { isMobileNumber, phonesOf } from "@/lib/contactPlan";
+import { UNREACHED_CALL_OUTCOMES } from "@/lib/outcomes";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { ImportCompaniesForm } from "@/components/ImportCompaniesForm";
 import { KanbanBoard } from "@/components/KanbanBoard";
@@ -235,7 +236,18 @@ export default async function CompaniesPage({
     dir: dir === DEFAULT_DIR[sortKey] ? undefined : dir,
   });
 
+  // Ligne verte : un 06/07 sur la fiche, pas appelée aujourd'hui, et pas eue au téléphone les 3 jours d'avant (hors « Perdu »).
+  const todayStart = startOfDay(new Date());
+  const recentCalls = pageRows.length
+    ? await prisma.calendarEntry.findMany({
+        where: { companyId: { in: pageRows.map((c) => c.id) }, type: "CALL", status: "DONE", completedAt: { gte: subDays(todayStart, 3) } },
+        select: { companyId: true, completedAt: true, outcome: true },
+      })
+    : [];
+  const calledOrReached = (id: string) => recentCalls.some((e) => e.companyId === id && (e.completedAt! >= todayStart || !UNREACHED_CALL_OUTCOMES.includes(e.outcome ?? "")));
+
   const rows = pageRows.map((c) => ({
+    toCall: c.status !== "LOST" && c.contacts.some((k) => phonesOf(k).some(isMobileNumber)) && !calledOrReached(c.id),
     id: c.id,
     name: c.name,
     sector: c.sector,

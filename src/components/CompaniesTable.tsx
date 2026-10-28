@@ -49,6 +49,8 @@ export type Row = {
   /** Dernier contact (appel, mail, rendez-vous ou message LinkedIn) et prochaine action prévue. */
   lastContact: { label: string; ago: string; day: string } | null;
   nextAction: { label: string; day: string; overdue: boolean; today: boolean } | null;
+  /** Un 06/07, pas appelée aujourd'hui, pas eue au téléphone les 3 jours d'avant : ligne en vert. */
+  toCall: boolean;
 };
 
 /** Colonnes qu'on peut masquer (« Entreprise » et « Statut » restent toujours là). Le choix est gardé dans ce navigateur. */
@@ -596,7 +598,10 @@ export function CompaniesTable({
                 <tr
                   key={r.id}
                   onClick={() => router.push(`/companies/${r.id}`)}
-                  className={`cursor-pointer transition-colors ${selected.has(r.id) || allResults ? "bg-blue-50" : "hover:bg-slate-50"}`}
+                  title={r.toCall ? "Mobile (06/07) : pas appelée aujourd'hui, pas eue au téléphone ces 3 derniers jours" : undefined}
+                  data-company={r.id}
+                  data-to-call={r.toCall ? "1" : undefined}
+                  className={`cursor-pointer transition-colors ${selected.has(r.id) || allResults ? "bg-blue-50" : r.toCall ? "bg-emerald-100 hover:bg-emerald-200" : "hover:bg-slate-50"}`}
                 >
                   <td className="pl-4 pr-1 py-2.5" onClick={(e) => e.stopPropagation()}>
                     <input type="checkbox" checked={allResults || selected.has(r.id)} onChange={() => toggle(r.id)} aria-label={`Sélectionner ${r.name}`} />
