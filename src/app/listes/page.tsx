@@ -148,7 +148,7 @@ export default async function ListesPage({ searchParams }: { searchParams: Promi
           Prospection
         </h1>
         {goal && goal.calls + goal.mails > 0 && (
-          <Link href="/semaine" title="Objectif du jour · ma semaine" className="text-sm tabular-nums text-slate-600 hover:text-blue-800" data-testid="lists-goal">
+          <Link href="/semaine" title="Objectif du jour · Pilotage › Prospection" className="text-sm tabular-nums text-slate-600 hover:text-blue-800" data-testid="lists-goal">
             🎯 <strong className="text-slate-900">{goal.callsDone}</strong>/{goal.calls} appels · <strong className="text-slate-900">{goal.mailsDone}</strong>/{goal.mails} mails
           </Link>
         )}

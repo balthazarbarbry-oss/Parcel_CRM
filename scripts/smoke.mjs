@@ -1105,7 +1105,7 @@ async function main() {
   // Tableau de bord : chaque chiffre est celui de la liste qu'il ouvre (onglets du Tri, pastilles de statut et de pertinence, plateformes).
   const dashPage = flatHtml((await get("/tableau-de-bord", admin)).html);
   const stat = (k) => { const m = dashPage.match(new RegExp(`data-stat="${k}"[^>]*>([\\d\\s\u202f\u00a0]+)<`)); return m ? Number(m[1].replace(/[\s\u202f\u00a0]/g, "")) : NaN; };
-  check(dashPage.includes("Tableau de bord") && dashPage.includes("À traiter") && dashPage.includes("Statuts") && dashPage.includes("Pertinence") && dashPage.includes("Plateformes") && dashPage.includes("Activité des 14 derniers jours"), "tableau de bord : sections À traiter, Statuts, Pertinence, Plateformes, Activité", "tableau de bord : sections manquantes");
+  check(dashPage.includes(">Tri</h1>") && dashPage.includes("À traiter") && dashPage.includes("Statuts") && dashPage.includes("Pertinence") && dashPage.includes("Plateformes") && dashPage.includes("Activité des 14 derniers jours"), "tableau de bord : sections À traiter, Statuts, Pertinence, Plateformes, Activité", "tableau de bord : sections manquantes");
   const dashTriSum = (stat("tri-shopify") || 0) + (stat("tri-presta") || 0) + (stat("tri-autres") || 0);
   check(dashTriSum === unrated && stat("to-sort") === unrated, `tableau de bord : fiches à trier = ${unrated} (Shopify + PrestaShop + autres)`, `tableau de bord : ${dashTriSum} / ${stat("to-sort")} au lieu de ${unrated}`);
   for (const st of ["TO_CONTACT", "TO_CALL", "NONE", "DEMO_SCHEDULED", "LOST", "ARCHIVED"]) {
@@ -1119,7 +1119,7 @@ async function main() {
   check(["Vue d'ensemble", "Dans la pipeline", "En cours de traitement", "En « Peu »", "Ce qui manque"].every((t) => dashPage.includes(t)) && dashPage.includes("Supprimer les"), "tableau de bord : pipeline, en cours de traitement, « Peu » et bouton de suppression groupée (administrateur)", "tableau de bord : blocs pipeline / en cours / Peu absents");
   const dashRestricted = flatHtml((await get("/tableau-de-bord", restricted)).html);
   check(dashRestricted.includes("En « Peu »") && !dashRestricted.includes("Oui, tout supprimer") && !/Supprimer les [\d\s\u202f\u00a0]+ fiche/.test(dashRestricted), "tableau de bord : pas de suppression groupée pour un profil restreint", "tableau de bord : suppression groupée visible pour Alexis");
-  await page("/tableau-de-bord", restricted, ["Tableau de bord", "À traiter"]);
+  await page("/tableau-de-bord", restricted, ["À traiter"]);
   await page("/tri?mode=contacts&gap=phone", admin, ["Ce qui manque", "Mobile 06/07"]);
   await page("/tri", restricted, ["Tri", "Shopify", "PrestaShop", "À contacter"]);
   const triAdmin = flatHtml((await get("/tri", admin)).html);

@@ -131,7 +131,7 @@ export async function NowPanel({ userId, restricted = false }: { userId: string;
             </span>
           )}
           <Link href="/semaine" className="ml-auto text-sm font-semibold text-blue-800 hover:underline">
-            Ma semaine →
+            Pilotage →
           </Link>
         </div>
       ) : null}

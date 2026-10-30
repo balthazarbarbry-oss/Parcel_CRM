@@ -54,7 +54,7 @@ const AC_ROWS: { k: keyof ToContactStats; label: string; hint: string; sub?: boo
   { k: "linkedin", label: "Profils LinkedIn trouvés", hint: "Sur un nouveau contact ou ajoutés à un contact existant" },
 ];
 
-/** Tableau de bord des fiches : à trier, à contacter, statuts, pertinence, plateformes et activité récente. Chaque chiffre mène à la liste qu'il compte. */
+/** Pilotage › Tri, les chiffres des fiches : à trier, à contacter, statuts, pertinence, plateformes et activité récente. Chaque chiffre mène à la liste qu'il compte. */
 export default async function DashboardPage() {
   const [{ total, tri, overview, statuses, relevance, relevanceOrder, days, agreement, prep, toContact }, user] = await Promise.all([dashboardData(), currentUser()]);
   const canDelete = !!user && user.role !== "RESTRICTED";
@@ -66,7 +66,7 @@ export default async function DashboardPage() {
       <div className={`${toolPageInner} flex flex-col gap-6 pb-10`}>
         <SpaceNav space="pilotage" admin={canDelete} />
         <div className="flex flex-col gap-1">
-          <h1 className={pageTitle}>Tableau de bord</h1>
+          <h1 className={pageTitle}>Tri</h1>
           <p className="text-sm text-slate-500">
             <span data-stat="total">{n(total)}</span> fiches au total. Les chiffres cliquables mènent à la liste qu&apos;ils comptent.
           </p>

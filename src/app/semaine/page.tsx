@@ -186,7 +186,7 @@ export default async function SemainePage({ searchParams }: { searchParams: Prom
       <SpaceNav space="pilotage" admin={isAdmin} />
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className={pageTitle}>Semaine</h1>
+          <h1 className={pageTitle}>Prospection</h1>
           <p className="text-sm text-slate-500">
             Du {format(start, "EEEE d MMMM", { locale: fr })} au {format(end, "EEEE d MMMM", { locale: fr })}
             {current ? " · semaine en cours" : ""}

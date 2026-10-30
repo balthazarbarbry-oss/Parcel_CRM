@@ -6,7 +6,7 @@ import { LastCompaniesLink } from "@/components/CompaniesListMemory";
 
 /**
  * Sous-navigation d'un espace (en haut de ses pages) : Ma journée (maintenant, toutes les tâches du jour), Listes (prospection, cycle de vente,
- * pipeline des entreprises) et Pilotage (semaine, tableau de bord, P&L). Une seule entrée dans la barre du haut par espace, les pages de l'espace à un clic.
+ * pipeline des entreprises) et Pilotage (Prospection : la semaine ; Tri : les fiches ; P&L). Une seule entrée dans la barre du haut par espace, les pages de l'espace à un clic.
  */
 const SPACES = {
   journee: (admin: boolean) => [
@@ -19,8 +19,8 @@ const SPACES = {
     { href: "/companies", label: "Pipeline" },
   ],
   pilotage: (admin: boolean) => [
-    { href: "/semaine", label: "Semaine" },
-    { href: "/tableau-de-bord", label: "Tableau de bord" },
+    { href: "/semaine", label: "Prospection" },
+    { href: "/tableau-de-bord", label: "Tri" },
     ...(admin ? [{ href: "/pnl", label: "P&L" }] : []),
   ],
 };

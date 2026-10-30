@@ -52,7 +52,7 @@ const railFor = (isAdmin: boolean, c: { replies: number; followReplies: number; 
     title: c.relationsDue > 0 ? `${c.relationsDue} relation(s) à recontacter` : "Relations proches : une fiche par personne",
   },
   { href: "/calendar", label: "Agenda", icon: "agenda", match: ["/calendar"] },
-  { href: "/semaine", label: "Pilotage", icon: "pilotage", match: ["/semaine", "/tableau-de-bord", "/pnl"], title: "Pilotage : semaine, tableau de bord, P&L" },
+  { href: "/semaine", label: "Pilotage", icon: "pilotage", match: ["/semaine", "/tableau-de-bord", "/pnl"], title: "Pilotage : prospection, tri, P&L" },
   { href: "/historique", label: "Historique", icon: "historique", match: ["/historique"], title: "Historique de toute l'équipe" },
   isAdmin
     ? { href: "/gestion", label: "Gestion", icon: "gestion", match: ["/gestion"] }

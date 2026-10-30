@@ -2005,7 +2005,7 @@ async function main() {
     // Tableau de bord : mêmes chiffres que les onglets du Tri, et le tri du jour se voit dans l'activité
     const dash = await get("/tableau-de-bord");
     const stat = (html, k) => { const m = html.match(new RegExp(`data-stat="${k}"[^>]*>([\\d\\s\u202f\u00a0]+|·)<`)); return m ? num(m[1] === "·" ? "0" : m[1]) : null; };
-    check(dash.includes("Tableau de bord") && stat(dash, "tri-shopify") === nShop && stat(dash, "tri-presta") === nPresta && stat(dash, "tri-contacts") === missing, "tableau de bord : « à trier » et « à contacter » = pastilles du Tri", JSON.stringify([stat(dash, "tri-shopify"), nShop, stat(dash, "tri-presta"), nPresta, stat(dash, "tri-contacts"), missing]));
+    check(dash.includes(">Tri</h1>") && stat(dash, "tri-shopify") === nShop && stat(dash, "tri-presta") === nPresta && stat(dash, "tri-contacts") === missing, "tableau de bord : « à trier » et « à contacter » = pastilles du Tri", JSON.stringify([stat(dash, "tri-shopify"), nShop, stat(dash, "tri-presta"), nPresta, stat(dash, "tri-contacts"), missing]));
     const gaps = [stat(dash, "gap-phone"), stat(dash, "gap-email"), stat(dash, "gap-both")];
     check(gaps.every((g) => g !== null) && stat(dash, "to-sort") === nUnrated && gaps[0] + gaps[1] - gaps[2] === missing, "tableau de bord : « ce qui manque » (mobile, emails, les deux) se recoupe avec le total", JSON.stringify([gaps, missing]));
     const cmsRows = await prisma.company.groupBy({ by: ["cms"], _count: true });
