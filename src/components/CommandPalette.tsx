@@ -284,7 +284,7 @@ export function CommandPalette({ isAdmin }: { isAdmin: boolean }) {
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-[60] bg-slate-900/40 flex items-start justify-center pt-[12vh] px-4" onMouseDown={close} role="presentation">
+    <div className="fixed inset-0 z-[60] bg-slate-900/40 flex items-start justify-center pt-[12dvh] px-4" onMouseDown={close} role="presentation">
       <div
         role="dialog"
         aria-modal="true"
@@ -309,7 +309,7 @@ export function CommandPalette({ isAdmin }: { isAdmin: boolean }) {
           aria-label="Rechercher"
         />
         </div>
-        <ul className="max-h-[60vh] overflow-y-auto py-1">
+        <ul className="max-h-[60dvh] overflow-y-auto py-1">
           {rows.map((row, i) => {
             const selected = i === Math.min(sel, rows.length - 1);
             const header = i === 0 || rows[i - 1].group !== row.group;
@@ -374,7 +374,7 @@ export function CommandPalette({ isAdmin }: { isAdmin: boolean }) {
           {searching && data?.term === term && rows.length === 0 && <li className="px-4 py-3 text-sm text-slate-500">Aucun résultat pour « {term} ».</li>}
         </ul>
         <div className="border-t border-black/10 bg-slate-50 px-4 py-2 text-xs text-slate-500 flex items-center justify-between gap-3 flex-wrap">
-          <span>↑↓ choisir · Tab changer d&apos;action · ↵ lancer · Échap fermer</span>
+          <span className="kbd-hint">↑↓ choisir · Tab changer d&apos;action · ↵ lancer · Échap fermer</span>
           {status && <span className="font-medium text-slate-700">{status}</span>}
         </div>
       </div>

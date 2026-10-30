@@ -616,7 +616,7 @@ export default async function CalendarPage({
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <label className="flex flex-col gap-1 text-xs">
+    <label className="flex max-w-full flex-col gap-1 text-xs">
       <span className="font-medium text-slate-700">{label}</span>
       {children}
     </label>

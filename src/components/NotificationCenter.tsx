@@ -171,7 +171,7 @@ export function NotificationCenter() {
           {items.length === 0 ? (
             <p className="px-4 py-8 text-center text-sm text-slate-500">Rien de neuf pour l&apos;instant</p>
           ) : (
-            <ul className="max-h-[60vh] divide-y divide-slate-100 overflow-y-auto">
+            <ul className="max-h-[60dvh] divide-y divide-slate-100 overflow-y-auto">
               {items.map((n) => (
                 <li key={n.id}>
                   <Link
@@ -190,7 +190,7 @@ export function NotificationCenter() {
       )}
 
       {toasts.length > 0 && (
-        <div className="fixed bottom-4 right-4 z-40 flex w-[min(92vw,360px)] flex-col gap-2" aria-live="polite">
+        <div className="fixed bottom-[calc(var(--rail-space)+1rem)] right-4 z-40 flex w-[min(92vw,360px)] flex-col gap-2 max-md:right-[4vw]" aria-live="polite">
           {toasts.map((n) => (
             <div key={n.id} className={`rounded-xl px-4 py-3 text-sm shadow-xl ring-1 ${n.urgent ? "bg-brand text-on-brand ring-blue-900" : "bg-white text-slate-900 ring-black/10"}`}>
               <div className="flex items-start justify-between gap-2">

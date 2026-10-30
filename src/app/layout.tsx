@@ -44,10 +44,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         </Suspense>
         <CloseOnSave />
         {/* Cadre « verre fumé » : barre d'icônes flottante à gauche, grand panneau en verre avec la barre d'outils et la page (globals.css). */}
-        <div className="app-shell max-md:pb-20">
+        <div className="app-shell">
           <div className="app-panel">
             <NavBar />
-            <main className="mx-auto w-full max-w-[1600px] px-4 py-5 sm:px-6 sm:py-6">{children}</main>
+            <main className="mx-auto w-full max-w-[1600px] px-3 py-4 sm:px-6 sm:py-6">{children}</main>
           </div>
         </div>
       </body>

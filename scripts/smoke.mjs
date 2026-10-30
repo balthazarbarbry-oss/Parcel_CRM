@@ -117,10 +117,16 @@ async function main() {
   // la fiche et le script défilent à part, les suites et la note se déplient sur écran moyen.
   const cockpitLayout = (await get(dueFocus, admin)).html;
   check(
-    /sticky bottom-0[^"]*lg:static[^"]*lg:col-start-2/.test(cockpitLayout) && cockpitLayout.includes("lg:overflow-y-auto") && cockpitLayout.includes("Note, suites, passer") && cockpitLayout.includes("100dvh-var(--header-h"),
+    /sticky bottom-\[var\(--rail-space\)\][^"]*lg:static[^"]*lg:col-start-2/.test(cockpitLayout) && cockpitLayout.includes("lg:overflow-y-auto") && cockpitLayout.includes("Note, suites, passer") && cockpitLayout.includes("100dvh-var(--header-h"),
     "Prospecter : résultats toujours à l'écran (carte fixe sous la colonne de droite, barre en bas sur petit écran), fiche et script qui défilent à part",
     "Prospecter : mise en page adaptative absente"
   );
+
+  // Téléphone : filtres repliés derrière un bouton, tableau en liste, barre d'icônes prise en compte par les actions collées en bas.
+  const phoneList = (await get("/companies", admin)).html;
+  const phoneTri = (await get("/tri", admin)).html;
+  check(phoneList.includes('id="company-filters"') && phoneList.includes("rows-as-cards") && phoneTri.includes('id="tri-filters"'), "Téléphone : filtres repliables et tableau en liste", "Téléphone : filtres repliables ou tableau en liste absents");
+
   await page("/prospecter?canal=EMAIL", admin, ["Prospecter"]);
   await page("/prospecter?canal=LINKEDIN&who=all", admin, ["Prospecter"]);
 

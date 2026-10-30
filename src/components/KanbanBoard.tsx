@@ -68,7 +68,7 @@ export function KanbanBoard({
   }
 
   return (
-    <div className="flex gap-4 overflow-x-auto pb-4">
+    <div className="flex snap-x gap-4 overflow-x-auto pb-4">
       {items.map(({ key, total, cards }) => {
         const droppable = isTarget(key);
         return (
@@ -84,7 +84,7 @@ export function KanbanBoard({
             }
             onDragLeave={droppable ? () => setDragOver(null) : undefined}
             onDrop={droppable ? (e) => drop(key, e.dataTransfer.getData("text/plain")) : undefined}
-            className={`w-72 shrink-0 rounded-xl border p-3 flex flex-col gap-2 min-h-[240px] transition-colors ${
+            className={`w-72 shrink-0 snap-start rounded-xl border p-3 flex flex-col gap-2 min-h-[240px] transition-colors ${
               dragOver === key ? "bg-blue-50 border-blue-400" : "bg-slate-50 border-slate-200"
             }`}
           >

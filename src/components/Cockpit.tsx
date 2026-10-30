@@ -1212,9 +1212,9 @@ export function Cockpit({
                   </form>
                 ) : (
                   <>
-                    <div className="flex items-start justify-between gap-2">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
                       {current.contact ? (
-                        <div>
+                        <div className="min-w-0">
                           <p className="text-slate-900 flex items-center gap-2 flex-wrap">
                             <span>
                               {channel === "CALL" ? "Demander " : channel === "EMAIL" ? "Écrire à " : "Contacter "}
@@ -1472,7 +1472,7 @@ export function Cockpit({
                           <select
                             value={templateId}
                             onChange={(e) => setTemplateChoice(e.target.value)}
-                            className="rounded-md border border-black/15 bg-white px-2 py-1 text-sm max-w-[55%]"
+                            className="rounded-md border border-black/15 bg-white px-2 py-1 text-sm max-w-full sm:max-w-[55%]"
                             aria-label="Modèle"
                           >
                             {channelTemplates.map((t) => (
@@ -1547,8 +1547,8 @@ export function Cockpit({
 
               {channel !== "EMAIL" && (
               <section className="rounded-2xl border border-black/10 bg-white p-5 flex flex-col gap-3">
-                <div className="flex items-center justify-between gap-3">
-                  <span className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <span className="flex flex-wrap items-center gap-2">
                     <h3 className="text-lg font-bold">{channel === "CALL" ? "Script d'appel" : "Message"}</h3>
                     {roleBadge}
                     {canSeeAll && template && (
@@ -1566,7 +1566,7 @@ export function Cockpit({
                     <select
                       value={templateId}
                       onChange={(e) => setTemplateChoice(e.target.value)}
-                      className="rounded-md border border-black/15 px-2 py-1 text-sm max-w-[55%]"
+                      className="rounded-md border border-black/15 px-2 py-1 text-sm max-w-full sm:max-w-[55%]"
                       aria-label="Modèle"
                     >
                       {channelTemplates.map((t) => (
@@ -1651,7 +1651,7 @@ export function Cockpit({
             </aside>
 
             {/* Résultats : toujours à l'écran. Ordinateur : sous la colonne de droite ; téléphone et tablette : barre collée en bas. */}
-            <section className="sticky bottom-0 z-20 -mx-4 flex max-h-[78dvh] flex-col gap-2 overflow-y-auto rounded-t-2xl border border-black/10 bg-white p-3 sm:p-4 shadow-[0_-10px_30px_rgba(15,23,42,0.12)] sm:-mx-6 lg:static lg:z-auto lg:col-start-2 lg:row-start-2 lg:mx-0 lg:max-h-[26rem] lg:rounded-2xl lg:p-4 lg:shadow-none">
+            <section className="sticky bottom-[var(--rail-space)] z-20 -mx-3 flex max-h-[78dvh] flex-col gap-2 overflow-y-auto rounded-t-2xl border border-black/10 bg-white p-3 sm:p-4 shadow-[0_-10px_30px_rgba(15,23,42,0.12)] sm:-mx-6 lg:static lg:z-auto lg:col-start-2 lg:row-start-2 lg:mx-0 lg:max-h-[26rem] lg:rounded-2xl lg:p-4 lg:shadow-none">
               <h3 className="sr-only">Résultat</h3>
               <OutcomeGrid outcomes={outcomes} active={active} googleReady={googleReady} columns={3} singleRow={mode === "prospect" && outcomes.length <= 7} compact onChoose={choose} />
 

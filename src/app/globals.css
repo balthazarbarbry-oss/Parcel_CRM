@@ -115,6 +115,8 @@ html[data-theme="dark"] .fixed.inset-0:is(.bg-black\/40, .bg-slate-900\/20, .bg-
    ============================================================================================================ */
 :root {
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  /* Place réservée à la barre d'icônes en bas de l'écran (téléphone). */
+  --rail-space: 0px;
   --ease-spring: linear(0, 0.38 9%, 0.79 19%, 1.02 30%, 1.07 38%, 1.04 50%, 1 64%, 0.995 80%, 1);
   /* Grain du verre dépoli (évite aussi les bandes dans les dégradés). */
   --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .05 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
@@ -153,6 +155,13 @@ html[data-theme="dark"] {
     radial-gradient(30vmax 24vmax at 8% 6%, hsl(30 100% 38% / 0.45), transparent 72%),
     radial-gradient(28vmax 24vmax at 94% 6%, hsl(20 90% 34% / 0.5), transparent 72%),
     linear-gradient(180deg, #0b0908, #050505);
+}
+
+/* Un élément de grille ne pousse jamais sa colonne au-delà de l'écran (un tableau défilant à l'intérieur, par exemple). */
+@layer base {
+  .grid > * { min-width: 0; }
+  /* Une option très longue ou un nom de fichier n'élargissent pas leur champ au-delà de son bloc. */
+  select, input { max-width: 100%; }
 }
 
 /* Lumière d'ambiance, fixe, derrière tout le contenu. */
@@ -200,6 +209,30 @@ body::before {
 .app-panel > header.glass-bar::before {
   border-top-left-radius: 28px;
   border-top-right-radius: 28px;
+}
+
+/* Téléphone */
+@media (max-width: 767px) {
+  :root { --rail-space: calc(60px + env(safe-area-inset-bottom)); }
+  .app-shell { padding: 8px 8px calc(var(--rail-space) + 12px); }
+  .app-panel { min-height: calc(100dvh - 16px - var(--rail-space)); }
+  /* Le verre reste à l'écran et la page défile devant : sur téléphone, flouter une surface aussi haute que la page coûte trop cher. */
+  .app-panel::before { position: fixed; inset: 8px; }
+  /* En dessous de 16 px, iOS zoome sur la page dès qu'on touche un champ. */
+  input:not([type="checkbox"], [type="radio"]), select, textarea { font-size: 16px; }
+
+  /* Le tableau des entreprises devient une liste : nom, statut, contact. */
+  .rows-as-cards, .rows-as-cards tbody { display: block; }
+  .rows-as-cards thead { display: none; }
+  .rows-as-cards tr { display: flex; flex-wrap: wrap; align-items: flex-start; padding: 8px 4px; }
+  .rows-as-cards td { padding: 2px 6px; }
+  .rows-as-cards td:nth-child(2) { flex: 1 1 0; min-width: 0; }
+  .rows-as-cards td:nth-child(n + 3) { flex-basis: 100%; padding-left: 34px; }
+  .rows-as-cards td:nth-child(n + 5) { display: none; }
+}
+/* Au toucher, pas de clavier : les touches de raccourci et leurs explications disparaissent. */
+@media (hover: none) {
+  kbd, .kbd-hint { display: none; }
 }
 /* Barre d'icônes : une pilule en verre qui flotte à gauche (en bas de l'écran sur téléphone). */
 .rail {

@@ -580,7 +580,7 @@ function TaskRow({
       {!dot && <VoletDot volet={e.volet} />}
       {time && <span className={`w-20 shrink-0 font-semibold tabular-nums ${highlight ? "text-amber-700" : "text-slate-700"}`}>{time}</span>}
       {dot && <span className={`w-16 shrink-0 rounded-full px-2 py-0.5 text-center text-xs font-semibold ${dot.cls}`}>{dot.label}</span>}
-      <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
+      <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 max-sm:basis-full">
         {e.companyId ? (
           <Link href={`/companies/${e.companyId}`} className="font-semibold text-slate-900 hover:underline">
             {entrySubject(e)}

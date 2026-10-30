@@ -345,7 +345,7 @@ export default async function CompaniesPage({
       )}
       <div className="flex items-center justify-between flex-wrap gap-3">
         <h1 className={pageTitle}>{view === "pipeline" ? "Pipeline" : "Liste"}</h1>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {!restricted && view === "liste" && (
             <>
               <Link href="/companies/duplicates" className={btn("ghost")}>
@@ -372,7 +372,7 @@ export default async function CompaniesPage({
               Exporter
               <ChevronDown aria-hidden className="h-4 w-4 text-slate-400" />
             </summary>
-            <div className="absolute right-0 z-20 mt-1 flex min-w-[11rem] flex-col rounded-lg border border-slate-200 bg-white p-1.5 text-sm shadow-lg">
+            <div className="absolute z-20 mt-1 flex min-w-[11rem] flex-col rounded-lg border border-slate-200 bg-white p-1.5 text-sm shadow-lg max-sm:left-0 sm:right-0">
               <a href="/api/export" className="rounded-md px-3 py-2 text-slate-700 hover:bg-slate-50">Fichier CSV</a>
               <a href="/api/export/xlsx" className="rounded-md px-3 py-2 text-slate-700 hover:bg-slate-50">Fichier Excel</a>
             </div>
@@ -459,7 +459,7 @@ export default async function CompaniesPage({
         </div>
       )}
 
-      <div className="flex gap-4 items-start">
+      <div className="flex flex-col gap-4 md:flex-row md:items-start">
         <CompanyFilterPanel
           filters={filters}
           hrefFor={hrefFor}

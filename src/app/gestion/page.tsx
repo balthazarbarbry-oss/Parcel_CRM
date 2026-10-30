@@ -768,7 +768,7 @@ export default async function GestionPage({
                       ))}
                     </div>
 
-                    <div className="flex gap-2 text-sm border-b border-black/10">
+                    <div className="flex gap-2 overflow-x-auto text-sm border-b border-black/10">
                       {channels.map((c) => {
                         const n = templateCounts.filter((x) => x.channel === c.key && x.volet === templateVolet).reduce((s, x) => s + x._count, 0);
                         return (
@@ -885,7 +885,7 @@ export default async function GestionPage({
                     <ul className="flex flex-col gap-3">
                       {templates.map((t) => (
                         <li key={t.id} className="rounded-lg border border-black/10 p-4 text-sm">
-                          <div className="flex items-center justify-between">
+                          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
                             <span className="font-medium">
                               {t.name}
                               {favoriteTemplate === t.id && <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">★ Favori</span>}

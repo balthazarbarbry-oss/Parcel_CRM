@@ -229,7 +229,7 @@ export function CycleListTable({ rows, showCategory, pappers = false }: { rows: 
         ))}
       </ul>
       {toast && (
-        <div role="status" className={`fixed bottom-4 left-1/2 z-50 flex max-w-[90vw] -translate-x-1/2 items-center gap-3 rounded-xl px-4 py-3 text-sm shadow-lg ${toast.ok ? "bg-slate-900 text-white" : "bg-red-700 text-white"}`}>
+        <div role="status" className={`fixed bottom-[calc(var(--rail-space)+1rem)] left-1/2 z-50 flex max-w-[90vw] -translate-x-1/2 items-center gap-3 rounded-xl px-4 py-3 text-sm shadow-lg ${toast.ok ? "bg-slate-900 text-white" : "bg-red-700 text-white"}`}>
           <span>{toast.text}</span>
           {toast.undo && (
             <button type="button" onClick={undo} className="font-semibold underline">

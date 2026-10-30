@@ -115,7 +115,7 @@ export async function NavBar() {
       <nav
         aria-label="Espaces"
         data-testid="rail"
-        className="rail fixed z-30 flex items-center gap-1 rounded-full p-1.5 max-md:bottom-3 max-md:left-1/2 max-md:max-w-[calc(100vw-24px)] max-md:-translate-x-1/2 max-md:overflow-x-auto md:left-5 md:top-1/2 md:-translate-y-1/2 md:flex-col"
+        className="rail fixed z-30 flex items-center gap-1 rounded-full p-1.5 max-md:bottom-[calc(8px+env(safe-area-inset-bottom))] max-md:left-1/2 max-md:max-w-[calc(100vw-16px)] max-md:-translate-x-1/2 max-md:gap-0 max-md:overflow-x-auto max-md:p-1 md:left-5 md:top-1/2 md:-translate-y-1/2 md:flex-col"
       >
         <Link href="/" aria-label="Parcel CRM" className="hidden h-10 w-10 items-center justify-center md:flex">
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -125,7 +125,7 @@ export async function NavBar() {
         <RailLinks items={railFor(isAdmin, { replies: replyCount, followReplies: followReplyCount, relationsDue })} />
         <span aria-hidden className="mx-auto hidden h-px w-6 bg-slate-500/30 md:block" />
         <form action={logout}>
-          <button title="Déconnexion" aria-label="Déconnexion" className="flex h-10 w-10 items-center justify-center rounded-full text-slate-500 hover:bg-slate-500/15 hover:text-slate-900">
+          <button title="Déconnexion" aria-label="Déconnexion" className="flex h-10 w-10 items-center justify-center rounded-full text-slate-500 hover:bg-slate-500/15 hover:text-slate-900 max-md:w-9">
             <LogOut aria-hidden className="h-[18px] w-[18px]" />
           </button>
         </form>

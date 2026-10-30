@@ -69,7 +69,7 @@ export function OutcomeGrid({
 }) {
   return (
     <div
-      className={`grid ${compact ? "grid-cols-3 gap-1.5 sm:gap-2" : "grid-cols-2 gap-2"} ${singleRow ? "sm:grid-cols-3 xl:[grid-template-columns:repeat(var(--cols),minmax(0,1fr))]" : columns === 3 ? "sm:grid-cols-3" : ""}`}
+      className={`grid ${compact ? "grid-cols-3 gap-1.5 max-sm:flex max-sm:snap-x max-sm:overflow-x-auto max-sm:[scrollbar-width:none] sm:gap-2" : "grid-cols-2 gap-2"} ${singleRow ? "sm:grid-cols-3 xl:[grid-template-columns:repeat(var(--cols),minmax(0,1fr))]" : columns === 3 ? "sm:grid-cols-3" : ""}`}
       style={singleRow ? ({ "--cols": outcomes.length } as React.CSSProperties) : undefined}
     >
       {outcomes.map((o, i) => {
@@ -80,7 +80,7 @@ export function OutcomeGrid({
             type="button"
             onClick={() => onChoose(o)}
             title={o.hint}
-            className={`flex flex-col items-center justify-center gap-0.5 rounded-xl text-center font-bold transition-colors ${compact ? "px-1.5 py-1.5 text-xs sm:px-2 sm:py-2 sm:text-base" : "px-3 py-3"} ${t.box} ${
+            className={`flex flex-col items-center justify-center gap-0.5 rounded-xl text-center font-bold transition-colors ${compact ? "px-1.5 py-1.5 text-xs max-sm:w-[6.75rem] max-sm:shrink-0 max-sm:snap-start sm:px-2 sm:py-2 sm:text-base" : "px-3 py-3"} ${t.box} ${
               active?.key === o.key ? "ring-2 ring-offset-2 ring-blue-500" : ""
             }`}
           >

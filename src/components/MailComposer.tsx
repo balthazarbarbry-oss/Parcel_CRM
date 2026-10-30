@@ -196,7 +196,7 @@ export function MailComposer({
                   <iframe
                     title="Aperçu du mail"
                     sandbox="allow-same-origin allow-popups"
-                    className="h-[45vh] w-full bg-white"
+                    className="h-[45dvh] w-full bg-white"
                     srcDoc={`<!doctype html><html><head><meta charset="utf-8"><base target="_blank"><style>body{margin:16px;font:14px/1.5 Arial,Helvetica,sans-serif;color:#222}a{color:#1a73e8}img{max-width:100%}</style></head><body>${mailHtml}</body></html>`}
                   />
                   {attach.length > 0 && (

@@ -41,7 +41,7 @@ export function RailLinks({ items }: { items: RailItem[] }) {
             title={item.title ?? item.label}
             aria-label={item.label}
             aria-current={active ? "page" : undefined}
-            className={`group relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-[background-color,color,box-shadow] duration-300 ${
+            className={`group relative flex h-10 w-10 shrink-0 max-md:w-9 items-center justify-center rounded-full transition-[background-color,color,box-shadow] duration-300 ${
               active ? "rail-active" : "text-slate-500 hover:bg-slate-500/15 hover:text-slate-900"
             }`}
           >

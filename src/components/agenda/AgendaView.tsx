@@ -495,13 +495,13 @@ export function AgendaView(p: Props) {
   return (
     <div className={`grid gap-6 lg:grid-cols-[232px_minmax(0,1fr)] ${pending ? "cursor-progress" : ""}`}>
       {/* Colonne de gauche, comme Google Agenda : Créer, mini-calendrier, agendas cochables, puis le reste. */}
-      <aside className="flex flex-col gap-4">
+      <aside className="flex flex-col gap-4 max-lg:contents">
         {p.canEdit && (
           <button
             type="button"
             onClick={openNew}
             title="Créer (C)"
-            className="inline-flex items-center gap-2 self-start rounded-2xl bg-white px-5 py-3.5 text-sm font-semibold text-slate-800 shadow-md ring-1 ring-slate-200 transition-shadow hover:bg-slate-50 hover:shadow-lg"
+            className="inline-flex items-center gap-2 self-start justify-self-start rounded-2xl bg-white px-5 py-3.5 text-sm font-semibold max-lg:-order-2 text-slate-800 shadow-md ring-1 ring-slate-200 transition-shadow hover:bg-slate-50 hover:shadow-lg"
           >
             <Plus aria-hidden className="h-5 w-5 text-blue-700" /> Créer
           </button>
@@ -527,7 +527,7 @@ export function AgendaView(p: Props) {
         {p.sidebar}
       </aside>
 
-    <div className="flex min-w-0 flex-col gap-3">
+    <div className="flex min-w-0 flex-col gap-3 max-lg:-order-1">
       {/* Barre d'outils : aujourd'hui, précédent / suivant, période, vues, week-ends. */}
       <div className="flex flex-wrap items-center gap-2">
         <Link href={p.nav.today} className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50" title="Aujourd'hui (T)">
@@ -717,7 +717,7 @@ export function AgendaView(p: Props) {
             </div>
 
             {/* Grille horaire. */}
-            <div ref={scroller} className="relative max-h-[68vh] overflow-y-auto">
+            <div ref={scroller} className="relative max-h-[68dvh] overflow-y-auto">
               <div className="grid" style={{ gridTemplateColumns: `56px repeat(${cols}, minmax(0, 1fr))`, height: gridH }}>
                 <div className="relative border-r border-slate-100">
                   {hours.map((h) => (
@@ -872,7 +872,7 @@ export function AgendaView(p: Props) {
         </>
       )}
 
-      <p className="text-xs text-slate-400">
+      <p className="kbd-hint text-xs text-slate-400">
         {p.canEdit ? "Clique ou balaie un créneau pour créer · glisse un événement pour le déplacer, tire son bord bas pour changer sa durée (Échap annule) · " : ""}
         Raccourcis : ← → naviguer · T aujourd&apos;hui · J/S/M/P vue · W week-ends{p.canEdit ? " · C créer" : ""}
       </p>

@@ -141,7 +141,7 @@ export default async function ListesPage({ searchParams }: { searchParams: Promi
             </span>
           ))}
         </p>
-        <AutoFilterForm key={`${tier}|${scope}`} className="ml-auto flex items-center gap-2">
+        <AutoFilterForm key={`${tier}|${scope}`} className="flex w-full items-center gap-2 sm:ml-auto sm:w-auto [&>*]:min-w-0">
           <input type="hidden" name="liste" value={liste} />
           {canal && <input type="hidden" name="canal" value={canal} />}
           <select name="tier" defaultValue={tier ?? ""} aria-label="Tier" className={field} data-testid="list-tier-filter">

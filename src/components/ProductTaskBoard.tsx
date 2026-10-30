@@ -239,7 +239,7 @@ export function ProductTaskBoard({
                       }}
                       onDragLeave={() => setDragOver((o) => (o === status ? null : o))}
                       onDrop={(e) => drop(status, e.dataTransfer.getData("text/plain"))}
-                      className={`rounded-lg border-2 p-3 flex flex-col gap-2 min-h-[420px] transition-colors ${
+                      className={`rounded-lg border-2 p-3 flex flex-col gap-2 min-h-32 md:min-h-[420px] transition-colors ${
                         dragOver === status ? "bg-blue-50 border-blue-400" : `${colors.bg} ${colors.border}`
                       }`}
                     >
@@ -440,7 +440,7 @@ function TaskDetail({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
       <div
-        className="bg-white rounded-lg shadow-xl max-w-lg w-full max-h-[85vh] overflow-y-auto p-5 flex flex-col gap-3"
+        className="bg-white rounded-lg shadow-xl max-w-lg w-full max-h-[85dvh] overflow-y-auto p-5 flex flex-col gap-3"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between">

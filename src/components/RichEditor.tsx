@@ -138,7 +138,7 @@ export const RichEditor = forwardRef<
           emit();
         }}
         className="overflow-y-auto whitespace-pre-wrap px-3 py-2 text-sm leading-relaxed text-slate-800 outline-none empty:before:text-slate-400 empty:before:content-[attr(data-placeholder)] [&_a]:text-blue-700 [&_a]:underline"
-        style={{ minHeight, maxHeight: "55vh" }}
+        style={{ minHeight, maxHeight: "55dvh" }}
         dangerouslySetInnerHTML={{ __html: initial.current }}
       />
     </div>

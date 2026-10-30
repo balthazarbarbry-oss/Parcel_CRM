@@ -190,7 +190,7 @@ export function PnlSimulator({ rows, groups }: { rows: PnlRow[]; groups: PnlGrou
                 {list.map((r) => (
                   <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2" data-pnl-row={r.id}>
                     <input type="checkbox" checked={!unchecked.has(r.id)} onChange={(e) => toggle([r.id], e.target.checked)} aria-label={`Compter ${r.name}`} className="h-4 w-4" />
-                    <Link href={`/companies/${r.id}`} className="min-w-0 flex-1 truncate font-medium text-slate-900 hover:underline">
+                    <Link href={`/companies/${r.id}`} className="min-w-0 flex-1 truncate font-medium text-slate-900 hover:underline max-sm:basis-[calc(100%-2rem)]">
                       {r.name}
                     </Link>
                     <label className="flex items-center gap-1.5 text-xs text-slate-500">

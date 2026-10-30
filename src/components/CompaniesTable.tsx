@@ -454,7 +454,7 @@ export function CompaniesTable({
 
           {canLaunch && (
           <div className="flex flex-wrap gap-x-6 gap-y-3 items-end">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <select className={input} value={status} onChange={(e) => setStatus(e.target.value as PipelineStatus)}>
                 <option value="TO_CONTACT">Prospect</option>
                 {STAGE_STATUSES.map((s) => (
@@ -499,7 +499,7 @@ export function CompaniesTable({
               </div>
             )}
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <select className={input} value={cms} onChange={(e) => setCms(e.target.value as CompanyCms | "")}>
                 {Object.entries(companyCmsLabels).map(([v, l]) => (
                   <option key={v} value={v}>{l}</option>
@@ -579,7 +579,7 @@ export function CompaniesTable({
         {rows.length === 0 ? (
           <p className="px-5 py-6 text-sm text-slate-500">Aucune entreprise pour ces filtres.</p>
         ) : (
-          <table className="w-full text-sm">
+          <table className="rows-as-cards w-full text-sm">
             <thead className="border-b border-slate-200 bg-slate-50 text-left text-xs font-semibold text-slate-500">
               <tr>
                 <th className="pl-4 pr-1 py-2.5 w-8">
@@ -631,7 +631,7 @@ export function CompaniesTable({
                       {r.tags.length > 2 && <span className="text-xs text-slate-500" title={r.tags.map(tagLabel).join(", ")}>+{r.tags.length - 2}</span>}
                     </div>
                   </td>
-                  <td className="px-3 py-2.5" onClick={stop}>
+                  <td className="whitespace-nowrap px-3 py-2.5" onClick={stop}>
                     <StatusSelect companyId={r.id} status={r.status} companyName={r.name} compact archived={r.relevance === "LOW"} contact={r.reachContact} call={r.reachCall} />
                   </td>
                   {show("contact") && (

@@ -35,8 +35,8 @@ export default async function RelationsPage({ searchParams }: { searchParams: Pr
       <p className="text-sm text-slate-600">Ton réseau proche : une fiche par personne, suivie pour elle-même (son entreprise n&apos;est pas prospectée). Visible de toi seul.</p>
 
       <div className="flex flex-wrap items-start gap-3">
-        <form className="flex gap-2">
-          <input name="q" defaultValue={q} placeholder="Chercher un nom, une entreprise…" className={`${field} w-72`} />
+        <form className="flex w-full gap-2 sm:w-auto">
+          <input name="q" defaultValue={q} placeholder="Chercher un nom, une entreprise…" className={`${field} min-w-0 flex-1 sm:w-72`} />
           <button className={btn("secondary")}>Chercher</button>
         </form>
         <details className="ml-auto w-full sm:w-auto open:rounded-xl open:border open:border-slate-200 open:bg-white open:p-4 open:sm:min-w-[36rem]" open={relations.length === 0 && !q}>

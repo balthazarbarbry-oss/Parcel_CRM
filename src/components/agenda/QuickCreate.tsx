@@ -167,7 +167,7 @@ export function QuickCreate({
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/30 p-0 backdrop-blur-[1px] sm:items-center sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <form onSubmit={submit} className="flex max-h-[92vh] w-full max-w-md flex-col gap-4 overflow-y-auto rounded-t-2xl bg-white p-5 shadow-2xl ring-1 ring-black/10 sm:rounded-2xl animate-[slideUp_.2s_ease-out]">
+      <form onSubmit={submit} className="flex max-h-[92dvh] w-full max-w-md flex-col gap-4 overflow-y-auto rounded-t-2xl bg-white p-5 shadow-2xl ring-1 ring-black/10 sm:rounded-2xl animate-[slideUp_.2s_ease-out]">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">Nouvel événement</h2>
           <button type="button" onClick={onClose} aria-label="Fermer" className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100">
@@ -282,8 +282,8 @@ export function QuickCreate({
 
         {kind !== "OTHER" && !isEvent && !isSession && titleField}
 
-        <div className="grid grid-cols-3 gap-2">
-          <label className="block">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          <label className="col-span-2 block sm:col-span-1">
             <span className="mb-1 block text-xs font-semibold text-slate-500">Jour</span>
             <input type="date" value={day} onChange={(e) => setDay(e.target.value)} required className={field} />
           </label>

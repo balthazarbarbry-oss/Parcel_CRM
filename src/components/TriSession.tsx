@@ -837,20 +837,20 @@ export function TriSession({ mode, items, total, competitorOptions, sectors = []
       {error && <p className="rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">{error}</p>}
 
       {mode === "relevance" ? (
-        <div className="flex flex-col gap-2">
+        <>
           {current.suggestion && <SuggestionBanner s={current.suggestion} />}
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <div className="sticky bottom-[var(--rail-space)] z-20 grid grid-cols-4 gap-1.5 sm:gap-2 md:static">
           {RELEVANCE_ACTIONS.map((a) => (
-            <button key={a.relevance} type="button" onClick={() => decide(a.relevance)} className={`flex flex-col items-center gap-0.5 rounded-xl px-3 py-3 font-bold shadow-sm transition-colors ${a.className} ${a.relevance === suggested ? "ring-4 ring-amber-700/50 ring-offset-2" : ""}`}>
+            <button key={a.relevance} type="button" onClick={() => decide(a.relevance)} className={`flex flex-col items-center gap-0.5 rounded-xl px-0.5 py-2.5 text-[11px] font-bold shadow-sm transition-colors sm:px-3 sm:py-3 sm:text-base ${a.className} ${a.relevance === suggested ? "ring-4 ring-amber-700/50 ring-offset-2" : ""}`}>
               <span className="text-lg leading-none">{a.arrow}</span>
               <span>{companyRelevanceLabels[a.relevance]}</span>
-              <span className="text-[10px] font-medium opacity-70">touche {a.key}</span>
+              <span className="kbd-hint text-[10px] font-medium opacity-70">touche {a.key}</span>
             </button>
           ))}
         </div>
-        </div>
+        </>
       ) : (
-        <div className="grid grid-cols-2 gap-2">
+        <div className="sticky bottom-[var(--rail-space)] z-20 grid grid-cols-2 gap-2 md:static">
           <button type="button" onClick={pass} title="Plus tard : la fiche reste dans « À contacter »" className="rounded-xl border border-black/15 bg-white px-4 py-3 font-semibold text-slate-700 hover:bg-slate-50">
             ← Passer
           </button>
@@ -867,15 +867,15 @@ export function TriSession({ mode, items, total, competitorOptions, sectors = []
       )}
 
       <div className="flex items-center justify-between gap-3 text-sm text-slate-500">
-        <button type="button" onClick={undo} disabled={history.length === 0} className="rounded-md border border-black/15 bg-white px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40">
-          ↶ Annuler <span className="opacity-60">Z</span>
+        <button type="button" onClick={undo} disabled={history.length === 0} className="shrink-0 whitespace-nowrap rounded-md border border-black/15 bg-white px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40">
+          ↶ Annuler <span className="kbd-hint opacity-60">Z</span>
         </button>
         {mode === "relevance" && (
-          <button type="button" onClick={pass} className="rounded-md border border-black/15 bg-white px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50">
-            Passer <span className="opacity-60">S</span>
+          <button type="button" onClick={pass} className="shrink-0 whitespace-nowrap rounded-md border border-black/15 bg-white px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50">
+            Passer <span className="kbd-hint opacity-60">S</span>
           </button>
         )}
-        <span className="hidden text-xs sm:inline">
+        <span className="kbd-hint hidden text-xs sm:inline">
           {mode === "relevance" ? "Glisse la carte (souris ou doigt) ou utilise les flèches et les touches 1 à 4 · Entrée applique la suggestion · O ouvre le site · L ouvre LinkedIn" : "Glisse la carte vers la droite quand c'est bon, vers la gauche pour passer"}
         </span>
       </div>

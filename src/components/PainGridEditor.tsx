@@ -52,7 +52,7 @@ function SegmentBlock({ name, node, target, grid, depth = 0 }: { name: string; n
         )}
         {node && depth > 0 && (
           <div className="flex flex-wrap items-center gap-2">
-            <form action={renamePainSegment.bind(null, node.id)} className="flex items-center gap-2">
+            <form action={renamePainSegment.bind(null, node.id)} className="flex flex-wrap items-center gap-2">
               <input name="name" defaultValue={node.name} aria-label="Nom du segment" className={`${field} h-8 w-48`} />
               <button className={btn("ghost", "sm")}>Renommer</button>
             </form>
@@ -67,7 +67,7 @@ function SegmentBlock({ name, node, target, grid, depth = 0 }: { name: string; n
               <li key={p.id} className="flex items-start gap-2">
                 {/* Le détail (description, question, apport) reste replié : il part avec « Enregistrer » même fermé. */}
                 <form action={updatePainProblem.bind(null, p.id)} className="flex min-w-0 flex-1 flex-col gap-1">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <select name="moment" defaultValue={p.moment ?? ""} aria-label="Moment d'achat" className={`${field} h-8 w-40 shrink-0`}>
                       <option value="">Moment…</option>
                       {PAIN_MOMENTS.map((m) => (
@@ -97,15 +97,15 @@ function SegmentBlock({ name, node, target, grid, depth = 0 }: { name: string; n
         ) : (
           <p className="text-xs text-slate-400">Aucun problème à ce niveau.</p>
         )}
-        <form action={addPainProblem.bind(null, target)} className="flex gap-2">
+        <form action={addPainProblem.bind(null, target)} className="flex flex-wrap gap-2">
           <input name="text" required placeholder={`Problème récurrent de « ${name} »…`} aria-label={`Nouveau problème pour ${name}`} className={`${field} h-8 min-w-0 flex-1`} />
           <button className={btn("secondary", "sm")}>Ajouter le problème</button>
         </form>
         {children.map((c) => (
           <SegmentBlock key={c.id} name={c.name} node={c} target={c.id} grid={grid} depth={depth + 1} />
         ))}
-        <form action={addPainSegment.bind(null, target)} className="flex gap-2">
-          <input name="name" required placeholder={depth === 0 ? "Sous-secteur (ex. Vélo)…" : "Sous-segment (ex. VTT)…"} aria-label={`Nouveau sous-segment de ${name}`} className={`${field} h-8 w-64`} />
+        <form action={addPainSegment.bind(null, target)} className="flex flex-wrap gap-2">
+          <input name="name" required placeholder={depth === 0 ? "Sous-secteur (ex. Vélo)…" : "Sous-segment (ex. VTT)…"} aria-label={`Nouveau sous-segment de ${name}`} className={`${field} h-8 max-w-full sm:w-64`} />
           <button className={btn("ghost", "sm")}>+ Sous-segment</button>
         </form>
       </div>

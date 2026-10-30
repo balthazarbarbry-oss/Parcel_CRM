@@ -1,3 +1,4 @@
+import { MobileFold } from "@/components/MobileFold";
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { phonesOf, sortContacts } from "@/lib/contactPlan";
@@ -111,8 +112,9 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
   const active = (on: boolean, idle: string) => (on ? `${FILTER_ACTIVE} shadow-sm` : idle);
 
   return (
-    <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
-      <aside className="flex w-full shrink-0 flex-col gap-6 rounded-2xl border border-black/10 bg-white p-5 shadow-sm lg:sticky lg:top-24 lg:max-h-[calc(100vh-7rem)] lg:w-72 lg:overflow-y-auto">
+    <div className="flex flex-col gap-4 md:gap-6 lg:flex-row lg:items-start">
+      <MobileFold id="tri-filters" label="Filtres du tri">
+      <aside className="flex w-full shrink-0 flex-col gap-6 rounded-2xl border border-black/10 bg-white p-5 shadow-sm max-md:mt-2 lg:sticky lg:top-24 lg:max-h-[calc(100dvh-7rem)] lg:w-72 lg:overflow-y-auto">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Tri</h1>
           <p className="text-sm text-slate-500">Remplis les fiches une par une, en quelques gestes.</p>
@@ -263,6 +265,7 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
           </div>
         </div>
       </aside>
+      </MobileFold>
 
       <main className="min-w-0 flex-1 pb-10">
         {pendingEnrich > 0 && user?.role !== "RESTRICTED" && <EnrichProgress initialRemaining={pendingEnrich} />}

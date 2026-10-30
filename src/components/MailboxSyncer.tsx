@@ -48,7 +48,7 @@ export function MailboxSyncer() {
 
   if (!notice) return null;
   return (
-    <div className="fixed bottom-4 right-4 z-50 max-w-sm rounded-xl border border-emerald-300 bg-white p-3 shadow-lg text-sm flex flex-col gap-1.5">
+    <div className="fixed bottom-[calc(var(--rail-space)+1rem)] right-4 z-50 max-w-[calc(100vw-2rem)] sm:max-w-sm rounded-xl border border-emerald-300 bg-white p-3 shadow-lg text-sm flex flex-col gap-1.5">
       <p className="font-semibold text-emerald-800">
         {notice.replies > 0 ? `${notice.replies} réponse${notice.replies > 1 ? "s" : ""} de prospect${notice.replies > 1 ? "s" : ""}` : "Mail rejeté détecté"}
       </p>

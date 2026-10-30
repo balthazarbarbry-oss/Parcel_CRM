@@ -226,7 +226,7 @@ export function MessagesApp({
   const totalUnread = convs.reduce((s, c) => s + c.unread, 0);
 
   return (
-    <div className="-mx-2 flex h-[calc(100dvh-270px)] min-h-[420px] md:h-[calc(100vh-180px)] md:min-h-[480px] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm sm:mx-0">
+    <div className="-mx-1 flex h-[calc(100dvh-var(--rail-space)-116px)] min-h-[420px] md:-mx-2 md:h-[calc(100dvh-180px)] md:min-h-[480px] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm sm:mx-0">
       {/* Conversations */}
       <aside className={`${mobileThread ? "hidden" : "flex"} w-full flex-col border-r border-slate-200 md:flex md:w-80`}>
         <div className="border-b border-slate-100 px-4 py-4">
@@ -432,7 +432,7 @@ export function MessagesApp({
                 }
               }}
               rows={1}
-              placeholder={`Message ${current?.peerId ? `à ${current.title}` : "à l'équipe"}…  (# pour citer une fiche)`}
+              placeholder={`Message ${current?.peerId ? `à ${current.title}` : "à l'équipe"}…`}
               className="max-h-40 min-h-10 flex-1 resize-none rounded-2xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm focus:border-blue-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-100"
             />
             <button type="button" onClick={() => send()} disabled={!text.trim() && !ref} aria-label="Envoyer" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand text-on-brand shadow-sm transition-colors hover:bg-brand-strong disabled:opacity-30">

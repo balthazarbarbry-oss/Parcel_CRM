@@ -120,7 +120,7 @@ export function EventDrawer({
       <aside
         role="dialog"
         aria-label={event.title}
-        className="fixed inset-x-0 bottom-0 z-50 max-h-[85vh] overflow-y-auto rounded-t-2xl bg-white shadow-2xl ring-1 ring-black/10 sm:inset-x-auto sm:top-4 sm:bottom-auto sm:right-4 sm:max-h-[calc(100vh-2rem)] sm:w-[400px] sm:rounded-2xl animate-[slideUp_.2s_ease-out]"
+        className="fixed inset-x-0 bottom-0 z-50 max-h-[85dvh] overflow-y-auto rounded-t-2xl bg-white shadow-2xl ring-1 ring-black/10 sm:inset-x-auto sm:top-4 sm:bottom-auto sm:right-4 sm:max-h-[calc(100dvh-2rem)] sm:w-[400px] sm:rounded-2xl animate-[slideUp_.2s_ease-out]"
       >
         <div className={`h-1.5 w-full ${tone.dot}`} />
         <div className="flex flex-col gap-4 p-5">
