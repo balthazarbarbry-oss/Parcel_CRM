@@ -3,7 +3,7 @@ import { HeaderHeight } from "@/components/HeaderHeight";
 import { cookies } from "next/headers";
 import { logout } from "@/app/auth-actions";
 import { SESSION_COOKIE, verifySessionToken } from "@/lib/session";
-import { LogOut } from "lucide-react";
+import { History, LogOut } from "lucide-react";
 import { RailLinks, type RailItem } from "@/components/NavLinks";
 import { MailboxSyncer } from "@/components/MailboxSyncer";
 import { NotificationCenter } from "@/components/NotificationCenter";
@@ -20,7 +20,7 @@ import { ShortcutsHelp } from "@/components/ShortcutsHelp";
 import { ThemeToggle } from "@/components/ThemeToggle";
 
 // Barre d'icônes (maquette « verre fumé ») : Ma journée, Listes (prospection, cycle de vente, pipeline), Prospecter, Tri, Clients,
-// Relations, Agenda, Pilotage, Historique, Gestion. Chaque espace a sa sous-navigation (SpaceNav).
+// Relations, Agenda, Pilotage, Gestion. Chaque espace a sa sous-navigation (SpaceNav). L'Historique est dans la barre du haut, à côté de la sonnette.
 // L'Admin est un onglet de Gestion : seul un profil restreint (sans Gestion) garde son lien direct.
 // Les Sales (profils restreints) arrivent sur les Listes (« / » les y envoie) : leur journée est sur /mon-suivi.
 const railFor = (isAdmin: boolean, c: { replies: number; followReplies: number; relationsDue: number }): RailItem[] => [
@@ -53,7 +53,6 @@ const railFor = (isAdmin: boolean, c: { replies: number; followReplies: number; 
   },
   { href: "/calendar", label: "Agenda", icon: "agenda", match: ["/calendar"] },
   { href: "/semaine", label: "Pilotage", icon: "pilotage", match: ["/semaine", "/tableau-de-bord", "/pnl"], title: "Pilotage : prospection, tri, P&L" },
-  { href: "/historique", label: "Historique", icon: "historique", match: ["/historique"], title: "Historique de toute l'équipe" },
   isAdmin
     ? { href: "/gestion", label: "Gestion", icon: "gestion", match: ["/gestion"] }
     : { href: "/extension", label: "Extension LinkedIn", icon: "extension", match: ["/extension"], title: "Extension LinkedIn : installation et clé" },
@@ -142,6 +141,9 @@ export async function NavBar() {
           <PaletteButton />
           <div className="ml-auto flex items-center gap-0.5">
             <ShortcutsHelp />
+            <Link href="/historique" title="Historique de toute l'équipe" aria-label="Historique" className={iconLink} data-testid="history-link">
+              <History aria-hidden className="h-[18px] w-[18px]" />
+            </Link>
             <NotificationCenter />
             <MessagesLink className={iconLink} />
             <ThemeToggle className={iconLink} />

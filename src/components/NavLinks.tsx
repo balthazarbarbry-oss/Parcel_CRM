@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CalendarDays, ChartLine, ClipboardList, HeartHandshake, History, Layers, ListChecks, PhoneCall, Puzzle, Settings, Sun, Users } from "lucide-react";
+import { CalendarDays, ChartLine, ClipboardList, HeartHandshake, Layers, ListChecks, PhoneCall, Puzzle, Settings, Sun, Users } from "lucide-react";
 
 const isActive = (pathname: string, href: string) => (href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`));
 
@@ -15,7 +15,6 @@ const ICONS = {
   relations: HeartHandshake,
   agenda: CalendarDays,
   pilotage: ChartLine,
-  historique: History,
   gestion: Settings,
   extension: Puzzle,
   admin: ClipboardList,

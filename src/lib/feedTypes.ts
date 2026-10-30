@@ -10,10 +10,14 @@ export const FEED_CATEGORIES: { key: FeedCategory; label: string }[] = [
   { key: "record", label: "Fiches & contacts" },
 ];
 
+/** Canal d'un échange : donne sa couleur (rouge mail, bleu LinkedIn, violet appel, vert WhatsApp). */
+export type FeedChannel = "mail" | "linkedin" | "call" | "whatsapp";
+
 export type FeedItem = {
   id: string;
   at: string;
   category: FeedCategory;
+  channel: FeedChannel | null;
   title: string;
   detail: string | null;
   changes: Change[] | null;
@@ -25,4 +29,7 @@ export type FeedItem = {
   interactionId: string | null;
   entryId: string | null;
 };
+
+/** Ce qui compte comme une action : les échanges et les modifications de fiche (ni les notes, ni les statuts, ni les tâches). */
+export const countsAsAction = (i: Pick<FeedItem, "category">) => i.category === "exchange" || i.category === "record";
 

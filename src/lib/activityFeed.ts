@@ -2,7 +2,7 @@ import type { Prisma } from "@/generated/prisma";
 import { prisma } from "@/lib/prisma";
 import { calendarEntryTypeLabels, interactionTypeLabels, pipelineStatusLabels } from "@/lib/labels";
 import type { Change } from "@/lib/activity";
-import type { FeedCategory, FeedItem } from "@/lib/feedTypes";
+import type { FeedCategory, FeedChannel, FeedItem } from "@/lib/feedTypes";
 
 /**
  * Historique complet, tout le monde confondu : échanges (appels, mails, rendez-vous, LinkedIn, WhatsApp…), notes, changements de statut,
@@ -10,7 +10,7 @@ import type { FeedCategory, FeedItem } from "@/lib/feedTypes";
  * Quatre sources fusionnées par date : Interaction, StatusChange, Activity (journal automatique) et les tâches faites sans entrée
  * d'historique (cochées « Fait » dans l'agenda).
  */
-export { FEED_CATEGORIES, type FeedCategory, type FeedItem } from "@/lib/feedTypes";
+export { FEED_CATEGORIES, type FeedCategory, type FeedChannel, type FeedItem } from "@/lib/feedTypes";
 
 export type FeedFilters = {
   userId?: string | null;
@@ -112,10 +112,12 @@ export async function activityFeed(f: FeedFilters): Promise<{ items: FeedItem[];
     ...interactions.map((i): FeedItem => {
       const exchange = ["CALL", "EMAIL", "MEETING"].includes(i.type) || EXCHANGE_SUBJECTS.includes(i.subject ?? "");
       const channel = EXCHANGE_SUBJECTS.includes(i.subject ?? "") ? i.subject! : interactionTypeLabels[i.type];
+      const tone: FeedChannel | null = i.subject === "LinkedIn" ? "linkedin" : i.subject === "WhatsApp" ? "whatsapp" : i.type === "EMAIL" ? "mail" : i.type === "CALL" ? "call" : null;
       return {
         id: `i:${i.id}`,
         at: i.date.toISOString(),
         category: exchange ? "exchange" : "note",
+        channel: tone,
         title: i.subject && !EXCHANGE_SUBJECTS.includes(i.subject) ? `${channel} · ${i.subject}` : channel,
         detail: i.content,
         changes: null,
@@ -132,6 +134,7 @@ export async function activityFeed(f: FeedFilters): Promise<{ items: FeedItem[];
         id: `s:${s.id}`,
         at: s.createdAt.toISOString(),
         category: "status",
+        channel: null,
         title: `Statut → ${pipelineStatusLabels[s.status]}`,
         detail: null,
         changes: null,
@@ -148,6 +151,7 @@ export async function activityFeed(f: FeedFilters): Promise<{ items: FeedItem[];
         id: `a:${a.id}`,
         at: a.at.toISOString(),
         category: a.kind === "task" ? "task" : "record",
+        channel: null,
         title: a.summary,
         detail: null,
         changes: (a.changes as Change[] | null) ?? null,
@@ -164,7 +168,8 @@ export async function activityFeed(f: FeedFilters): Promise<{ items: FeedItem[];
         id: `t:${t.id}`,
         at: (t.completedAt ?? t.date).toISOString(),
         category: "task",
-        title: `${calendarEntryTypeLabels[t.type]} fait${t.type === "VISIT" || t.type === "FOLLOW_UP" ? "e" : ""}${t.title ? ` : ${t.title}` : ""}`,
+        channel: null,
+        title: `${calendarEntryTypeLabels[t.type]} fait${t.type === "FOLLOW_UP" ? "e" : ""}${t.title ? ` : ${t.title}` : ""}`,
         detail: t.notes,
         changes: null,
         deleted: false,
@@ -176,8 +181,8 @@ export async function activityFeed(f: FeedFilters): Promise<{ items: FeedItem[];
       })
     ),
   ]
-    // Le CRM tout seul : masqué si demandé (les mails reçus des prospects restent).
-    .filter((i) => f.auto !== false || i.who.kind !== "auto")
+    // Le CRM tout seul : masqué si demandé (les échanges restent : mails reçus, mails partis d'une séquence automatique).
+    .filter((i) => f.auto !== false || i.who.kind !== "auto" || i.category === "exchange")
     .sort((a, b) => b.at.localeCompare(a.at));
 
   const more = interactions.length > limit || statuses.length > limit || activities.length > limit || doneTasks.length > limit || items.length > limit;
@@ -185,33 +190,30 @@ export async function activityFeed(f: FeedFilters): Promise<{ items: FeedItem[];
   return { items: page, next: more && page.length ? page[page.length - 1].at : null };
 }
 
-/** Qui a fait quoi sur la période : nombre d'échanges, de notes, de changements de statut et de modifications par personne. */
+/** Qui a fait quoi sur la période : seuls les échanges (par canal) et les modifications de fiche comptent, jamais les tâches, les notes ni les statuts. */
 export async function teamSummary(from: Date, to: Date) {
   const range = { gte: from, lte: to };
-  const [users, inter, notes, statuses, acts] = await Promise.all([
+  const exchanges = (where: Prisma.InteractionWhereInput) => prisma.interaction.groupBy({ by: ["authorId"], where: { date: range, authorId: { not: null }, ...where }, _count: true });
+  const [users, mails, linkedin, calls, whatsapp, meetings, changes] = await Promise.all([
     prisma.user.findMany({ select: { id: true, displayName: true }, orderBy: { createdAt: "asc" } }),
-    prisma.interaction.groupBy({
-      by: ["authorId"],
-      where: { date: range, authorId: { not: null }, OR: [{ type: { in: ["CALL", "EMAIL", "MEETING"] } }, { subject: { in: EXCHANGE_SUBJECTS } }] },
-      _count: true,
-    }),
-    prisma.interaction.groupBy({
-      by: ["authorId"],
-      where: { date: range, authorId: { not: null }, type: "NOTE", NOT: { subject: { in: EXCHANGE_SUBJECTS } } },
-      _count: true,
-    }),
-    prisma.statusChange.groupBy({ by: ["userId"], where: { createdAt: range, userId: { not: null } }, _count: true }),
-    prisma.activity.groupBy({ by: ["userId"], where: { at: range, userId: { not: null } }, _count: true }),
+    exchanges({ type: "EMAIL" }),
+    exchanges({ subject: "LinkedIn" }),
+    exchanges({ type: "CALL" }),
+    exchanges({ subject: "WhatsApp" }),
+    exchanges({ type: "MEETING" }),
+    prisma.activity.groupBy({ by: ["userId"], where: { at: range, userId: { not: null }, kind: { in: ["company", "contact"] } }, _count: true }),
   ]);
   const count = (rows: { _count: number; [k: string]: unknown }[], key: string, id: string) => rows.find((r) => r[key] === id)?._count ?? 0;
   return users
     .map((u) => ({
       id: u.id,
       name: u.displayName,
-      exchanges: count(inter, "authorId", u.id),
-      notes: count(notes, "authorId", u.id),
-      statuses: count(statuses, "userId", u.id),
-      changes: count(acts, "userId", u.id),
+      mails: count(mails, "authorId", u.id),
+      linkedin: count(linkedin, "authorId", u.id),
+      calls: count(calls, "authorId", u.id),
+      whatsapp: count(whatsapp, "authorId", u.id),
+      meetings: count(meetings, "authorId", u.id),
+      changes: count(changes, "userId", u.id),
     }))
-    .map((r) => ({ ...r, total: r.exchanges + r.notes + r.statuses + r.changes }));
+    .map((r) => ({ ...r, total: r.mails + r.linkedin + r.calls + r.whatsapp + r.meetings + r.changes }));
 }

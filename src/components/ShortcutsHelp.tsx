@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Keyboard, X } from "lucide-react";
+import { X } from "lucide-react";
 
 const isTyping = (el: EventTarget | null) => {
   const t = el as HTMLElement | null;
@@ -57,15 +57,6 @@ export function ShortcutsHelp() {
   }, []);
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        title="Raccourcis clavier (?)"
-        aria-label="Raccourcis clavier"
-        className="hidden h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 md:flex"
-      >
-        <Keyboard aria-hidden className="h-5 w-5" />
-      </button>
       {open && (
         <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 pt-24" onMouseDown={(e) => e.target === e.currentTarget && setOpen(false)}>
           <div role="dialog" aria-modal="true" aria-label="Raccourcis clavier" className="w-full max-w-lg rounded-xl bg-white p-6 text-slate-900 shadow-2xl" data-testid="shortcuts-help">

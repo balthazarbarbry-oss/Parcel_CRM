@@ -4,14 +4,19 @@ import { fr } from "date-fns/locale";
 import { Trash2 } from "lucide-react";
 import { deleteInteraction } from "@/app/actions";
 import { ConfirmButton } from "@/components/ConfirmButton";
-import type { FeedCategory, FeedItem } from "@/lib/feedTypes";
+import { countsAsAction, type FeedCategory, type FeedChannel, type FeedItem } from "@/lib/feedTypes";
 
-const TONE: Record<FeedCategory, { dot: string; chip: string; label: string }> = {
-  exchange: { dot: "bg-violet-500", chip: "bg-violet-50 text-violet-800", label: "Échange" },
+/** Rouge : mail ; bleu : LinkedIn ; violet : appel ; vert : WhatsApp ; orange : modification de fiche. */
+const TONE: Record<FeedCategory | FeedChannel, { dot: string; chip: string; label: string }> = {
+  mail: { dot: "bg-red-500", chip: "bg-red-50 text-red-800", label: "Mail" },
+  linkedin: { dot: "bg-blue-600", chip: "bg-blue-50 text-blue-800", label: "LinkedIn" },
+  call: { dot: "bg-violet-500", chip: "bg-violet-50 text-violet-800", label: "Appel" },
+  whatsapp: { dot: "bg-green-600", chip: "bg-green-50 text-green-800", label: "WhatsApp" },
+  exchange: { dot: "bg-teal-500", chip: "bg-teal-50 text-teal-800", label: "Échange" },
   note: { dot: "bg-slate-400", chip: "bg-slate-100 text-slate-700", label: "Note" },
-  status: { dot: "bg-emerald-500", chip: "bg-emerald-50 text-emerald-800", label: "Statut" },
-  task: { dot: "bg-sky-500", chip: "bg-sky-50 text-sky-800", label: "Tâche" },
-  record: { dot: "bg-amber-500", chip: "bg-amber-50 text-amber-800", label: "Fiche" },
+  status: { dot: "bg-slate-400", chip: "bg-slate-100 text-slate-700", label: "Statut" },
+  task: { dot: "bg-slate-300", chip: "bg-slate-100 text-slate-600", label: "Tâche" },
+  record: { dot: "bg-orange-500", chip: "bg-orange-50 text-orange-800", label: "Fiche" },
 };
 
 const dayTitle = (d: Date) => (isToday(d) ? "Aujourd'hui" : isYesterday(d) ? "Hier" : format(d, "EEEE d MMMM yyyy", { locale: fr }));
@@ -48,11 +53,11 @@ export function HistoryTimeline({
       {days.map((day) => (
         <section key={day.key}>
           <h3 className="sticky top-[calc(var(--header-h,4rem)+0.25rem)] z-[1] mb-2 inline-block rounded-full bg-slate-100 px-3 py-0.5 text-xs font-semibold capitalize text-slate-600">
-            {dayTitle(day.date)} · {day.items.length}
+            {dayTitle(day.date)} · {day.items.filter(countsAsAction).length}
           </h3>
           <ol className="flex flex-col">
             {day.items.map((it) => {
-              const tone = TONE[it.category];
+              const tone = TONE[it.channel ?? it.category];
               const long = (it.detail?.length ?? 0) > 400;
               return (
                 <li key={it.id} className={`relative flex gap-3 border-l-2 py-2 pl-4 ${it.deleted ? "border-red-200" : "border-slate-200"}`}>

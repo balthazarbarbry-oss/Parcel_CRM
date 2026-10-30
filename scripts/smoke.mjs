@@ -1185,12 +1185,13 @@ async function main() {
   // Barre d'icônes flottante (maquette « verre fumé ») : les espaces dans l'ordre ; la barre d'outils (recherche, notifications…) en haut du panneau.
   const navHtml = flatHtml((await get("/", admin)).html);
   const rail = navHtml.match(/<nav[^>]*data-testid="rail"[\s\S]*?<\/nav>/)?.[0] ?? "";
-  const railOrder = ["Ma journée", "Listes", "Prospecter", "Tri", "Clients", "Relations", "Agenda", "Pilotage", "Historique", "Gestion"].map((t) => rail.indexOf(`aria-label="${t}"`));
+  const railOrder = ["Ma journée", "Listes", "Prospecter", "Tri", "Clients", "Relations", "Agenda", "Pilotage", "Gestion"].map((t) => rail.indexOf(`aria-label="${t}"`));
   check(
     railOrder.every((x, i) => x > -1 && (i === 0 || x > railOrder[i - 1])) && /href="\/suivre[^"]*"/.test(rail) && !rail.includes("Entreprises") && navHtml.includes('data-testid="tools-bar"') && navHtml.includes('aria-label="Rechercher"'),
-    "barre d'icônes : Ma journée, Listes, Prospecter, Tri, Clients, Relations, Agenda, Pilotage, Historique, Gestion ; outils en haut du panneau",
+    "barre d'icônes : Ma journée, Listes, Prospecter, Tri, Clients, Relations, Agenda, Pilotage, Gestion ; outils en haut du panneau",
     "barre d'icônes : ordre des espaces ou barre d'outils incorrects"
   );
+  check(navHtml.includes('data-testid="history-link"') && !rail.includes("Historique") && !navHtml.includes('aria-label="Raccourcis clavier"'), "Historique : bouton dans la barre du haut, à côté de la sonnette ; plus de bouton raccourcis", "Historique : bouton mal placé");
   await page("/suivre", restricted, ["Clients"]);
 
   // Aujourd'hui : « Démarrer » ouvre le cockpit de prospection ; les clients en suivi ont leur propre carte (un jour de semaine)
