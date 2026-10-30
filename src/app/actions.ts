@@ -468,6 +468,12 @@ export async function triSetRelevance(companyId: string, relevance: string) {
   await prisma.company.update({ where: { id: companyId }, data: { relevance: value } });
 }
 
+/** Tier choisi depuis « Tri » (vide = retour au calcul d'après le CA). Ouvert à tous les profils. */
+export async function triSetTier(companyId: string, tier: string) {
+  if (!(await currentUser())) throw new Error("Non connecté");
+  await setTier(companyId, isTier(tier) ? tier : null);
+}
+
 /**
  * Tri › À contacter : « Terminé ». La fiche part en prospection avec les contacts qu'elle a (même s'il en manque) : son cycle démarre aujourd'hui
  * (leaveTri) et elle sort de « À contacter » pour de bon (elle y revient si une adresse mail est plus tard retirée). `on` faux : annulation.

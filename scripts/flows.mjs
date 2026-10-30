@@ -3453,6 +3453,27 @@ async function main() {
     check(!(await prisma.relation.findUnique({ where: { id } })), "relation supprimée");
   }
 
+  console.log("Tri › Tier : les fiches sans CA, recherche Pappers et trois boutons de Tier");
+  {
+    const sector = `${PREFIX}Secteur Tier`;
+    const tri = async () => (await fetch(`${BASE}/tri?mode=tier&sector=${encodeURIComponent(sector)}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    const sans = await company("TierSansCA", { revenue: null, sector });
+    const avec = await company("TierAvecCA", { revenue: 5_000_000, sector });
+    const peu = await company("TierPeu", { revenue: null, relevance: "LOW", sector });
+    await prisma.company.update({ where: { id: avec.id }, data: { tier: null } });
+    const html = await tri();
+    const tabs = [">PrestaShop", ">Tier<", ">À contacter"].map((t) => html.indexOf(t));
+    check(tabs[0] > -1 && tabs[0] < tabs[1] && tabs[1] < tabs[2], "onglet « Tier » à droite de PrestaShop", JSON.stringify(tabs));
+    check(html.includes(sans.name) && !html.includes(avec.name) && !html.includes(peu.name), "seulement les fiches sans CA, hors « Peu »");
+    check(html.includes('data-testid="tri-pappers"') && html.includes("pappers.fr/recherche?q=") && html.includes('data-testid="tri-tier-actions"') && ["T1", "T2", "T3"].every((t) => html.includes(`data-tier="${t}"`)), "carte : recherche Pappers et trois boutons de Tier");
+    await act("triSetTier", sans.id, "T2");
+    const chosen = await prisma.company.findUnique({ where: { id: sans.id } });
+    check(chosen.tier === "T2" && chosen.tierLocked && !(await tri()).includes(sans.name), "Tier choisi : enregistré à la main, la fiche sort de l'onglet");
+    await act("triSetTier", sans.id, "");
+    const undone = await prisma.company.findUnique({ where: { id: sans.id } });
+    check(undone.tier === null && !undone.tierLocked && (await tri()).includes(sans.name), "Annuler : la fiche revient dans l'onglet");
+  }
+
   console.log("Clients : une frise par Tier, chaque client placé selon l'avancement de son étape, dates modifiables");
   {
     const clients = async () => (await fetch(`${BASE}/suivre`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");

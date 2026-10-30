@@ -39,6 +39,8 @@ export function base(mode: TriView, gap: TriGap) {
   if (mode === "shopify") return `c."relevance" IS NULL AND c."cms" = 'SHOPIFY'`;
   if (mode === "presta") return `c."relevance" IS NULL AND c."cms" = 'PRESTASHOP'`;
   if (mode === "autres") return `c."relevance" IS NULL AND (c."cms" IS NULL OR c."cms" NOT IN ('SHOPIFY', 'PRESTASHOP'))`;
+  // Fiches vivantes sans CA ni Tier choisi à la main : les mêmes que la liste « CA non indiqué ».
+  if (mode === "tier") return `c."tier" IS NULL AND COALESCE(c."revenue", 0) <= 0 AND c."status" <> 'LOST' AND (c."relevance" IS NULL OR c."relevance" <> 'LOW')`;
   const missing = gap === "phone" ? `${MOBILES} < ${TRI_MOBILES}` : gap === "email" ? `${EMAILS} < ${TRI_EMAILS}` : `(${MOBILES} < ${TRI_MOBILES} OR ${EMAILS} < ${TRI_EMAILS})`;
   // « Terminé » : poussée dans la pipeline avec les contacts qu'elle a.
   const pushed = `NOT EXISTS (SELECT 1 FROM "Setting" s WHERE s."key" = '${CONTACTS_OK_PREFIX}' || c."id")`;
@@ -189,8 +191,8 @@ export async function triCandidates(f: TriFilters, limit = 200) {
 /** Nombre de fiches de chaque onglet, sans aucun filtre (pastilles des onglets) : c'est aussi le « Tous » de la liste quand aucun filtre n'est choisi. */
 export async function triTotals() {
   const n = (mode: TriView) => prisma.$queryRawUnsafe<{ n: number }[]>(`SELECT COUNT(*)::int AS n FROM "Company" c WHERE ${base(mode, "any")}`).then((r) => r[0]?.n ?? 0);
-  const [shopify, presta, autres, contacts] = await Promise.all([n("shopify"), n("presta"), n("autres"), n("contacts")]);
-  return { shopify, presta, autres, contacts };
+  const [shopify, presta, autres, contacts, tier] = await Promise.all([n("shopify"), n("presta"), n("autres"), n("contacts"), n("tier")]);
+  return { shopify, presta, autres, contacts, tier };
 }
 
 /**

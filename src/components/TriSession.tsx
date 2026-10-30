@@ -2,17 +2,17 @@
 
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
-import { triAddContact, triAddNote, triCompleteFiche, triDeleteCompany, triSetPappers, triNoMoreContacts, triRestoreCompany, triSaveContactDetail, triSetRelevance, type TriContact } from "@/app/actions";
+import { triAddContact, triAddNote, triCompleteFiche, triDeleteCompany, triSetPappers, triNoMoreContacts, triRestoreCompany, triSaveContactDetail, triSetRelevance, triSetTier, type TriContact } from "@/app/actions";
 import { CompetitorDialog } from "@/components/CompetitorDialog";
 import { SectorSelect } from "@/components/CmsSelect";
 import { CompanyFacts, type CompanyFactsData } from "@/components/ProspectInfo";
 import { TRI_EMAILS, TRI_MOBILES, type TriMode } from "@/lib/triQueueShared";
 import { isMobileNumber } from "@/lib/contactPlan";
-import { personalMail } from "@/lib/tierRules";
+import { TIERS, TIER_COLORS, TIER_HINTS, TIER_NAMES, personalMail, type Tier } from "@/lib/tierRules";
 import { cleanHref, formatPhone, shortUrl } from "@/lib/format";
 import { MailIcon, PhoneIcon } from "@/components/ChannelIcons";
 import { StatusPill } from "@/components/StatusPill";
-import { FILLED_LABELS, pappersSearch } from "@/lib/pappersLinks";
+import { FILLED_LABELS, pappersPage, pappersSearch } from "@/lib/pappersLinks";
 import { companyRelevanceColors, companyRelevanceLabels, reachOf, statusKey } from "@/lib/labels";
 import type { CompanyRelevance, PipelineStatus } from "@/generated/prisma";
 import type { Suggestion } from "@/lib/relevanceScore";
@@ -39,7 +39,7 @@ export type TriItem = {
   siren?: string | null;
 };
 
-type Entry = { item: TriItem; kind: "relevance" | "deleted" | "nomore"; /** Pour une fiche supprimée : de quoi la remettre en place. */ snapshot?: string };
+type Entry = { item: TriItem; kind: "relevance" | "tier" | "deleted" | "nomore"; /** Pour une fiche supprimée : de quoi la remettre en place. */ snapshot?: string };
 type Dir = "up" | "right" | "down" | "left";
 
 const THRESHOLD = 110;
@@ -340,6 +340,20 @@ export function TriSession({ mode, items, total, competitorOptions, sectors = []
     });
   }
 
+  /** Onglet Tier : le Tier lu sur Pappers, choisi à la main (il n'est plus recalculé). */
+  function chooseTier(tier: Tier) {
+    if (!current || mode !== "tier") return;
+    const item = current;
+    setError(null);
+    setQueue((q) => q.filter((c) => c.id !== item.id));
+    setHistory((h) => [{ item, kind: "tier" as const }, ...h]);
+    triSetTier(item.id, tier).catch((e) => {
+      setError(e instanceof Error ? e.message : "Enregistrement impossible");
+      setQueue((q) => [item, ...q]);
+      setHistory((h) => h.filter((x) => x.item.id !== item.id));
+    });
+  }
+
   /** « Site inexistant » : la fiche est supprimée tout de suite (et se remet en place avec « Annuler »). */
   function removeCompany() {
     if (!current || !canDelete) return;
@@ -393,6 +407,7 @@ export function TriSession({ mode, items, total, competitorOptions, sectors = []
       });
     }
     if (last.kind === "relevance") triSetRelevance(last.item.id, last.item.relevance ?? "").catch((e) => setError(e instanceof Error ? e.message : "Annulation impossible"));
+    if (last.kind === "tier") triSetTier(last.item.id, "").catch((e) => setError(e instanceof Error ? e.message : "Annulation impossible"));
     if (last.kind === "nomore") triNoMoreContacts(last.item.id, false).catch((e) => setError(e instanceof Error ? e.message : "Annulation impossible"));
   }
 
@@ -403,9 +418,10 @@ export function TriSession({ mode, items, total, competitorOptions, sectors = []
   const linkedinKnown = !!current?.linkedin?.trim();
   const linkedinHref = current ? (linkedinKnown ? cleanHref(current.linkedin!) : `https://www.linkedin.com/search/results/companies/?keywords=${encodeURIComponent(current.name)}`) : null;
   const suggested = current?.suggestion && !current.suggestion.reviewOnly ? current.suggestion.level : null;
-  const latest = useRef({ decide, finish, pass, undo, mode, blocked, site, linkedinHref, suggested });
+  const pappersHref = current ? (current.siren ? pappersPage(current.siren) : pappersSearch(current.name)) : null;
+  const latest = useRef({ decide, chooseTier, finish, pass, undo, mode, blocked, site, linkedinHref, pappersHref, suggested });
   useEffect(() => {
-    latest.current = { decide, finish, pass, undo, mode, blocked, site, linkedinHref, suggested };
+    latest.current = { decide, chooseTier, finish, pass, undo, mode, blocked, site, linkedinHref, pappersHref, suggested };
   });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -423,6 +439,11 @@ export function TriSession({ mode, items, total, competitorOptions, sectors = []
         const r = byKey?.relevance ?? byArrow;
         if (r) return void (e.preventDefault(), h.decide(r));
         if (k === "Enter" && h.suggested) return void (e.preventDefault(), h.decide(h.suggested));
+      } else if (h.mode === "tier") {
+        if (k === "Enter" && h.pappersHref) return void (e.preventDefault(), window.open(h.pappersHref, "_blank", "noopener"));
+        const tier = TIERS[Number(k) - 1];
+        if (tier) return void (e.preventDefault(), h.chooseTier(tier));
+        if (k === "ArrowLeft") return void (e.preventDefault(), h.pass());
       } else {
         if (k === "ArrowRight" || k === "n" || k === "N") return void (e.preventDefault(), h.finish());
         if (k === "ArrowLeft") return void (e.preventDefault(), h.pass());
@@ -481,6 +502,8 @@ export function TriSession({ mode, items, total, competitorOptions, sectors = []
           {initial === 0
             ? mode === "relevance"
               ? "Toutes les fiches de cette sélection ont déjà un critère de pertinence."
+              : mode === "tier"
+                ? "Toutes les fiches de cette sélection ont déjà un CA ou un Tier."
               : `Toutes les fiches de cette sélection ont déjà au moins ${TRI_EMAILS} emails et ${TRI_MOBILES} mobile 06/07.`
             : total > initial
               ? `${done} fiche(s) traitée(s). Il en reste ${total - initial} dans cette sélection : recharge pour charger la suite.`
@@ -492,8 +515,8 @@ export function TriSession({ mode, items, total, competitorOptions, sectors = []
               ↶ Annuler la dernière
             </button>
           )}
-          <Link href={mode === "relevance" ? "/tri?mode=contacts" : "/tri"} className="rounded-md bg-amber-800 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-700">
-            {mode === "relevance" ? "Passer à « À contacter »" : "Passer au tri de pertinence"}
+          <Link href={mode === "contacts" ? "/tri" : "/tri?mode=contacts"} className="rounded-md bg-amber-800 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-700">
+            {mode === "contacts" ? "Passer au tri de pertinence" : "Passer à « À contacter »"}
           </Link>
           {total > initial && (
             <button type="button" onClick={() => window.location.reload()} className="rounded-md bg-blue-950 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-900">
@@ -525,7 +548,7 @@ export function TriSession({ mode, items, total, competitorOptions, sectors = []
       : {
           up: { text: "", className: "" },
           down: { text: "", className: "" },
-          right: { text: "Terminé →", className: "bg-emerald-500 text-white" },
+          right: { text: mode === "tier" ? "" : "Terminé →", className: "bg-emerald-500 text-white" },
           left: { text: "← Passer", className: "bg-slate-500 text-white" },
         };
 
@@ -622,6 +645,18 @@ export function TriSession({ mode, items, total, competitorOptions, sectors = []
                     className={`inline-flex w-fit items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-bold shadow-sm ${linkedinKnown ? "bg-[#0a66c2] text-white hover:bg-[#004182]" : "border-2 border-[#0a66c2] bg-white text-[#0a66c2] hover:bg-blue-50"}`}
                   >
                     in {linkedinKnown ? "LinkedIn" : "Chercher sur LinkedIn"} ↗<span className="text-xs font-medium opacity-70">L</span>
+                  </a>
+                )}
+                {mode === "tier" && pappersHref && (
+                  <a
+                    href={pappersHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-testid="tri-pappers"
+                    title="Ouvrir la recherche Pappers (touche Entrée)"
+                    className="inline-flex w-fit items-center gap-2 rounded-lg bg-brand px-3.5 py-2 text-sm font-bold text-on-brand shadow-sm"
+                  >
+                    {current.siren ? "Voir sur Pappers" : "Chercher sur Pappers"} ↗<span className="kbd-hint text-xs font-medium opacity-70">Entrée</span>
                   </a>
                 )}
               </div>
@@ -849,6 +884,16 @@ export function TriSession({ mode, items, total, competitorOptions, sectors = []
           ))}
         </div>
         </>
+      ) : mode === "tier" ? (
+        <div className="sticky bottom-[var(--rail-space)] z-20 grid grid-cols-3 gap-1.5 sm:gap-2 md:static" data-testid="tri-tier-actions">
+          {TIERS.map((t, i) => (
+            <button key={t} type="button" onClick={() => chooseTier(t)} data-tier={t} className={`flex flex-col items-center gap-0.5 rounded-xl px-1 py-3 font-bold shadow-sm transition-opacity hover:opacity-90 ${TIER_COLORS[t]}`}>
+              <span>{TIER_NAMES[t]}</span>
+              <span className="text-[11px] font-medium opacity-80">{TIER_HINTS[t].replace(" de CA", "")}</span>
+              <span className="kbd-hint text-[10px] font-medium opacity-70">touche {i + 1}</span>
+            </button>
+          ))}
+        </div>
       ) : (
         <div className="sticky bottom-[var(--rail-space)] z-20 grid grid-cols-2 gap-2 md:static">
           <button type="button" onClick={pass} title="Plus tard : la fiche reste dans « À contacter »" className="rounded-xl border border-black/15 bg-white px-4 py-3 font-semibold text-slate-700 hover:bg-slate-50">
@@ -870,13 +915,13 @@ export function TriSession({ mode, items, total, competitorOptions, sectors = []
         <button type="button" onClick={undo} disabled={history.length === 0} className="shrink-0 whitespace-nowrap rounded-md border border-black/15 bg-white px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40">
           ↶ Annuler <span className="kbd-hint opacity-60">Z</span>
         </button>
-        {mode === "relevance" && (
+        {mode !== "contacts" && (
           <button type="button" onClick={pass} className="shrink-0 whitespace-nowrap rounded-md border border-black/15 bg-white px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50">
             Passer <span className="kbd-hint opacity-60">S</span>
           </button>
         )}
         <span className="kbd-hint hidden text-xs sm:inline">
-          {mode === "relevance" ? "Glisse la carte (souris ou doigt) ou utilise les flèches et les touches 1 à 4 · Entrée applique la suggestion · O ouvre le site · L ouvre LinkedIn" : "Glisse la carte vers la droite quand c'est bon, vers la gauche pour passer"}
+          {mode === "tier" ? "Entrée ouvre la recherche Pappers · touches 1 à 3 pour le Tier · O ouvre le site · L ouvre LinkedIn" : mode === "relevance" ? "Glisse la carte (souris ou doigt) ou utilise les flèches et les touches 1 à 4 · Entrée applique la suggestion · O ouvre le site · L ouvre LinkedIn" : "Glisse la carte vers la droite quand c'est bon, vers la gauche pour passer"}
         </span>
       </div>
     </div>
