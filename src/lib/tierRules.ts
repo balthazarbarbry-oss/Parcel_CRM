@@ -23,13 +23,13 @@ export const TIER_HINTS: Record<Tier, string> = { T1: "Moins de 1 M€ de CA", T
 export const TIER_COLORS: Record<Tier, string> = {
   T1: "bg-teal-600 text-white",
   T2: "bg-indigo-600 text-white",
-  T3: "bg-amber-600 text-white",
+  T3: "bg-sky-600 text-white",
 };
 /** Bloc à la couleur du Tier (choix du Tier avant de prospecter). */
 export const TIER_BLOCKS: Record<Tier, string> = {
   T1: "border-teal-300 bg-teal-50 text-teal-950 hover:border-teal-500",
   T2: "border-indigo-300 bg-indigo-50 text-indigo-950 hover:border-indigo-500",
-  T3: "border-amber-300 bg-amber-50 text-amber-950 hover:border-amber-500",
+  T3: "border-sky-300 bg-sky-50 text-sky-950 hover:border-sky-500",
 };
 export const NO_TIER_LABEL = "CA non indiqué";
 
