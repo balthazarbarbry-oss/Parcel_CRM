@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { useOptimistic, useState, useTransition } from "react";
 import { updateCompanyStatus } from "@/app/actions";
-import { StatusChangeDialog, needsStatusDialog } from "@/components/StatusChangeDialog";
 import { StatusPill } from "@/components/StatusPill";
 import { TierPill } from "@/components/TierPill";
 import { ARCHIVED, ARCHIVED_HINT, STAGE_STATUSES, type FilterStatus, type StageStatus } from "@/lib/labels";
+import { TIER_STAGES, type Tier } from "@/lib/tierRules";
+import type { PipelineStatus } from "@/generated/prisma";
 
 type Card = {
   id: string;
@@ -20,19 +21,25 @@ type Card = {
 
 export type KanbanColumn = { key: FilterStatus; total: number; cards: Card[] };
 
-const isStage = (key: FilterStatus): key is StageStatus => (STAGE_STATUSES as string[]).includes(key);
+type Target = StageStatus | "PROSPECT";
+const isTarget = (key: FilterStatus): key is Target => key === "PROSPECT" || (STAGE_STATUSES as string[]).includes(key);
+/** Ce que devient la fiche déposée dans cette colonne : « À prospecter » la remet en prospect (À contacter en base). */
+const statusOf = (key: Target): PipelineStatus => (key === "PROSPECT" ? "TO_CONTACT" : key);
 
 /**
- * Pipeline : les colonnes des prospects (sans statut, à contacter, à appeler) sont calculées d'après les coordonnées ;
- * on glisse une carte vers une étape (Call de démo planifié…) ou « Perdu ». Une entreprise à contacter ET à appeler figure dans les deux colonnes.
+ * Pipeline : « À trier » (ni email ni numéro) et « À prospecter » sont calculés d'après les coordonnées, chaque entreprise n'est que dans une colonne.
+ * Glisser une carte change seulement son statut, sans rien programmer : la date d'une démo ou d'un point se pose ensuite, sur la fiche.
  */
 export function KanbanBoard({
   columns,
   archived = [],
   archivedTotal = 0,
   perColumn,
+  tier = null,
 }: {
   columns: KanbanColumn[];
+  /** Pipeline filtré sur un Tier : les colonnes portent les noms de son parcours. */
+  tier?: Tier | null;
   /** Catégorie « Archivée » (pertinence « Peu ») : une colonne en lecture seule, hors du glisser-déposer. */
   archived?: Card[];
   archivedTotal?: number;
@@ -40,9 +47,7 @@ export function KanbanBoard({
 }) {
   const [, startTransition] = useTransition();
   const [dragOver, setDragOver] = useState<FilterStatus | null>(null);
-  // Déposer une entreprise en « Call de démo planifié » ou « En test » ouvre un pop-up avant de changer son statut.
-  const [dialog, setDialog] = useState<{ id: string; name: string; status: StageStatus } | null>(null);
-  const [items, moveItem] = useOptimistic(columns, (state, move: { id: string; status: StageStatus }) => {
+  const [items, moveItem] = useOptimistic(columns, (state, move: { id: string; status: Target }) => {
     const card = state.flatMap((c) => c.cards).find((c) => c.id === move.id);
     if (!card) return state;
     return state.map((col) => {
@@ -52,26 +57,20 @@ export function KanbanBoard({
     });
   });
 
-  function drop(status: StageStatus, id: string) {
+  function drop(status: Target, id: string) {
     setDragOver(null);
-    const current = items.find((col) => col.key === status)?.cards.find((c) => c.id === id);
-    if (current) return;
-    const card = items.flatMap((col) => col.cards).find((c) => c.id === id);
-    if (!card) return;
-    if (needsStatusDialog(status)) {
-      setDialog({ id: card.id, name: card.name, status });
-      return;
-    }
+    if (items.find((col) => col.key === status)?.cards.some((c) => c.id === id)) return;
+    if (!items.flatMap((col) => col.cards).some((c) => c.id === id)) return;
     startTransition(async () => {
       moveItem({ id, status });
-      await updateCompanyStatus(id, status);
+      await updateCompanyStatus(id, statusOf(status));
     });
   }
 
   return (
     <div className="flex gap-4 overflow-x-auto pb-4">
       {items.map(({ key, total, cards }) => {
-        const droppable = isStage(key);
+        const droppable = isTarget(key);
         return (
           <div
             key={key}
@@ -90,7 +89,7 @@ export function KanbanBoard({
             }`}
           >
             <div className="flex flex-col items-center gap-1 pb-2">
-              <StatusPill k={key} className="text-center" />
+              <StatusPill k={key} className="text-center" label={tier ? TIER_STAGES[tier][key as PipelineStatus] : undefined} />
               <span className="text-xs text-slate-500 font-medium">{total} entreprise(s)</span>
             </div>
             {cards.map((card) => (
@@ -143,7 +142,6 @@ export function KanbanBoard({
           )}
         </div>
       )}
-      {dialog && <StatusChangeDialog companyId={dialog.id} companyName={dialog.name} status={dialog.status} onClose={() => setDialog(null)} />}
     </div>
   );
 }

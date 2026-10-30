@@ -19,13 +19,13 @@ import { endOfDay } from "date-fns";
 import { ShortcutsHelp } from "@/components/ShortcutsHelp";
 import { ThemeToggle } from "@/components/ThemeToggle";
 
-// Barre d'icônes (maquette « verre fumé ») : Ma journée, Listes (prospection, cycle de vente, pipeline), Prospecter, Tri, Clients,
+// Barre d'icônes (maquette « verre fumé ») : Ma journée, Listes (prospection, pipeline, liste), Prospecter, Tri, Clients,
 // Relations, Agenda, Pilotage, Gestion. Chaque espace a sa sous-navigation (SpaceNav). L'Historique est dans la barre du haut, à côté de la sonnette.
 // L'Admin est un onglet de Gestion : seul un profil restreint (sans Gestion) garde son lien direct.
 // Les Sales (profils restreints) arrivent sur les Listes (« / » les y envoie) : leur journée est sur /mon-suivi.
 const railFor = (isAdmin: boolean, c: { replies: number; followReplies: number; relationsDue: number }): RailItem[] => [
   { href: isAdmin ? "/" : "/mon-suivi", label: "Ma journée", icon: "journee", match: isAdmin ? ["/", "/today"] : ["/mon-suivi", "/today"] },
-  { href: "/listes", label: "Listes", icon: "listes", match: ["/listes", "/cycle", "/companies"] },
+  { href: "/listes", label: "Listes", icon: "listes", match: ["/listes", "/companies"] },
   {
     href: c.replies > 0 ? "/prospecter?canal=EMAIL" : "/prospecter",
     label: "Prospecter",
@@ -52,7 +52,7 @@ const railFor = (isAdmin: boolean, c: { replies: number; followReplies: number; 
     title: c.relationsDue > 0 ? `${c.relationsDue} relation(s) à recontacter` : "Relations proches : une fiche par personne",
   },
   { href: "/calendar", label: "Agenda", icon: "agenda", match: ["/calendar"] },
-  { href: "/semaine", label: "Pilotage", icon: "pilotage", match: ["/semaine", "/tableau-de-bord", "/pnl"], title: "Pilotage : prospection, tri, P&L" },
+  { href: "/semaine", label: "Pilotage", icon: "pilotage", match: ["/semaine", "/tableau-de-bord", "/cycle", "/pnl"], title: "Pilotage : prospection, tri, cycle de vente, P&L" },
   isAdmin
     ? { href: "/gestion", label: "Gestion", icon: "gestion", match: ["/gestion"] }
     : { href: "/extension", label: "Extension LinkedIn", icon: "extension", match: ["/extension"], title: "Extension LinkedIn : installation et clé" },

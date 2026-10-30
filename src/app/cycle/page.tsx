@@ -140,7 +140,7 @@ export default async function CyclePage({ searchParams }: { searchParams: Promis
 
   return (
     <div className="flex flex-col gap-4">
-      <SpaceNav space="listes" />
+      <SpaceNav space="pilotage" admin={!restricted} />
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Cycle de vente</h1>

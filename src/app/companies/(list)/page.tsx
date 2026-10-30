@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Eraser, ChevronDown, ChevronLeft, ChevronRight, Columns3, Copy, Download, List, Plus, Tags, Trash2, X } from "lucide-react";
+import { Eraser, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, Plus, Tags, Trash2, X } from "lucide-react";
 import { redirect } from "next/navigation";
 import { TRASH_DAYS } from "@/lib/trash";
 import { btn, card, field, pageTitle, textarea, toolPageInner, toolPageOuter } from "@/lib/ui";
@@ -14,14 +14,15 @@ import { deleteView, importCompaniesCsv, quickAddFromLinkedin, restoreDeletedCom
 import { CompaniesTable, type Column } from "@/components/CompaniesTable";
 import { isMobileNumber, phonesOf } from "@/lib/contactPlan";
 import { callTone, recentCalls } from "@/lib/callMarks";
+import { isTier, skippedStage } from "@/lib/tierRules";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { ImportCompaniesForm } from "@/components/ImportCompaniesForm";
 import { KanbanBoard } from "@/components/KanbanBoard";
 import { CompanyFilterPanel } from "@/components/CompanyFilterPanel";
 import { CompanySearchBar } from "@/components/CompanySearchBar";
 import { RememberCompaniesUrl } from "@/components/CompaniesListMemory";
-import { SpaceNav } from "@/components/SpaceNav";
-import { ARCHIVED, FILTER_STATUS_ORDER, STAGE_STATUSES, calendarEntryTypeLabels, companyCmsLabels, companyRelevanceLabels, leadSourceLabels, hasTime, reachOf, statusLabel, type FilterStatus } from "@/lib/labels";
+import { PIPELINE_HREF, SpaceNav } from "@/components/SpaceNav";
+import { ARCHIVED, STAGE_STATUSES, isFilterStatus, calendarEntryTypeLabels, companyCmsLabels, companyRelevanceLabels, leadSourceLabels, hasTime, reachOf, statusLabel, type FilterStatus } from "@/lib/labels";
 import type { Prisma } from "@/generated/prisma";
 import {
   ARCHIVED_WHERE,
@@ -66,10 +67,6 @@ export default async function CompaniesPage({
   const size = PAGE_SIZES.includes(Number(sp.size)) ? Number(sp.size) : 50;
   const where = buildWhere(filters);
   const filterQuery = filtersToQuery(filters);
-  const viewHref = (v: "liste" | "pipeline") => {
-    const q = filtersToQuery(filters, { view: v === "liste" ? undefined : v });
-    return `/companies${q ? `?${q}` : ""}`;
-  };
 
   // Effectifs affichés sur les pastilles : chaque groupe est compté avec les autres filtres appliqués (sauf le sien).
   // Un prospect est à contacter (email) et/ou à appeler (numéro) : il peut donc figurer sous deux pastilles. Les entreprises de pertinence « Peu » sont « Archivées ».
@@ -167,9 +164,10 @@ export default async function CompaniesPage({
         }
       : null,
   });
-  // Colonnes du pipeline : les prospects (sans statut, à contacter, à appeler : une entreprise à contacter ET à appeler figure dans les deux), puis les étapes.
+  // Colonnes du pipeline : les prospects (à trier, à prospecter : chaque entreprise une seule fois), puis les étapes.
   // La colonne « Archivée » (pertinence « Peu ») est à part, en lecture seule.
-  const kanbanKeys: FilterStatus[] = ["NONE", "TO_CONTACT", "TO_CALL", ...STAGE_STATUSES];
+  const tierFilter = isTier(filters.tier) ? filters.tier : null;
+  const kanbanKeys: FilterStatus[] = ["NONE", "PROSPECT", ...STAGE_STATUSES.filter((s) => !skippedStage(tierFilter, s))];
   const kanbanColumns = view === "pipeline"
     ? await Promise.all(
         kanbanKeys.map(async (key) => {
@@ -306,7 +304,7 @@ export default async function CompaniesPage({
   const activeCount = FILTER_KEYS.filter((k) => k !== "q" && filters[k]).length;
   const filterLabels: Record<string, (v: string) => string> = {
     q: (v) => `Recherche : « ${v} »`,
-    status: (v) => `Statut : ${(FILTER_STATUS_ORDER as string[]).includes(v) ? statusLabel(v as FilterStatus) : v}`,
+    status: (v) => `Statut : ${isFilterStatus(v) ? statusLabel(v) : v}`,
     relevance: (v) => `Pertinence : ${v === "none" ? "non classifiée" : (companyRelevanceLabels[v as keyof typeof companyRelevanceLabels] ?? v)}`,
     cms: (v) => `Plateforme : ${v === "none" ? "non renseignée" : (companyCmsLabels[v as keyof typeof companyCmsLabels] ?? v)}`,
     source: (v) => `Source : ${v === "none" ? "non renseignée" : (leadSourceLabels[v as keyof typeof leadSourceLabels] ?? v)}`,
@@ -327,8 +325,8 @@ export default async function CompaniesPage({
   return (
     <div className={toolPageOuter}>
     <div className={`${toolPageInner} flex flex-col gap-5`}>
-      <SpaceNav space="listes" />
-      <RememberCompaniesUrl href={`/companies${currentQuery ? `?${currentQuery}` : ""}`} />
+      <SpaceNav space="listes" current={view === "pipeline" ? PIPELINE_HREF : "/companies"} />
+      {view === "liste" && <RememberCompaniesUrl href={`/companies${currentQuery ? `?${currentQuery}` : ""}`} />}
       {trashed && (
         <div className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm">
           <span>
@@ -346,24 +344,9 @@ export default async function CompaniesPage({
         </div>
       )}
       <div className="flex items-center justify-between flex-wrap gap-3">
-        <div className="flex items-center gap-4 flex-wrap">
-          <h1 className={pageTitle}>Pipeline</h1>
-          <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1" role="group" aria-label="Affichage">
-            {(["liste", "pipeline"] as const).map((v) => (
-              <Link
-                key={v}
-                href={viewHref(v)}
-                aria-current={view === v ? "page" : undefined}
-                className={`inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-sm font-semibold transition-colors ${view === v ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-900"}`}
-              >
-                {v === "liste" ? <List aria-hidden className="h-4 w-4" /> : <Columns3 aria-hidden className="h-4 w-4" />}
-                {v === "liste" ? "Liste" : "Colonnes"}
-              </Link>
-            ))}
-          </div>
-        </div>
+        <h1 className={pageTitle}>{view === "pipeline" ? "Pipeline" : "Liste"}</h1>
         <div className="flex items-center gap-2">
-          {!restricted && (
+          {!restricted && view === "liste" && (
             <>
               <Link href="/companies/duplicates" className={btn("ghost")}>
                 <Copy aria-hidden className="h-4 w-4" />
@@ -493,7 +476,7 @@ export default async function CompaniesPage({
 
         <div className="flex-1 min-w-0 flex flex-col gap-5">
           {view === "pipeline" ? (
-            <KanbanBoard columns={kanbanColumns} archived={archivedCards} archivedTotal={archivedInView} perColumn={PER_COLUMN} />
+            <KanbanBoard columns={kanbanColumns} archived={archivedCards} archivedTotal={archivedInView} perColumn={PER_COLUMN} tier={tierFilter} />
           ) : (
             <>
               <p className="text-sm text-slate-600"><span className="font-semibold tabular-nums text-slate-900">{total.toLocaleString("fr-FR")}</span> résultat(s)</p>

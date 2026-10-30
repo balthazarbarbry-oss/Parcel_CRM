@@ -95,18 +95,19 @@ const PROSPECT: Prisma.CompanyWhereInput = { status: { in: PRE_DEMO_STATUSES } }
 /**
  * Prospects d'avant le call de démo (hors archivées) selon ce qu'on peut leur envoyer :
  * « À contacter » = au moins un email, « À appeler » = au moins un numéro (une entreprise peut être dans les deux),
- * « Sans statut » = ni l'un ni l'autre.
+ * « À trier » = ni l'un ni l'autre, « À prospecter » = l'un ou l'autre (chaque entreprise une seule fois).
  */
 export const POOLS = {
   TO_CONTACT: { AND: [IN_PIPELINE, PROSPECT, HAS_EMAIL] },
   TO_CALL: { AND: [IN_PIPELINE, PROSPECT, HAS_PHONE] },
   NONE: { AND: [IN_PIPELINE, PROSPECT, { NOT: HAS_EMAIL }, { NOT: HAS_PHONE }] },
+  PROSPECT: { AND: [IN_PIPELINE, PROSPECT, { OR: [HAS_EMAIL, HAS_PHONE] }] },
 } satisfies Record<string, Prisma.CompanyWhereInput>;
 
 /** Filtre de base de chaque statut affiché (les prospects sont calculés, les étapes et « Perdu » sont enregistrées, « Archivée » = « Peu »). */
 export function statusWhere(status: FilterStatus): Prisma.CompanyWhereInput {
   if (status === ARCHIVED) return ARCHIVED_WHERE;
-  if (status === "NONE" || status === "TO_CONTACT" || status === "TO_CALL") return POOLS[status];
+  if (status === "NONE" || status === "PROSPECT" || status === "TO_CONTACT" || status === "TO_CALL") return POOLS[status];
   return { AND: [{ status }, IN_PIPELINE] };
 }
 

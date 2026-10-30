@@ -31,7 +31,7 @@ export const pipelineStatusLabels: Record<PipelineStatus, string> = {
 /**
  * Statut d'un prospect (avant le call de démo) : il ne se choisit plus, il se déduit des coordonnées de ses contacts.
  * - au moins un email → « À contacter » ; au moins un numéro → « À appeler » ; les deux → les deux (pastille coupée en deux) ;
- * - ni email ni numéro → « Sans statut ».
+ * - ni email ni numéro → « À trier ».
  * En base, tous les prospects gardent un statut « prospect » (À contacter / À appeler / En attente, sans distinction) ;
  * seules les étapes à partir du call de démo, « Perdu » et la catégorie « Archivée » sont de vrais statuts.
  */
@@ -50,12 +50,15 @@ export const ARCHIVED = "ARCHIVED" as const;
 export const ARCHIVED_LABEL = "Archivée";
 export const ARCHIVED_HINT = "Pertinence « Peu » : hors pipeline (ni prospection, ni suivi, ni chiffres). Change la pertinence pour la remettre en jeu.";
 
-/** Ce qu'on affiche comme statut : « BOTH » = prospect à contacter ET à appeler, « NONE » = prospect sans email ni numéro. */
-export type StatusKey = "NONE" | "TO_CONTACT" | "TO_CALL" | "BOTH" | typeof ARCHIVED | StageStatus;
+/**
+ * Ce qu'on affiche comme statut : « BOTH » = prospect à contacter ET à appeler, « NONE » = prospect sans email ni numéro,
+ * « PROSPECT » = à contacter ou à appeler, sans doublon (la colonne « À prospecter » du Pipeline).
+ */
+export type StatusKey = "NONE" | "PROSPECT" | "TO_CONTACT" | "TO_CALL" | "BOTH" | typeof ARCHIVED | StageStatus;
 /** Valeurs du filtre de statut (une entreprise à contacter et à appeler répond aux deux). */
 export type FilterStatus = Exclude<StatusKey, "BOTH">;
 export const FILTER_STATUS_ORDER: FilterStatus[] = ["NONE", "TO_CONTACT", "TO_CALL", ...STAGE_STATUSES, ARCHIVED];
-export const isFilterStatus = (v: unknown): v is FilterStatus => (FILTER_STATUS_ORDER as unknown[]).includes(v);
+export const isFilterStatus = (v: unknown): v is FilterStatus => v === "PROSPECT" || (FILTER_STATUS_ORDER as unknown[]).includes(v);
 
 type Reachable = { email?: string | null; email2?: string | null; phone?: string | null; phone2?: string | null; stoppedChannels?: string[] };
 /** Un email / un numéro compte tant que le canal n'est pas arrêté pour ce contact (« pas intéressé », non décideur…). */
@@ -162,12 +165,12 @@ export const SPLIT_TONES = { contact: "bg-red-50 text-red-700", call: "bg-violet
 
 /** Libellé d'un statut affiché (« À contacter et à appeler » pour une entreprise qui a un email et un numéro). */
 export const statusLabel = (k: StatusKey) =>
-  k === ARCHIVED ? ARCHIVED_LABEL : k === "NONE" ? "Sans statut" : k === "BOTH" ? "À contacter et à appeler" : pipelineStatusLabels[k];
+  k === ARCHIVED ? ARCHIVED_LABEL : k === "NONE" ? "À trier" : k === "PROSPECT" ? "À prospecter" : k === "BOTH" ? "À contacter et à appeler" : pipelineStatusLabels[k];
 /** Teinte d'une pastille de statut. */
-export const statusTone = (k: StatusKey) => (k === ARCHIVED ? ARCHIVED_TONE : k === "NONE" ? NONE_TONE : k === "BOTH" ? pipelineStatusTone.TO_CONTACT : pipelineStatusTone[k]);
+export const statusTone = (k: StatusKey) => (k === ARCHIVED ? ARCHIVED_TONE : k === "NONE" ? NONE_TONE : k === "BOTH" || k === "PROSPECT" ? pipelineStatusTone.TO_CONTACT : pipelineStatusTone[k]);
 /** Libellé d'une pastille de filtre. */
 export const filterStatusLabel = (k: FilterStatus) => statusLabel(k);
-export const filterStatusChip = (k: FilterStatus) => (k === ARCHIVED ? archivedChip : k === "NONE" ? noStatusChip : pipelineStatusChip[k]);
+export const filterStatusChip = (k: FilterStatus) => (k === ARCHIVED ? archivedChip : k === "NONE" ? noStatusChip : k === "PROSPECT" ? pipelineStatusChip.TO_CONTACT : pipelineStatusChip[k]);
 
 /** Jauge de pertinence (nombre de barres pleines et leur couleur). */
 export const relevanceGauge: Record<CompanyRelevance, { bars: number; fill: string; text: string }> = {
