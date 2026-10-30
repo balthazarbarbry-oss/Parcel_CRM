@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 
-export type TabDef = { id: string; label: string; count?: number };
+export type TabDef = { id: string; label: string; count?: number; /** Rubrique du menu : les onglets s'y rangent dans l'ordre de leur rubrique. */ group: string };
 
 const subscribe = (notify: () => void) => {
   window.addEventListener("hashchange", notify);
@@ -12,8 +12,9 @@ const hashNow = () => window.location.hash.slice(1);
 const hashOnServer = () => "";
 
 /**
- * Onglets d'une page : tout le contenu est déjà dans la page (rien à recharger, les formulaires gardent leur saisie), un seul onglet est affiché.
- * L'onglet ouvert est dans l'adresse (#contacts, #taches…) : un lien « #taches » ailleurs dans la page l'ouvre et y amène.
+ * Sections d'une page, rangées par rubrique dans un menu à gauche (au-dessus sur téléphone) : tout tient à l'écran, rien à faire défiler de côté.
+ * Tout le contenu est déjà dans la page (rien à recharger, les formulaires gardent leur saisie), une seule section est affichée.
+ * La section ouverte est dans l'adresse (#modeles, #objectifs…) : un lien « #modeles » ailleurs dans la page l'ouvre et y amène.
  */
 export function Tabs({ tabs, panels, initial, label = "Sections de la fiche" }: { tabs: TabDef[]; panels: Record<string, ReactNode>; initial?: string; label?: string }) {
   const hash = useSyncExternalStore(subscribe, hashNow, hashOnServer);
@@ -36,36 +37,43 @@ export function Tabs({ tabs, panels, initial, label = "Sections de la fiche" }: 
   }
 
   return (
-    <div ref={root} className="scroll-mt-28">
-      <div role="tablist" aria-label={label} className="flex gap-1 overflow-x-auto border-b border-slate-200">
-        {tabs.map((t) => {
-          const on = t.id === active;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              role="tab"
-              id={`tab-${t.id}`}
-              aria-selected={on}
-              aria-controls={t.id}
-              onClick={() => choose(t.id)}
-              className={`-mb-px flex shrink-0 items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-semibold transition-colors ${
-                on ? "border-blue-950 text-blue-950" : "border-transparent text-slate-500 hover:text-slate-800"
-              }`}
-            >
-              {t.label}
-              {t.count != null && (
-                <span className={`rounded-full px-2 py-0.5 text-xs font-bold tabular-nums ${on ? "bg-brand text-on-brand" : "bg-slate-100 text-slate-600"}`}>{t.count}</span>
-              )}
-            </button>
-          );
-        })}
+    <div ref={root} className="grid scroll-mt-28 items-start gap-6 md:grid-cols-[13rem_minmax(0,1fr)]">
+      <div role="tablist" aria-label={label} aria-orientation="vertical" className="flex flex-col gap-4 rounded-xl border border-slate-200 bg-white p-3 md:sticky md:top-[calc(var(--header-h,4rem)+1rem)]">
+        {[...new Set(tabs.map((t) => t.group))].map((group) => (
+          <div key={group} className="flex flex-col gap-1" data-testid="tab-group">
+            <p className="px-2.5 text-xs font-semibold uppercase tracking-wide text-slate-500">{group}</p>
+            <div className="flex flex-wrap gap-1 md:flex-col">
+              {tabs
+                .filter((t) => t.group === group)
+                .map((t) => {
+                  const on = t.id === active;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      role="tab"
+                      id={`tab-${t.id}`}
+                      aria-selected={on}
+                      aria-controls={t.id}
+                      onClick={() => choose(t.id)}
+                      className={`flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm font-semibold transition-colors ${on ? "bg-brand text-on-brand" : "text-slate-700 hover:bg-slate-100"}`}
+                    >
+                      {t.label}
+                      {t.count != null && <span className={`text-xs font-bold tabular-nums ${on ? "opacity-75" : "text-slate-400"}`}>{t.count}</span>}
+                    </button>
+                  );
+                })}
+            </div>
+          </div>
+        ))}
       </div>
-      {tabs.map((t) => (
-        <div key={t.id} id={t.id} role="tabpanel" aria-labelledby={`tab-${t.id}`} hidden={t.id !== active} className="pt-5 scroll-mt-32">
-          {panels[t.id]}
-        </div>
-      ))}
+      <div className="min-w-0">
+        {tabs.map((t) => (
+          <div key={t.id} id={t.id} role="tabpanel" aria-labelledby={`tab-${t.id}`} hidden={t.id !== active} className="scroll-mt-32">
+            {panels[t.id]}
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

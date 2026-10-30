@@ -894,7 +894,8 @@ async function main() {
   check(flat.includes("Dernier échange") || flat.includes("Aucun échange pour le moment"), "fiche : contacts avec dernier échange et canal à privilégier", "fiche : contacts non enrichis");
   check(flat.includes("Fin de journée") && flat.includes(">14 h<"), "fiche : raccourcis d'heure (9 h, 11 h, 14 h, 16 h, fin de journée)", "fiche : raccourcis d'heure absents");
   const gestionTabs = (await get("/gestion", admin)).html.replace(/<!-- -->/g, "");
-  check(/role="tablist"/.test(gestionTabs) && ["objectifs", "modeles", "variables", "repartition"].every((id) => gestionTabs.includes(`id="tab-${id}"`)), "Gestion : onglets Objectifs, Modèles, Mes variables, Répartition", "Gestion : onglets absents");
+  check(/role="tablist"/.test(gestionTabs) && ["objectifs", "modeles", "variables", "repartition"].every((id) => gestionTabs.includes(`id="tab-${id}"`)), "Gestion : sections Objectifs, Modèles, Mes variables, Répartition", "Gestion : sections absentes");
+  check(["Équipe", "Prospection", "Mon compte", "Administration"].every((g) => gestionTabs.includes(`>${g}</p>`)) && !gestionTabs.includes('overflow-x-auto border-b'), "Gestion : menu groupé en 4 rubriques, plus de bande d'onglets qui défile", "Gestion : menu non groupé");
   check(gestionTabs.includes("Enregistrer le modèle") && gestionTabs.includes("Mes variables"), "Gestion : formulaire de modèle et variables toujours présents", "Gestion : contenu manquant");
   const { parsePhone, parseEmail } = await import("../src/lib/contactInput.ts");
   const phoneCases = [["+33 (0)6 12 34 56 78", "06 12 34 56 78"], ["0612345678", "06 12 34 56 78"], ["Tél : 06-12-34-56-78 (direct)", "06 12 34 56 78"], ["0033612345678", "06 12 34 56 78"], ["01 23 45", null]];

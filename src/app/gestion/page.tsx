@@ -199,20 +199,21 @@ export default async function GestionPage({
 
   const templateHref = (v: Volet, c: TemplateChannel) => `/gestion?tv=${v}&tc=${c}#modeles`;
 
+  // Rangées par rubrique dans le menu de gauche ; chaque section garde son adresse (#modeles, #objectifs…).
   const tabs = [
-    ...(restrictedUsers.length > 0 ? [{ id: "equipe", label: "Équipe", count: assignedTasks.filter((t) => restrictedUsers.some((u) => u.id === t.ownerId)).length }] : []),
-    { id: "objectifs", label: "Objectifs" },
-    { id: "journee", label: "Ma journée" },
-    { id: "cadence", label: "Cycle de vente" },
-    { id: "automatisations", label: "Automatisations", count: rules.length },
-    { id: "modeles", label: "Modèles", count: templateCounts.reduce((n, t) => n + t._count, 0) },
-    { id: "pain-points", label: "Pain points", count: painGrid.reduce((n, x) => n + x.problems.length, 0) },
-    { id: "variables", label: "Mes variables" },
-    { id: "signature", label: "Signature & PJ" },
-    { id: "extension", label: "Extension LinkedIn" },
-    { id: "admin", label: "Admin & Compta" },
-    { id: "repartition", label: "Répartition" },
-    ...(isBalthazar ? [{ id: "idees", label: "Idées CRM", count: suggestions.length }] : []),
+    { id: "objectifs", label: "Objectifs", group: "Équipe" },
+    ...(restrictedUsers.length > 0 ? [{ id: "equipe", label: "Management", group: "Équipe", count: assignedTasks.filter((t) => restrictedUsers.some((u) => u.id === t.ownerId)).length }] : []),
+    { id: "repartition", label: "Répartition", group: "Équipe" },
+    { id: "cadence", label: "Cycle de vente", group: "Prospection" },
+    { id: "automatisations", label: "Automatisations", group: "Prospection", count: rules.length },
+    { id: "modeles", label: "Modèles", group: "Prospection", count: templateCounts.reduce((n, t) => n + t._count, 0) },
+    { id: "pain-points", label: "Pain points", group: "Prospection", count: painGrid.reduce((n, x) => n + x.problems.length, 0) },
+    { id: "journee", label: "Ma journée", group: "Mon compte" },
+    { id: "variables", label: "Mes variables", group: "Mon compte" },
+    { id: "signature", label: "Signature & PJ", group: "Mon compte" },
+    { id: "extension", label: "Extension LinkedIn", group: "Mon compte" },
+    { id: "admin", label: "Admin & Compta", group: "Administration" },
+    ...(isBalthazar ? [{ id: "idees", label: "Idées CRM", group: "Administration", count: suggestions.length }] : []),
   ];
 
   return (
