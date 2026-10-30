@@ -116,33 +116,42 @@ html[data-theme="dark"] .fixed.inset-0:is(.bg-black\/40, .bg-slate-900\/20, .bg-
 :root {
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-spring: linear(0, 0.38 9%, 0.79 19%, 1.02 30%, 1.07 38%, 1.04 50%, 1 64%, 0.995 80%, 1);
-  --bar: rgb(255 255 255 / 0.55);
-  --panel: rgb(255 255 255 / 0.5);
-  --panel-edge: rgb(255 255 255 / 0.75);
-  --rail: rgb(255 255 255 / 0.6);
-  --card-fill: rgb(255 255 255 / 0.62);
-  --glass-highlight: rgb(255 255 255 / 0.8);
+  /* Grain du verre dépoli (évite aussi les bandes dans les dégradés). */
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .05 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+  --bar: rgb(255 255 255 / 0.3);
+  --panel: rgb(255 255 255 / 0.38);
+  --panel-edge: rgb(255 255 255 / 0.85);
+  --rail: rgb(255 255 255 / 0.42);
+  --card-fill: rgb(255 255 255 / 0.5);
+  --card-sheen: linear-gradient(135deg, rgb(255 255 255 / 0.45), transparent 42%);
+  --glass-highlight: rgb(255 255 255 / 0.95);
   --glass-shadow: 0 1px 2px rgb(15 23 42 / 0.05), 0 14px 34px -18px rgb(15 23 42 / 0.25);
   --glass-shadow-lift: 0 2px 4px rgb(15 23 42 / 0.06), 0 22px 44px -18px rgb(15 23 42 / 0.32);
-  /* Halo orange derrière le panneau, comme la lumière de la maquette. */
+  /* Fond contrasté mais d'une seule teinte : le verre ne se voit que s'il y a des formes à flouter derrière lui (halo orange de la maquette, trait de lumière). */
   --ambient:
-    radial-gradient(48vmax 38vmax at 55% 62%, hsl(22 100% 62% / 0.42), transparent 70%),
-    radial-gradient(40vmax 30vmax at 12% 18%, hsl(35 100% 75% / 0.35), transparent 70%),
-    radial-gradient(40vmax 34vmax at 92% 8%, hsl(15 90% 80% / 0.3), transparent 70%);
+    linear-gradient(118deg, transparent 38%, hsl(30 100% 92% / 0.9) 47%, hsl(18 100% 72% / 0.32) 52%, transparent 62%),
+    radial-gradient(34vmax 30vmax at 74% 74%, hsl(16 100% 64% / 0.48), transparent 72%),
+    radial-gradient(30vmax 26vmax at 12% 84%, hsl(345 80% 82% / 0.6), transparent 72%),
+    radial-gradient(34vmax 28vmax at 10% 8%, hsl(36 100% 72% / 0.65), transparent 72%),
+    radial-gradient(30vmax 26vmax at 92% 6%, hsl(24 100% 84% / 0.7), transparent 72%);
 }
 html[data-theme="dark"] {
   /* Verre gris fumé de la maquette (#26252B à #303036), assez clair pour laisser passer la lumière orange. */
-  --panel: rgb(48 47 54 / 0.5);
-  --panel-edge: rgb(255 255 255 / 0.1);
-  --rail: rgb(52 51 58 / 0.62);
-  --card-fill: rgb(255 255 255 / 0.07);
-  --glass-highlight: rgb(255 255 255 / 0.07);
+  --bar: rgb(255 255 255 / 0.03);
+  --panel: rgb(34 33 39 / 0.48);
+  --panel-edge: rgb(255 255 255 / 0.14);
+  --rail: rgb(52 51 58 / 0.42);
+  --card-fill: rgb(255 255 255 / 0.06);
+  --card-sheen: linear-gradient(135deg, rgb(255 255 255 / 0.1), transparent 42%);
+  --glass-highlight: rgb(255 255 255 / 0.16);
   --glass-shadow: 0 1px 2px rgb(0 0 0 / 0.5), 0 16px 40px -20px rgb(0 0 0 / 0.9);
   --glass-shadow-lift: 0 2px 4px rgb(0 0 0 / 0.5), 0 24px 48px -20px rgb(0 0 0 / 0.95);
   --ambient:
-    radial-gradient(44vmax 36vmax at 52% 64%, hsl(20 100% 42% / 0.85), transparent 70%),
-    radial-gradient(30vmax 22vmax at 28% 88%, hsl(28 100% 50% / 0.35), transparent 70%),
-    radial-gradient(34vmax 28vmax at 88% 30%, hsl(18 80% 38% / 0.4), transparent 70%),
+    linear-gradient(118deg, transparent 40%, hsl(28 100% 58% / 0.34) 47%, hsl(14 100% 42% / 0.3) 52%, transparent 60%),
+    radial-gradient(32vmax 28vmax at 76% 76%, hsl(18 100% 42% / 0.52), transparent 72%),
+    radial-gradient(28vmax 24vmax at 12% 84%, hsl(8 80% 30% / 0.55), transparent 72%),
+    radial-gradient(30vmax 24vmax at 8% 6%, hsl(30 100% 38% / 0.45), transparent 72%),
+    radial-gradient(28vmax 24vmax at 94% 6%, hsl(20 90% 34% / 0.5), transparent 72%),
     linear-gradient(180deg, #0b0908, #050505);
 }
 
@@ -181,10 +190,10 @@ body::before {
   z-index: -1;
   border-radius: inherit;
   border: 1px solid var(--panel-edge);
-  background: var(--panel);
-  box-shadow: inset 0 1px 0 0 var(--glass-highlight), 0 30px 80px -30px rgb(0 0 0 / 0.45);
-  -webkit-backdrop-filter: blur(36px) saturate(1.4);
-  backdrop-filter: blur(36px) saturate(1.4);
+  background: var(--grain), var(--panel);
+  box-shadow: inset 0 1px 0 0 var(--glass-highlight), inset 1px 0 0 0 color-mix(in oklab, var(--glass-highlight) 40%, transparent), 0 30px 80px -30px rgb(0 0 0 / 0.45);
+  -webkit-backdrop-filter: blur(22px) saturate(1.7);
+  backdrop-filter: blur(22px) saturate(1.7);
 }
 /* La barre d'outils colle en haut, arrondie comme le panneau. */
 .app-panel > header.glass-bar,
@@ -197,8 +206,8 @@ body::before {
   background: var(--rail);
   border: 1px solid var(--panel-edge);
   box-shadow: inset 0 1px 0 0 var(--glass-highlight), 0 20px 50px -20px rgb(0 0 0 / 0.5);
-  -webkit-backdrop-filter: blur(28px) saturate(1.5);
-  backdrop-filter: blur(28px) saturate(1.5);
+  -webkit-backdrop-filter: blur(18px) saturate(1.8);
+  backdrop-filter: blur(18px) saturate(1.8);
 }
 .rail-active {
   background: var(--color-brand);
@@ -215,11 +224,12 @@ html[data-theme="dark"] .ink-mono { color: #fff; }
 /* Contenu : cartes en verre (claires le jour, verre fumé la nuit). Les menus et fenêtres (absolute, fixed) restent pleins. */
 :where(div, section, aside, article, details, nav, header, form, ul, ol, li, dl, main, a).bg-white:is(.rounded-lg, .rounded-xl, .rounded-2xl):not(.absolute, .fixed) {
   background-color: var(--card-fill);
+  background-image: var(--card-sheen);
   border-color: color-mix(in oklab, var(--color-black) 8%, transparent);
   box-shadow: inset 0 1px 0 0 var(--glass-highlight), var(--glass-shadow);
 }
 html[data-theme="dark"] :where(div, section, aside, article, details, nav, header, form, ul, ol, li, dl, main, a).bg-white:is(.rounded-lg, .rounded-xl, .rounded-2xl):not(.absolute, .fixed) {
-  box-shadow: inset 0 1px 0 0 var(--glass-highlight);
+  box-shadow: inset 0 1px 0 0 var(--glass-highlight), var(--glass-shadow);
 }
 /* Nuit : les fonds discrets (encadrés, pastilles, champ de recherche) deviennent des couches de verre, comme la maquette. */
 html[data-theme="dark"] :where(div, section, aside, li, a, span, p, label, button, nav, ul, dl).bg-slate-50:not(.absolute, .fixed) {
@@ -239,13 +249,13 @@ html[data-theme="dark"] :where(div, section, aside, li, a, span, p, label, butto
   inset: 0;
   z-index: -1;
   background: var(--bar);
-  -webkit-backdrop-filter: blur(40px) saturate(1.5);
-  backdrop-filter: blur(40px) saturate(1.5);
+  -webkit-backdrop-filter: blur(24px) saturate(1.7);
+  backdrop-filter: blur(24px) saturate(1.7);
 }
 
 /* Couche flottante (menus, fenêtres, palette) : vrai verre, flou et saturation. Pas sur les panneaux collants, qui ouvrent des fenêtres. */
 .fixed.bg-white:is(.rounded-md, .rounded-xl, .rounded-2xl, .rounded-t-2xl),
-.fixed.inset-0 .bg-white:is(.rounded-xl, .rounded-2xl) {
+.fixed .bg-white:is(.rounded-xl, .rounded-2xl) {
   background-color: color-mix(in oklab, var(--color-white) 80%, transparent);
   -webkit-backdrop-filter: blur(28px) saturate(1.5);
   backdrop-filter: blur(28px) saturate(1.5);
@@ -303,12 +313,12 @@ html[data-theme="dark"] :where(div, section, aside, li, a, span, p, label, butto
 
 /* Réduire la transparence : surfaces pleines, sans flou. */
 @media (prefers-reduced-transparency: reduce) {
-  :root { --bar: #fff; --panel: #fff; --rail: #fff; --card-fill: #fff; }
-  html[data-theme="dark"] { --bar: #26252b; --panel: #26252b; --rail: #303036; --card-fill: #34333a; }
+  :root { --bar: #fff; --panel: #fff; --rail: #fff; --card-fill: #fff; --card-sheen: none; --grain: none; }
+  html[data-theme="dark"] { --bar: #26252b; --panel: #26252b; --rail: #303036; --card-fill: #34333a; --card-sheen: none; --grain: none; }
   body::before { display: none; }
   :where(div, section, aside, article, details, nav, header, form, ul, ol, li, dl, main, a).bg-white:is(.rounded-lg, .rounded-xl, .rounded-2xl):not(.absolute, .fixed),
   .fixed.bg-white:is(.rounded-md, .rounded-xl, .rounded-2xl, .rounded-t-2xl),
-  .fixed.inset-0 .bg-white:is(.rounded-xl, .rounded-2xl) {
+  .fixed .bg-white:is(.rounded-xl, .rounded-2xl) {
     background-color: var(--color-white);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
