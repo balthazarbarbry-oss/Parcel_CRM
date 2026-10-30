@@ -187,6 +187,8 @@ type EntryForGoogle = {
   title: string | null;
   company: { name: string } | null;
   contact: { name: string; email: string | null; phone: string | null } | null;
+  location?: string | null;
+  siteUrl?: string | null;
 };
 
 const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -197,6 +199,7 @@ function eventBody(e: EntryForGoogle) {
     isSessionChannel(e.session) &&
       `${sessionCountLabel(e.session, e.durationMin ?? 30)} à traiter · Démarrer : ${process.env.APP_URL || "https://crm.parcel-ia.com"}/prospecter?canal=${e.session}`,
     e.notes,
+    e.siteUrl,
     e.contact && `Contact : ${e.contact.name}`,
     e.contact?.email && `Email : ${e.contact.email}`,
     e.contact?.phone && `Tél : ${e.contact.phone}`,
@@ -205,6 +208,7 @@ function eventBody(e: EntryForGoogle) {
   return {
     summary: entrySummary(e),
     description,
+    ...(e.location ? { location: e.location } : {}),
     start: { dateTime: e.date.toISOString(), timeZone: timeZone() },
     end: { dateTime: addMinutes(e.date, e.durationMin ?? entryMinutes(e.type, isFixedTime(e))).toISOString(), timeZone: timeZone() },
     reminders: { useDefault: false, overrides: [{ method: "popup", minutes: REMINDER_MINUTES }] },

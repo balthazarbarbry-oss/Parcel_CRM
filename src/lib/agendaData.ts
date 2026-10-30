@@ -17,7 +17,7 @@ import type { CalendarEntryStatus, CalendarEntryType, PipelineStatus, Volet } fr
 export type AgendaEvent = {
   id: string;
   source: "crm" | "google";
-  /** meeting : démo, visite, rendez-vous ; callback : rappel promis à heure fixe ; external : Google Agenda. */
+  /** meeting : démo, event, rendez-vous ; callback : appel de suivi à heure fixe ; external : Google Agenda. */
   kind: "meeting" | "callback" | "external";
   type: CalendarEntryType | null;
   typeLabel: string;
@@ -46,6 +46,9 @@ export type AgendaEvent = {
   session: Channel | null;
   /** Lien Google Meet de l'événement (noté sur l'événement du CRM, ou visio de l'événement Google). */
   meetUrl: string | null;
+  /** Event : son lieu et le lien de son site. */
+  location: string | null;
+  siteUrl: string | null;
 };
 
 /** Bandeau « toute la journée » : événement Google sans heure, jour férié ou congé d'une personne. */
@@ -70,12 +73,14 @@ type EntryInput = {
   session?: string | null;
   /** Réponse de l'invité lue dans Gmail (accepted, declined, tentative). */
   answer?: string | null;
+  location?: string | null;
+  siteUrl?: string | null;
 };
 
 /** Lien Meet noté sur un événement du CRM (« Lien Meet : … » dans ses notes). */
 export const meetInNotes = (notes: string | null | undefined) => notes?.match(/https:\/\/meet\.google\.com\/[a-z0-9-]+/i)?.[0] ?? null;
 
-/** Durée par défaut (quand l'événement n'a pas la sienne) : démo 45 min, visite 1 h, rappel promis 15 min, le reste 30 min. */
+/** Durée par défaut (quand l'événement n'a pas la sienne) : démo 45 min, event 1 h, appel de suivi 15 min, le reste 30 min. */
 export function entryMinutes(type: CalendarEntryType, fixed: boolean) {
   if (fixed) return 15;
   return type === "DEMO" ? 45 : type === "VISIT" ? 60 : 30;
@@ -103,7 +108,7 @@ export function agendaEvents(entries: EntryInput[], external: ExternalEvent[]): 
         ? `${sessionCountLabel(session, endMin - startMin)} en ${durationText(endMin - startMin)}`
         : fixed
           ? e.type === "CALL"
-            ? "Rappel promis"
+            ? "Appel de Suivi"
             : `${calendarEntryTypeLabels[e.type]} à heure fixe`
           : `${e.company && e.title ? e.title : calendarEntryTypeLabels[e.type]}${answer}`,
       dayKey: format(e.date, "yyyy-MM-dd"),
@@ -128,6 +133,8 @@ export function agendaEvents(entries: EntryInput[], external: ExternalEvent[]): 
       volet: e.volet,
       session,
       meetUrl: meetInNotes(e.notes),
+      location: e.location ?? null,
+      siteUrl: e.siteUrl ?? null,
     });
   }
   const allDay: AgendaAllDay[] = [];
@@ -169,6 +176,8 @@ export function agendaEvents(entries: EntryInput[], external: ExternalEvent[]): 
       volet: null,
       session: null,
       meetUrl: x.meetUrl ?? null,
+      location: null,
+      siteUrl: null,
     });
   }
   events.sort((a, b) => a.dayKey.localeCompare(b.dayKey) || a.startMin - b.startMin);

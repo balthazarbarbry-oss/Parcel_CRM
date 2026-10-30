@@ -221,12 +221,7 @@ export default async function CalendarPage({
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Agenda</h1>
-          <p className="text-sm text-slate-500">Démos, rappels promis, sessions de prospection et Google Agenda, au même endroit.</p>
-        </div>
-      </div>
+      <h1 className="text-2xl font-semibold tracking-tight">Agenda</h1>
 
       {sp.google === "connected" && sp.purpose === "mail" && <Flash tone="ok">Compte Gmail connecté. Le bouton « Mail » crée maintenant un brouillon pré-rempli et les réponses de tes prospects sont détectées automatiquement.</Flash>}
       {sp.google === "connected" && sp.purpose !== "mail" && <Flash tone="ok">Google Agenda connecté. Les call de démo, visites et autres tâches horodatées y sont maintenant envoyés automatiquement.</Flash>}

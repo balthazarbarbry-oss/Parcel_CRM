@@ -4,11 +4,11 @@ import Link from "next/link";
 import { useEffect, useState, useTransition } from "react";
 import { addDays, format } from "date-fns";
 import { fr } from "date-fns/locale";
-import { CalendarClock, Check, ExternalLink, Mail, Pencil, Phone, Video, X } from "lucide-react";
+import { CalendarClock, Check, ExternalLink, Mail, MapPin, Pencil, Phone, Video, X } from "lucide-react";
 import { createEntryMeet, createGoogleEventMeet, saveEntryNotes, scheduleEntry, updateCalendarEntryStatus } from "@/app/actions";
 import { ShareButton } from "@/components/ShareButton";
 import type { AgendaEvent } from "@/lib/agendaData";
-import { formatPhone } from "@/lib/format";
+import { cleanHref, formatPhone, shortUrl } from "@/lib/format";
 import { workday } from "@/lib/dates";
 import { hhmm, toneOf } from "./agendaStyle";
 import { EventEditForm } from "./EventEditForm";
@@ -67,7 +67,8 @@ export function EventDrawer({
     setSyncedMeet(event.meetUrl);
     setMeetUrl(event.meetUrl);
   }
-  const canMeet = planned && (crm ? canEdit : !!meId && event.ownerId === meId);
+  // Un Event n'a pas de visio : il a un lieu.
+  const canMeet = planned && event.type !== "VISIT" && (crm ? canEdit : !!meId && event.ownerId === meId);
   const copyMeet = (url: string) => navigator.clipboard?.writeText(url).catch(() => {});
   function makeMeet() {
     start(async () => {
@@ -194,6 +195,23 @@ export function EventDrawer({
                 <p className="text-slate-500">
                   {event.source === "google" ? "Agenda de" : "Avec"} {[event.ownerName, ...event.participantNames].join(", ")}
                 </p>
+              )}
+            </div>
+          )}
+
+          {(event.location || event.siteUrl) && (
+            <div className="flex flex-col gap-1.5 text-sm" data-testid="event-place">
+              {event.location && (
+                <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(event.location)}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 font-medium text-blue-800 hover:underline">
+                  <MapPin aria-hidden className="h-4 w-4 shrink-0" />
+                  {event.location}
+                </a>
+              )}
+              {event.siteUrl && (
+                <a href={cleanHref(event.siteUrl)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 font-medium text-blue-800 hover:underline">
+                  <ExternalLink aria-hidden className="h-4 w-4 shrink-0" />
+                  {shortUrl(event.siteUrl)}
+                </a>
               )}
             </div>
           )}

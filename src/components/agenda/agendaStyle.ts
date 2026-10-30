@@ -5,9 +5,9 @@ export type Tone = { card: string; dot: string; chip: string; label: string };
 
 const TONES = {
   DEMO: { card: "border-emerald-500 bg-emerald-50 text-emerald-950 hover:bg-emerald-100", dot: "bg-emerald-500", chip: "bg-emerald-100 text-emerald-900", label: "Démo" },
-  VISIT: { card: "border-teal-500 bg-teal-50 text-teal-950 hover:bg-teal-100", dot: "bg-teal-500", chip: "bg-teal-100 text-teal-900", label: "Visite" },
+  VISIT: { card: "border-fuchsia-500 bg-fuchsia-50 text-fuchsia-950 hover:bg-fuchsia-100", dot: "bg-fuchsia-500", chip: "bg-fuchsia-100 text-fuchsia-900", label: "Event" },
   OTHER: { card: "border-indigo-500 bg-indigo-50 text-indigo-950 hover:bg-indigo-100", dot: "bg-indigo-500", chip: "bg-indigo-100 text-indigo-900", label: "Rendez-vous / tâche" },
-  callback: { card: "border-amber-500 bg-amber-50 text-amber-950 hover:bg-amber-100", dot: "bg-amber-500", chip: "bg-amber-100 text-amber-900", label: "Rappel promis" },
+  callback: { card: "border-amber-500 bg-amber-50 text-amber-950 hover:bg-amber-100", dot: "bg-amber-500", chip: "bg-amber-100 text-amber-900", label: "Appel de Suivi" },
   external: { card: "border-slate-400 bg-slate-100 text-slate-700 hover:bg-slate-200", dot: "bg-slate-400", chip: "bg-slate-200 text-slate-700", label: "Google Agenda" },
 } satisfies Record<string, Tone>;
 

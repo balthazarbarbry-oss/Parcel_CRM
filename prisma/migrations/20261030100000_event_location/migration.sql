@@ -1,0 +1,2 @@
+ALTER TABLE "CalendarEntry" ADD COLUMN IF NOT EXISTS "location" TEXT;
+ALTER TABLE "CalendarEntry" ADD COLUMN IF NOT EXISTS "siteUrl" TEXT;

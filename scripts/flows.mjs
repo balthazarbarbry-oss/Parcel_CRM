@@ -1663,6 +1663,46 @@ async function main() {
     await prisma.company.deleteMany({ where: { id: { in: [shop.id, demo.id, plain.id] } } });
   }
 
+  console.log("Agenda : Event (titre, lieu, lien du site, sans entreprise) ; plus de chiffres sous les vues ni de sous-titre");
+  {
+    const d = ymd(day(3));
+    const r = await act("quickAddEntry", form({ type: "VISIT", date: d, time: "10:00", title: "Flow Salon", location: "Porte de Versailles", siteUrl: "https://salon.test", ownerId: owner.id }));
+    const e = await prisma.calendarEntry.findUnique({ where: { id: r.result?.id ?? "" } });
+    check(r.ok && e?.type === "VISIT" && !e.companyId && e.title === "Flow Salon" && e.location === "Porte de Versailles" && e.siteUrl === "https://salon.test", "Event créé sans entreprise : titre, lieu, lien du site", JSON.stringify([r.error, e]));
+    const bad = await act("quickAddEntry", form({ type: "DEMO", date: d, time: "10:00", title: "Démo sans entreprise" }));
+    check(!bad.ok && /concerne une entreprise/.test(bad.error), "une démo reste liée à une entreprise", JSON.stringify(bad));
+    const up = await act("updateAgendaEntry", e.id, form({ date: d, time: "11:00", type: "VISIT", title: "Flow Salon Modifié", location: "Eurexpo, Lyon", siteUrl: "" }));
+    const e2 = await prisma.calendarEntry.findUnique({ where: { id: e.id } });
+    check(up.ok && e2.title === "Flow Salon Modifié" && e2.location === "Eurexpo, Lyon" && e2.siteUrl === null, "Event modifié : titre et lieu changés, lien retiré", JSON.stringify([up.error, e2.title, e2.location, e2.siteUrl]));
+    const page = (await fetch(`${BASE}/calendar?view=agenda&date=${d}`, { headers: { cookie } }).then((x) => x.text())).replace(/<!-- -->/g, "");
+    check(page.includes("Flow Salon Modifié") && page.includes(">Event<") && page.includes("Appel de Suivi") && !page.includes("au même endroit") && !page.includes("de prospection</span>") && !page.includes(">Visite<") && !page.includes(">Rappel promis<"), "agenda : Event et Appel de Suivi dans la légende, sans sous-titre ni chiffres sous les vues");
+    await prisma.calendarEntry.delete({ where: { id: e.id } });
+  }
+
+  console.log("Historique : tâches automatiques cachées, seuls les échanges et les modifications de fiche comptés, couleur par canal");
+  {
+    const co = await company("Histo Couleurs");
+    const list = async (q = "") => (await fetch(`${BASE}/historique?period=today&q=${encodeURIComponent(co.name)}${q}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    const total = (html) => Number(html.match(new RegExp(`data-user="${owner.id}"[^>]*data-total="(\\d+)"`))?.[1]);
+    const before = total(await list());
+    const by = { companyId: co.id, authorId: owner.id, authorName: owner.displayName };
+    await prisma.interaction.create({ data: { ...by, type: "EMAIL", content: "Mail coloré" } });
+    await prisma.interaction.create({ data: { ...by, type: "CALL", content: "Appel coloré" } });
+    await prisma.interaction.create({ data: { ...by, type: "NOTE", subject: "LinkedIn", content: "LinkedIn coloré" } });
+    await prisma.interaction.create({ data: { ...by, type: "NOTE", content: "Note non comptée" } });
+    await prisma.activity.create({ data: { companyId: co.id, companyName: co.name, kind: "company", action: "update", summary: "Fiche colorée", userId: owner.id } });
+    await prisma.activity.create({ data: { companyId: co.id, companyName: co.name, kind: "task", action: "update", summary: "Appel déplacé par le cycle", userId: owner.id } });
+    await prisma.activity.create({ data: { companyId: co.id, companyName: co.name, kind: "task", action: "update", summary: "Report automatique", userId: null } });
+    const html = await list();
+    check(["Mail coloré", "Appel coloré", "LinkedIn coloré", "Fiche colorée", "Note non comptée"].every((t) => html.includes(t)) && !html.includes("Appel déplacé par le cycle") && !html.includes("Report automatique"), "par défaut : échanges, notes et modifications de fiche, pas de tâches");
+    check(["bg-red-50 text-red-800", "bg-violet-50 text-violet-800", "bg-blue-50 text-blue-800", "bg-orange-50 text-orange-800"].every((c) => html.includes(c)), "couleurs : rouge mail, violet appel, bleu LinkedIn, orange fiche");
+    check(total(html) === before + 4 && /Aujourd(&#x27;|')hui · 4</.test(html), "comptés : 3 échanges + 1 modification de fiche (ni la note, ni les tâches)", JSON.stringify([before, total(html)]));
+    const tasks = await list("&cat=task");
+    check(tasks.includes("Appel déplacé par le cycle") && !tasks.includes("Report automatique") && (await list("&cat=task&auto=1")).includes("Report automatique"), "tâches à cocher ; ce que le CRM fait tout seul reste caché sans « Actions automatiques »");
+    await prisma.activity.deleteMany({ where: { companyId: co.id } });
+    await prisma.company.delete({ where: { id: co.id } });
+  }
+
   console.log("Pipeline : ligne verte = un 06/07, pas appelée aujourd'hui, pas eue au téléphone les 3 jours d'avant");
   {
     const mobile = [{ name: "Marc Mobile", phone: "06 12 12 12 12", isPrimary: true }];

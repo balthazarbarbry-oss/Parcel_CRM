@@ -64,6 +64,8 @@ const ENTRY_FIELDS: Record<string, string> = {
   contactId: "Contact",
   notes: "Consigne",
   title: "Titre",
+  location: "Lieu",
+  siteUrl: "Lien du site",
 };
 const CHANNEL_WORD: Record<string, string> = { EMAIL: "mails", CALL: "appels", LINKEDIN: "LinkedIn" };
 const STATUS_WORD: Record<string, string> = { PLANNED: "prévue", DONE: "faite", CANCELLED: "annulée" };
@@ -205,7 +207,7 @@ const taskCreated = (e: Record<string, unknown>, n: Names): Entry => ({
   action: "create",
   companyId: (e.companyId as string | null) ?? null,
   entryId: String(e.id),
-  summary: `${entryLabel(e as { type: string; title?: string | null })} prévu${String(e.type) === "VISIT" || String(e.type) === "FOLLOW_UP" ? "e" : ""} le ${when(e.date as Date)}${e.ownerId ? ` pour ${n.users.get(String(e.ownerId)) ?? "quelqu'un"}` : ""}${e.contactId ? ` (${n.contacts.get(String(e.contactId)) ?? "contact"})` : ""}${e.notes ? ` — ${String(e.notes).slice(0, 120)}` : ""}`,
+  summary: `${entryLabel(e as { type: string; title?: string | null })} prévu${String(e.type) === "FOLLOW_UP" ? "e" : ""} le ${when(e.date as Date)}${e.ownerId ? ` pour ${n.users.get(String(e.ownerId)) ?? "quelqu'un"}` : ""}${e.contactId ? ` (${n.contacts.get(String(e.contactId)) ?? "contact"})` : ""}${e.notes ? ` — ${String(e.notes).slice(0, 120)}` : ""}`,
 });
 
 // ---------- Branchement sur le client Prisma ----------

@@ -10,7 +10,7 @@ const field = "w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text
 const label = "mb-1 block text-xs font-semibold text-slate-500";
 const TYPES = [
   { key: "DEMO", label: "Démo", emoji: "🎥", on: "bg-emerald-600 text-white ring-emerald-600" },
-  { key: "VISIT", label: "Visite", emoji: "📍", on: "bg-teal-600 text-white ring-teal-600" },
+  { key: "VISIT", label: "Event", emoji: "📍", on: "bg-fuchsia-600 text-white ring-fuchsia-600" },
   { key: "OTHER", label: "Partenaire / autre", emoji: "🤝", on: "bg-indigo-600 text-white ring-indigo-600" },
 ] as const;
 
@@ -35,6 +35,8 @@ export function EventEditForm({
   const [ownerId, setOwnerId] = useState<string>(event.ownerId ?? "");
   const [others, setOthers] = useState<string[]>(event.participantIds);
   const [notes, setNotes] = useState(event.notes ?? "");
+  const [place, setPlace] = useState(event.location ?? "");
+  const [site, setSite] = useState(event.siteUrl ?? "");
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const meeting = event.kind === "meeting";
@@ -65,6 +67,10 @@ export function EventEditForm({
     fd.set("ownerId", ownerId);
     fd.set("participantIds", others.join(","));
     fd.set("notes", notes);
+    if (type === "VISIT") {
+      fd.set("location", place);
+      fd.set("siteUrl", site);
+    }
     start(async () => {
       try {
         await updateAgendaEntry(event.id, fd);
@@ -79,7 +85,7 @@ export function EventEditForm({
     <form onSubmit={save} className="flex flex-col gap-3.5">
       {meeting && (
         <div className="grid grid-cols-3 gap-1.5">
-          {TYPES.filter((t) => event.companyId || t.key === "OTHER").map((t) => (
+          {TYPES.filter((t) => event.companyId || t.key !== "DEMO").map((t) => (
             <button
               key={t.key}
               type="button"
@@ -97,6 +103,19 @@ export function EventEditForm({
           <span className={label}>Titre</span>
           <input value={title} onChange={(e) => setTitle(e.target.value)} required className={field} autoFocus />
         </label>
+      )}
+
+      {type === "VISIT" && (
+        <div className="grid grid-cols-2 gap-2">
+          <label className="block">
+            <span className={label}>Lieu</span>
+            <input value={place} onChange={(e) => setPlace(e.target.value)} className={field} />
+          </label>
+          <label className="block">
+            <span className={label}>Lien du site</span>
+            <input value={site} onChange={(e) => setSite(e.target.value)} placeholder="https://…" className={field} />
+          </label>
+        </div>
       )}
 
       <div className="grid grid-cols-2 gap-2">

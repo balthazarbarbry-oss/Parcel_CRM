@@ -388,11 +388,6 @@ export function AgendaView(p: Props) {
   const nowMin = now ? now.getHours() * 60 + now.getMinutes() : null;
   const todayKey = p.days.find((d) => d.isToday)?.key ?? null;
   const visibleDays = p.view === "month" ? p.days : p.days.slice(0, p.view === "day" ? 1 : p.days.length);
-  const totals = useMemo(() => {
-    const crm = events.filter((e) => e.source === "crm" && e.status !== "CANCELLED");
-    return { demos: crm.filter((e) => e.type === "DEMO").length, callbacks: crm.filter((e) => e.kind === "callback").length, tasks: p.days.reduce((s, d) => s + d.sessions.reduce((a, x) => a + x.ids.length, 0), 0) };
-  }, [events, p.days]);
-
   const ownerDot = (e: AgendaEvent) => {
     if (!p.showOwners || !e.ownerId) return null;
     const who = ownerColor.get(e.ownerId);
@@ -564,13 +559,6 @@ export function AgendaView(p: Props) {
             {p.showWeekends ? "Masquer les week-ends" : "Afficher les week-ends"}
           </Link>
         )}
-      </div>
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        <p className="text-xs text-slate-500">
-          {totals.demos > 0 && <span className="mr-3">🎥 {totals.demos} démo{totals.demos > 1 ? "s" : ""}</span>}
-          {totals.callbacks > 0 && <span className="mr-3">📞 {totals.callbacks} rappel{totals.callbacks > 1 ? "s" : ""} promis</span>}
-          {totals.tasks > 0 && <span>✅ {totals.tasks} tâche{totals.tasks > 1 ? "s" : ""} de prospection</span>}
-        </p>
       </div>
 
       {p.view === "agenda" ? (

@@ -1929,6 +1929,9 @@ async function participantsFrom(formData: FormData, ownerId: string | null) {
   return found;
 }
 
+/** Lieu ou lien du site d'un Event. */
+const eventField = (v: FormDataEntryValue | null) => String(v ?? "").trim().slice(0, 300) || null;
+
 export async function updateAgendaEntry(entryId: string, formData: FormData) {
   await blockIfRestricted();
   const entry = await agendaEntryFor(entryId);
@@ -1938,7 +1941,7 @@ export async function updateAgendaEntry(entryId: string, formData: FormData) {
   const timed = hasTime(entry.type);
   const rawType = String(formData.get("type") ?? entry.type) as CalendarEntryType;
   const type: CalendarEntryType = timed && ["DEMO", "VISIT", "OTHER"].includes(rawType) ? rawType : entry.type;
-  if (!entry.companyId && type !== "OTHER") throw new Error("Une démo ou une visite concerne une entreprise");
+  if (!entry.companyId && type === "DEMO") throw new Error("Une démo concerne une entreprise");
   let date = combineDateTime(dateStr, timeStr);
   if (PROSPECT_ENTRY_TYPES.includes(entry.type)) date = withFixedTime(date);
 
@@ -1962,6 +1965,8 @@ export async function updateAgendaEntry(entryId: string, formData: FormData) {
   const finalOwner = data.ownerId !== undefined ? (data.ownerId as string | null) : entry.ownerId;
   const participants = formData.has("participantIds") ? { participants: { set: await participantsFrom(formData, finalOwner) } } : {};
   if (formData.has("notes")) data.notes = String(formData.get("notes") ?? "").trim().slice(0, 2000) || null;
+  if (formData.has("location")) data.location = eventField(formData.get("location"));
+  if (formData.has("siteUrl")) data.siteUrl = eventField(formData.get("siteUrl"));
   await prisma.calendarEntry.update({ where: { id: entry.id }, data: { ...data, ...participants } });
   if (hasTime(type)) await pushEntry(entry.id);
   await settle();
@@ -1994,7 +1999,7 @@ export async function quickAddEntry(formData: FormData) {
   const type: CalendarEntryType = ["DEMO", "VISIT", "OTHER", ...PROSPECT_ENTRY_TYPES].includes(rawType) ? rawType : "OTHER";
   if (!companyId && !title) throw new Error("Choisis une entreprise ou donne un titre");
   if (!DAY_RE.test(dateStr) || (timeStr && !TIME_RE.test(timeStr))) throw new Error("Date invalide");
-  if (!companyId && type !== "OTHER") throw new Error("Une démo, une visite ou une tâche de prospection concerne une entreprise");
+  if (!companyId && type !== "OTHER" && type !== "VISIT") throw new Error("Une démo ou une tâche de prospection concerne une entreprise");
   if (companyId && !(await prisma.company.findUnique({ where: { id: companyId }, select: { id: true } }))) throw new Error("Entreprise introuvable");
   const contactId = emptyToNull(formData.get("contactId"));
   let date = combineDateTime(dateStr, timeStr || "09:00");
@@ -2012,6 +2017,8 @@ export async function quickAddEntry(formData: FormData) {
       type,
       volet: parseVolet(formData.get("volet")),
       notes: emptyToNull(formData.get("notes")) ?? (companyId && title ? title : null),
+      location: eventField(formData.get("location")),
+      siteUrl: eventField(formData.get("siteUrl")),
       ownerId,
       participants: { connect: session ? [] : await participantsFrom(formData, ownerId) },
     },

@@ -64,10 +64,10 @@ export async function buildNotifications(user: { uid: string; role?: string }, n
     const who = [entrySubject(e), e.contact?.name].filter(Boolean).join(" · ");
     const href = treatHref(e) ?? (e.companyId ? `/companies/${e.companyId}` : "/today");
     if (at >= t - 5 * 60_000 && at <= t + SOON_MS) {
-      const label = e.type === "DEMO" ? "🎥 Démo" : e.type === "CALL" ? "📞 Rappel promis" : e.type === "VISIT" ? "📍 Visite" : meeting ? "📌 Rendez-vous" : "⏰ À faire";
+      const label = e.type === "DEMO" ? "🎥 Démo" : e.type === "CALL" ? "📞 Appel de Suivi" : e.type === "VISIT" ? "📍 Event" : meeting ? "📌 Rendez-vous" : "⏰ À faire";
       out.push({ id: `soon:${e.id}`, kind: "soon", title: `${label} à ${hhmm}`, body: who, href, at: e.date.toISOString(), urgent: true });
     } else if (!meeting && at < t - SOON_MS) {
-      out.push({ id: `missed:${e.id}`, kind: "missed", title: `⚠️ Rappel promis à ${hhmm} pas encore fait`, body: who, href, at: e.date.toISOString(), urgent: true });
+      out.push({ id: `missed:${e.id}`, kind: "missed", title: `⚠️ Appel de Suivi à ${hhmm} pas encore fait`, body: who, href, at: e.date.toISOString(), urgent: true });
     }
   }
   for (const r of replies) {

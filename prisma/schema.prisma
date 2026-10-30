@@ -316,6 +316,9 @@ model CalendarEntry {
   title          String?
   /// Tâche de Management à l'origine de cette entrée du calendrier.
   assignedTaskId String?
+  /// Event de l'agenda (type VISIT) : son lieu et le lien de son site.
+  location       String?
+  siteUrl        String?
   contactId      String?
   ownerId        String?
   createdAt      DateTime            @default(now())

@@ -15,8 +15,8 @@ type Kind = "DEMO" | "VISIT" | "CALL" | "OTHER" | "SESSION";
 
 const KINDS: { key: Kind; label: string; emoji: string; on: string }[] = [
   { key: "DEMO", label: "Démo", emoji: "🎥", on: "bg-emerald-600 text-white ring-emerald-600" },
-  { key: "CALL", label: "Rappel", emoji: "📞", on: "bg-amber-500 text-white ring-amber-500" },
-  { key: "VISIT", label: "Visite", emoji: "📍", on: "bg-teal-600 text-white ring-teal-600" },
+  { key: "CALL", label: "Appel de Suivi", emoji: "📞", on: "bg-amber-500 text-white ring-amber-500" },
+  { key: "VISIT", label: "Event", emoji: "📍", on: "bg-fuchsia-600 text-white ring-fuchsia-600" },
   { key: "OTHER", label: "Partenaire / autre", emoji: "🤝", on: "bg-indigo-600 text-white ring-indigo-600" },
   { key: "SESSION", label: "Prospection", emoji: "🎯", on: "bg-violet-600 text-white ring-violet-600" },
 ];
@@ -32,7 +32,8 @@ const field = "w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text
 
 /**
  * Création rapide depuis l'agenda (clic sur un créneau, ou touche N) : le jour et l'heure sont déjà remplis, il reste à dire quoi et avec qui.
- * Une démo, une visite ou un rappel concernent une entreprise ; « Partenaire / autre » n'en demande pas : un simple titre suffit (partenaire, professionnel du métier, point d'équipe).
+ * Une démo ou un appel de suivi concernent une entreprise ; « Partenaire / autre » n'en demande pas : un simple titre suffit (partenaire, professionnel du métier, point d'équipe).
+ * Un Event (salon, conférence, dîner) a un titre, un lieu et le lien de son site, sans entreprise ni visio.
  */
 export function QuickCreate({
   dayKey,
@@ -65,6 +66,8 @@ export function QuickCreate({
   const [owner, setOwner] = useState(defaultOwnerId ?? users[0]?.id ?? "");
   const [others, setOthers] = useState<string[]>([]);
   const [notes, setNotes] = useState("");
+  const [place, setPlace] = useState("");
+  const [site, setSite] = useState("");
   // Visio Google Meet créée avec l'événement (lien noté dessus et copié).
   const [meet, setMeet] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -98,12 +101,13 @@ export function QuickCreate({
   }, [query, company]);
 
   const isSession = kind === "SESSION";
-  const needsCompany = kind !== "OTHER" && !isSession;
+  const isEvent = kind === "VISIT";
+  const needsCompany = kind !== "OTHER" && !isEvent && !isSession;
   const sessionMin = Number(dur) || SESSION_DEFAULT_MIN;
 
-  // Un partenaire n'a pas d'entreprise à chercher : on écrit directement avec qui.
+  // Un partenaire ou un Event n'ont pas d'entreprise à chercher : on écrit directement avec qui, ou le titre.
   useEffect(() => {
-    if (kind === "OTHER") titleRef.current?.focus();
+    if (kind === "OTHER" || kind === "VISIT") titleRef.current?.focus();
     else if (kind !== "SESSION") search.current?.focus();
   }, [kind]);
 
@@ -112,6 +116,7 @@ export function QuickCreate({
     if (createdOnly) return onClose();
     setError(null);
     if (needsCompany && !company) return setError("Choisis l'entreprise concernée.");
+    if (isEvent && !title.trim()) return setError("Donne un titre à l'Event.");
     if (!isSession && !company && !title.trim()) return setError(kind === "OTHER" ? "Indique avec qui (un nom suffit)." : "Donne un titre, ou choisis une entreprise.");
     const fd = new FormData();
     fd.set("type", isSession ? "OTHER" : kind);
@@ -119,13 +124,17 @@ export function QuickCreate({
     fd.set("date", day);
     fd.set("time", at);
     if (dur) fd.set("duration", dur);
-    if (company) fd.set("companyId", company.id);
-    if (contactId) fd.set("contactId", contactId);
+    if (company && !isEvent) fd.set("companyId", company.id);
+    if (contactId && !isEvent) fd.set("contactId", contactId);
     if (title.trim()) fd.set("title", title.trim());
+    if (isEvent) {
+      fd.set("location", place);
+      fd.set("siteUrl", site);
+    }
     if (notes.trim()) fd.set("notes", notes.trim());
     if (owner) fd.set("ownerId", owner);
     fd.set("participantIds", others.join(","));
-    if (meet && !isSession) fd.set("meet", "on");
+    if (meet && !isSession && !isEvent) fd.set("meet", "on");
     start(async () => {
       try {
         const res = await quickAddEntry(fd);
@@ -135,7 +144,7 @@ export function QuickCreate({
         else {
           const what = kind === "OTHER" ? "Rendez-vous" : KINDS.find((k) => k.key === kind)!.label;
           if (res.meetLink) navigator.clipboard?.writeText(res.meetLink).catch(() => {});
-          onCreated(`${what} ajouté${kind === "VISIT" || kind === "DEMO" ? "e" : ""} · ${when}${res.meetLink ? " · lien Meet créé et copié" : ""}`);
+          onCreated(`${what} ajouté${kind === "DEMO" ? "e" : ""} · ${when}${res.meetLink ? " · lien Meet créé et copié" : ""}`);
           if (res.meetError) {
             setCreatedOnly(true);
             setError(`L'événement est créé, mais pas le lien Meet : ${res.meetError}. Tu peux réessayer depuis la fiche de l'événement.`);
@@ -151,8 +160,8 @@ export function QuickCreate({
 
   const titleField = (
         <label className="block">
-          <span className="mb-1 block text-xs font-semibold text-slate-500">{kind === "OTHER" ? "Avec qui ?" : company ? "Objet (facultatif)" : "Titre"}</span>
-          <input ref={titleRef} value={title} onChange={(e) => setTitle(e.target.value)} placeholder={kind === "OTHER" ? "Ex. Call avec Marie, agence partenaire" : company ? "Ex. présentation du module IA" : "Ex. point d'équipe, déjeuner client…"} className={field} />
+          <span className="mb-1 block text-xs font-semibold text-slate-500">{kind === "OTHER" ? "Avec qui ?" : isEvent ? "Titre" : company ? "Objet (facultatif)" : "Titre"}</span>
+          <input ref={titleRef} value={title} onChange={(e) => setTitle(e.target.value)} placeholder={kind === "OTHER" ? "Ex. Call avec Marie, agence partenaire" : isEvent ? "Ex. salon e-commerce, dîner de la French Tech…" : company ? "Ex. présentation du module IA" : "Ex. point d'équipe, déjeuner client…"} className={field} />
         </label>
   );
 
@@ -183,7 +192,20 @@ export function QuickCreate({
           ))}
         </div>
 
-        {kind === "OTHER" && titleField}
+        {(kind === "OTHER" || isEvent) && titleField}
+
+        {isEvent && (
+          <div className="grid grid-cols-2 gap-2">
+            <label className="block">
+              <span className="mb-1 block text-xs font-semibold text-slate-500">Lieu</span>
+              <input value={place} onChange={(e) => setPlace(e.target.value)} placeholder="Ex. Porte de Versailles, Paris" className={field} />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-xs font-semibold text-slate-500">Lien du site</span>
+              <input value={site} onChange={(e) => setSite(e.target.value)} placeholder="https://…" className={field} />
+            </label>
+          </div>
+        )}
 
         {isSession && (
           <div className="flex flex-col gap-2">
@@ -206,7 +228,7 @@ export function QuickCreate({
           </div>
         )}
 
-        {!isSession && (
+        {!isSession && !isEvent && (
         <div className="relative">
           <span className="mb-1 block text-xs font-semibold text-slate-500">{needsCompany ? "Entreprise" : "Entreprise liée (facultatif)"}</span>
           {company ? (
@@ -247,7 +269,7 @@ export function QuickCreate({
         </div>
         )}
 
-        {!isSession && company && company.contacts.length > 0 && (
+        {!isSession && !isEvent && company && company.contacts.length > 0 && (
           <label className="block">
             <span className="mb-1 block text-xs font-semibold text-slate-500">Contact</span>
             <select value={contactId} onChange={(e) => setContactId(e.target.value)} className={field}>
@@ -259,7 +281,7 @@ export function QuickCreate({
           </label>
         )}
 
-        {kind !== "OTHER" && !isSession && titleField}
+        {kind !== "OTHER" && !isEvent && !isSession && titleField}
 
         <div className="grid grid-cols-3 gap-2">
           <label className="block">
@@ -281,7 +303,7 @@ export function QuickCreate({
           </label>
         </div>
 
-        {!isSession && (
+        {!isSession && !isEvent && (
           <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
             <input type="checkbox" checked={meet} onChange={(e) => setMeet(e.target.checked)} />
             🎥 Ajouter un lien Google Meet
@@ -299,7 +321,7 @@ export function QuickCreate({
         <p className="-mt-1 text-xs text-slate-400">
           {isSession
             ? "Envoyée dans Google Agenda s'il est connecté. Ce jour-là, la session fixe le volume du canal : le CRM y met les tâches dues, puis de nouveaux prospects jusqu'à la remplir."
-            : kind === "OTHER" ? "Pas besoin d'entreprise : partenaire, professionnel du métier, point d'équipe… Envoyé dans Google Agenda s'il est connecté." : kind === "DEMO" || kind === "VISIT" ? "Envoyé dans Google Agenda s'il est connecté." : "Le rappel passera en tête de la journée à cette heure-là."}
+            : kind === "OTHER" ? "Pas besoin d'entreprise : partenaire, professionnel du métier, point d'équipe… Envoyé dans Google Agenda s'il est connecté." : kind === "DEMO" || kind === "VISIT" ? "Envoyé dans Google Agenda s'il est connecté." : "L'appel de suivi passera en tête de la journée à cette heure-là."}
         </p>
         <div className="flex justify-end gap-2">
           <button type="button" onClick={onClose} className="rounded-lg px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100">
