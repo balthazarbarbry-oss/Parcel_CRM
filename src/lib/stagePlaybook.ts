@@ -327,6 +327,8 @@ const STAGE_OUTCOMES = Object.fromEntries(
 ) as Record<StageStatus, Record<Channel, StageOutcomeDef[]>>;
 
 /** Résultats propres à l'étape (liste vide pendant la prospection, où ce sont les résultats classiques qui s'appliquent). */
-export function stageOutcomesFor(status: PipelineStatus, channel: Channel): StageOutcomeDef[] {
-  return isStageStatus(status) ? STAGE_OUTCOMES[status][channel] : [];
+export function stageOutcomesFor(status: PipelineStatus, channel: Channel, tier?: string | null): StageOutcomeDef[] {
+  const list = isStageStatus(status) ? STAGE_OUTCOMES[status][channel] : [];
+  // Tier 1 : pas de pilote, le test débouche sur le déploiement.
+  return tier === "T1" && status === "TESTING" ? list.map((o) => (o.key === "ST_PILOT_1" ? deployed() : o)) : list;
 }

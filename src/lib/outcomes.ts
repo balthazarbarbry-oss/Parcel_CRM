@@ -199,9 +199,9 @@ export function isFixedTime(entry: { date: Date | string; notes?: string | null;
  * Résultats proposés pour une tâche : ceux de l'étape de la pipeline après la prospection (démo, test, pilotes…),
  * sinon ceux du canal, ou ceux d'une réponse de prospect à traiter.
  */
-export const outcomesForTask = (channel: Channel, notes: string | null | undefined, status?: PipelineStatus | null): OutcomeDef[] => {
+export const outcomesForTask = (channel: Channel, notes: string | null | undefined, status?: PipelineStatus | null, tier?: string | null): OutcomeDef[] => {
   if (channel === "EMAIL" && isReplyTask(notes)) return REPLY_OUTCOMES;
-  const stage = status ? stageOutcomesFor(status, channel) : [];
+  const stage = status ? stageOutcomesFor(status, channel, tier) : [];
   return stage.length ? stage : OUTCOMES[channel];
 };
 

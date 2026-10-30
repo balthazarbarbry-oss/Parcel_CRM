@@ -34,6 +34,7 @@ import {
 import { readCompanyFile, toNumber } from "@/lib/companyImport";
 import { parseTargets } from "@/lib/templateTarget";
 import { isSmallShop, isTier, tierFor } from "@/lib/tierRules";
+import { STAGE_INFO, TEST_END_NOTE, TIMED_STAGES, clientCycle, cycleInputs, planOf, ymdOf, type ClientPlan } from "@/lib/clientCycle";
 import { setTier } from "@/lib/tier";
 import { findDecider } from "@/lib/decider";
 import { personalizeCompany } from "@/lib/pitchVars";
@@ -93,8 +94,8 @@ import { NO_GOOGLE_EVENT } from "@/lib/calendarFlags";
 import { competitorTag, competitorsOf, isCompetitorTag } from "@/lib/competitors";
 import { getCompetitorExtras, setCompetitorExtras } from "@/lib/competitorSettings";
 import { exactSector, normalizeText, standardizeSector } from "@/lib/sectors";
+import { Prisma } from "@/generated/prisma";
 import type {
-  Prisma,
   GoalPeriod,
   PipelineStatus,
   CalendarEntryType,
@@ -1961,6 +1962,76 @@ export async function updateAgendaEntry(entryId: string, formData: FormData) {
   await settle();
 }
 
+/**
+ * Clients : dates du cycle d'un client (imprévu, latence). Seules les dates changées sont gardées, les autres suivent le cycle standard ;
+ * la fin du test est un call de l'agenda, à la date choisie.
+ */
+export async function saveClientPlan(companyId: string, formData: FormData): Promise<{ ok: true } | { ok: false; error: string }> {
+  await blockIfRestricted();
+  const user = await currentUser();
+  const company = await prisma.company.findUnique({
+    where: { id: companyId },
+    select: { tier: true, status: true, clientPlan: true, assignedToId: true, contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }], take: 1, select: { id: true } } },
+  });
+  if (!company) return { ok: false, error: "Entreprise introuvable" };
+  const tier = isTier(company.tier) ? company.tier : null;
+  const plan = planOf(company.clientPlan);
+  const input = (await cycleInputs([companyId])).get(companyId);
+  const before = clientCycle({ tier, status: company.status, plan, ...input });
+
+  const next: ClientPlan = {};
+  const changes: string[] = [];
+  for (const key of TIMED_STAGES) {
+    for (const side of ["start", "end"] as const) {
+      const value = String(formData.get(`${key}_${side}`) ?? "");
+      if (!DAY_RE.test(value)) continue;
+      const untouched = value === ymdOf(before.dates[key][side]);
+      if (untouched && !plan[key]?.[side]) continue;
+      (next[key] ??= {})[side] = value;
+      if (!untouched) changes.push(`${STAGE_INFO[key].label} : ${side === "start" ? "début" : "fin"} le ${format(new Date(`${value}T12:00`), "dd/MM/yyyy")}`);
+    }
+  }
+  const after = clientCycle({ tier, status: company.status, plan: next, ...input, testCallAt: null });
+  const wrong = TIMED_STAGES.find((key) => after.dates[key].end < after.dates[key].start);
+  if (wrong) return { ok: false, error: `${STAGE_INFO[wrong].label} : la fin doit suivre le début` };
+  const note = String(formData.get("note") ?? "").trim().slice(0, 300);
+  if (note) next.note = note;
+
+  // Call de démo : déplacé dans l'agenda (et Google Agenda), comme depuis l'agenda.
+  const demoDate = String(formData.get("demo_date") ?? "");
+  const demoTime = String(formData.get("demo_time") ?? "");
+  if (input.demoEntryId && input.demoAt && DAY_RE.test(demoDate) && TIME_RE.test(demoTime) && `${demoDate} ${demoTime}` !== format(input.demoAt, "yyyy-MM-dd HH:mm")) {
+    const demo = new FormData();
+    demo.set("date", demoDate);
+    demo.set("time", demoTime);
+    await updateAgendaEntry(input.demoEntryId, demo);
+    changes.push(`Call de démo le ${format(new Date(`${demoDate}T12:00`), "dd/MM/yyyy")} à ${demoTime}`);
+  }
+
+  const testEnd = next.TESTING?.end;
+  if (testEnd) {
+    const date = combineDateTime(testEnd, "10:00");
+    if (input.testCallId) await prisma.calendarEntry.update({ where: { id: input.testCallId }, data: { date } });
+    else await prisma.calendarEntry.create({ data: { companyId, type: "CALL", date, notes: TEST_END_NOTE, ownerId: company.assignedToId ?? user?.uid ?? null, contactId: company.contacts[0]?.id ?? null } });
+  }
+  await prisma.company.update({ where: { id: companyId }, data: { clientPlan: Object.keys(next).length ? next : Prisma.DbNull } });
+  if (changes.length || (note && note !== plan.note)) {
+    await logActivity({ kind: "company", action: "update", companyId, summary: `Cycle client modifié${changes.length ? ` : ${changes.join(", ")}` : ""}${note ? ` (${note})` : ""}` });
+  }
+  await settle();
+  return { ok: true };
+}
+
+/** Clients : retour au cycle standard du Tier (dates modifiées oubliées, call de fin de test retiré de l'agenda). */
+export async function resetClientPlan(companyId: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  await blockIfRestricted();
+  await prisma.company.update({ where: { id: companyId }, data: { clientPlan: Prisma.DbNull } });
+  await prisma.calendarEntry.updateMany({ where: { companyId, type: "CALL", status: "PLANNED", notes: TEST_END_NOTE }, data: { status: "CANCELLED" } });
+  await logActivity({ kind: "company", action: "update", companyId, summary: "Cycle client : retour au cycle standard" });
+  await settle();
+  return { ok: true };
+}
+
 /** Agenda : notes d'une tâche, modifiées depuis sa fiche dans l'agenda. */
 export async function saveEntryNotes(entryId: string, notes: string) {
   await assertOwnEntries([entryId]);
@@ -2815,7 +2886,7 @@ async function processStageOutcome(
   const { entry } = ctx;
   if (entry.status !== "PLANNED") throw new Error("Cette tâche a déjà été traitée");
   const channel = channelOfEntry(entry.type);
-  const def = stageOutcomesFor(entry.company.status, channel).find((o) => o.key === outcome);
+  const def = stageOutcomesFor(entry.company.status, channel, entry.company.tier).find((o) => o.key === outcome);
   if (!def) throw new Error("Résultat invalide pour l'étape en cours de cette entreprise");
   const { effect } = def;
 

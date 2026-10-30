@@ -371,6 +371,7 @@ export default async function CompanyDetailPage({
             CALL: withBuiltinTemplates("CALL", callTemplates.map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body, roles: t.roles, cms: t.cms, sectors: t.sectors }))),
           }}
           status={company.status}
+          tier={company.tier}
           canEditTemplates={user?.role !== "RESTRICTED"}
           favoriteTemplateId={user ? await getFavoriteTemplate(user.uid) : null}
           contacted={{ CALL: contactedOn("CALL"), EMAIL: contactedOn("EMAIL"), LINKEDIN: contactedOn("LINKEDIN") }}

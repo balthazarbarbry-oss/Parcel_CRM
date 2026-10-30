@@ -23,7 +23,7 @@ import { CompanySearchBar } from "@/components/CompanySearchBar";
 import { RememberCompaniesUrl } from "@/components/CompaniesListMemory";
 import { PIPELINE_HREF, SpaceNav } from "@/components/SpaceNav";
 import { ARCHIVED, STAGE_STATUSES, isFilterStatus, calendarEntryTypeLabels, companyCmsLabels, companyRelevanceLabels, leadSourceLabels, hasTime, reachOf, statusLabel, type FilterStatus } from "@/lib/labels";
-import type { Prisma } from "@/generated/prisma";
+import type { PipelineStatus, Prisma } from "@/generated/prisma";
 import {
   ARCHIVED_WHERE,
   FILTER_KEYS,
@@ -167,7 +167,7 @@ export default async function CompaniesPage({
   // Colonnes du pipeline : les prospects (à trier, à prospecter : chaque entreprise une seule fois), puis les étapes.
   // La colonne « Archivée » (pertinence « Peu ») est à part, en lecture seule.
   const tierFilter = isTier(filters.tier) ? filters.tier : null;
-  const kanbanKeys: FilterStatus[] = ["NONE", "PROSPECT", ...STAGE_STATUSES.filter((s) => !skippedStage(tierFilter, s))];
+  const kanbanKeys: FilterStatus[] = ["NONE", "PROSPECT", ...STAGE_STATUSES];
   const kanbanColumns = view === "pipeline"
     ? await Promise.all(
         kanbanKeys.map(async (key) => {
@@ -181,7 +181,7 @@ export default async function CompaniesPage({
           const columnTotal = cards.length < PER_COLUMN ? cards.length : await prisma.company.count({ where: columnWhere });
           return { key, total: columnTotal, cards: cards.map(toCard) };
         })
-      )
+      ).then((columns) => columns.filter((c) => c.total > 0 || !skippedStage(tierFilter, c.key as PipelineStatus)))
     : [];
   const archivedColumn = view === "pipeline"
     ? await prisma.company.findMany({

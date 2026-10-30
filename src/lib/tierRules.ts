@@ -72,12 +72,12 @@ export const TIER_PROFILES: Record<Tier, { cms: string; profile: string; decider
 
 /** Parcours propre à chaque Tier : le nom de chaque étape après la démo pour ce Tier ; une étape absente n'existe pas pour lui. */
 export const TIER_STAGES: Record<Tier, Partial<Record<PipelineStatus, string>>> = {
-  T1: { TESTING: "Essai 2 semaines", PILOT_1: "Appel forfait", DEPLOYMENT: "Production" },
-  T2: { TESTING: "Vitrine de test", PILOT_1: "Pilotes payants", DEPLOYMENT: "Production" },
+  T1: { TESTING: "Essai 2 semaines", DEPLOYMENT: "Production" },
+  T2: { TESTING: "Vitrine de test", PILOT_1: "Pilote 1", PILOT_2: "Pilote 2", DEPLOYMENT: "Production" },
   T3: { TESTING: "P0 gratuit", PILOT_1: "P1 pré-prod", PILOT_2: "P2 trafic", DEPLOYMENT: "Production" },
 };
-/** Une étape après la démo qui n'existe pas pour ce Tier (Pilote 2 pour un Tier 1 ou 2) : cachée du choix de statut. */
-export const skippedStage = (tier: Tier | null, status: PipelineStatus) => !!tier && status === "PILOT_2" && !TIER_STAGES[tier].PILOT_2;
+/** Une étape après la démo qui n'existe pas pour ce Tier (les pilotes pour un Tier 1) : cachée du choix de statut. */
+export const skippedStage = (tier: Tier | null, status: PipelineStatus) => !!tier && (status === "PILOT_1" || status === "PILOT_2") && !TIER_STAGES[tier][status];
 
 /** Plafonds de CA (€) : au-dessous du premier Tier 1, jusqu'au second Tier 2, au-delà Tier 3. */
 export const TIER_1_MAX = 1_000_000;

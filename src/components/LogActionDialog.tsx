@@ -23,6 +23,7 @@ export function LogActionDialog({
   companyId,
   companyName,
   status,
+  tier,
   contacts,
   defaultContactId,
   googleReady,
@@ -31,6 +32,7 @@ export function LogActionDialog({
   companyId: string;
   companyName: string;
   status: PipelineStatus;
+  tier?: string | null;
   contacts: { id: string; name: string; email: string | null }[];
   defaultContactId: string | null;
   googleReady: boolean;
@@ -86,7 +88,7 @@ export function LogActionDialog({
               </label>
             )}
           </div>
-          <OutcomePicker key={`${channel}-${contactId}`} companyId={companyId} channel={channel} email={contact?.email ?? null} googleReady={googleReady} status={status} contactId={contactId} />
+          <OutcomePicker key={`${channel}-${contactId}`} companyId={companyId} channel={channel} email={contact?.email ?? null} googleReady={googleReady} status={status} tier={tier} contactId={contactId} />
         </div>
       </div>
     </div>,

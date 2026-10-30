@@ -651,18 +651,20 @@ export function OutcomePicker({
   email,
   googleReady,
   status,
+  tier,
   contactId,
 }: {
   companyId: string;
   channel: Channel;
   email: string | null;
   googleReady: boolean;
+  tier?: string | null;
   /** Contact ciblé (choisi dans la fiche) : le résultat, les relances et l'historique le concernent lui. */
   contactId?: string | null;
   /** Étape de la pipeline : après la prospection, les résultats proposés (et leurs effets) sont ceux de l'étape. */
   status?: PipelineStatus;
 }) {
-  const stageDefs = status ? stageOutcomesFor(status, channel) : [];
+  const stageDefs = status ? stageOutcomesFor(status, channel, tier) : [];
   const outcomes: OutcomeDef[] = stageDefs.length ? stageDefs : OUTCOMES[channel];
   const record = stageDefs.length ? recordStageOutcome : recordCompanyOutcome;
   const [active, setActive] = useState<OutcomeDef | null>(null);

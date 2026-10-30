@@ -16,5 +16,5 @@ export default async function SuivrePage({ searchParams }: { searchParams: Promi
   // Pipeline : les tâches en retard sont ramenées à aujourd'hui (une fois par jour).
   await rollOverdueDaily();
   if (sp.canal) return <CockpitPage mode="follow" searchParams={searchParams} />;
-  return <FollowOverview />;
+  return <FollowOverview vue={sp.vue} />;
 }

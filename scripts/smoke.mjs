@@ -1184,7 +1184,7 @@ async function main() {
   check(!inProspecter.includes("SmokeSuivi Client") && prospectQueue.includes("SmokeSuivi Prospect"), "client en démo : disparaît de Prospecter (le prospect y reste)", "client en démo encore dans Prospecter");
   const inSuivre = flatHtml((await get(`/suivre?canal=CALL&who=all&focus=${followTask.id}`, admin)).html);
   check(inSuivre.includes("SmokeSuivi Client") && !inSuivre.includes("SmokeSuivi Prospect") && inSuivre.includes(">Clients<"), "client en démo : apparaît dans Clients (pas le prospect)", "client en démo absent de Suivre");
-  const overview = flatHtml((await get("/suivre", admin)).html);
+  const overview = flatHtml((await get("/suivre?vue=etapes", admin)).html);
   check(overview.includes("SmokeSuivi Client") && !overview.includes("SmokeSuivi Prospect") && overview.includes("Call de démo planifié"), "Suivre : affiche directement tous les clients par étape", "Suivre : vue d'ensemble incorrecte");
   check(!/Appels\s*<span/.test(overview) && !overview.includes("Ma file") && !overview.includes("Toute l&#x27;équipe") && !overview.includes("Mes clients"), "Suivre : ni files Appels / Mails / LinkedIn, ni « ma file / équipe »", "Suivre : files ou choix ma file / équipe encore affichés");
   check(!/Appels\s*<span/.test(inSuivre) && !inSuivre.includes("Ma file") && inSuivre.includes("Tous les clients"), "Clients (cockpit d'une action) : sans onglets ni choix d'équipe, avec retour aux clients", "Suivre : cockpit avec onglets");

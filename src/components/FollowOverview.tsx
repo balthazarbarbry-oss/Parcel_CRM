@@ -9,12 +9,14 @@ import { CHANNEL_ENTRY_TYPES } from "@/lib/outcomes";
 import { calendarEntryTypeLabels, pipelineStatusLabels, pipelineStatusSolid } from "@/lib/labels";
 import type { Prisma } from "@/generated/prisma";
 import { STALE_DAYS, TRIAL_DECIDE_DAYS, TRIAL_STALE_DAYS } from "@/lib/staleDeals";
+import { ClientCycleBoard } from "@/components/ClientCycleBoard";
+import { cycleInputs } from "@/lib/clientCycle";
 
 /**
- * « Clients » (/suivre) — vue d'ensemble : tous les clients de « Call de démo planifié » jusqu'au déploiement, par étape,
- * avec la prochaine action, le dernier échange, et ceux qui n'ont plus de nouvelles.
+ * « Clients » (/suivre) — vue d'ensemble : tous les clients de « Call de démo planifié » jusqu'au déploiement, sur la frise de leur Tier,
+ * ou par étape (avec le dernier échange et ceux qui n'ont plus de nouvelles).
  */
-export async function FollowOverview() {
+export async function FollowOverview({ vue }: { vue?: string }) {
   const user = await currentUser();
   const restricted = user?.role === "RESTRICTED";
   // Toute l'équipe voit tous les clients en suivi (chaque carte porte l'initiale de son responsable) ; un profil restreint ne voit que les siens.
@@ -52,6 +54,8 @@ export async function FollowOverview() {
     return { c, next, last, lastAt, idleDays, overdue, due, stale, trialDays, decide };
   });
 
+  const byStage = vue === "etapes";
+  const cycleData = byStage ? null : await cycleInputs(companies.map((c) => c.id));
   const lateCount = rows.filter((r) => r.overdue).length;
   const todayCount = rows.filter((r) => r.due && !r.overdue).length;
   const staleCount = rows.filter((r) => r.stale).length;
@@ -77,10 +81,24 @@ export async function FollowOverview() {
           Les clients en <strong>Call de démo planifié</strong> et après quittent « Prospecter » : leurs relances, appels et mails se traitent ici.
         </p>
 
+        <nav aria-label="Vue" className="inline-flex w-fit gap-1 rounded-xl border border-black/10 bg-slate-50 p-1 text-sm font-semibold" data-testid="clients-view">
+          {[
+            { href: "/suivre", label: "Frises par Tier", on: !byStage },
+            { href: "/suivre?vue=etapes", label: "Par étape", on: byStage },
+          ].map((v) => (
+            <Link key={v.href} href={v.href} className={`rounded-lg px-3 py-1.5 ${v.on ? "bg-brand text-on-brand" : "text-slate-600 hover:text-slate-900"}`}>
+              {v.label}
+            </Link>
+          ))}
+        </nav>
+
         {rows.length === 0 && (
           <p className="rounded-2xl border border-black/10 bg-white p-8 text-center text-slate-500">Aucun client en suivi pour l&apos;instant.</p>
         )}
 
+        {cycleData ? (
+          <ClientCycleBoard rows={rows} data={cycleData} canEdit={!restricted} />
+        ) : (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
           {FOLLOW_STATUSES.map((status) => {
             const list = rows
@@ -148,6 +166,7 @@ export async function FollowOverview() {
             );
           })}
         </div>
+        )}
       </div>
     </div>
   );

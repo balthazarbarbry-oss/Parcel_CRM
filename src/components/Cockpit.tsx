@@ -311,7 +311,7 @@ export function Cockpit({
   }, [items, doneIds, skipped]);
   const current = queue[0] ?? null;
   const replyTask = !!current && isReplyTask(current.notes);
-  const outcomes = outcomesForTask(channel, current?.notes, current?.company.status);
+  const outcomes = outcomesForTask(channel, current?.notes, current?.company.status, current?.company.tier);
   const replyText = replyTask ? current?.history.find((h) => h.content.startsWith("Réponse reçue de"))?.content ?? null : null;
 
   const vars = templateVarsFrom({

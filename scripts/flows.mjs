@@ -274,7 +274,7 @@ async function main() {
       "« En veille » depuis la fiche : tâches prévues arrêtées, un seul réveil à la date choisie, note dans l'historique",
       JSON.stringify([put, sbPlanned.map((e) => [e.type, ymd(e.date)])])
     );
-    const clients = (await fetch(`${BASE}/suivre`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    const clients = (await fetch(`${BASE}/suivre?vue=etapes`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
     check(clients.includes("En veille (chaud)") && clients.includes(`${PREFIX}Veille`), "page Clients : colonne « En veille (chaud) » avec le client");
   }
 
@@ -1057,7 +1057,7 @@ async function main() {
     check(notes.some((n) => n.kind === "stale" && n.href?.includes(stale.id) && n.title.includes("7 jours ouvrés")), "deal qui stagne : alerte dans les notifications");
     check(!notes.some((n) => n.href?.includes(trialRecent.id)), "en test depuis 10 jours : pas d'alerte (14 jours ouvrés avant la stagnation)");
     check(notes.some((n) => n.href?.includes(trialLong.id) && n.title.includes("en test depuis")), "en test depuis plus de 21 jours : alerte « à trancher »");
-    const follow = await fetch(`${BASE}/suivre`, { headers: { cookie } }).then((r) => r.text());
+    const follow = await fetch(`${BASE}/suivre?vue=etapes`, { headers: { cookie } }).then((r) => r.text());
     check(follow.replace(/<!-- -->/g, "").includes("à trancher") && follow.replace(/<!-- -->/g, "").includes("en test depuis"), "Clients : « à trancher » et « en test depuis N jours » sur l'étape En test");
 
     // Congé : les tâches de prospection prévues pendant l'absence passent au retour.
@@ -3451,6 +3451,51 @@ async function main() {
     check(other.status === 404 && !(await get("/relations", await sessionCookie("alexis"))).html.includes(`${PREFIX}Julie`), "un autre utilisateur ne voit pas la relation");
     await act("deleteRelation", id);
     check(!(await prisma.relation.findUnique({ where: { id } })), "relation supprimée");
+  }
+
+  console.log("Clients : une frise par Tier, chaque client placé selon l'avancement de son étape, dates modifiables");
+  {
+    const clients = async () => (await fetch(`${BASE}/suivre`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    const positionOf = (html, c) => html.split(`data-company="${c.id}"`)[1]?.match(/data-position="(\d+)"/)?.[1];
+    const client = async (name, tier, status, started) => {
+      const c = await company(name);
+      await prisma.company.update({ where: { id: c.id }, data: { tier, status } });
+      await prisma.statusChange.create({ data: { companyId: c.id, status, createdAt: day(-started) } });
+      return c;
+    };
+    const mid = await client("FriseMilieu", "T1", "TESTING", 7);
+    const end = await client("FriseFin", "T1", "TESTING", 14);
+    const over = await client("FriseDepasse", "T1", "TESTING", 20);
+    const pilot = await client("FrisePilote", "T2", "PILOT_1", 7);
+    const big = await client("FriseT3", "T3", "TESTING", 7);
+    const html = await clients();
+    check(positionOf(html, mid) === "50" && html.includes("Test · jour 7 sur 14"), "Tier 1, 1 semaine sur 2 de test : au milieu de la frise", positionOf(html, mid));
+    check(positionOf(html, end) === "80", "Tier 1, fin des 2 semaines : au bout du test", positionOf(html, end));
+    check(positionOf(html, over) === "80" && html.includes("dépassé de 6 j"), "test dépassé : reste au bout de l'étape, en retard", positionOf(html, over));
+    check(positionOf(html, pilot) === "43", "Tier 2, jour 7 sur 21 de Pilote 1 : un tiers de l'étape", positionOf(html, pilot));
+    const section = (t) => html.split(`data-testid="tier-cycle-${t}"`)[1]?.split('data-testid="tier-cycle-')[0] ?? "";
+    check(!section("T1").includes(">Pilote 1<") && section("T1").includes(">Déploiement<") && section("T2").includes(">Pilote 2<") && section("T3").includes(">Pilote 2<"), "frises : Tier 1 sans pilote, Tier 2 et 3 avec Pilote 1 et Pilote 2");
+
+    const later = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+    const saved = await act("saveClientPlan", mid.id, form({ TESTING_end: later(14), note: "Équipe du client en congés" }));
+    const call = await prisma.calendarEntry.findFirst({ where: { companyId: mid.id, type: "CALL", status: "PLANNED", notes: "Call de fin de test" } });
+    const moved = await clients();
+    check(saved.result?.ok && positionOf(moved, mid) === "40" && moved.includes("Équipe du client en congés"), "cycle modifié : test allongé d'une semaine, le client recule sur la frise, raison affichée", JSON.stringify(saved) + positionOf(moved, mid));
+    check(!!call && ymd(call.date) === later(14), "cycle modifié : call de fin de test posé dans l'agenda à la date choisie", call?.date);
+    await act("saveClientPlan", big.id, form({ TESTING_end: later(14) }));
+    const shifted = (await clients()).split(`data-company="${big.id}"`)[1]?.match(/name="PILOT_1_start"[^>]*value="([\d-]+)"/)?.[1];
+    check(shifted === later(14), "cycle modifié : le pilote suivant se recale sur la nouvelle fin de test", shifted);
+    const bad = await act("saveClientPlan", mid.id, form({ TESTING_start: later(5), TESTING_end: later(2) }));
+    check(bad.result?.ok === false && bad.result.error.includes("la fin doit suivre le début"), "dates incohérentes : refusées avec un message", JSON.stringify(bad));
+    const reset = await act("resetClientPlan", mid.id);
+    const back = await clients();
+    check(reset.result?.ok && positionOf(back, mid) === "50" && (await prisma.calendarEntry.count({ where: { companyId: mid.id, status: "PLANNED", notes: "Call de fin de test" } })) === 0, "retour au cycle standard : position et agenda remis");
+
+    await task(mid, "CALL");
+    const noPilot = await act("recordStageOutcome", mid.id, "CALL", "ST_PILOT_1", form({ date: ymd(workday(7)), time: "10:00" }));
+    check(!noPilot.ok && (await prisma.company.findUnique({ where: { id: mid.id } })).status === "TESTING", "Tier 1 : pas de « Pilote 1 lancé » après le test", JSON.stringify(noPilot));
+    const direct = await act("recordStageOutcome", mid.id, "CALL", "ST_DEPLOYED", form({}));
+    check(direct.ok && (await prisma.company.findUnique({ where: { id: mid.id } })).status === "DEPLOYMENT", "Tier 1 : du test directement au déploiement", JSON.stringify(direct));
   }
 
   if (savedCadence) await prisma.setting.update({ where: { key: "cadence" }, data: { value: savedCadence.value } });

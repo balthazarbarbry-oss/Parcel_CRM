@@ -71,6 +71,7 @@ export function QuickLaunch({
   myVars,
   pains,
   status,
+  tier,
   contacted = { CALL: false, EMAIL: false, LINKEDIN: false },
   canEditTemplates = false,
   favoriteTemplateId = null,
@@ -102,6 +103,7 @@ export function QuickLaunch({
   pains?: { grid: PainNode[]; segmentId: string | null; points: CompanyPain[]; sent: Record<string, number> };
   /** Étape de la pipeline : les boutons, les modèles et les résultats proposés s'y adaptent. */
   status: PipelineStatus;
+  tier?: string | null;
   /** Un premier essai a déjà été fait sur ce canal : les boutons passent en « Relance ». */
   contacted?: Record<Channel, boolean>;
   /** Peut modifier les modèles (pas les profils restreints). */
@@ -372,6 +374,7 @@ export function QuickLaunch({
           companyId={companyId}
           companyName={company.name}
           status={status}
+          tier={tier}
           contacts={contacts.length ? contacts.map((c) => ({ id: c.id, name: c.name, email: c.email })) : defaultContact ? [{ id: defaultContact.id, name: defaultContact.name, email: defaultContact.email }] : []}
           defaultContactId={(contactsByChannel?.EMAIL ?? defaultContact)?.id ?? null}
           googleReady={googleReady}
@@ -452,7 +455,7 @@ export function QuickLaunch({
               </ContactCard>
               <OtherContacts channel={open} contacts={others} onPick={(id) => setTargeted((t) => ({ ...t, [open]: id }))} />
               <CompanyFacts data={{ ...company, companyLinkedin }} />
-              <OutcomePicker key={open} companyId={companyId} channel={open} email={contact?.email ?? null} googleReady={googleReady} status={status} contactId={contact?.id ?? null} />
+              <OutcomePicker key={open} companyId={companyId} channel={open} email={contact?.email ?? null} googleReady={googleReady} status={status} tier={tier} contactId={contact?.id ?? null} />
             </div>
 
             <div className="flex flex-col gap-4">

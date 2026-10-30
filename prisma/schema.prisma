@@ -162,6 +162,8 @@ model Company {
   snoozedUntil     DateTime?
   /// J0 du schéma de prospection en cours : chaque étape est datée depuis ce jour (salesCycle.ts).
   cycleStartedAt   DateTime?
+  /// Clients : dates du cycle modifiées pour ce client (test, pilotes, raison du décalage), voir clientCycle.ts. Vide : cycle standard de son Tier.
+  clientPlan       Json?
   /// P&L : tarif mensuel du client (€ HT par mois) ; vide : pas encore fixé.
   monthlyPrice     Float?
   /// P&L : premier mois payé (« 2026-11 ») ; vide : dès le premier mois du P&L.
