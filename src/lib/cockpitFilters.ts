@@ -1,4 +1,5 @@
 import type { Prisma } from "@/generated/prisma";
+import { isTier, type Tier } from "@/lib/tierRules";
 
 /** Plateforme choisie dans la session de prospection : les trois plus courantes, « Autres » regroupe le reste (et les non renseignées). */
 export const COCKPIT_CMS = [
@@ -13,17 +14,19 @@ export type CockpitCms = (typeof COCKPIT_CMS)[number][0];
 export const COCKPIT_RELEVANCE = ["EXTREMELY", "VERY", "MEDIUM"] as const;
 export type CockpitRelevance = (typeof COCKPIT_RELEVANCE)[number];
 
-export type CockpitFilters = { cms: CockpitCms | null; rel: CockpitRelevance[] };
+/** Tier choisi avant le cockpit ; « all » : tous les Tiers, choisi exprès (null : pas encore choisi). */
+export type CockpitTier = Tier | "all";
+export type CockpitFilters = { cms: CockpitCms | null; rel: CockpitRelevance[]; tier: CockpitTier | null };
 
-/** Filtres lus dans l'adresse de la page (`cms=PRESTASHOP&rel=EXTREMELY,VERY`) ; toute valeur inconnue est ignorée. */
-export function parseCockpitFilters(sp: { cms?: string; rel?: string }): CockpitFilters {
+/** Filtres lus dans l'adresse de la page (`cms=PRESTASHOP&rel=EXTREMELY,VERY&tier=T1`) ; toute valeur inconnue est ignorée. */
+export function parseCockpitFilters(sp: { cms?: string; rel?: string; tier?: string }): CockpitFilters {
   const cms = COCKPIT_CMS.find(([v]) => v === sp.cms)?.[0] ?? null;
   const asked = new Set((sp.rel ?? "").split(","));
-  return { cms, rel: COCKPIT_RELEVANCE.filter((r) => asked.has(r)) };
+  return { cms, rel: COCKPIT_RELEVANCE.filter((r) => asked.has(r)), tier: isTier(sp.tier) || sp.tier === "all" ? sp.tier : null };
 }
 
 /** Filtres comme paramètres d'adresse (`&cms=…&rel=…`), vides quand rien n'est filtré. */
-export const cockpitFilterQuery = (f: CockpitFilters) => `${f.cms ? `&cms=${f.cms}` : ""}${f.rel.length ? `&rel=${f.rel.join(",")}` : ""}`;
+export const cockpitFilterQuery = (f: CockpitFilters) => `${f.cms ? `&cms=${f.cms}` : ""}${f.rel.length ? `&rel=${f.rel.join(",")}` : ""}${f.tier ? `&tier=${f.tier}` : ""}`;
 
 /** Condition sur l'entreprise (plateforme, pertinence) ; vide quand rien n'est filtré. */
 export function cockpitCompanyWhere(f: CockpitFilters, parts: { cms?: boolean; rel?: boolean } = { cms: true, rel: true }): Prisma.CompanyWhereInput[] {
@@ -32,6 +35,7 @@ export function cockpitCompanyWhere(f: CockpitFilters, parts: { cms?: boolean; r
     and.push(f.cms === "OTHER" ? { OR: [{ cms: null }, { cms: { notIn: ["SHOPIFY", "PRESTASHOP", "WOOCOMMERCE"] } }] } : { cms: f.cms });
   }
   if (f.rel.length && parts.rel !== false) and.push({ relevance: { in: f.rel } });
+  if (isTier(f.tier)) and.push({ tier: f.tier });
   return and;
 }
 

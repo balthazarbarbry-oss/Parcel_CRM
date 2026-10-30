@@ -439,6 +439,8 @@ export async function restoreDeletedCompany(trashId: string) {
 export async function updateCompanyStatus(companyId: string, status: PipelineStatus) {
   if (!STATUSES.includes(status)) throw new Error("Statut invalide");
   await setStatus(companyId, status);
+  // Sortie de la prospection (fiche glissée dans le Pipeline, Perdu…) : les étapes du cycle encore prévues tombent, plus de relance.
+  if (!isProspectStatus(status)) await prisma.calendarEntry.updateMany({ where: { companyId, status: "PLANNED", cycleStage: { not: null } }, data: { status: "CANCELLED" } });
   await settle();
 }
 
@@ -3730,14 +3732,14 @@ export async function saveDayCapacity(formData: FormData): Promise<{ text: strin
 }
 
 /** Remplit la file du cockpit avec les meilleurs prospects (pertinence Parcel puis score) pour le canal choisi. */
-export async function fillProspectQueue(channel: string, count: number, filters: { cms?: string; rel?: string } = {}) {
+export async function fillProspectQueue(channel: string, count: number, filters: { cms?: string; rel?: string; tier?: string } = {}) {
   const user = await currentUser();
   if (!user) throw new Error("Connecte-toi pour remplir ta file");
   if (user.role === "RESTRICTED") throw new Error("Action non autorisée pour ce compte");
   if (channel !== "CALL" && channel !== "EMAIL" && channel !== "LINKEDIN") throw new Error("Canal invalide");
   const date = new Date();
   date.setHours(9, 0, 0, 0);
-  // Plateforme et pertinence choisies dans la session : seuls ces prospects sont mis en file.
+  // Plateforme, pertinence et Tier choisis dans la session : seuls ces prospects sont mis en file.
   const added = await enqueueCandidates(channel, user.uid, Math.max(1, Math.min(100, Math.floor(count))), date, cockpitCompanyWhere(parseCockpitFilters(filters)));
   refreshAll();
   return { added };

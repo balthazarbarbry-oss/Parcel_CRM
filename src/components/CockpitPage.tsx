@@ -32,10 +32,13 @@ import { contactedChannels } from "@/lib/contactHistory";
 import { COCKPIT_CMS, cockpitEntryWhere, parseCockpitFilters, type CockpitCms } from "@/lib/cockpitFilters";
 import { refreshTiers } from "@/lib/tier";
 import { rerouteDueFor } from "@/lib/reroute";
-import { tierRank } from "@/lib/tierRules";
+import { TIERS, isTier, tierRank, type Tier } from "@/lib/tierRules";
+import { TierChooser, type TierStats } from "@/components/TierChooser";
 import { pitchOf } from "@/lib/pitchTypes";
 import { todayObjective } from "@/lib/weekly";
 import { hasRealName, isMobileNumber, phonesOf } from "@/lib/contactPlan";
+
+const CHANNELS = ["CALL", "EMAIL", "LINKEDIN", "WHATSAPP"] as const;
 
 /** File LinkedIn : jamais un contact arrêté sur LinkedIn (profil introuvable, pas intéressé, demande non acceptée en 2 semaines). */
 const notStopped = (channel: Channel): Prisma.CalendarEntryWhereInput =>
@@ -59,7 +62,7 @@ export async function CockpitPage({
   searchParams,
 }: {
   mode: "prospect" | "follow";
-  searchParams: Promise<{ canal?: string; who?: string; focus?: string; session?: string; jour?: string; owner?: string; cms?: string; rel?: string; etape?: string; secteur?: string }>;
+  searchParams: Promise<{ canal?: string; who?: string; focus?: string; session?: string; jour?: string; owner?: string; cms?: string; rel?: string; etape?: string; secteur?: string; tier?: string }>;
 }) {
   const sp = await searchParams;
   const channel: Channel = isChannel(sp.canal) ? sp.canal : "CALL";
@@ -94,7 +97,7 @@ export async function CockpitPage({
     mode === "follow" ? ENTRY_FOLLOW : ENTRY_PROSPECTING,
     ...(mode === "prospect" ? [{ OR: [ENTRY_RATED, ...(sp.focus ? [{ id: sp.focus }] : [])] }] : []),
   ];
-  // Niveaux A/B/C à jour (fiches modifiées depuis le dernier calcul), puis journée préparée toute seule au premier passage (une fois par jour).
+  // Tiers à jour (fiches modifiées depuis le dernier calcul), puis journée préparée toute seule au premier passage (une fois par jour).
   if (mode === "prospect") await refreshTiers();
   // Jamais une fiche dans « Appels » sans numéro, ni dans « Mails » sans adresse : la tâche change de canal, ou sort de la file.
   if (mode === "prospect") await rerouteDueFor(ownerFilter, upTo);
@@ -106,6 +109,29 @@ export async function CockpitPage({
     ...ownerFilter,
     ...(session ? { companyId: { in: session.companyIds } } : {}),
   };
+
+  // Prospecter ouvert sans rien de précis : on choisit d'abord son Tier (un lien vers un canal, une session ou une tâche y va directement).
+  if (mode === "prospect" && !sp.canal && !filters.tier && !sp.focus && !session && !sp.owner && !sp.jour) {
+    const rows = await prisma.calendarEntry.findMany({
+      where: { AND: [due, { OR: CHANNELS.map((c) => ({ type: { in: [...CHANNEL_ENTRY_TYPES[c]] }, ...notStopped(c) })) }] },
+      select: { id: true, type: true, cycleStage: true, followUpNumber: true, notes: true, companyId: true, contactId: true, company: { select: { tier: true } } },
+    });
+    const steps = await conversationStages(rows.filter((e) => e.companyId && (isCycleStage(e.cycleStage) || !e.notes)).map((e) => ({ id: e.id, companyId: e.companyId!, contactId: e.contactId, stage: stageOfEntry(e) })));
+    const stats = Object.fromEntries(TIERS.map((t) => [t, { CALL: 0, EMAIL: 0, LINKEDIN: 0, WHATSAPP: 0, mails: { MAIL_1: 0, MAIL_2: 0, MAIL_3: 0, MAIL_4: 0 } }])) as Record<Tier, TierStats>;
+    let noTier = 0;
+    for (const e of rows) {
+      if (!isTier(e.company?.tier)) {
+        noTier++;
+        continue;
+      }
+      const s = stats[e.company.tier];
+      const c = CHANNELS.find((x) => (CHANNEL_ENTRY_TYPES[x] as readonly string[]).includes(e.type))!;
+      s[c]++;
+      const step = steps.get(e.id) ?? stageOfEntry(e);
+      if (c === "EMAIL" && step && step in s.mails) s.mails[step as keyof TierStats["mails"]]++;
+    }
+    return <TierChooser stats={stats} noTier={noTier} />;
+  }
 
   // Mails : toutes les plateformes sont chargées, la plateforme choisie se filtre ensuite (la colonne de gauche compte chacune).
   const mailSide = channel === "EMAIL" && mode === "prospect";
@@ -147,7 +173,7 @@ export async function CockpitPage({
       },
     }),
     Promise.all(
-      (["CALL", "EMAIL", "LINKEDIN", "WHATSAPP"] as const).map((c) =>
+      CHANNELS.map((c) =>
         prisma.calendarEntry.count({ where: { ...due, type: { in: [...CHANNEL_ENTRY_TYPES[c]] }, ...notStopped(c) } })
       )
     ),

@@ -56,6 +56,7 @@ import { mailKindLabel, mailRank } from "@/lib/mailKind";
 import { ROLE_LABELS, roleFamilyOf } from "@/lib/rolePitch";
 import { AFTER_CALL_PATTERN, bestTemplate, targetLabel } from "@/lib/templateTarget";
 import { TierPill } from "@/components/TierPill";
+import { isTier } from "@/lib/tierRules";
 import type { PitchVars } from "@/lib/pitchTypes";
 import { PersonalizeButton } from "@/components/PersonalizeButton";
 import { isCycleStage, stageLabel, stageNamePattern } from "@/lib/salesCycle";
@@ -229,7 +230,7 @@ export function Cockpit({
   embedded = false,
   hideCmsFilter = false,
   owner = null,
-  filters = { cms: null, rel: [] },
+  filters = { cms: null, rel: [], tier: null },
   dayGoal = null,
 }: {
   /** Objectif du jour (page Semaine) : appels et mails à faire aujourd'hui, et déjà faits ce matin. */
@@ -796,6 +797,12 @@ export function Cockpit({
         <header className="flex items-center justify-between flex-wrap gap-3">
           <div className="flex items-center gap-4 flex-wrap">
             <h1 className="text-2xl font-semibold tracking-tight">{mode === "follow" ? "Clients" : "Prospecter"}</h1>
+            {mode !== "follow" && (
+              <Link href="/prospecter" className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900" title="Choisir un autre Tier" data-testid="cockpit-tier-switch">
+                {isTier(filters.tier) ? <TierPill tier={filters.tier} /> : "Tous les Tiers"}
+                <span className="underline">Changer</span>
+              </Link>
+            )}
             {mode === "follow" && (
               <Link href="/suivre" className="rounded-md border border-sky-300 bg-sky-50 px-3 py-1.5 text-sm font-semibold text-sky-900 hover:bg-sky-100">
                 ← Tous les clients
@@ -1102,7 +1109,7 @@ export function Cockpit({
                   onClick={() =>
                     startTransition(async () => {
                       try {
-                        const r = await fillProspectQueue(channel, fillCount, { cms: filters.cms ?? undefined, rel: filters.rel.join(",") });
+                        const r = await fillProspectQueue(channel, fillCount, { cms: filters.cms ?? undefined, rel: filters.rel.join(","), tier: filters.tier ?? undefined });
                         setToast({ ok: r.added > 0, text: r.added > 0 ? `${r.added} prospect(s) ajouté(s) à ta file` : "Aucun prospect disponible pour ce canal" });
                         router.refresh();
                       } catch (e) {
