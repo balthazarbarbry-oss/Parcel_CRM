@@ -9,12 +9,12 @@ import { getGoogleAccount, hasGmailAccess } from "@/lib/google";
 import type { UserRole } from "@/generated/prisma";
 
 /**
- * Séquence automatique des petits Shopify (Tier 1, boutique Shopify, cycle pas démarré) : trois mails du playbook, envoyés chaque matin de semaine depuis
+ * Séquence automatique des petits Shopify (Tier 3, boutique Shopify, cycle pas démarré) : trois mails du playbook, envoyés chaque matin de semaine depuis
  * le Gmail du responsable de la fiche (ou la boîte choisie pour les fiches sans responsable), sans temps commercial :
  *   1. « Mail 1 · Premier contact · Petit marchand Shopify » (essai de l'application sur thème brouillon),
  *   2. « Mail 2 · Relance 1 · Shopify » 5 jours ouvrés plus tard, dans le même fil,
  *   3. « Mail 3 · Relance 3 · Clôture élégante » 10 jours ouvrés plus tard.
- * Arrêt dès que le prospect répond (la réponse arrive dans le cockpit du responsable), change de statut, quitte le Tier 1 ou entre dans le cycle de prospection.
+ * Arrêt dès que le prospect répond (la réponse arrive dans le cockpit du responsable), change de statut, quitte le Tier 3 ou entre dans le cycle de prospection.
  * Jamais plus de DAILY_CAP mails par boîte et par jour ; un mail qui garderait un crochet à compléter n'est pas envoyé.
  * Désactivée tant qu'un administrateur ne l'a pas activée (Gestion › Cycle de vente).
  */
@@ -34,8 +34,8 @@ export async function autoSequenceEnabled() {
   return (await prisma.setting.findUnique({ where: { key: AUTO_SEQUENCE_KEY } }))?.value === "on";
 }
 
-/** Fiches de la séquence : petits Shopify (Tier 1) en prospection, classées, pas en pause, que personne ne prospecte à la main. */
-export const AUTO_WHERE = { AND: [IN_PIPELINE, RATED, { tier: "T1", cms: "SHOPIFY" as const, cycleStartedAt: null, status: { in: ["TO_CONTACT" as const, "TO_CALL" as const] } }] };
+/** Fiches de la séquence : petits Shopify (Tier 3) en prospection, classées, pas en pause, que personne ne prospecte à la main. */
+export const AUTO_WHERE = { AND: [IN_PIPELINE, RATED, { tier: "T3", cms: "SHOPIFY" as const, cycleStartedAt: null, status: { in: ["TO_CONTACT" as const, "TO_CALL" as const] } }] };
 
 type Report = { sent: number; stopped: number; skipped: Record<string, number> };
 
@@ -48,7 +48,7 @@ export async function runAutoSequence(now = new Date()): Promise<Report | "désa
   const running = await prisma.company.findMany({ where: { autoStep: { gt: 0 }, autoNextAt: { not: null } }, select: { id: true, autoStartedAt: true, tier: true, cms: true, status: true, cycleStartedAt: true } });
   for (const c of running) {
     const replied = c.autoStartedAt && (await prisma.interaction.count({ where: { companyId: c.id, subject: "Réponse reçue", date: { gte: c.autoStartedAt } } })) > 0;
-    if (replied || c.tier !== "T1" || c.cycleStartedAt || c.cms !== "SHOPIFY" || !["TO_CONTACT", "TO_CALL"].includes(c.status)) {
+    if (replied || c.tier !== "T3" || c.cycleStartedAt || c.cms !== "SHOPIFY" || !["TO_CONTACT", "TO_CALL"].includes(c.status)) {
       await prisma.company.update({ where: { id: c.id }, data: { autoNextAt: null } });
       report.stopped++;
     }

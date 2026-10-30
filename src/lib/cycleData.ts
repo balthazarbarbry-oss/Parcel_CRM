@@ -81,11 +81,11 @@ export async function loadCycleRows(opts: { userId: string; scope: "mine" | "all
   const convoTasks: Parameters<typeof conversationStages>[0] = [];
   const rows = companies.map((c): CycleRow => {
     const task = c.calendarEntries[0] ?? null;
-    // Même règle que le schéma : un mail part vers une personne nommée, sauf en Tier 1.
+    // Même règle que le schéma : un mail part vers une personne nommée, sauf en Tier 3.
     const prospect = PRE_DEMO_STATUSES.includes(c.status);
     const can = {
       CALL: prospect && c.contacts.some((k) => eligibleFor(k, "CALL")),
-      EMAIL: prospect && c.contacts.some((k) => eligibleFor(k, "EMAIL") && (c.tier === "T1" || personalMail(k, c.name))),
+      EMAIL: prospect && c.contacts.some((k) => eligibleFor(k, "EMAIL") && (c.tier === "T3" || personalMail(k, c.name))),
       LINKEDIN: prospect && c.contacts.some((k) => eligibleFor(k, "LINKEDIN")),
       WHATSAPP: prospect && c.contacts.some((k) => eligibleFor(k, "WHATSAPP")),
     };

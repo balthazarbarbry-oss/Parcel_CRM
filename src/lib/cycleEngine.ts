@@ -31,9 +31,9 @@ const dayDate = (d: Date, hour = 9) => {
 /** Jour ouvré à J+n à 9 h (J+0 : aujourd'hui, ou le prochain jour ouvré). */
 export const dayAt = (offsetDays: number, hour = 9) => dayDate(workday(addWorkdays(new Date(), offsetDays)), hour);
 
-/** Contacts que le schéma peut viser sur ce canal : un mail ne part qu'à une personne (jamais à contact@, info@…), sauf en Tier 1 où le fondateur lit la boîte générale. */
+/** Contacts que le schéma peut viser sur ce canal : un mail ne part qu'à une personne (jamais à contact@, info@…), sauf en Tier 3 où le fondateur lit la boîte générale. */
 export const cyclePool = <T extends PlanContact>(company: CycleCompany, contacts: T[], channel: CycleChannel) =>
-  channel === "EMAIL" && tierFor(company) !== "T1" ? contacts.filter((c) => personalMail(c, company.name)) : contacts;
+  channel === "EMAIL" && tierFor(company) !== "T3" ? contacts.filter((c) => personalMail(c, company.name)) : contacts;
 
 /** Canaux joignables : au moins un contact avec la donnée, canal pas arrêté ; WhatsApp vers un 06 / 07. */
 export const cycleReach = (company: CycleCompany, contacts: PlanContact[]): Reach => ({

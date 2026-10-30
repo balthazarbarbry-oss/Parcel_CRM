@@ -1182,10 +1182,10 @@ async function main() {
     const d1 = workday(1);
     const d1next = new Date(d1);
     d1next.setDate(d1next.getDate() + 7);
-    const t1 = await prisma.calendarEntry.create({ data: { companyId: weekly.id, ownerId: planner.id, type: "CALL", date: d1 } });
+    const t3 = await prisma.calendarEntry.create({ data: { companyId: weekly.id, ownerId: planner.id, type: "CALL", date: d1 } });
     const t2 = await prisma.calendarEntry.create({ data: { companyId: weekly.id, ownerId: planner.id, type: "EMAIL", date: d1next } });
     const w = await act("createLeave", form({ userId: planner.id, start: ymd(d1), weekly: "on", note: "Temps partiel" }));
-    const [m1, m2] = await Promise.all([t1, t2].map((t) => prisma.calendarEntry.findUnique({ where: { id: t.id } })));
+    const [m1, m2] = await Promise.all([t3, t2].map((t) => prisma.calendarEntry.findUnique({ where: { id: t.id } })));
     const leaveRow = await prisma.leave.findFirst({ where: { userId: planner.id, weekly: true } });
     check(w.ok && leaveRow?.end === "9999-12-31" && !sameDay(m1.date, d1) && !sameDay(m2.date, d1next) && !weekend(new Date(m1.date)) && !weekend(new Date(m2.date)), "jour non travaillé chaque semaine : les tâches de ce jour-là (cette semaine et la suivante) passent au jour travaillé suivant", JSON.stringify([w, m1.date, m2.date]));
     const off = await fetch(`${BASE}/today?date=${ymd(d1next)}`, { headers: { cookie } }).then((r) => r.text());
@@ -1711,9 +1711,9 @@ async function main() {
     const board = await get(`/companies?view=pipeline&q=${q}`);
     check(board.split(`href="/companies/${both.id}"`).length - 1 === 1 && board.includes(">À prospecter<") && board.includes(">À trier<") && board.includes(`href="/companies/${vide.id}"`) && !board.includes(">À appeler<"), "Pipeline : une fiche avec email et numéro une seule fois, dans « À prospecter » ; « À trier » pour les autres");
     check(!board.includes('href="/companies/duplicates"') && !board.includes('href="/companies/corbeille"') && board.includes('data-testid="space-nav-listes"') && board.includes(">Pipeline</h1>"), "Pipeline : ni Doublons, ni Secteurs, ni Nettoyage, ni Corbeille");
-    const t3Board = await get(`/companies?view=pipeline&tier=T3&q=${q}`);
     const t1Board = await get(`/companies?view=pipeline&tier=T1&q=${q}`);
-    check(t3Board.includes(">P0 gratuit<") && t3Board.includes(">P2 trafic<") && t1Board.includes(">Essai 2 semaines<") && !t1Board.includes(">Pilote 2<") && !board.includes(">P0 gratuit<"), "Pipeline filtré sur un Tier : les colonnes portent les noms de son parcours");
+    const t3Board = await get(`/companies?view=pipeline&tier=T3&q=${q}`);
+    check(t1Board.includes(">P0 gratuit<") && t1Board.includes(">P2 trafic<") && t3Board.includes(">Essai 2 semaines<") && !t3Board.includes(">Pilote 2<") && !board.includes(">P0 gratuit<"), "Pipeline filtré sur un Tier : les colonnes portent les noms de son parcours");
     const list = await get(`/companies?q=${q}`);
     check(list.includes('href="/companies/duplicates"') && list.includes('href="/companies/corbeille"') && list.includes(">Liste</h1>"), "Liste : Doublons, Secteurs, Nettoyage et Corbeille");
     const nav = list.match(/data-testid="space-nav-listes"[\s\S]*?<\/nav>/)?.[0] ?? "";
@@ -1763,7 +1763,7 @@ async function main() {
     const get = async (path) => (await fetch(`${BASE}${path}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
     const stat = (html, t, k) => Number((html.match(new RegExp(`data-stat="${t}-${k}"[\\s\\S]*?(?:<dd[^>]*>|<strong[^>]*>)([\\d\\s\u202f\u00a0]+)<`))?.[1] ?? "").replace(/\D/g, ""));
     const before = await get("/prospecter");
-    check(before.includes('data-testid="tier-chooser"') && ["T1", "T2", "T3"].every((t) => before.includes(`data-tier="${t}"`)) && before.includes("Petits marchands") && before.includes("Grandes enseignes"), "Prospecter : trois blocs, un par Tier");
+    check(before.includes('data-testid="tier-chooser"') && ["T3", "T2", "T1"].every((t) => before.includes(`data-tier="${t}"`)) && before.includes("Petits marchands") && before.includes("Grandes enseignes"), "Prospecter : trois blocs, un par Tier");
     const small = await company("Choix Petit", { revenue: 300_000, contacts: [{ name: "Pia Petit", role: "Fondatrice", phone: "06 41 41 41 41", email: "pia@choixpetit.fr", isDecisionMaker: true, isPrimary: true }] });
     const big = await company("Choix Grand", { revenue: 50_000_000 });
     await act("refreshTiers");
@@ -1772,9 +1772,9 @@ async function main() {
     await task(small, "LINKEDIN", { cycleStage: "LINKEDIN_1" });
     await task(big, "CALL", { cycleStage: "COLD_CALL" });
     const html = await get("/prospecter");
-    check(stat(html, "T1", "CALL") === stat(before, "T1", "CALL") + 1 && stat(html, "T1", "EMAIL") === stat(before, "T1", "EMAIL") + 1 && stat(html, "T1", "MAIL_1") === stat(before, "T1", "MAIL_1") + 1 && stat(html, "T1", "LINKEDIN") === stat(before, "T1", "LINKEDIN") + 1 && stat(html, "T3", "CALL") === stat(before, "T3", "CALL") + 1, "blocs : appels, mails (dont Mail 1), LinkedIn comptés par Tier", JSON.stringify(["CALL", "EMAIL", "MAIL_1", "LINKEDIN"].map((k) => [k, stat(before, "T1", k), stat(html, "T1", k)]).concat([["T3", stat(before, "T3", "CALL"), stat(html, "T3", "CALL")]])));
-    const cockpit = await get("/prospecter?tier=T1&canal=CALL");
-    check(cockpit.includes(small.name) && !cockpit.includes(big.name) && cockpit.includes("tier=T1") && cockpit.includes('data-testid="cockpit-tier-switch"'), "cockpit : seulement le Tier choisi, gardé d'un canal à l'autre, avec de quoi en changer");
+    check(stat(html, "T3", "CALL") === stat(before, "T3", "CALL") + 1 && stat(html, "T3", "EMAIL") === stat(before, "T3", "EMAIL") + 1 && stat(html, "T3", "MAIL_1") === stat(before, "T3", "MAIL_1") + 1 && stat(html, "T3", "LINKEDIN") === stat(before, "T3", "LINKEDIN") + 1 && stat(html, "T1", "CALL") === stat(before, "T1", "CALL") + 1, "blocs : appels, mails (dont Mail 1), LinkedIn comptés par Tier", JSON.stringify(["CALL", "EMAIL", "MAIL_1", "LINKEDIN"].map((k) => [k, stat(before, "T3", k), stat(html, "T3", k)]).concat([["T1", stat(before, "T1", "CALL"), stat(html, "T1", "CALL")]])));
+    const cockpit = await get("/prospecter?tier=T3&canal=CALL");
+    check(cockpit.includes(small.name) && !cockpit.includes(big.name) && cockpit.includes("tier=T3") && cockpit.includes('data-testid="cockpit-tier-switch"'), "cockpit : seulement le Tier choisi, gardé d'un canal à l'autre, avec de quoi en changer");
     check((await get("/prospecter?canal=CALL")).includes(big.name), "un lien vers un canal va droit au cockpit, tous Tiers confondus");
     await prisma.company.deleteMany({ where: { id: { in: [small.id, big.id] } } });
   }
@@ -2868,8 +2868,8 @@ async function main() {
     check(stagesOk && clientsOk, "un modèle par étape et par canal (prospection et clients), dans Gestion › Modèles", JSON.stringify(seeded.length));
     const page = async (canal, focus) => (await fetch(`${BASE}/prospecter?canal=${canal}&who=all&focus=${focus}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
     const ecom = await company("Script Ecommerce", { status: "TO_CONTACT", contacts: [{ name: "Inès Web", role: "Responsable e-commerce", phone: "06 33 44 55 66", isPrimary: true }] });
-    const t1 = await task(ecom, "CALL", { cycleStage: "COLD_CALL_2" });
-    const html = await page("CALL", t1.id);
+    const t3 = await task(ecom, "CALL", { cycleStage: "COLD_CALL_2" });
+    const html = await page("CALL", t3.id);
     check(html.includes("avez-vous eu l&#x27;occasion de lire mon mail") && html.includes("Adapté au poste : E-commerce") && html.includes("a besoin de conseils, pas de filtres en plus"), "Cold call 2 d'un responsable e-commerce : script « Cold call 2 », accroche e-commerce", html.includes("Adapté au poste") ? "accroche ?" : "badge absent");
     const boss = await company("Script Dirigeant", { status: "TO_CONTACT", contacts: [{ name: "Paul Patron", role: "Fondateur & CEO", phone: "06 33 44 55 67", isPrimary: true }] });
     const t2 = await task(boss, "CALL", { cycleStage: "COLD_CALL" });
@@ -2919,40 +2919,40 @@ async function main() {
   console.log("Tiers : le CA choisit le Tier, sans CA pas de Tier ; chaque Tier a son schéma ; pastille modifiable sur la fiche");
   {
     const visible = (h) => h.replace(/<!-- -->/g, "").replace(/<script[\s\S]*?<\/script>/g, "");
-    const t1 = await company("Tier Petit", { revenue: 400_000, sector: "Sport & outdoor", contacts: [{ name: "Contact", phone: "06 21 21 21 21", email: "contact@tierpetit.fr", isPrimary: true }] });
+    const t3 = await company("Tier Petit", { revenue: 400_000, sector: "Sport & outdoor", contacts: [{ name: "Contact", phone: "06 21 21 21 21", email: "contact@tierpetit.fr", isPrimary: true }] });
     const t2 = await company("Tier Moyen", { revenue: 20_000_000, sector: "Sport & outdoor" });
-    const t3 = await company("Tier Grand", { revenue: 45_000_000, sector: "Sport & outdoor", contacts: [{ name: "Gilles Grand", role: "Directeur e-commerce", phone: "06 22 22 22 22", email: "gilles@tiergrand.fr", isDecisionMaker: true, isPrimary: true }] });
+    const t1 = await company("Tier Grand", { revenue: 45_000_000, sector: "Sport & outdoor", contacts: [{ name: "Gilles Grand", role: "Directeur e-commerce", phone: "06 22 22 22 22", email: "gilles@tiergrand.fr", isDecisionMaker: true, isPrimary: true }] });
     const none = await company("Sans CA", { revenue: null, sector: "Sport & outdoor" });
     const zero = await company("CA Zero", { revenue: 0, sector: "Sport & outdoor" });
     await act("refreshTiers");
-    const tiers = Object.fromEntries((await prisma.company.findMany({ where: { id: { in: [t1.id, t2.id, t3.id, none.id, zero.id] } }, select: { id: true, tier: true } })).map((x) => [x.id, x.tier]));
-    check(tiers[t1.id] === "T1" && tiers[t2.id] === "T2" && tiers[t3.id] === "T3" && tiers[none.id] === null && tiers[zero.id] === null, "Tier d'après le CA : < 1 M€ Tier 1, jusqu'à 20 M€ Tier 2, au-delà Tier 3 ; CA absent ou à zéro : pas de Tier", JSON.stringify(Object.values(tiers)));
+    const tiers = Object.fromEntries((await prisma.company.findMany({ where: { id: { in: [t3.id, t2.id, t1.id, none.id, zero.id] } }, select: { id: true, tier: true } })).map((x) => [x.id, x.tier]));
+    check(tiers[t3.id] === "T3" && tiers[t2.id] === "T2" && tiers[t1.id] === "T1" && tiers[none.id] === null && tiers[zero.id] === null, "Tier d'après le CA : < 1 M€ Tier 3, jusqu'à 20 M€ Tier 2, au-delà Tier 1 ; CA absent ou à zéro : pas de Tier", JSON.stringify(Object.values(tiers)));
 
-    // Schéma propre au Tier : le 2e appel n'est pas à la même date, le Tier 1 s'arrête avant.
-    const c1 = await act("openCycleTask", t1.id);
-    const c3 = await act("openCycleTask", t3.id);
+    // Schéma propre au Tier : le 2e appel n'est pas à la même date, le Tier 3 s'arrête avant.
+    const c1 = await act("openCycleTask", t3.id);
+    const c3 = await act("openCycleTask", t1.id);
     const nextCall = async (c, id) => {
       await act("recordProspectOutcome", id, "NO_ANSWER", form({}));
       return prisma.calendarEntry.findFirst({ where: { companyId: c.id, status: "PLANNED", type: "CALL" }, orderBy: { date: "asc" } });
     };
-    const call1 = await prisma.calendarEntry.findFirst({ where: { companyId: t1.id, status: "PLANNED", type: "CALL" } });
-    const call3 = await prisma.calendarEntry.findFirst({ where: { companyId: t3.id, status: "PLANNED", type: "CALL" } });
-    const next1 = await nextCall(t1, call1.id);
-    const next3 = await nextCall(t3, call3.id);
-    check(c1.ok && c3.ok && next1?.cycleStage === "COLD_CALL_2" && sameDay(next1.date, workday(2)) && next3?.cycleStage === "COLD_CALL_2" && sameDay(next3.date, workday(3)), "schéma propre au Tier : 2e appel à J+2 en Tier 1, à J+3 en Tier 3", JSON.stringify([next1?.date, next3?.date]));
+    const call1 = await prisma.calendarEntry.findFirst({ where: { companyId: t3.id, status: "PLANNED", type: "CALL" } });
+    const call3 = await prisma.calendarEntry.findFirst({ where: { companyId: t1.id, status: "PLANNED", type: "CALL" } });
+    const next1 = await nextCall(t3, call1.id);
+    const next3 = await nextCall(t1, call3.id);
+    check(c1.ok && c3.ok && next1?.cycleStage === "COLD_CALL_2" && sameDay(next1.date, workday(2)) && next3?.cycleStage === "COLD_CALL_2" && sameDay(next3.date, workday(3)), "schéma propre au Tier : 2e appel à J+2 en Tier 3, à J+3 en Tier 1", JSON.stringify([next1?.date, next3?.date]));
     await prisma.calendarEntry.update({ where: { id: next1.id }, data: { date: new Date() } });
     const end1 = await act("recordProspectOutcome", next1.id, "NO_ANSWER", form({}));
-    check(end1.ok && !(await prisma.calendarEntry.count({ where: { companyId: t1.id, status: "PLANNED", type: "CALL" } })), "Tier 1 : pas de 3e appel, le canal s'arrête à son schéma", JSON.stringify(end1.error));
-    const mailT1 = await prisma.calendarEntry.findFirst({ where: { companyId: t1.id, type: "EMAIL" } });
-    check(!!mailT1, "Tier 1 : le mail peut partir à une boîte générale (contact@)");
+    check(end1.ok && !(await prisma.calendarEntry.count({ where: { companyId: t3.id, status: "PLANNED", type: "CALL" } })), "Tier 3 : pas de 3e appel, le canal s'arrête à son schéma", JSON.stringify(end1.error));
+    const mailT3 = await prisma.calendarEntry.findFirst({ where: { companyId: t3.id, type: "EMAIL" } });
+    check(!!mailT3, "Tier 3 : le mail peut partir à une boîte générale (contact@)");
 
     const listes = visible(await fetch(`${BASE}/listes?who=all&liste=ca-non-indique`, { headers: { cookie } }).then((r) => r.text()));
     check(listes.includes('data-testid="list-no-ca"') && listes.includes(`data-company="${none.id}"`) && listes.includes(`data-company="${zero.id}"`) && !listes.includes(`data-company="${t2.id}"`) && listes.includes('data-testid="pappers-link"'), "Prospection › CA non indiqué : les fiches sans Tier, avec la case du lien Pappers");
     const sector = await fetch(`${BASE}/listes?who=all&liste=${encodeURIComponent("Sport & outdoor")}&tier=T2`, { headers: { cookie } }).then((r) => r.text());
-    check(sector.includes(`data-company="${t2.id}"`) && !sector.includes(`data-company="${t3.id}"`) && !sector.includes(`data-company="${none.id}"`) && sector.includes('data-tier="T2"'), "Prospection : filtre Tier, pastille visible, fiches sans Tier seulement dans « CA non indiqué »");
+    check(sector.includes(`data-company="${t2.id}"`) && !sector.includes(`data-company="${t1.id}"`) && !sector.includes(`data-company="${none.id}"`) && sector.includes('data-tier="T2"'), "Prospection : filtre Tier, pastille visible, fiches sans Tier seulement dans « CA non indiqué »");
 
-    const fiche = visible(await fetch(`${BASE}/companies/${t3.id}`, { headers: { cookie } }).then((r) => r.text()));
-    check(fiche.includes('data-testid="tier-select"') && fiche.includes('data-tier="T3"') && fiche.includes("Grandes enseignes") && !fiche.includes("Top Target"), "fiche : pastille du Tier à la place de Top Target");
+    const fiche = visible(await fetch(`${BASE}/companies/${t1.id}`, { headers: { cookie } }).then((r) => r.text()));
+    check(fiche.includes('data-testid="tier-select"') && fiche.includes('data-tier="T1"') && fiche.includes("Grandes enseignes") && !fiche.includes("Top Target"), "fiche : pastille du Tier à la place de Top Target");
     const locked = await act("setCompanyTier", none.id, "T2");
     await prisma.company.update({ where: { id: none.id }, data: { notes: "modifiée" } });
     await act("refreshTiers");
@@ -2969,16 +2969,16 @@ async function main() {
     const d = await act("findCompanyDecider", generic.id);
     const boss = await prisma.contact.findFirst({ where: { companyId: generic.id, isDecisionMaker: true } });
     check(d.ok && d.result?.name === "Oriana Peel" && boss?.role === "Gérant", "dirigeant trouvé dans l'annuaire et ajouté comme décideur", JSON.stringify([d.result, boss?.name]));
-    await prisma.company.deleteMany({ where: { id: { in: [t1.id, t2.id, t3.id, none.id, zero.id, generic.id] } } });
+    await prisma.company.deleteMany({ where: { id: { in: [t3.id, t2.id, t1.id, none.id, zero.id, generic.id] } } });
   }
 
   console.log("Pas intéressé : motif en un clic (« Perdu », motif noté ; contact suivant si mauvaise personne)");
   {
     const p1 = await company("Refus budget", { relevance: "VERY" });
-    const t1 = await task(p1, "CALL", { cycleStage: "COLD_CALL" });
-    const r1 = await act("recordProspectOutcome", t1.id, "NOT_INTERESTED", form({ reason: "BUDGET" }));
+    const t3 = await task(p1, "CALL", { cycleStage: "COLD_CALL" });
+    const r1 = await act("recordProspectOutcome", t3.id, "NOT_INTERESTED", form({ reason: "BUDGET" }));
     const [e1, c1, i1] = await Promise.all([
-      prisma.calendarEntry.findUnique({ where: { id: t1.id } }),
+      prisma.calendarEntry.findUnique({ where: { id: t3.id } }),
       prisma.company.findUnique({ where: { id: p1.id } }),
       prisma.interaction.findFirst({ where: { companyId: p1.id }, orderBy: { createdAt: "desc" } }),
     ]);
@@ -3053,7 +3053,7 @@ async function main() {
     const sent = await fetch("http://localhost:54330/__control/sent").then((r) => r.json()).catch(() => []);
     const mine = sent.filter((m) => JSON.stringify(m.decoded?.headers ?? {}).includes("contact@petitshopify.fr"));
     const body = mine[0]?.decoded?.body ?? "";
-    check(run1.ok && c1.tier === "T1" && c1.autoStep === 1 && c1.autoNextAt && mine.length === 1 && body.includes("apps.shopify.com/parcel") && body.startsWith("Bonjour,") && !/\[[^\]]+\]/.test(body), "mail 1 envoyé tout seul depuis le Gmail du responsable (lien Shopify, aucun crochet, « Bonjour, »)", JSON.stringify([run1.result, c1.autoStep, mine.length, body.slice(0, 120)]));
+    check(run1.ok && c1.tier === "T3" && c1.autoStep === 1 && c1.autoNextAt && mine.length === 1 && body.includes("apps.shopify.com/parcel") && body.startsWith("Bonjour,") && !/\[[^\]]+\]/.test(body), "mail 1 envoyé tout seul depuis le Gmail du responsable (lien Shopify, aucun crochet, « Bonjour, »)", JSON.stringify([run1.result, c1.autoStep, mine.length, body.slice(0, 120)]));
     const log = await prisma.calendarEntry.findFirst({ where: { companyId: shop.id, notes: "Séquence automatique (petits Shopify)" } });
     check(log?.status === "DONE" && log.outcome === "SENT" && log.ownerId === null, "trace : tâche terminée « Séquence automatique », hors des chiffres des commerciaux");
     await prisma.interaction.create({ data: { companyId: shop.id, type: "EMAIL", subject: "Réponse reçue", content: "Réponse reçue de contact@petitshopify.fr", date: new Date() } });
@@ -3463,18 +3463,18 @@ async function main() {
       await prisma.statusChange.create({ data: { companyId: c.id, status, createdAt: day(-started) } });
       return c;
     };
-    const mid = await client("FriseMilieu", "T1", "TESTING", 7);
-    const end = await client("FriseFin", "T1", "TESTING", 14);
-    const over = await client("FriseDepasse", "T1", "TESTING", 20);
+    const mid = await client("FriseMilieu", "T3", "TESTING", 7);
+    const end = await client("FriseFin", "T3", "TESTING", 14);
+    const over = await client("FriseDepasse", "T3", "TESTING", 20);
     const pilot = await client("FrisePilote", "T2", "PILOT_1", 7);
-    const big = await client("FriseT3", "T3", "TESTING", 7);
+    const big = await client("FriseT3", "T1", "TESTING", 7);
     const html = await clients();
-    check(positionOf(html, mid) === "50" && html.includes("Test · jour 7 sur 14"), "Tier 1, 1 semaine sur 2 de test : au milieu de la frise", positionOf(html, mid));
-    check(positionOf(html, end) === "80", "Tier 1, fin des 2 semaines : au bout du test", positionOf(html, end));
+    check(positionOf(html, mid) === "50" && html.includes("Test · jour 7 sur 14"), "Tier 3, 1 semaine sur 2 de test : au milieu de la frise", positionOf(html, mid));
+    check(positionOf(html, end) === "80", "Tier 3, fin des 2 semaines : au bout du test", positionOf(html, end));
     check(positionOf(html, over) === "80" && html.includes("dépassé de 6 j"), "test dépassé : reste au bout de l'étape, en retard", positionOf(html, over));
     check(positionOf(html, pilot) === "43", "Tier 2, jour 7 sur 21 de Pilote 1 : un tiers de l'étape", positionOf(html, pilot));
     const section = (t) => html.split(`data-testid="tier-cycle-${t}"`)[1]?.split('data-testid="tier-cycle-')[0] ?? "";
-    check(!section("T1").includes(">Pilote 1<") && section("T1").includes(">Déploiement<") && section("T2").includes(">Pilote 2<") && section("T3").includes(">Pilote 2<"), "frises : Tier 1 sans pilote, Tier 2 et 3 avec Pilote 1 et Pilote 2");
+    check(!section("T3").includes(">Pilote 1<") && section("T3").includes(">Déploiement<") && section("T2").includes(">Pilote 2<") && section("T1").includes(">Pilote 2<"), "frises : Tier 3 sans pilote, Tier 1 et 2 avec Pilote 1 et Pilote 2");
 
     const later = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
     const saved = await act("saveClientPlan", mid.id, form({ TESTING_end: later(14), note: "Équipe du client en congés" }));
@@ -3493,9 +3493,9 @@ async function main() {
 
     await task(mid, "CALL");
     const noPilot = await act("recordStageOutcome", mid.id, "CALL", "ST_PILOT_1", form({ date: ymd(workday(7)), time: "10:00" }));
-    check(!noPilot.ok && (await prisma.company.findUnique({ where: { id: mid.id } })).status === "TESTING", "Tier 1 : pas de « Pilote 1 lancé » après le test", JSON.stringify(noPilot));
+    check(!noPilot.ok && (await prisma.company.findUnique({ where: { id: mid.id } })).status === "TESTING", "Tier 3 : pas de « Pilote 1 lancé » après le test", JSON.stringify(noPilot));
     const direct = await act("recordStageOutcome", mid.id, "CALL", "ST_DEPLOYED", form({}));
-    check(direct.ok && (await prisma.company.findUnique({ where: { id: mid.id } })).status === "DEPLOYMENT", "Tier 1 : du test directement au déploiement", JSON.stringify(direct));
+    check(direct.ok && (await prisma.company.findUnique({ where: { id: mid.id } })).status === "DEPLOYMENT", "Tier 3 : du test directement au déploiement", JSON.stringify(direct));
   }
 
   if (savedCadence) await prisma.setting.update({ where: { key: "cadence" }, data: { value: savedCadence.value } });

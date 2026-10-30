@@ -280,7 +280,7 @@ export default async function GestionPage({
                 </li>
                 <li>Sans aucune réponse à la fin des canaux : pause de {SNOOZE_DAYS / 7} semaines, puis le schéma repart (nouveau J0) avec les contacts suivants.</li>
                 <li>
-                  Tiers : le chiffre d&apos;affaires choisit le Tier ; mails seulement à une personne nommée, sauf en Tier 1. Sans CA : pas de Tier (« {NO_TIER_LABEL} » dans Prospection), la fiche
+                  Tiers : le chiffre d&apos;affaires choisit le Tier ; mails seulement à une personne nommée, sauf en Tier 3. Sans CA : pas de Tier (« {NO_TIER_LABEL} » dans Prospection), la fiche
                   n&apos;entre dans la file des nouveaux prospects qu&apos;une fois son CA vérifié sur Pappers. Le Tier se change à la main en haut de la fiche.
                 </li>
                 <li>Modèles : chaque modèle a son étape (Mail 1 à 4, LinkedIn 1 à 3…) et ses fonctions visées ; le cockpit propose celui de l&apos;étape et du poste du contact (Gestion › Modèles).</li>
@@ -304,7 +304,7 @@ export default async function GestionPage({
               <CalendlyConnect connected={calendlyOn} />
 
               <form action={setAutoSequence} className="flex flex-col gap-2 border-t border-slate-200 pt-4" data-testid="auto-sequence-form">
-                <h3 className="font-medium">Séquence automatique des petits Shopify (Tier 1)</h3>
+                <h3 className="font-medium">Séquence automatique des petits Shopify (Tier 3)</h3>
                 <p className="text-sm text-slate-600">
                   Chaque matin de semaine, trois mails du playbook partent tout seuls depuis le Gmail du responsable de la fiche : premier contact avec le lien de
                   l&apos;application Shopify, relance 5 jours ouvrés après, clôture 10 jours ouvrés après. Arrêt dès que le prospect répond (sa réponse arrive dans

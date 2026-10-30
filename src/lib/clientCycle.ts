@@ -7,8 +7,8 @@ import type { Tier } from "@/lib/tierRules";
 
 /**
  * Cycle de vente d'un client (page Clients) : une frise par Tier, de la démo au déploiement, et la position de chaque client dessus.
- *   Tier 1 : Call de démo, Test, Déploiement.
- *   Tier 2 et 3 (et fiches sans Tier) : Call de démo, Test, Pilote 1, Pilote 2, Déploiement.
+ *   Tier 1 et 2 (et fiches sans Tier) : Call de démo, Test, Pilote 1, Pilote 2, Déploiement.
+ *   Tier 3 : Call de démo, Test, Déploiement.
  * La position avance avec le temps à l'intérieur de l'étape en cours : 7 jours sur 14 de test, le client est au milieu du test.
  * Les dates viennent de ce qui s'est passé (changement de statut, démo de l'agenda), puis du cycle standard ; `clientPlan` garde celles modifiées à la main.
  * L'étape ne change jamais toute seule : un client qui dépasse sa date reste au bout de l'étape, en retard.
@@ -47,7 +47,7 @@ const FRISES: Record<"short" | "full", { key: StageKey; width: number }[]> = {
     { key: "DEPLOYMENT", width: 14 },
   ],
 };
-export const friseOf = (tier: Tier | null) => FRISES[tier === "T1" ? "short" : "full"];
+export const friseOf = (tier: Tier | null) => FRISES[tier === "T3" ? "short" : "full"];
 
 const ORDER: PipelineStatus[] = ["DEMO_SCHEDULED", "AWAITING_TEST", "TESTING", "PILOT_1", "PILOT_2", "DEPLOYMENT"];
 const rank = (s: PipelineStatus) => ORDER.indexOf(s);
@@ -117,10 +117,10 @@ export function clientCycle({ tier, status, plan, demoAt, testCallAt, entered, n
     lateDays = Math.max(0, differenceInCalendarDays(now, end));
     label = `${STAGE_INFO[key].label} · jour ${Math.min(day, total)} sur ${total}`;
   } else {
-    // Pilote d'un Tier 1 (fiche d'avant ce cycle) : l'étape n'est pas sur sa frise, il attend juste avant le déploiement.
+    // Pilote d'un Tier 3 (fiche d'avant ce cycle) : l'étape n'est pas sur sa frise, il attend juste avant le déploiement.
     current = "TESTING";
     position = place("DEPLOYMENT", 0);
-    label = `${pipelineStatusLabels[status]} (hors cycle Tier 1)`;
+    label = `${pipelineStatusLabels[status]} (hors cycle Tier 3)`;
   }
 
   const stages = frise.map((s) => ({

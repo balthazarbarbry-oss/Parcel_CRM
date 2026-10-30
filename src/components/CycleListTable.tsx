@@ -128,7 +128,7 @@ export function CycleListTable({ rows, showCategory, pappers = false }: { rows: 
                   <Link href={`/companies/${r.id}`} className="font-semibold text-slate-900 hover:text-blue-800 hover:underline">
                     {r.name}
                   </Link>
-                  {r.tier !== "T1" && !r.namedDecider && (
+                  {r.tier !== "T3" && !r.namedDecider && (
                     <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900" title="Gros potentiel : trouve le dirigeant ou le responsable e-commerce avant d'écrire">
                       Décideur à trouver
                     </span>

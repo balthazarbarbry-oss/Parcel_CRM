@@ -28,12 +28,12 @@ export const CYCLE: { key: CycleStage; label: string; channel: CycleChannel; day
 ];
 /** Schéma de chaque Tier : le jour de chacune de ses étapes ; une étape absente n'existe pas pour ce Tier (son canal s'arrête avant). */
 export const TIER_DAYS: Record<Tier, Partial<Record<CycleStage, number>>> = {
-  // Petits marchands : cycle court, le fondateur décide seul.
-  T1: { COLD_CALL: 0, COLD_CALL_2: 2, WHATSAPP_1: 1, LINKEDIN_1: 0, LINKEDIN_2: 3, MAIL_1: 0, MAIL_2: 2, MAIL_3: 5 },
+  // Grandes enseignes : cycle long et plusieurs décideurs, les relances sont plus espacées.
+  T1: { COLD_CALL: 0, COLD_CALL_2: 3, COLD_CALL_3: 7, WHATSAPP_1: 2, LINKEDIN_1: 0, LINKEDIN_2: 5, LINKEDIN_3: 10, MAIL_1: 0, MAIL_2: 4, MAIL_3: 9, MAIL_4: 14 },
   // Spécialistes : le schéma complet.
   T2: { COLD_CALL: 0, COLD_CALL_2: 1, COLD_CALL_3: 3, WHATSAPP_1: 1, LINKEDIN_1: 0, LINKEDIN_2: 3, LINKEDIN_3: 7, MAIL_1: 0, MAIL_2: 2, MAIL_3: 5, MAIL_4: 7 },
-  // Grandes enseignes : cycle long et plusieurs décideurs, les relances sont plus espacées.
-  T3: { COLD_CALL: 0, COLD_CALL_2: 3, COLD_CALL_3: 7, WHATSAPP_1: 2, LINKEDIN_1: 0, LINKEDIN_2: 5, LINKEDIN_3: 10, MAIL_1: 0, MAIL_2: 4, MAIL_3: 9, MAIL_4: 14 },
+  // Petits marchands : cycle court, le fondateur décide seul.
+  T3: { COLD_CALL: 0, COLD_CALL_2: 2, WHATSAPP_1: 1, LINKEDIN_1: 0, LINKEDIN_2: 3, MAIL_1: 0, MAIL_2: 2, MAIL_3: 5 },
 };
 export const MEETING_LABEL = "Meeting booké";
 /** Les trois canaux du schéma, dans l'ordre d'affichage. */

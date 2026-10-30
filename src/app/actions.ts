@@ -2533,7 +2533,7 @@ async function currentCycleTask(companyId: string) {
   if (await prisma.calendarEntry.count({ where: { companyId, status: "PLANNED", type: { in: CYCLE_TYPES } } })) throw new Error("La prochaine étape de cette entreprise est prévue plus tard");
   // Départ du schéma : J0 aujourd'hui sur chaque canal joignable (appel 1, LinkedIn 1, mail 1).
   const started = await startSchema(company, { companyId, ownerId: me.uid, volet: "SALES" }, new Date());
-  if (!started.length) throw new Error(tierFor(company) === "T1" ? "Ni numéro ni adresse : complète la fiche (Tri › Contacts)" : "Ni numéro ni adresse d'une personne nommée : trouve le décideur (fiche › Contacts)");
+  if (!started.length) throw new Error(tierFor(company) === "T3" ? "Ni numéro ni adresse : complète la fiche (Tri › Contacts)" : "Ni numéro ni adresse d'une personne nommée : trouve le décideur (fiche › Contacts)");
   return (await prisma.calendarEntry.findFirst({ where: { companyId, status: "PLANNED", type: { in: CYCLE_TYPES } }, orderBy: [{ date: "asc" }, { createdAt: "asc" }] }))!;
 }
 
@@ -4413,7 +4413,7 @@ export async function startProspectSession(target: BulkTarget, channelRaw: strin
     // Niveaux : C hors prospection, B en mails seulement, A en mail seulement vers une personne nommée.
     else if (channel === "CALL" && !pickForChannel(c.contacts, "CALL")) skipped.push({ name: c.name, reason: "aucun numéro" });
     else if (channel === "EMAIL" && !pickForChannel(cyclePool(c, c.contacts, "EMAIL"), "EMAIL"))
-      skipped.push({ name: c.name, reason: tierFor(c) === "T1" ? "aucun email" : "pas d'adresse d'une personne nommée" });
+      skipped.push({ name: c.name, reason: tierFor(c) === "T3" ? "aucun email" : "pas d'adresse d'une personne nommée" });
     else if (channel === "WHATSAPP" && !pickForChannel(c.contacts, "WHATSAPP")) skipped.push({ name: c.name, reason: "aucun portable (06 / 07)" });
     else if (eligible.length >= SESSION_MAX) overflow++;
     else eligible.push(c);

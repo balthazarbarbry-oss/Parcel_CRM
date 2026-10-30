@@ -60,7 +60,7 @@ function fieldsOf(cycle: Cycle, tier: Tier | null, demoEntryId: string | null, d
     fields.push(date("demo_date", "Call de démo", demoAt), { name: "demo_time", label: "Heure", type: "time", value: format(demoAt, "HH:mm") });
   }
   fields.push(date("TESTING_start", "Début du test", cycle.dates.TESTING.start), date("TESTING_end", "Call de fin de test", cycle.dates.TESTING.end));
-  if (tier !== "T1") {
+  if (tier !== "T3") {
     fields.push(
       date("PILOT_1_start", "Début du pilote 1", cycle.dates.PILOT_1.start),
       date("PILOT_1_end", "Fin du pilote 1", cycle.dates.PILOT_1.end),
