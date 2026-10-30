@@ -1,42 +1,91 @@
-import type { CompanyRelevance } from "@/generated/prisma";
+import type { PipelineStatus } from "@/generated/prisma";
 import { visitsFromRank } from "@/lib/relevanceScore";
-import { suggestionFor, type ScoreRow } from "@/lib/relevanceScoreRow";
+import type { ScoreRow } from "@/lib/relevanceScoreRow";
 import { hasRealName } from "@/lib/contactPlan";
 import { MAIL_GENERIC, mailRank } from "@/lib/mailKind";
 
 /**
- * Niveau de prospection d'une entreprise : où va le temps des commerciaux.
- *   A : appels et mails personnalisés (gros potentiel) ; les mails ne partent qu'à une personne nommée, jamais à contact@.
- *   B : séquence de mails, sans appels.
- *   C : aucune prospection humaine (trop petit ou trop peu pertinent) ; les petits Shopify reçoivent la séquence automatique vers l'App Store.
- * Calculé d'après le score de pertinence Parcel (secteur où le conseil compte, catalogue, prix moyen, trafic, CMS) et le classement du Tri ;
- * modifiable à la main sur la fiche (il n'est alors plus recalculé).
+ * Tier d'une entreprise : sa catégorie commerciale, choisie par son chiffre d'affaires.
+ *   Tier 1 : Petits marchands, moins de 1 M€.
+ *   Tier 2 : Spécialistes, de 1 à 20 M€.
+ *   Tier 3 : Grandes enseignes, plus de 20 M€.
+ * Sans CA connu, pas de Tier : à vérifier sur Pappers (liste « CA non indiqué » de Prospection). Modifiable à la main sur la fiche (il n'est
+ * alors plus recalculé). Chaque Tier a son schéma de prospection (TIER_DAYS, salesCycle.ts) et son parcours après la démo (TIER_PROFILES).
  */
-export type Tier = "A" | "B" | "C";
-export const TIERS: Tier[] = ["A", "B", "C"];
-export const isTier = (v: unknown): v is Tier => v === "A" || v === "B" || v === "C";
+export type Tier = "T1" | "T2" | "T3";
+export const TIERS: Tier[] = ["T1", "T2", "T3"];
+export const isTier = (v: unknown): v is Tier => v === "T1" || v === "T2" || v === "T3";
 
-export const TIER_LABELS: Record<Tier, string> = { A: "Appels + mails", B: "Mails", C: "Hors prospection" };
-export const TIER_HINTS: Record<Tier, string> = {
-  A: "Gros potentiel : appels et mails personnalisés, à une personne nommée",
-  B: "Potentiel moyen : séquence de mails, sans appels",
-  C: "Trop petit ou peu pertinent : pas de temps commercial (petits Shopify : séquence automatique vers l'App Store)",
-};
+export const TIER_NAMES: Record<Tier, string> = { T1: "Tier 1", T2: "Tier 2", T3: "Tier 3" };
+export const TIER_LABELS: Record<Tier, string> = { T1: "Petits marchands", T2: "Spécialistes", T3: "Grandes enseignes" };
+export const TIER_HINTS: Record<Tier, string> = { T1: "Moins de 1 M€ de CA", T2: "1 à 20 M€ de CA", T3: "Plus de 20 M€ de CA" };
+/** Pastille de chaque Tier. */
 export const TIER_COLORS: Record<Tier, string> = {
-  A: "bg-emerald-100 text-emerald-900",
-  B: "bg-sky-100 text-sky-900",
-  C: "bg-slate-200 text-slate-600",
+  T1: "bg-teal-600 text-white",
+  T2: "bg-indigo-600 text-white",
+  T3: "bg-amber-600 text-white",
+};
+/** Bloc à la couleur du Tier (choix du Tier avant de prospecter). */
+export const TIER_BLOCKS: Record<Tier, string> = {
+  T1: "border-teal-300 bg-teal-50 text-teal-950 hover:border-teal-500",
+  T2: "border-indigo-300 bg-indigo-50 text-indigo-950 hover:border-indigo-500",
+  T3: "border-amber-300 bg-amber-50 text-amber-950 hover:border-amber-500",
+};
+export const NO_TIER_LABEL = "CA non indiqué";
+
+/** Fiche type de chaque Tier (Gestion › Cycle de vente) : à qui on parle, ce qu'on vend, le parcours et sa durée. */
+export const TIER_PROFILES: Record<Tier, { cms: string; profile: string; decider: string; catalog: string; pain: string; offer: string; path: string; cycle: string; accounts: string }> = {
+  T1: {
+    cms: "Shopify",
+    profile: "Fondateur seul ou petite marque D2C",
+    decider: "Le fondateur, seul",
+    catalog: "Moins de 1 000 références",
+    pain: "Le client ne trouve pas, personne pour conseiller",
+    offer: "Gratuit, Starter 39 €, Growth 199 €/mois",
+    path: "Démo, 2 semaines d'essai sur thème brouillon, appel forfait, production",
+    cycle: "1 à 4 semaines",
+    accounts: "Aucun nommé à ce jour",
+  },
+  T2: {
+    cms: "Shopify Plus, PrestaShop, Magento",
+    profile: "Spécialiste à catalogue technique, ou enseigne régionale avec magasins",
+    decider: "Dirigeant ou responsable e-commerce",
+    catalog: "1 000 à 50 000 références, avec compatibilités",
+    pain: "Retours pour erreur de choix, SAV saturé, accessoires oubliés",
+    offer: "499 à 2 990 €/mois",
+    path: "Démo, vitrine de test 2 semaines, pilotes payants, production",
+    cycle: "4 à 8 semaines",
+    accounts: "Tonton Outdoor, Glisshop, Probikeshop, My Vélo",
+  },
+  T3: {
+    cms: "Magento / Adobe Commerce, Salesforce, CMS propre",
+    profile: "Enseigne nationale omnicanale ou groupe multi-sites",
+    decider: "E-commerce, DSI, DPO et achats",
+    catalog: "Des dizaines de milliers à des millions",
+    pain: "Recherches floues, volume de contacts SAV, stock magasin",
+    offer: "Dès 2 990 €/mois sur devis (Weldom : 4 890 €)",
+    path: "Démo, P0 gratuit, P1 pré-prod, P2 sur une partie du trafic, production",
+    cycle: "3 à 6 mois",
+    accounts: "Au Vieux Campeur, Weldom, Spacefoot, Cultura",
+  },
 };
 
-/** Seuils (à ajuster ici) : une boutique sous ces volumes ne vaut pas de temps commercial. */
+/** Parcours propre à chaque Tier : le nom de chaque étape après la démo pour ce Tier ; une étape absente n'existe pas pour lui. */
+export const TIER_STAGES: Record<Tier, Partial<Record<PipelineStatus, string>>> = {
+  T1: { TESTING: "Essai 2 semaines", PILOT_1: "Appel forfait", DEPLOYMENT: "Production" },
+  T2: { TESTING: "Vitrine de test", PILOT_1: "Pilotes payants", DEPLOYMENT: "Production" },
+  T3: { TESTING: "P0 gratuit", PILOT_1: "P1 pré-prod", PILOT_2: "P2 trafic", DEPLOYMENT: "Production" },
+};
+/** Une étape après la démo qui n'existe pas pour ce Tier (Pilote 2 pour un Tier 1 ou 2) : cachée du choix de statut. */
+export const skippedStage = (tier: Tier | null, status: PipelineStatus) => !!tier && status === "PILOT_2" && !TIER_STAGES[tier].PILOT_2;
+
+/** Plafonds de CA (€) : au-dessous du premier Tier 1, jusqu'au second Tier 2, au-delà Tier 3. */
+export const TIER_1_MAX = 1_000_000;
+export const TIER_2_MAX = 20_000_000;
+
+/** Seuils (à ajuster ici) : à l'import, une boutique sous ces volumes peut être écartée. */
 export const SMALL_VISITS = 5_000;
 export const SMALL_PRODUCTS = 50;
-/** Score de pertinence Parcel qui suffit à passer en A, quel que soit le classement du Tri. */
-export const A_SCORE = 75;
-/** « Moyennement » sous ce score : hors prospection. */
-export const C_SCORE = 45;
-
-export type TierInput = ScoreRow & { relevance: CompanyRelevance | null };
 
 /** Petite boutique : peu de visites (réelles ou estimées d'après la popularité du site), ou tout petit catalogue de produits bon marché. */
 export function isSmallShop(c: Pick<ScoreRow, "monthlyVisits" | "trafficRank" | "productCount" | "avgPrice">): boolean {
@@ -45,42 +94,27 @@ export function isSmallShop(c: Pick<ScoreRow, "monthlyVisits" | "trafficRank" | 
   return c.productCount != null && c.productCount < SMALL_PRODUCTS && (c.avgPrice == null || c.avgPrice < 150);
 }
 
-/** « Extrêmement » et « Très » pertinente : toujours en A (le classement d'une personne prime sur la taille et le score). */
-export const isTopRelevance = (r: CompanyRelevance | null | undefined) => r === "EXTREMELY" || r === "VERY";
+export type TierInput = { revenue: number | null };
 
-/**
- * Le classement du Tri (fait par une personne, aidée du score) décide d'abord : « Extrêmement » et « Très » en A, même une petite boutique ;
- * sinon une petite boutique passe en C, un très bon score remonte en A, « Moyennement » reste en B, sauf au score faible (données connues) : C.
- */
-export function tierOf(c: TierInput): { tier: Tier; score: number; small: boolean } {
-  const { score, confidence } = suggestionFor(c);
-  const small = isSmallShop(c);
-  if (isTopRelevance(c.relevance)) return { tier: "A", score, small };
-  if (small) return { tier: "C", score, small };
-  if (score >= A_SCORE) return { tier: "A", score, small };
-  // Score faible faute de données (catalogue, trafic inconnus) : la fiche reste en B, on ne l'écarte pas sur un manque d'information.
-  if (c.relevance === "MEDIUM" && score < C_SCORE && confidence !== "low") return { tier: "C", score, small };
-  return { tier: "B", score, small };
+/** Le CA choisit le Tier ; un CA absent ou à zéro (non publié) n'en donne pas. */
+export function tierOf(c: TierInput): Tier | null {
+  if (!c.revenue || c.revenue <= 0) return null;
+  return c.revenue < TIER_1_MAX ? "T1" : c.revenue <= TIER_2_MAX ? "T2" : "T3";
 }
 
-/** Pourquoi ce niveau, en quelques mots (fiche, infobulles) : lève le doute entre un score bas et un niveau A, par exemple. */
+/** Pourquoi ce Tier, en quelques mots (fiche, infobulles). */
 export function tierReason(c: TierInput): string {
-  const { tier, score, small } = tierOf(c);
-  const visits = c.monthlyVisits ?? (c.trafficRank != null ? visitsFromRank(c.trafficRank) : null);
-  if (isTopRelevance(c.relevance)) return c.relevance === "EXTREMELY" ? "classée « Extrêmement » dans le Tri" : "classée « Très » dans le Tri";
-  if (small) return visits != null && visits < SMALL_VISITS ? `petite boutique (~${visits.toLocaleString("fr-FR")} visites par mois)` : `petit catalogue (${c.productCount} produits)`;
-  if (tier === "A") return `score de pertinence ${score}`;
-  if (tier === "C") return `« Moyennement » et score de pertinence ${score}`;
-  return c.relevance === "MEDIUM" ? "classée « Moyennement » dans le Tri" : "pas encore classée dans le Tri";
+  const tier = tierOf(c);
+  return tier ? `CA de ${(c.revenue! / 1_000_000).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} M€ : ${TIER_LABELS[tier]}` : "CA non indiqué : à vérifier sur Pappers";
 }
 
-/** Niveau enregistré, sinon calculé à la volée (fiche créée depuis le dernier calcul). */
-export const tierFor = (c: TierInput & { tier: string | null }): Tier => (isTier(c.tier) ? c.tier : tierOf(c).tier);
+/** Tier enregistré, sinon calculé à la volée (fiche créée ou modifiée depuis le dernier calcul). */
+export const tierFor = (c: TierInput & { tier: string | null }): Tier | null => (isTier(c.tier) ? c.tier : tierOf(c));
 
-/** Rang d'affichage : A d'abord, puis B, puis non calculé, puis C. */
-export const tierRank = (t: string | null | undefined) => (t === "A" ? 0 : t === "B" ? 1 : t === "C" ? 3 : 2);
+/** Rang d'affichage : les plus gros comptes d'abord, les fiches sans Tier à la fin. */
+export const tierRank = (t: string | null | undefined) => (t === "T3" ? 0 : t === "T2" ? 1 : t === "T1" ? 2 : 3);
 
-/** Contact joignable par mail pour un A : une personne, pas une boîte générique (contact@, info@…). */
+/** Contact joignable par un mail du schéma (Tiers 2 et 3) : une personne, pas une boîte générique (contact@, info@…). */
 export const personalMail = (c: { name: string; email: string | null; email2: string | null }, companyName?: string | null) =>
   [c.email, c.email2].some((e) => !!e && mailRank(e, { contactName: c.name, companyName }) !== MAIL_GENERIC);
 

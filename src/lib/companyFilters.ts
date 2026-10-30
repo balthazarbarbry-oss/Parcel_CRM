@@ -1,6 +1,7 @@
 import type { Prisma, CompanyCms, CompanyRelevance, LeadSource } from "@/generated/prisma";
 import { ARCHIVED, PRE_DEMO_STATUSES, companyCmsLabels, isFilterStatus, companyRelevanceOrder, leadSourceOrder, type FilterStatus } from "@/lib/labels";
 import { REPLY_NOTE_PREFIX } from "@/lib/outcomes";
+import { isTier } from "@/lib/tierRules";
 
 export const FILTER_KEYS = [
   "q",
@@ -21,6 +22,7 @@ export const FILTER_KEYS = [
   "pipeline",
   "source",
   "cms",
+  "tier",
 ] as const;
 
 export type FilterKey = (typeof FILTER_KEYS)[number];
@@ -127,19 +129,22 @@ export const NEVER_CONTACTED: Prisma.CompanyWhereInput = {
  * Nouveaux prospects à mettre en file pour un canal : jamais contactés (sur aucun canal), classés, avec de quoi être joints par ce canal.
  * Une entreprise n'entre qu'une fois, sur un seul canal : le cycle de vente prend ensuite le relais. Le cycle commence par un Cold call :
  * la file de mails ne reçoit que les entreprises sans numéro (elles commencent par Mail 1), LinkedIn ne reçoit plus de nouveaux prospects.
+ * Une fiche sans Tier (CA non indiqué) n'y entre pas : son CA se vérifie d'abord à la main (Prospection › CA non indiqué).
  */
+const HAS_TIER: Prisma.CompanyWhereInput = { OR: [{ tier: { not: null } }, { revenue: { gt: 0 } }] };
+
 export function queueWhere(channel: "EMAIL" | "LINKEDIN" | "CALL", userId: string): Prisma.CompanyWhereInput {
   if (channel === "EMAIL") {
-    return { AND: [IN_PIPELINE, RATED, PROSPECT, HAS_EMAIL, { NOT: HAS_PHONE }, NEVER_CONTACTED], assignedToId: userId };
+    return { AND: [IN_PIPELINE, RATED, HAS_TIER, PROSPECT, HAS_EMAIL, { NOT: HAS_PHONE }, NEVER_CONTACTED], assignedToId: userId };
   }
   if (channel === "LINKEDIN") {
     return {
       // Pas d'entreprise dont tous les contacts sont arrêtés sur LinkedIn (profil introuvable, pas intéressé, demande jamais acceptée).
-      AND: [IN_PIPELINE, RATED, PROSPECT, NEVER_CONTACTED, { NOT: { AND: [{ contacts: { some: {} } }, { contacts: { every: { stoppedChannels: { has: "LINKEDIN" } } } }] } }],
+      AND: [IN_PIPELINE, RATED, HAS_TIER, PROSPECT, NEVER_CONTACTED, { NOT: { AND: [{ contacts: { some: {} } }, { contacts: { every: { stoppedChannels: { has: "LINKEDIN" } } } }] } }],
       assignedToId: userId,
     };
   }
-  return { AND: [IN_PIPELINE, RATED, PROSPECT, HAS_PHONE, NEVER_CONTACTED] };
+  return { AND: [IN_PIPELINE, RATED, HAS_TIER, PROSPECT, HAS_PHONE, NEVER_CONTACTED] };
 }
 
 /**
@@ -222,6 +227,8 @@ export function buildWhere(f: Filters): Prisma.CompanyWhereInput {
   if (f.pipeline === "1") and.push(IN_PIPELINE);
   if (f.cms === "none") and.push({ cms: null });
   else if (f.cms && Object.hasOwn(companyCmsLabels, f.cms)) and.push({ cms: f.cms as CompanyCms });
+  if (f.tier === "none") and.push({ tier: null });
+  else if (isTier(f.tier)) and.push({ tier: f.tier });
   if (f.source === "none") and.push({ source: null });
   else if (f.source && leadSourceOrder.includes(f.source as LeadSource)) and.push({ source: f.source as LeadSource });
 

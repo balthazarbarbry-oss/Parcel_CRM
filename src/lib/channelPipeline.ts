@@ -1,6 +1,7 @@
 import type { CalendarEntryType, CompanyRelevance, PipelineStatus } from "@/generated/prisma";
 import { eligibleFor, type PlanContact } from "@/lib/contactPlan";
-import { CYCLE, LANES, LANE_LABELS, SNOOZE_DAYS, STAND_BY_DAYS, firstStage, isSnoozed, nextInLane, stageDef, stageLabel, stageOfEntry, type CycleChannel, type CycleStage } from "@/lib/salesCycle";
+import { CYCLE, LANES, LANE_LABELS, SNOOZE_DAYS, STAND_BY_DAYS, firstStage, isSnoozed, laneStages, nextInLane, stageDay, stageDef, stageLabel, stageOfEntry, type CycleChannel, type CycleStage } from "@/lib/salesCycle";
+import type { Tier } from "@/lib/tierRules";
 import { isProspectStatus, pipelineStatusLabels } from "@/lib/labels";
 import { CHANNEL_ENTRY_TYPES, LINKEDIN_MESSAGE_NOTE, LINKEDIN_REQUEST_NOTE, isReplyTask, type Channel } from "@/lib/outcomes";
 
@@ -22,7 +23,8 @@ export type PipelineInput = {
   /** WhatsApp : dates des messages notés sur la fiche (y compris ceux envoyés depuis le bouton de la fiche, sans tâche). */
   whatsapp: { hasNumber: boolean; sent: Date[] };
   /** Niveau A : seul niveau prospecté sur WhatsApp. */
-  tierA: boolean;
+  /** Tier de la fiche : son schéma (étapes et dates). */
+  tier: Tier | null;
 };
 
 export type ChannelTone = "blue" | "green" | "amber" | "slate" | "red";
@@ -41,6 +43,7 @@ export type ChannelPipelineResult = {
   prospect: boolean;
   /** Étape du cycle de vente (celle de la prochaine tâche, Cold call pour une fiche jamais prospectée), et pause éventuelle. */
   cycle: {
+    tier: Tier | null;
     stage: CycleStage | null;
     at: Date | null;
     snoozedUntil: Date | null;
@@ -71,13 +74,13 @@ export function channelPipeline(input: PipelineInput): ChannelPipelineResult {
     CALL: contacts.some((c) => eligibleFor(c, "CALL")),
     EMAIL: contacts.some((c) => eligibleFor(c, "EMAIL")),
     LINKEDIN: contacts.some((c) => eligibleFor(c, "LINKEDIN")),
-    WHATSAPP: input.tierA && contacts.some((c) => eligibleFor(c, "WHATSAPP")),
+    WHATSAPP: contacts.some((c) => eligibleFor(c, "WHATSAPP")),
   };
   /** Ce que le schéma fera après l'étape d'une tâche prévue (son canal seulement : les autres avancent de leur côté). */
   const afterStage = (stage: CycleStage): string[] => {
-    const next = nextInLane(stage);
+    const next = nextInLane(stage, input.tier);
     const channel = stageDef(stage).channel;
-    const then = next ? `${stageLabel(next)} à J+${stageDef(next).day}` : `fin du canal ${LANE_LABELS[channel]}`;
+    const then = next ? `${stageLabel(next)} à J+${stageDay(next, input.tier)}` : `fin du canal ${LANE_LABELS[channel]}`;
     if (channel === "CALL") {
       return [
         `Pas de réponse : ${then}.`,
@@ -137,12 +140,6 @@ export function channelPipeline(input: PipelineInput): ChannelPipelineResult {
       if (sent.length > block.attempts) {
         block.attempts = sent.length;
         block.last = { at: sent[sent.length - 1], result: "Message envoyé" };
-      }
-      if (!input.tierA && !next) {
-        block.state = block.attempts ? "Message envoyé" : "Niveau A seulement";
-        block.tone = block.attempts ? "green" : "slate";
-        block.why = "WhatsApp fait partie du schéma des fiches A (gros potentiel), vers un portable (06 / 07).";
-        return block;
       }
     }
     const eligible = contacts.some((c) => eligibleFor(c, channel));
@@ -204,7 +201,7 @@ export function channelPipeline(input: PipelineInput): ChannelPipelineResult {
     block.auto = [
       started
         ? `Pas d'étape sur ce canal pour l'instant : ${stageLabel(CYCLE.find((x) => x.channel === channel)!.key)} au prochain départ du schéma.`
-        : `Le schéma démarre tous les canaux depuis J0, dont ${stageLabel(CYCLE.find((x) => x.channel === channel)!.key)} à J+${CYCLE.find((x) => x.channel === channel)!.day} : la fiche attend dans les Listes de son secteur.`,
+        : `Le schéma démarre tous les canaux depuis J0, dont ${stageLabel(CYCLE.find((x) => x.channel === channel)!.key)} à J+${stageDay(CYCLE.find((x) => x.channel === channel)!.key, input.tier)} : la fiche attend dans les Listes de son secteur.`,
     ];
     return block;
   });
@@ -214,7 +211,7 @@ export function channelPipeline(input: PipelineInput): ChannelPipelineResult {
     notes.push("Une réponse du prospect arrête toutes les relances et crée une tâche « Répondre ».");
     if (input.awaitsAddress) notes.push("Tant qu'aucune adresse valable n'est saisie, la fiche reste dans Tri › Contacts.");
     notes.push(
-      `Schéma : appels J0, J+1, J+3 · WhatsApp J+1 (fiches A) · LinkedIn J0, J+3, J+7 · mails J0, J+2, J+5, J+7. Pas intéressé : « Perdu ». Sans aucune réponse : pause de ${SNOOZE_DAYS / 7} semaines, puis nouveau J0.`
+      `Schéma : ${LANES.map((l) => `${LANE_LABELS[l]} ${laneStages(l, input.tier).map((s) => (s.day ? `J+${s.day}` : "J0")).join(", ")}`).join(" · ")}. Pas intéressé : « Perdu ». Sans aucune réponse : pause de ${SNOOZE_DAYS / 7} semaines, puis nouveau J0.`
     );
   }
   // Étape du cycle : celle de la prochaine tâche d'appel ou de mail, Cold call (ou Mail 1 sans numéro) pour une fiche pas encore prospectée.
@@ -231,7 +228,7 @@ export function channelPipeline(input: PipelineInput): ChannelPipelineResult {
     return { channel, current: planned[0] ?? null, finished: !planned.length && stagesOf("DONE").length > 0 };
   });
   const cycle = inQueue
-    ? { stage: nextCycle ? stageOfEntry(nextCycle) : firstStage(can), at: nextCycle?.date ?? null, snoozedUntil: isSnoozed(input.snoozedUntil) ? input.snoozedUntil : null, lanes }
+    ? { stage: nextCycle ? stageOfEntry(nextCycle) : firstStage(can), at: nextCycle?.date ?? null, snoozedUntil: isSnoozed(input.snoozedUntil) ? input.snoozedUntil : null, lanes, tier: input.tier }
     : null;
   return { prospect, cycle, channels, notes };
 }

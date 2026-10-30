@@ -67,7 +67,7 @@ import { calendlyConnected } from "@/lib/calendly";
 import { CalendlyConnect } from "@/components/CalendlyConnect";
 import { AUTO_SENDER_KEY, DAILY_CAP, autoSequenceEnabled, autoSequenceStats } from "@/lib/autoSequence";
 import { reportSetup } from "@/lib/reports";
-import { A_SCORE, C_SCORE, SMALL_VISITS } from "@/lib/tierRules";
+import { NO_TIER_LABEL, TIERS, TIER_COLORS, TIER_HINTS, TIER_LABELS, TIER_NAMES, TIER_PROFILES } from "@/lib/tierRules";
 import { getPainGrid } from "@/lib/painGrid";
 import { getSectorOptions } from "@/lib/sectorSettings";
 import { PainGridEditor } from "@/components/PainGridEditor";
@@ -78,7 +78,7 @@ const channels: { key: TemplateChannel; label: string; hint: string }[] = [
   { key: "EMAIL", label: "Email", hint: "Objet + message, utilisable depuis la fiche entreprise." },
   { key: "LINKEDIN", label: "LinkedIn", hint: "Message de connexion ou de relance à copier-coller." },
   { key: "CALL", label: "Call", hint: "Script d'appel et trame de questions." },
-  { key: "WHATSAPP", label: "WhatsApp", hint: "Message unique (sans relance) envoyé à J+1 aux fiches A, vers un 06 / 07 : il s'ouvre pré-rempli dans WhatsApp. Range-le à l'étape « WhatsApp »." },
+  { key: "WHATSAPP", label: "WhatsApp", hint: "Message unique (sans relance) envoyé une fois, vers un 06 / 07 : il s'ouvre pré-rempli dans WhatsApp. Range-le à l'étape « WhatsApp »." },
 ];
 
 const input = "border border-black/15 rounded-md px-3 py-2 text-sm";
@@ -236,18 +236,31 @@ export default async function GestionPage({
                   Le CRM pose l&apos;étape suivante tout seul d&apos;après le résultat de chaque appel, mail ou message. Pages Listes (par secteur) et Cycle.
                 </p>
               </div>
-              <div className="flex flex-col gap-2" data-testid="schema-lanes">
-                {LANES.map((lane) => (
-                  <div key={lane} className="flex flex-wrap items-center gap-2 text-sm">
-                    <span className="w-24 shrink-0 font-semibold text-slate-700">{LANE_LABELS[lane]}</span>
-                    {laneStages(lane).map((st, i) => (
-                      <span key={st.key} className="flex items-center gap-2">
-                        {i > 0 && <span className="text-slate-400">→</span>}
-                        <span className="rounded-full border border-black/10 bg-slate-50 px-3 py-1 font-semibold">
-                          {st.label} <span className="font-normal text-slate-500">J+{st.day}</span>
-                        </span>
-                      </span>
-                    ))}
+              {/* Un Tier = une catégorie choisie par le CA, avec son schéma de prospection et son parcours. */}
+              <div className="grid gap-3 lg:grid-cols-3" data-testid="tier-schemas">
+                {TIERS.map((t) => (
+                  <div key={t} className="flex flex-col gap-2 rounded-lg border border-slate-200 p-3 text-sm" data-tier={t}>
+                    <p className="flex flex-wrap items-center gap-2">
+                      <span className={`rounded px-1.5 py-0.5 text-xs font-bold ${TIER_COLORS[t]}`}>{TIER_NAMES[t]}</span>
+                      <span className="font-semibold text-slate-900">{TIER_LABELS[t]}</span>
+                    </p>
+                    <p className="text-xs text-slate-500">{TIER_HINTS[t]} · cycle de {TIER_PROFILES[t].cycle}</p>
+                    <dl className="flex flex-col gap-1 text-xs text-slate-700">
+                      {([["Profil", TIER_PROFILES[t].profile], ["Qui décide", TIER_PROFILES[t].decider], ["CMS", TIER_PROFILES[t].cms], ["Offre", TIER_PROFILES[t].offer], ["Parcours", TIER_PROFILES[t].path]] as const).map(([k, v]) => (
+                        <div key={k}>
+                          <dt className="inline font-semibold">{k} : </dt>
+                          <dd className="inline">{v}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                    <div className="flex flex-col gap-0.5 border-t border-slate-100 pt-2 text-xs">
+                      {LANES.map((lane) => (
+                        <p key={lane}>
+                          <span className="font-semibold text-slate-700">{LANE_LABELS[lane]} : </span>
+                          {laneStages(lane, t).map((st) => (st.day ? `J+${st.day}` : "J0")).join(", ")}
+                        </p>
+                      ))}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -262,13 +275,13 @@ export default async function GestionPage({
                   pas intéressé → « Perdu » (motif noté ; mauvaise personne → même étape avec le contact suivant).
                 </li>
                 <li>
-                  WhatsApp : un seul message à J+1, pour les fiches A, vers un portable (06 / 07), sans relance. Sa réponse se note sur la fiche (« Réponse WhatsApp reçue ») et
+                  WhatsApp : un seul message, vers un portable (06 / 07), sans relance. Sa réponse se note sur la fiche (« Réponse WhatsApp reçue ») et
                   agit comme les autres : intéressé → démo ou « En attente », pas intéressé → « Perdu », et les autres canaux s&apos;arrêtent.
                 </li>
                 <li>Sans aucune réponse à la fin des canaux : pause de {SNOOZE_DAYS / 7} semaines, puis le schéma repart (nouveau J0) avec les contacts suivants.</li>
                 <li>
-                  Niveaux : <strong>A</strong> (Tri « Extrêmement » ou « Très », ou score ≥ {A_SCORE}) tous les canaux dont WhatsApp, mails seulement à une personne nommée (le dirigeant est cherché tout seul) ;{" "}
-                  <strong>B</strong> (« Moyennement ») mails et LinkedIn ; <strong>C</strong> (moins de {SMALL_VISITS.toLocaleString("fr-FR")} visites par mois, ou « Moyennement » sous {C_SCORE}) hors prospection.
+                  Tiers : le chiffre d&apos;affaires choisit le Tier ; mails seulement à une personne nommée, sauf en Tier 1. Sans CA : pas de Tier (« {NO_TIER_LABEL} » dans Prospection), la fiche
+                  n&apos;entre dans la file des nouveaux prospects qu&apos;une fois son CA vérifié sur Pappers. Le Tier se change à la main en haut de la fiche.
                 </li>
                 <li>Modèles : chaque modèle a son étape (Mail 1 à 4, LinkedIn 1 à 3…) et ses fonctions visées ; le cockpit propose celui de l&apos;étape et du poste du contact (Gestion › Modèles).</li>
                 <li>Une tâche datée liée à une étape (fiche ou liste) : une première étape relance tout le schéma à cette date (« revenir dans un mois »).</li>
@@ -276,7 +289,7 @@ export default async function GestionPage({
 
               <form action={saveCallSlots} className="flex flex-col gap-2 border-t border-slate-200 pt-4" data-testid="call-slots-form">
                 <h3 className="font-medium">Créneaux d&apos;appels</h3>
-                <p className="text-sm text-slate-600">Pendant ces créneaux, la barre du haut mène droit à la file d&apos;appels (niveau A, mobiles et lignes directes d&apos;abord). Vide : pas de créneau.</p>
+                <p className="text-sm text-slate-600">Pendant ces créneaux, la barre du haut mène droit à la file d&apos;appels (mobiles et lignes directes d&apos;abord). Vide : pas de créneau.</p>
                 {[0, 1].map((i) => (
                   <div key={i} className="flex items-center gap-2 text-sm">
                     <span className="w-20 text-slate-600">Créneau {i + 1}</span>
@@ -291,7 +304,7 @@ export default async function GestionPage({
               <CalendlyConnect connected={calendlyOn} />
 
               <form action={setAutoSequence} className="flex flex-col gap-2 border-t border-slate-200 pt-4" data-testid="auto-sequence-form">
-                <h3 className="font-medium">Séquence automatique des petits Shopify (niveau C)</h3>
+                <h3 className="font-medium">Séquence automatique des petits Shopify (Tier 1)</h3>
                 <p className="text-sm text-slate-600">
                   Chaque matin de semaine, trois mails du playbook partent tout seuls depuis le Gmail du responsable de la fiche : premier contact avec le lien de
                   l&apos;application Shopify, relance 5 jours ouvrés après, clôture 10 jours ouvrés après. Arrêt dès que le prospect répond (sa réponse arrive dans

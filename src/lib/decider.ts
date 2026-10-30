@@ -26,11 +26,11 @@ export async function findDecider(companyId: string): Promise<string | null> {
   return boss.name;
 }
 
-/** Chaque matin : les fiches A sans décideur nommé jamais cherchées (ou il y a plus d'un mois), quelques-unes à la fois (annuaire public). */
+/** Chaque matin : les fiches avec un Tier sans décideur nommé jamais cherchées (ou il y a plus d'un mois), quelques-unes à la fois (annuaire public). */
 export async function findMissingDeciders(limit = 40): Promise<{ checked: number; added: number }> {
   const monthAgo = new Date(Date.now() - 30 * 86_400_000);
   const rows = await prisma.company.findMany({
-    where: { tier: "A", status: { in: ["TO_CONTACT", "TO_CALL", "ON_HOLD"] }, OR: [{ deciderCheckedAt: null }, { deciderCheckedAt: { lt: monthAgo } }] },
+    where: { tier: { not: null }, status: { in: ["TO_CONTACT", "TO_CALL", "ON_HOLD"] }, OR: [{ deciderCheckedAt: null }, { deciderCheckedAt: { lt: monthAgo } }] },
     select: { id: true, contacts: { select: { name: true, isDecisionMaker: true, role: true } } },
     orderBy: [{ relevance: { sort: "asc", nulls: "last" } }, { createdAt: "asc" }],
     take: limit * 3,

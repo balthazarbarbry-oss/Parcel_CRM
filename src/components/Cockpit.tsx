@@ -55,7 +55,7 @@ import { localDay } from "@/lib/dates";
 import { mailKindLabel, mailRank } from "@/lib/mailKind";
 import { ROLE_LABELS, roleFamilyOf } from "@/lib/rolePitch";
 import { AFTER_CALL_PATTERN, bestTemplate, targetLabel } from "@/lib/templateTarget";
-import { TIER_COLORS, TIER_HINTS, isTier } from "@/lib/tierRules";
+import { TierPill } from "@/components/TierPill";
 import type { PitchVars } from "@/lib/pitchTypes";
 import { PersonalizeButton } from "@/components/PersonalizeButton";
 import { isCycleStage, stageLabel, stageNamePattern } from "@/lib/salesCycle";
@@ -1132,11 +1132,7 @@ export function Cockpit({
               {/* Titre (lien vers la fiche complète) et pertinence à sa droite ; puis l'état, le secteur et le CMS ; puis le site ; puis le contact. */}
               <div className="flex items-start justify-between gap-3">
                 <div className="flex min-w-0 items-center gap-2">
-                  {mode === "prospect" && isTier(current.company.tier) && (
-                    <span className={`${pill} shrink-0 ${TIER_COLORS[current.company.tier]}`} title={TIER_HINTS[current.company.tier]} data-testid="cockpit-tier">
-                      {current.company.tier}
-                    </span>
-                  )}
+                  {mode === "prospect" && <TierPill tier={current.company.tier} className="self-center" />}
                   <Link
                     href={`/companies/${current.company.id}`}
                     target="_blank"

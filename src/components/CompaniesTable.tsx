@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { bulkAssignOwner, bulkDelete, bulkSetCms, bulkPlanTasks, bulkUpdateStatus, companyLinks, startProspectSession } from "@/app/actions";
 import { RelevanceSelect } from "@/components/RelevanceSelect";
+import { TierPill } from "@/components/TierPill";
 import { DateField } from "@/components/DateFields";
 import { StatusSelect } from "@/components/StatusSelect";
 import { cleanHref, formatPhone, wwwHost } from "@/lib/format";
@@ -51,6 +52,7 @@ export type Row = {
   nextAction: { label: string; day: string; overdue: boolean; today: boolean } | null;
   /** Un 06/07, pas appelée aujourd'hui, pas eue au téléphone les 3 jours d'avant : ligne en vert. */
   toCall: boolean;
+  tier: string | null;
 };
 
 /** Colonnes qu'on peut masquer (« Entreprise » et « Statut » restent toujours là). Le choix est gardé dans ce navigateur. */
@@ -609,6 +611,7 @@ export function CompaniesTable({
                   <td className="px-3 py-2.5">
                     <Link href={`/companies/${r.id}`} className="font-semibold text-slate-900 hover:underline" onClick={(e) => e.stopPropagation()}>{r.name}</Link>
                     <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1" onClick={stop}>
+                      <TierPill tier={r.tier} />
                       <RelevanceSelect companyId={r.id} relevance={r.relevance} table />
                       {r.cms && <span className="text-xs font-medium text-slate-500">{companyCmsLabels[r.cms]}</span>}
                       {[...r.tags.filter(isCompetitorTag), ...r.tags.filter((t) => !isCompetitorTag(t))].slice(0, 2).map((tag) => (

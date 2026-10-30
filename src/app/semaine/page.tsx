@@ -6,7 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { currentUser } from "@/lib/currentUser";
 import { weekOf, weeklyReview, type Funnel, type PersonWeek } from "@/lib/weekly";
 import { REFUSAL_REASONS } from "@/lib/outcomes";
-import { TIERS, TIER_COLORS, TIER_LABELS } from "@/lib/tierRules";
+import { TIERS, TIER_COLORS, TIER_LABELS, TIER_NAMES } from "@/lib/tierRules";
 import { IN_PIPELINE } from "@/lib/companyFilters";
 import { PRE_DEMO_STATUSES } from "@/lib/labels";
 import { setDemoTarget } from "@/app/actions";
@@ -236,7 +236,7 @@ export default async function SemainePage({ searchParams }: { searchParams: Prom
             <p className="mt-1 flex flex-wrap gap-1.5 text-sm">
               {TIERS.map((t) => (
                 <span key={t} title={TIER_LABELS[t]} className={`rounded px-1.5 py-0.5 font-semibold ${TIER_COLORS[t]}`}>
-                  {t} {n(tiers.find((x) => x.tier === t)?._count ?? 0)}
+                  {TIER_NAMES[t]} {n(tiers.find((x) => x.tier === t)?._count ?? 0)}
                 </span>
               ))}
             </p>

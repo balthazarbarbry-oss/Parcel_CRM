@@ -11,7 +11,7 @@ const LAUNCH: Record<Channel, string> = { CALL: "Lancer les appels", EMAIL: "Lan
 
 export type ChannelChip = { channel: Channel | null; label: string; href: string; on: boolean; n: number };
 
-const part = (on: boolean) => `px-3 py-1 font-medium ${on ? "bg-brand text-on-brand" : "text-slate-600 hover:bg-slate-100"}`;
+const part = (on: boolean) => `px-4 py-2 font-semibold ${on ? "bg-brand text-on-brand" : "text-slate-700 hover:bg-slate-100"}`;
 
 /**
  * Filtres par canal de la liste, chacun avec son bouton ▶ qui lance la prospection de la liste sur ce canal :
@@ -36,7 +36,7 @@ export function LaunchListSession({ chips, ids }: { chips: ChannelChip[]; ids: R
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-2 text-sm" data-testid="launch-list-session">
+    <div className="flex flex-wrap items-center gap-2.5 text-base" data-testid="launch-list-session">
       {chips.map((c) => (
         <span key={c.label} className="inline-flex overflow-hidden rounded-full border border-black/10 bg-white">
           <Link href={c.href} className={part(c.on)}>
@@ -50,9 +50,9 @@ export function LaunchListSession({ chips, ids }: { chips: ChannelChip[]; ids: R
               data-channel={c.channel}
               aria-label={`${LAUNCH[c.channel]} (${ids[c.channel].length})`}
               title={`${LAUNCH[c.channel]} (${ids[c.channel].length})`}
-              className="border-l border-black/10 px-2 text-blue-800 hover:bg-slate-100 disabled:opacity-30"
+              className="border-l border-black/10 px-3 text-blue-800 hover:bg-slate-100 disabled:opacity-30"
             >
-              <Play aria-hidden className="h-3.5 w-3.5 fill-current" />
+              <Play aria-hidden className="h-4 w-4 fill-current" />
             </button>
           )}
         </span>

@@ -6,7 +6,6 @@ import { HAS_EMAIL, HAS_PHONE } from "@/lib/companyFilters";
 import { ENTRY_PROSPECTING } from "@/lib/followUp";
 import { DOCS_NOTE, REPLY_NOTE_PREFIX, WANTS_MAIL_NOTE } from "@/lib/outcomes";
 import { isMobileNumber } from "@/lib/contactPlan";
-import { tierFor } from "@/lib/tierRules";
 import { isSnoozed } from "@/lib/salesCycle";
 import { PROSPECTING_TYPES, SEQUENCE_STATUSES, messagedToday, resumeLanes, settleSchema } from "@/lib/cycleEngine";
 
@@ -29,12 +28,10 @@ export async function rerouteUnreachable(scope: Prisma.CalendarEntryWhereInput =
         { OR: [{ type: "CALL", company: { is: { NOT: HAS_PHONE } } }, { type: { in: ["EMAIL", "FOLLOW_UP"] }, company: { is: { NOT: HAS_EMAIL } } }, { type: "WHATSAPP" }] },
       ],
     },
-    select: { id: true, companyId: true, ownerId: true, volet: true, type: true, company: { select: { tier: true, contacts: { select: { phone: true, phone2: true } } } } },
+    select: { id: true, companyId: true, ownerId: true, volet: true, type: true, company: { select: { contacts: { select: { phone: true, phone2: true } } } } },
   });
-  // WhatsApp : seulement vers un portable (06 / 07), et pour une fiche A ; sinon l'étape tombe.
-  const unreachable = entries.filter(
-    (e) => e.type !== "WHATSAPP" || e.company?.tier !== "A" || !e.company.contacts.some((c) => isMobileNumber(c.phone) || isMobileNumber(c.phone2))
-  );
+  // WhatsApp : seulement vers un portable (06 / 07) ; sinon l'étape tombe.
+  const unreachable = entries.filter((e) => e.type !== "WHATSAPP" || !e.company?.contacts.some((c) => isMobileNumber(c.phone) || isMobileNumber(c.phone2)));
   entries.splice(0, entries.length, ...unreachable);
   if (!entries.length) return 0;
   // Chaque changement est noté dans l'historique des modifications (journal automatique des tâches).
@@ -43,7 +40,7 @@ export async function rerouteUnreachable(scope: Prisma.CalendarEntryWhereInput =
   for (const [companyId, e] of byCompany) {
     if (await prisma.calendarEntry.count({ where: { companyId, status: "PLANNED", type: { in: PROSPECTING_TYPES } } })) continue;
     const company = await prisma.company.findUnique({ where: { id: companyId }, include: { contacts: true } });
-    if (!company || company.relevance === null || company.relevance === "LOW" || tierFor(company) === "C" || !SEQUENCE_STATUSES.includes(company.status) || isSnoozed(company.snoozedUntil)) continue;
+    if (!company || company.relevance === null || company.relevance === "LOW" || !SEQUENCE_STATUSES.includes(company.status) || isSnoozed(company.snoozedUntil)) continue;
     const base = { companyId, ownerId: e.ownerId, volet: e.volet };
     if (!(await resumeLanes(company, base)).length) await settleSchema(companyId, { ownerId: e.ownerId, volet: e.volet });
   }

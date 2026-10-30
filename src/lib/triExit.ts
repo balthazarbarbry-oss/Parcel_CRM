@@ -2,7 +2,6 @@ import { prisma, logActivity } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma";
 import { base } from "@/lib/triQueue";
 import { PROSPECTING_TYPES, startSchema } from "@/lib/cycleEngine";
-import { tierFor } from "@/lib/tierRules";
 
 /** Prospect classé (hors « Peu ») jamais prospecté : aucune tâche de prospection prévue ni faite. */
 const NEVER_STARTED: Prisma.CompanyWhereInput = {
@@ -23,14 +22,13 @@ export async function leaveTri(companyId: string, ownerId: string) {
 }
 
 /**
- * Fiches sorties du Tri dont le cycle n'a jamais démarré : J0 aujourd'hui sur chaque canal joignable (niveau C : hors prospection).
+ * Fiches sorties du Tri dont le cycle n'a jamais démarré : J0 aujourd'hui sur chaque canal joignable.
  * Le surplus de la journée passe aux jours suivants au plan du matin (balanceDay). Renvoie le nombre de cycles démarrés.
  */
 export async function startReady(where: Prisma.CompanyWhereInput, ownerId: string) {
   const ready = await prisma.company.findMany({ where: { AND: [where, { readyAt: { not: null } }, NEVER_STARTED] }, include: { contacts: true } });
   let started = 0;
   for (const c of ready) {
-    if (tierFor(c) === "C") continue;
     const stages = await startSchema(c, { companyId: c.id, ownerId: c.assignedToId ?? ownerId, volet: "SALES" }, new Date());
     if (!stages.length) continue;
     started++;

@@ -166,11 +166,11 @@ model Company {
   monthlyPrice     Float?
   /// P&L : premier mois payé (« 2026-11 ») ; vide : dès le premier mois du P&L.
   billingStart     String?
-  /// Niveau de prospection (lib/tierRules) : A appels + mails, B mails, C hors prospection ; vide : pas encore calculé.
+  /// Tier d'après le CA (lib/tierRules) : T1 petits marchands, T2 spécialistes, T3 grandes enseignes ; vide : CA non indiqué.
   tier             String?
-  /// Dernier calcul du niveau (recalculé quand la fiche change après cette date).
+  /// Dernier calcul du Tier (recalculé quand la fiche change après cette date).
   tierAt           DateTime?
-  /// Niveau choisi à la main sur la fiche : plus recalculé.
+  /// Tier choisi à la main sur la fiche : plus recalculé.
   tierLocked       Boolean           @default(false)
   /// Séquence automatique des petits Shopify (niveau C, lib/autoSequence) : mails envoyés (0 à 3), premier envoi, prochain envoi (vide : rien de prévu).
   autoStep         Int               @default(0)
@@ -200,7 +200,7 @@ model Company {
   netIncome        Float?
   netIncomeYear    String?
   painPoints       Json?
-  /// « Top Target » coché sur la fiche : liste dédiée dans Prospection, où qu'en soit l'entreprise.
+  /// Ancienne case « Top Target », remplacée par les Tiers : plus affichée, gardée pour ne rien perdre.
   topTarget        Boolean           @default(false)
   status           PipelineStatus    @default(TO_CONTACT)
   firstContactDate DateTime?

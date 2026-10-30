@@ -3,35 +3,35 @@
 import { useTransition } from "react";
 import { ChevronDown } from "lucide-react";
 import { setCompanyTier } from "@/app/actions";
-import { TIER_COLORS, TIER_HINTS, TIER_LABELS, TIERS, isTier, type Tier } from "@/lib/tierRules";
+import { NO_TIER_LABEL, TIER_COLORS, TIER_HINTS, TIER_LABELS, TIER_NAMES, TIERS, isTier, type Tier } from "@/lib/tierRules";
 
-/** Niveau de prospection de la fiche (A, B, C), calculé par le CRM ; un choix à la main le fige (« Automatique » le rend au calcul). */
-export function TierSelect({ companyId, tier, locked, auto }: { companyId: string; tier: string | null; locked: boolean; auto: Tier }) {
+/** Pastille du Tier de la fiche, à sa couleur : calculé d'après le CA ; un choix à la main le fige (« Automatique » le rend au calcul). */
+export function TierSelect({ companyId, tier, locked, auto }: { companyId: string; tier: string | null; locked: boolean; auto: Tier | null }) {
   const [pending, start] = useTransition();
   const shown = isTier(tier) ? tier : auto;
   return (
     <span
-      className={`relative inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-sm font-bold ${TIER_COLORS[shown]} ${pending ? "opacity-60" : ""}`}
-      title={`${TIER_HINTS[shown]}${locked ? " — choisi à la main" : " — calculé par le CRM"}`}
+      className={`relative inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-bold ${shown ? TIER_COLORS[shown] : "bg-white text-slate-600 ring-1 ring-inset ring-slate-300"} ${pending ? "opacity-60" : ""}`}
+      title={`${shown ? TIER_HINTS[shown] : "À vérifier sur Pappers"}${locked ? " — choisi à la main" : " — d'après le CA"}`}
       data-testid="tier-select"
+      data-tier={shown ?? ""}
     >
-      Niveau {shown} · {TIER_LABELS[shown]}
-      {locked && <span className="font-normal opacity-75">(manuel)</span>}
+      {shown ? `${TIER_NAMES[shown]} · ${TIER_LABELS[shown]}` : NO_TIER_LABEL}
       <ChevronDown aria-hidden className="h-3.5 w-3.5 opacity-70" />
       <select
-        value={locked ? shown : ""}
+        value={locked && shown ? shown : ""}
         disabled={pending}
         onChange={(e) => {
           const next = e.target.value;
           start(() => setCompanyTier(companyId, next));
         }}
-        aria-label="Niveau de prospection"
+        aria-label="Tier"
         className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
       >
-        <option value="">Automatique (calculé : {auto})</option>
+        <option value="">Automatique ({auto ? TIER_NAMES[auto] : NO_TIER_LABEL})</option>
         {TIERS.map((t) => (
           <option key={t} value={t}>
-            {t} · {TIER_LABELS[t]}
+            {TIER_NAMES[t]} · {TIER_LABELS[t]}
           </option>
         ))}
       </select>

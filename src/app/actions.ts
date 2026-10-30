@@ -33,7 +33,7 @@ import {
 } from "@/lib/outcomes";
 import { readCompanyFile, toNumber } from "@/lib/companyImport";
 import { parseTargets } from "@/lib/templateTarget";
-import { isSmallShop, isTier, isTopRelevance, tierFor } from "@/lib/tierRules";
+import { isSmallShop, isTier, tierFor } from "@/lib/tierRules";
 import { setTier } from "@/lib/tier";
 import { findDecider } from "@/lib/decider";
 import { personalizeCompany } from "@/lib/pitchVars";
@@ -463,7 +463,6 @@ export async function triSetRelevance(companyId: string, relevance: string) {
   if (!(await currentUser())) throw new Error("Non connecté");
   const value = COMPANY_RELEVANCES.includes(relevance as CompanyRelevance) ? (relevance as CompanyRelevance) : null;
   await prisma.company.update({ where: { id: companyId }, data: { relevance: value } });
-  await topRelevanceToA(companyId, value);
 }
 
 /**
@@ -1078,19 +1077,7 @@ const COMPANY_RELEVANCES: CompanyRelevance[] = ["EXTREMELY", "VERY", "MEDIUM", "
 export async function updateCompanyRelevance(companyId: string, relevance: string) {
   const value = COMPANY_RELEVANCES.includes(relevance as CompanyRelevance) ? (relevance as CompanyRelevance) : null;
   await prisma.company.update({ where: { id: companyId }, data: { relevance: value } });
-  await topRelevanceToA(companyId, value);
   refreshAll();
-}
-
-/** Case « Top Target » de la fiche : l'entreprise entre (ou sort) de la liste Top Targets de Prospection. */
-export async function setTopTarget(companyId: string, on: boolean) {
-  await prisma.company.update({ where: { id: companyId }, data: { topTarget: on } });
-  refreshAll();
-}
-
-/** Classée « Très » ou « Extrêmement » : en A tout de suite (même si un autre niveau avait été choisi à la main avant ce classement). */
-async function topRelevanceToA(companyId: string, relevance: CompanyRelevance | null) {
-  if (isTopRelevance(relevance)) await setTier(companyId, null);
 }
 
 // ---------- Groupes : une fiche de groupe réunit plusieurs marques (un seul niveau) ----------
@@ -2471,10 +2458,9 @@ async function currentCycleTask(companyId: string) {
     return due;
   }
   if (await prisma.calendarEntry.count({ where: { companyId, status: "PLANNED", type: { in: CYCLE_TYPES } } })) throw new Error("La prochaine étape de cette entreprise est prévue plus tard");
-  if (tierFor(company) === "C") throw new Error("Entreprise hors prospection (niveau C) : change son niveau sur la fiche pour la prospecter");
   // Départ du schéma : J0 aujourd'hui sur chaque canal joignable (appel 1, LinkedIn 1, mail 1).
   const started = await startSchema(company, { companyId, ownerId: me.uid, volet: "SALES" }, new Date());
-  if (!started.length) throw new Error(tierFor(company) === "A" ? "Ni numéro ni adresse d'une personne nommée : trouve le décideur (fiche › Contacts)" : "Ni numéro ni adresse : complète la fiche (Tri › Contacts)");
+  if (!started.length) throw new Error(tierFor(company) === "T1" ? "Ni numéro ni adresse : complète la fiche (Tri › Contacts)" : "Ni numéro ni adresse d'une personne nommée : trouve le décideur (fiche › Contacts)");
   return (await prisma.calendarEntry.findFirst({ where: { companyId, status: "PLANNED", type: { in: CYCLE_TYPES } }, orderBy: [{ date: "asc" }, { createdAt: "asc" }] }))!;
 }
 
@@ -4352,12 +4338,9 @@ export async function startProspectSession(target: BulkTarget, channelRaw: strin
     else if (c.relevance === null) skipped.push({ name: c.name, reason: "pertinence non classifiée (à classer dans Tri)" });
     else if (CLIENT_STATUSES.includes(c.status)) skipped.push({ name: c.name, reason: "déjà client" });
     // Niveaux : C hors prospection, B en mails seulement, A en mail seulement vers une personne nommée.
-    else if (tierFor(c) === "C") skipped.push({ name: c.name, reason: "niveau C (hors prospection)" });
-    else if (channel === "CALL" && tierFor(c) === "B") skipped.push({ name: c.name, reason: "niveau B (mails seulement)" });
     else if (channel === "CALL" && !pickForChannel(c.contacts, "CALL")) skipped.push({ name: c.name, reason: "aucun numéro" });
     else if (channel === "EMAIL" && !pickForChannel(cyclePool(c, c.contacts, "EMAIL"), "EMAIL"))
-      skipped.push({ name: c.name, reason: tierFor(c) === "A" ? "niveau A sans adresse d'une personne nommée" : "aucun email" });
-    else if (channel === "WHATSAPP" && tierFor(c) !== "A") skipped.push({ name: c.name, reason: "WhatsApp réservé au niveau A" });
+      skipped.push({ name: c.name, reason: tierFor(c) === "T1" ? "aucun email" : "pas d'adresse d'une personne nommée" });
     else if (channel === "WHATSAPP" && !pickForChannel(c.contacts, "WHATSAPP")) skipped.push({ name: c.name, reason: "aucun portable (06 / 07)" });
     else if (eligible.length >= SESSION_MAX) overflow++;
     else eligible.push(c);

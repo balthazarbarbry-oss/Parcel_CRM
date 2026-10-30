@@ -3,7 +3,7 @@ import { Eraser, ChevronDown, ChevronLeft, ChevronRight, Columns3, Copy, Downloa
 import { redirect } from "next/navigation";
 import { TRASH_DAYS } from "@/lib/trash";
 import { btn, card, field, pageTitle, textarea, toolPageInner, toolPageOuter } from "@/lib/ui";
-import { endOfDay, format, formatDistanceToNowStrict, startOfDay, subDays } from "date-fns";
+import { endOfDay, format, formatDistanceToNowStrict, startOfDay } from "date-fns";
 import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
 import { rollOverdueDaily } from "@/lib/rollover";
@@ -13,7 +13,7 @@ import { currentUser } from "@/lib/currentUser";
 import { deleteView, importCompaniesCsv, quickAddFromLinkedin, restoreDeletedCompany, saveView, splitToContact } from "@/app/actions";
 import { CompaniesTable, type Column } from "@/components/CompaniesTable";
 import { isMobileNumber, phonesOf } from "@/lib/contactPlan";
-import { UNREACHED_CALL_OUTCOMES } from "@/lib/outcomes";
+import { callTone, recentCalls } from "@/lib/callMarks";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { ImportCompaniesForm } from "@/components/ImportCompaniesForm";
 import { KanbanBoard } from "@/components/KanbanBoard";
@@ -150,10 +150,12 @@ export default async function CompaniesPage({
     city: true,
     score: true,
     status: true,
+    tier: true,
     calendarEntries: { where: { status: "PLANNED" as const }, orderBy: { date: "asc" as const }, take: 1, select: { date: true, type: true } },
   };
-  const toCard = (c: { id: string; name: string; sector: string | null; city: string | null; score: number | null; calendarEntries: { date: Date; type: import("@/generated/prisma").CalendarEntryType }[] }) => ({
+  const toCard = (c: { id: string; name: string; sector: string | null; city: string | null; score: number | null; tier: string | null; calendarEntries: { date: Date; type: import("@/generated/prisma").CalendarEntryType }[] }) => ({
     id: c.id,
+    tier: c.tier,
     name: c.name,
     sector: c.sector,
     city: c.city,
@@ -237,17 +239,11 @@ export default async function CompaniesPage({
   });
 
   // Ligne verte : un 06/07 sur la fiche, pas appelée aujourd'hui, et pas eue au téléphone les 3 jours d'avant (hors « Perdu »).
-  const todayStart = startOfDay(new Date());
-  const recentCalls = pageRows.length
-    ? await prisma.calendarEntry.findMany({
-        where: { companyId: { in: pageRows.map((c) => c.id) }, type: "CALL", status: "DONE", completedAt: { gte: subDays(todayStart, 3) } },
-        select: { companyId: true, completedAt: true, outcome: true },
-      })
-    : [];
-  const calledOrReached = (id: string) => recentCalls.some((e) => e.companyId === id && (e.completedAt! >= todayStart || !UNREACHED_CALL_OUTCOMES.includes(e.outcome ?? "")));
+  const calls = await recentCalls(pageRows.map((c) => c.id));
 
   const rows = pageRows.map((c) => ({
-    toCall: c.status !== "LOST" && c.contacts.some((k) => phonesOf(k).some(isMobileNumber)) && !calledOrReached(c.id),
+    tier: c.tier,
+    toCall: c.status !== "LOST" && c.contacts.some((k) => phonesOf(k).some(isMobileNumber)) && callTone(calls, c.id) !== "red",
     id: c.id,
     name: c.name,
     sector: c.sector,

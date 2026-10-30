@@ -5,6 +5,7 @@ import { useOptimistic, useState, useTransition } from "react";
 import { updateCompanyStatus } from "@/app/actions";
 import { StatusChangeDialog, needsStatusDialog } from "@/components/StatusChangeDialog";
 import { StatusPill } from "@/components/StatusPill";
+import { TierPill } from "@/components/TierPill";
 import { ARCHIVED, ARCHIVED_HINT, STAGE_STATUSES, type FilterStatus, type StageStatus } from "@/lib/labels";
 
 type Card = {
@@ -13,6 +14,7 @@ type Card = {
   sector: string | null;
   city: string | null;
   score: number | null;
+  tier: string | null;
   nextTask: { label: string; dateLabel: string } | null;
 };
 
@@ -100,7 +102,10 @@ export function KanbanBoard({
                 onDragStart={(e) => e.dataTransfer.setData("text/plain", card.id)}
                 className="block rounded-lg border border-slate-200 bg-white p-3 text-sm cursor-pointer transition-colors hover:border-blue-400 active:cursor-grabbing"
               >
-                <span className="font-semibold text-slate-900">{card.name}</span>
+                <span className="flex items-start justify-between gap-2">
+                  <span className="font-semibold text-slate-900">{card.name}</span>
+                  <TierPill tier={card.tier} />
+                </span>
                 <p className="text-xs text-slate-500 mt-0.5">
                   {[card.sector, card.city].filter(Boolean).join(" · ")}
                 </p>

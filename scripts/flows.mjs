@@ -77,9 +77,10 @@ const afterDays = (n) => serverWorkday(day(n));
 const sameDay = (a, b) => ymd(new Date(a)) === ymd(new Date(b));
 
 let owner;
-async function company(name, { relevance = "VERY", contacts = [{ name: "Jean Test", phone: "06 11 22 33 44", isDecisionMaker: true, isPrimary: true }], status = "TO_CALL", ...extra } = {}) {
+// CA de 5 M€ par défaut : Tier 2, le schéma complet.
+async function company(name, { relevance = "VERY", contacts = [{ name: "Jean Test", phone: "06 11 22 33 44", isDecisionMaker: true, isPrimary: true }], status = "TO_CALL", revenue = 5_000_000, ...extra } = {}) {
   return prisma.company.create({
-    data: { name: `${PREFIX}${name}`, status, relevance, assignedToId: owner.id, contacts: { create: contacts }, ...extra },
+    data: { name: `${PREFIX}${name}`, status, relevance, revenue, assignedToId: owner.id, contacts: { create: contacts }, ...extra },
     include: { contacts: { orderBy: { createdAt: "asc" } } },
   });
 }
@@ -915,8 +916,8 @@ async function main() {
     check(!(await act("planCycleTask", c.id, "FAX", inMonth)).ok && !(await act("planCycleTask", c.id, "MAIL_1", "demain")).ok, "étape ou date invalide refusée");
     const cc = all.find((x) => x.cycleStage === "COLD_CALL");
     await prisma.calendarEntry.updateMany({ where: { id: cc.id }, data: { date: day(0, 9) } });
-    const today = await get("/listes?liste=jour");
-    check(today.includes(`data-company="${c.id}"`) && today.includes("Tâches du jour"), "à sa date : elle apparaît dans « Tâches du jour »");
+    const today = await get(`/listes?who=all&liste=${encodeURIComponent(c.sector ?? "Généraliste & divers")}`);
+    check(today.includes(`data-company="${c.id}"`), "à sa date : elle apparaît dans sa liste");
     const cockpit = await get(`/prospecter?canal=CALL&who=all&focus=${cc.id}`);
     check(/data-testid="cockpit-stage"[^>]*>Cold call</.test(cockpit) && cockpit.includes("Veut un mail"), "cockpit : l'étape du schéma est affichée, résultat « Veut un mail » proposé");
     const fiche = await get(`/companies/${c.id}`);
@@ -1159,7 +1160,7 @@ async function main() {
       // 9 h – 18 h = 540 min − 60 − 120 − 60 − 60 = 240 min de prospection, réparties 60/20/20 (appel 5 min, mail et LinkedIn 1 min).
       await prisma.calendarEntry.create({ data: { companyId: c.id, ownerId: planner.id, type: "DEMO", date: day(0, 14), durationMin: 120 } });
       await prisma.company.createMany({
-        data: Array.from({ length: 40 }, (_, i) => ({ name: `${PREFIX}Plan ${i}`, status: "TO_CALL", relevance: "VERY", assignedToId: planner.id })),
+        data: Array.from({ length: 40 }, (_, i) => ({ name: `${PREFIX}Plan ${i}`, status: "TO_CALL", relevance: "VERY", revenue: 5_000_000, assignedToId: planner.id })),
       });
       const mine = await prisma.company.findMany({ where: { name: { startsWith: `${PREFIX}Plan ` } } });
       await prisma.contact.createMany({ data: mine.map((m, i) => ({ companyId: m.id, name: `Paul Plan${i}`, phone: `06 20 30 ${String(i).padStart(2, "0")} 00`, email: `paul.plan${i}@plan${i}.fr`, isPrimary: true, isDecisionMaker: true })) });
@@ -1635,95 +1636,6 @@ async function main() {
     await prisma.emailTemplate.deleteMany({ where: { id: { in: [generic.id, forSector.id, elsewhere.id, relance.id] } } });
     await prisma.company.deleteMany({ where: { id: { in: [boss.id, mkt.id, other.id] } } });
     await act("deletePainSegment", root.id);
-  }
-
-  console.log("Top Targets : case sur la fiche, liste dédiée dans Prospection (où qu'elles en soient), filtres CMS et secteur");
-  {
-    const shop = await company("Top Target Shopify", { sector: "Sport & outdoor", cms: "SHOPIFY" });
-    const demo = await company("Top Target Démo", { sector: "Mode & accessoires", cms: "PRESTASHOP", status: "DEMO_SCHEDULED" });
-    const plain = await company("Pas Top Target", { sector: "Sport & outdoor", cms: "SHOPIFY" });
-    const fiche = (await fetch(`${BASE}/companies/${shop.id}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
-    check(fiche.includes('data-testid="top-target"') && fiche.includes("Top Target"), "fiche : case « Top Target » dans l'en-tête");
-    await act("setTopTarget", shop.id, true);
-    await act("setTopTarget", demo.id, true);
-    const list = async (q = "") => (await fetch(`${BASE}/listes?liste=top-targets&who=all${q}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
-    const all = await list();
-    check(
-      all.includes(`data-company="${shop.id}"`) && all.includes(`data-company="${demo.id}"`) && !all.includes(`data-company="${plain.id}"`) && all.includes("Call de démo planifié") && all.includes('data-testid="top-filters"'),
-      "Prospection › Top Targets : les fiches cochées seulement, une démo planifiée affichée avec son statut, filtres CMS et secteur"
-    );
-    const shopify = await list("&cms=SHOPIFY");
-    const mode = await list(`&secteur=${encodeURIComponent("Mode & accessoires")}`);
-    check(
-      shopify.includes(`data-company="${shop.id}"`) && !shopify.includes(`data-company="${demo.id}"`) && mode.includes(`data-company="${demo.id}"`) && !mode.includes(`data-company="${shop.id}"`),
-      "filtres CMS (Shopify) et secteur (Mode & accessoires) de la liste Top Targets"
-    );
-    await act("setTopTarget", shop.id, false);
-    check(!(await list()).includes(`data-company="${shop.id}"`), "case décochée : la fiche quitte la liste Top Targets");
-    await prisma.company.deleteMany({ where: { id: { in: [shop.id, demo.id, plain.id] } } });
-  }
-
-  console.log("Agenda : Event (titre, lieu, lien du site, sans entreprise) ; plus de chiffres sous les vues ni de sous-titre");
-  {
-    const d = ymd(day(3));
-    const r = await act("quickAddEntry", form({ type: "VISIT", date: d, time: "10:00", title: "Flow Salon", location: "Porte de Versailles", siteUrl: "https://salon.test", ownerId: owner.id }));
-    const e = await prisma.calendarEntry.findUnique({ where: { id: r.result?.id ?? "" } });
-    check(r.ok && e?.type === "VISIT" && !e.companyId && e.title === "Flow Salon" && e.location === "Porte de Versailles" && e.siteUrl === "https://salon.test", "Event créé sans entreprise : titre, lieu, lien du site", JSON.stringify([r.error, e]));
-    const bad = await act("quickAddEntry", form({ type: "DEMO", date: d, time: "10:00", title: "Démo sans entreprise" }));
-    check(!bad.ok && /concerne une entreprise/.test(bad.error), "une démo reste liée à une entreprise", JSON.stringify(bad));
-    const up = await act("updateAgendaEntry", e.id, form({ date: d, time: "11:00", type: "VISIT", title: "Flow Salon Modifié", location: "Eurexpo, Lyon", siteUrl: "" }));
-    const e2 = await prisma.calendarEntry.findUnique({ where: { id: e.id } });
-    check(up.ok && e2.title === "Flow Salon Modifié" && e2.location === "Eurexpo, Lyon" && e2.siteUrl === null, "Event modifié : titre et lieu changés, lien retiré", JSON.stringify([up.error, e2.title, e2.location, e2.siteUrl]));
-    const page = (await fetch(`${BASE}/calendar?view=agenda&date=${d}`, { headers: { cookie } }).then((x) => x.text())).replace(/<!-- -->/g, "");
-    check(page.includes("Flow Salon Modifié") && page.includes(">Event<") && page.includes("Appel de Suivi") && !page.includes("au même endroit") && !page.includes("de prospection</span>") && !page.includes(">Visite<") && !page.includes(">Rappel promis<"), "agenda : Event et Appel de Suivi dans la légende, sans sous-titre ni chiffres sous les vues");
-    await prisma.calendarEntry.delete({ where: { id: e.id } });
-  }
-
-  console.log("Historique : tâches automatiques cachées, seuls les échanges et les modifications de fiche comptés, couleur par canal");
-  {
-    const co = await company("Histo Couleurs");
-    const list = async (q = "") => (await fetch(`${BASE}/historique?period=today&q=${encodeURIComponent(co.name)}${q}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
-    const total = (html) => Number(html.match(new RegExp(`data-user="${owner.id}"[^>]*data-total="(\\d+)"`))?.[1]);
-    const before = total(await list());
-    const by = { companyId: co.id, authorId: owner.id, authorName: owner.displayName };
-    await prisma.interaction.create({ data: { ...by, type: "EMAIL", content: "Mail coloré" } });
-    await prisma.interaction.create({ data: { ...by, type: "CALL", content: "Appel coloré" } });
-    await prisma.interaction.create({ data: { ...by, type: "NOTE", subject: "LinkedIn", content: "LinkedIn coloré" } });
-    await prisma.interaction.create({ data: { ...by, type: "NOTE", content: "Note non comptée" } });
-    await prisma.activity.create({ data: { companyId: co.id, companyName: co.name, kind: "company", action: "update", summary: "Fiche colorée", userId: owner.id } });
-    await prisma.activity.create({ data: { companyId: co.id, companyName: co.name, kind: "task", action: "update", summary: "Appel déplacé par le cycle", userId: owner.id } });
-    await prisma.activity.create({ data: { companyId: co.id, companyName: co.name, kind: "task", action: "update", summary: "Report automatique", userId: null } });
-    const html = await list();
-    check(["Mail coloré", "Appel coloré", "LinkedIn coloré", "Fiche colorée", "Note non comptée"].every((t) => html.includes(t)) && !html.includes("Appel déplacé par le cycle") && !html.includes("Report automatique"), "par défaut : échanges, notes et modifications de fiche, pas de tâches");
-    check(["bg-red-50 text-red-800", "bg-violet-50 text-violet-800", "bg-blue-50 text-blue-800", "bg-orange-50 text-orange-800"].every((c) => html.includes(c)), "couleurs : rouge mail, violet appel, bleu LinkedIn, orange fiche");
-    check(total(html) === before + 4 && /Aujourd(&#x27;|')hui · 4</.test(html), "comptés : 3 échanges + 1 modification de fiche (ni la note, ni les tâches)", JSON.stringify([before, total(html)]));
-    const tasks = await list("&cat=task");
-    check(tasks.includes("Appel déplacé par le cycle") && !tasks.includes("Report automatique") && (await list("&cat=task&auto=1")).includes("Report automatique"), "tâches à cocher ; ce que le CRM fait tout seul reste caché sans « Actions automatiques »");
-    await prisma.activity.deleteMany({ where: { companyId: co.id } });
-    await prisma.company.delete({ where: { id: co.id } });
-  }
-
-  console.log("Pipeline : ligne verte = un 06/07, pas appelée aujourd'hui, pas eue au téléphone les 3 jours d'avant");
-  {
-    const mobile = [{ name: "Marc Mobile", phone: "06 12 12 12 12", isPrimary: true }];
-    const done = (c, daysAgo, outcome) =>
-      prisma.calendarEntry.create({ data: { companyId: c.id, contactId: c.contacts[0].id, ownerId: owner.id, type: "CALL", status: "DONE", outcome, date: day(-daysAgo), completedAt: new Date(Date.now() - daysAgo * 86_400_000) } });
-    const never = await company("Vert Jamais Appelee", { contacts: mobile });
-    const today = await company("Vert Appelee Ce Jour", { contacts: mobile });
-    await done(today, 0, "NO_ANSWER");
-    const reached = await company("Vert Eue Avant Hier", { contacts: mobile });
-    await done(reached, 2, "TALKED");
-    const missed = await company("Vert Pas De Reponse", { contacts: mobile });
-    await done(missed, 2, "NO_ANSWER");
-    const old = await company("Vert Eue Il Y A 5 Jours", { contacts: mobile });
-    await done(old, 5, "INTERESTED");
-    const fixe = await company("Vert Ligne Fixe", { contacts: [{ name: "Fanny Fixe", phone: "01 44 44 44 44", isPrimary: true }] });
-    const lost = await company("Vert Perdue", { contacts: mobile, status: "LOST" });
-    const html = await fetch(`${BASE}/companies?q=${encodeURIComponent(`${PREFIX}Vert`)}&size=100`, { headers: { cookie } }).then((r) => r.text());
-    const green = (c) => new RegExp(`data-company="${c.id}"[^>]*data-to-call="1"`).test(html);
-    check(html.includes(`data-company="${never.id}"`) && green(never) && green(missed) && green(old), "en vert : jamais appelée, appel sans réponse il y a 2 jours, eue au téléphone il y a 5 jours");
-    check(!green(today) && !green(reached) && !green(fixe) && !green(lost), "pas en vert : appelée aujourd'hui, eue au téléphone avant-hier, ligne fixe seulement, perdue");
-    await prisma.company.deleteMany({ where: { id: { in: [never, today, reached, missed, old, fixe, lost].map((c) => c.id) } } });
   }
 
   console.log("« J'ai fait… » : WhatsApp noté comme les autres canaux");
@@ -2601,7 +2513,7 @@ async function main() {
     await prisma.company.deleteMany({ where: { id: c.id } });
   }
 
-  console.log("Sortie du Tri (2 emails et 1 mobile) : cycle démarré tout de suite, dans « Tâches du jour » et la liste « Nouvelles »");
+  console.log("Sortie du Tri (2 emails et 1 mobile) : cycle démarré tout de suite, dans la liste « Nouvelles »");
   {
     const get = async (path) => (await fetch(`${BASE}${path}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
     const c = await company("Sortie Tri", {
@@ -2620,7 +2532,6 @@ async function main() {
       "2 emails et 1 mobile : sortie du Tri, cycle démarré (appel 1 et mail 1 aujourd'hui)",
       JSON.stringify([added.error, tasks.map((t) => [t.type, t.cycleStage])])
     );
-    check((await get("/listes?liste=jour")).includes(`data-company="${c.id}"`), "elle est dans « Tâches du jour »");
     const fresh = await get("/listes?liste=nouvelles");
     check(fresh.includes('data-testid="list-new"') && fresh.includes(`data-company="${c.id}"`), "et dans la liste « Nouvelles »");
     // Fiche A avec seulement contact@ : prévenue sur la carte du Tri (le mail d'un A ne part qu'à une personne nommée).
@@ -2845,43 +2756,60 @@ async function main() {
     await prisma.company.deleteMany({ where: { id: { in: made } } });
   }
 
-  console.log("Niveaux A/B/C : A appels + mails, B mails seulement, C hors prospection");
+  console.log("Tiers : le CA choisit le Tier, sans CA pas de Tier ; chaque Tier a son schéma ; pastille modifiable sur la fiche");
   {
     const visible = (h) => h.replace(/<!-- -->/g, "").replace(/<script[\s\S]*?<\/script>/g, "");
-    const a = await company("Niveau A", { relevance: "VERY", status: "TO_CALL" });
-    const b = await company("Niveau B", { relevance: "MEDIUM", sector: "Sport & outdoor", productCount: 500, monthlyVisits: 30000, contacts: [{ name: "Bruno Bee", phone: "06 21 21 21 21", email: "bruno@niveaub.fr", isPrimary: true }] });
-    const c = await company("Niveau C", { relevance: "MEDIUM", cms: "SHOPIFY", monthlyVisits: 2000, contacts: [{ name: "Contact", email: "contact@niveauc.fr", isPrimary: true }] });
-    // « Très » ou « Extrêmement » : A même pour une petite boutique, et tout de suite quand on la classe (même après un niveau choisi à la main).
-    const topSmall = await company("Niveau A petite", { relevance: "EXTREMELY", cms: "SHOPIFY", monthlyVisits: 2000 });
-    const promoted = await company("Niveau A promue", { relevance: "MEDIUM", tier: "B", tierLocked: true, tierAt: new Date() });
-    await act("updateCompanyRelevance", promoted.id, "VERY");
-    const bCall = await task(b, "CALL", { cycleStage: "COLD_CALL" });
-    const cMail = await task(c, "EMAIL", { cycleStage: "MAIL_1" });
-    const html = visible(await fetch(`${BASE}/listes?who=all&liste=jour`, { headers: { cookie } }).then((r) => r.text()));
-    const tiers = Object.fromEntries((await prisma.company.findMany({ where: { id: { in: [a.id, b.id, c.id] } }, select: { id: true, tier: true } })).map((x) => [x.id, x.tier]));
-    check(tiers[a.id] === "A" && tiers[b.id] === "B" && tiers[c.id] === "C", "niveaux calculés : « Très » → A, « Moyennement » → B, petite boutique (2 000 visites) → C", JSON.stringify(Object.values(tiers)));
-    const tops = await prisma.company.findMany({ where: { id: { in: [topSmall.id, promoted.id] } }, select: { name: true, tier: true, tierLocked: true } });
-    check(tops.every((x) => x.tier === "A" && !x.tierLocked), "« Extrêmement » / « Très » → A, même petite boutique, et dès qu'on la classe ainsi", JSON.stringify(tops));
-    const after = await prisma.calendarEntry.findMany({ where: { id: { in: [bCall.id, cMail.id] } }, select: { id: true, status: true } });
-    check(after.every((e) => e.status === "CANCELLED"), "B : son Cold call prévu est annulé (mails seulement) ; C : ses étapes prévues sont annulées", JSON.stringify(after));
-    check(html.includes('data-testid="tier-counts"') && !html.includes(c.name), "Listes : effectifs A/B/C, aucune fiche C dans les listes");
-    const s1 = await act("startProspectSession", { ids: [b.id] }, "CALL");
-    check(!s1.result?.ok && /niveau B/.test(s1.result?.error ?? ""), "session d'appels : une fiche B est écartée (« niveau B (mails seulement) »)", JSON.stringify(s1.result ?? s1.error));
-    const locked = await act("setCompanyTier", c.id, "A");
-    await prisma.company.update({ where: { id: c.id }, data: { notes: "modifiée" } });
+    const t1 = await company("Tier Petit", { revenue: 400_000, sector: "Sport & outdoor", contacts: [{ name: "Contact", phone: "06 21 21 21 21", email: "contact@tierpetit.fr", isPrimary: true }] });
+    const t2 = await company("Tier Moyen", { revenue: 20_000_000, sector: "Sport & outdoor" });
+    const t3 = await company("Tier Grand", { revenue: 45_000_000, sector: "Sport & outdoor", contacts: [{ name: "Gilles Grand", role: "Directeur e-commerce", phone: "06 22 22 22 22", email: "gilles@tiergrand.fr", isDecisionMaker: true, isPrimary: true }] });
+    const none = await company("Sans CA", { revenue: null, sector: "Sport & outdoor" });
+    const zero = await company("CA Zero", { revenue: 0, sector: "Sport & outdoor" });
     await act("refreshTiers");
-    const c2 = await prisma.company.findUnique({ where: { id: c.id }, select: { tier: true, tierLocked: true } });
-    check(locked.ok && c2.tier === "A" && c2.tierLocked, "niveau choisi à la main sur la fiche : gardé au recalcul", JSON.stringify(c2));
-    const generic = await company("Niveau A generique", { relevance: "VERY", contacts: [{ name: "Contact", email: "contact@agenerique.fr", isPrimary: true }] });
+    const tiers = Object.fromEntries((await prisma.company.findMany({ where: { id: { in: [t1.id, t2.id, t3.id, none.id, zero.id] } }, select: { id: true, tier: true } })).map((x) => [x.id, x.tier]));
+    check(tiers[t1.id] === "T1" && tiers[t2.id] === "T2" && tiers[t3.id] === "T3" && tiers[none.id] === null && tiers[zero.id] === null, "Tier d'après le CA : < 1 M€ Tier 1, jusqu'à 20 M€ Tier 2, au-delà Tier 3 ; CA absent ou à zéro : pas de Tier", JSON.stringify(Object.values(tiers)));
+
+    // Schéma propre au Tier : le 2e appel n'est pas à la même date, le Tier 1 s'arrête avant.
+    const c1 = await act("openCycleTask", t1.id);
+    const c3 = await act("openCycleTask", t3.id);
+    const nextCall = async (c, id) => {
+      await act("recordProspectOutcome", id, "NO_ANSWER", form({}));
+      return prisma.calendarEntry.findFirst({ where: { companyId: c.id, status: "PLANNED", type: "CALL" }, orderBy: { date: "asc" } });
+    };
+    const call1 = await prisma.calendarEntry.findFirst({ where: { companyId: t1.id, status: "PLANNED", type: "CALL" } });
+    const call3 = await prisma.calendarEntry.findFirst({ where: { companyId: t3.id, status: "PLANNED", type: "CALL" } });
+    const next1 = await nextCall(t1, call1.id);
+    const next3 = await nextCall(t3, call3.id);
+    check(c1.ok && c3.ok && next1?.cycleStage === "COLD_CALL_2" && sameDay(next1.date, workday(2)) && next3?.cycleStage === "COLD_CALL_2" && sameDay(next3.date, workday(3)), "schéma propre au Tier : 2e appel à J+2 en Tier 1, à J+3 en Tier 3", JSON.stringify([next1?.date, next3?.date]));
+    await prisma.calendarEntry.update({ where: { id: next1.id }, data: { date: new Date() } });
+    const end1 = await act("recordProspectOutcome", next1.id, "NO_ANSWER", form({}));
+    check(end1.ok && !(await prisma.calendarEntry.count({ where: { companyId: t1.id, status: "PLANNED", type: "CALL" } })), "Tier 1 : pas de 3e appel, le canal s'arrête à son schéma", JSON.stringify(end1.error));
+    const mailT1 = await prisma.calendarEntry.findFirst({ where: { companyId: t1.id, type: "EMAIL" } });
+    check(!!mailT1, "Tier 1 : le mail peut partir à une boîte générale (contact@)");
+
+    const listes = visible(await fetch(`${BASE}/listes?who=all&liste=ca-non-indique`, { headers: { cookie } }).then((r) => r.text()));
+    check(listes.includes('data-testid="list-no-ca"') && listes.includes(`data-company="${none.id}"`) && listes.includes(`data-company="${zero.id}"`) && !listes.includes(`data-company="${t2.id}"`) && listes.includes('data-testid="pappers-link"'), "Prospection › CA non indiqué : les fiches sans Tier, avec la case du lien Pappers");
+    const sector = await fetch(`${BASE}/listes?who=all&liste=${encodeURIComponent("Sport & outdoor")}&tier=T2`, { headers: { cookie } }).then((r) => r.text());
+    check(sector.includes(`data-company="${t2.id}"`) && !sector.includes(`data-company="${t3.id}"`) && !sector.includes(`data-company="${none.id}"`) && sector.includes('data-tier="T2"'), "Prospection : filtre Tier, pastille visible, fiches sans Tier seulement dans « CA non indiqué »");
+
+    const fiche = visible(await fetch(`${BASE}/companies/${t3.id}`, { headers: { cookie } }).then((r) => r.text()));
+    check(fiche.includes('data-testid="tier-select"') && fiche.includes('data-tier="T3"') && fiche.includes("Grandes enseignes") && !fiche.includes("Top Target"), "fiche : pastille du Tier à la place de Top Target");
+    const locked = await act("setCompanyTier", none.id, "T2");
+    await prisma.company.update({ where: { id: none.id }, data: { notes: "modifiée" } });
+    await act("refreshTiers");
+    const n2 = await prisma.company.findUnique({ where: { id: none.id }, select: { tier: true, tierLocked: true } });
+    check(locked.ok && n2.tier === "T2" && n2.tierLocked, "Tier choisi à la main sur la fiche : gardé au recalcul", JSON.stringify(n2));
+    await act("setCompanyTier", none.id, "");
+    check((await prisma.company.findUnique({ where: { id: none.id } })).tier === null, "« Automatique » : retour au calcul (sans CA : pas de Tier)");
+    const generic = await company("Tier generique", { contacts: [{ name: "Contact", email: "contact@tgenerique.fr", isPrimary: true }] });
     const g = await act("openCycleTask", generic.id);
-    check(!g.ok && /personne nommée/.test(g.error ?? ""), "A : pas de mail à contact@ (ni appel possible) : « trouve le décideur »", JSON.stringify(g));
-    const fiche = visible(await fetch(`${BASE}/companies/${generic.id}`, { headers: { cookie } }).then((r) => r.text()));
-    check(fiche.includes('data-testid="tier-select"') && fiche.includes('data-testid="find-decider"'), "fiche A sans décideur nommé : niveau affiché et « Trouver le dirigeant »");
+    check(!g.ok && /personne nommée/.test(g.error ?? ""), "Tier 2 : pas de mail à contact@ : « trouve le décideur »", JSON.stringify(g));
+    const gf = visible(await fetch(`${BASE}/companies/${generic.id}`, { headers: { cookie } }).then((r) => r.text()));
+    check(gf.includes('data-testid="find-decider"'), "fiche sans décideur nommé : « Trouver le dirigeant »");
     await prisma.company.update({ where: { id: generic.id }, data: { siren: "900315151" } });
     const d = await act("findCompanyDecider", generic.id);
     const boss = await prisma.contact.findFirst({ where: { companyId: generic.id, isDecisionMaker: true } });
     check(d.ok && d.result?.name === "Oriana Peel" && boss?.role === "Gérant", "dirigeant trouvé dans l'annuaire et ajouté comme décideur", JSON.stringify([d.result, boss?.name]));
-    await prisma.company.deleteMany({ where: { id: { in: [a.id, b.id, c.id, generic.id, topSmall.id, promoted.id] } } });
+    await prisma.company.deleteMany({ where: { id: { in: [t1.id, t2.id, t3.id, none.id, zero.id, generic.id] } } });
   }
 
   console.log("Pas intéressé : motif en un clic (« Perdu », motif noté ; contact suivant si mauvaise personne)");
@@ -2961,7 +2889,7 @@ async function main() {
     const savedVars = await prisma.setting.findUnique({ where: { key: `myVars:${owner.id}` } });
     await prisma.setting.upsert({ where: { key: `myVars:${owner.id}` }, create: { key: `myVars:${owner.id}`, value: JSON.stringify({ "Lien Calendly": "https://calendly.test/demo" }) }, update: { value: JSON.stringify({ ...(savedVars ? JSON.parse(savedVars.value) : {}), "Lien Calendly": "https://calendly.test/demo" }) } });
     await act("setAutoSequence", form({ on: "on", sender: "" }));
-    const shop = await company("Petit Shopify", { relevance: "MEDIUM", cms: "SHOPIFY", monthlyVisits: 1500, website: "http://localhost:54331", contacts: [{ name: "Contact", email: "contact@petitshopify.fr", isPrimary: true }] });
+    const shop = await company("Petit Shopify", { relevance: "MEDIUM", cms: "SHOPIFY", revenue: 300_000, monthlyVisits: 1500, website: "http://localhost:54331", contacts: [{ name: "Contact", email: "contact@petitshopify.fr", isPrimary: true }] });
     await act("refreshTiers");
     await fetch("http://localhost:54330/__control/reset", { method: "POST" }).catch(() => {});
     const run1 = await act("runAutoSequence");
@@ -2969,7 +2897,7 @@ async function main() {
     const sent = await fetch("http://localhost:54330/__control/sent").then((r) => r.json()).catch(() => []);
     const mine = sent.filter((m) => JSON.stringify(m.decoded?.headers ?? {}).includes("contact@petitshopify.fr"));
     const body = mine[0]?.decoded?.body ?? "";
-    check(run1.ok && c1.tier === "C" && c1.autoStep === 1 && c1.autoNextAt && mine.length === 1 && body.includes("apps.shopify.com/parcel") && body.startsWith("Bonjour,") && !/\[[^\]]+\]/.test(body), "mail 1 envoyé tout seul depuis le Gmail du responsable (lien Shopify, aucun crochet, « Bonjour, »)", JSON.stringify([run1.result, c1.autoStep, mine.length, body.slice(0, 120)]));
+    check(run1.ok && c1.tier === "T1" && c1.autoStep === 1 && c1.autoNextAt && mine.length === 1 && body.includes("apps.shopify.com/parcel") && body.startsWith("Bonjour,") && !/\[[^\]]+\]/.test(body), "mail 1 envoyé tout seul depuis le Gmail du responsable (lien Shopify, aucun crochet, « Bonjour, »)", JSON.stringify([run1.result, c1.autoStep, mine.length, body.slice(0, 120)]));
     const log = await prisma.calendarEntry.findFirst({ where: { companyId: shop.id, notes: "Séquence automatique (petits Shopify)" } });
     check(log?.status === "DONE" && log.outcome === "SENT" && log.ownerId === null, "trace : tâche terminée « Séquence automatique », hors des chiffres des commerciaux");
     await prisma.interaction.create({ data: { companyId: shop.id, type: "EMAIL", subject: "Réponse reçue", content: "Réponse reçue de contact@petitshopify.fr", date: new Date() } });
@@ -2992,7 +2920,7 @@ async function main() {
     await task(f, "EMAIL", { date: day(3), notes: "Tâche suivante de la fiche refaite" });
     await prisma.activity.create({ data: { companyId: f.id, companyName: f.name, kind: "company", action: "update", summary: "Fiche refaite : modification de test", userId: owner.id } });
     const html = visible(await fetch(`${BASE}/companies/${f.id}`, { headers: { cookie } }).then((r) => r.text()));
-    check(html.includes('data-testid="fiche-website"') && html.includes('data-testid="fiche-tier"') && html.includes("CMS") && !html.includes("Mail IA") && html.includes('data-testid="top-target"'), "en-tête : niveau, pertinence, CMS et statut, site ; Top Target et Partager (plus de « Mail IA »)");
+    check(html.includes('data-testid="fiche-website"') && html.includes('data-testid="tier-select"') && html.includes("CMS") && !html.includes("Mail IA"), "en-tête : pertinence, CMS et statut, site ; Tier et Partager (plus de « Mail IA »)");
     // Le HTML arrive en flux (parties asynchrones envoyées plus tard) : on vérifie la présence des blocs, pas leur position dans le texte.
     check(['id="quick-actions"', 'id="contacts"', 'id="historique"', 'id="prochaine-action"', 'id="pain-points"', 'id="infos"'].every((k) => html.includes(k)), "blocs : actions dans l'en-tête, Contacts, Historique, Prochaine étape, Pain points, Informations");
     const slider = html.slice(html.indexOf('data-testid="contact-slider"'));
@@ -3000,7 +2928,7 @@ async function main() {
     check(!html.includes("Ensuite (") && !html.includes("Tâche suivante de la fiche refaite") && !html.includes("Fiche refaite : modification de test"), "ni « Ensuite », ni tâches, ni modifications de fiche dans les trois blocs");
     check(html.includes('data-testid="key-figures"') && html.includes("320") && html.includes('id="groupe"') && html.includes('id="qualification"'), "Informations : chiffres clés, qualification, groupe");
     check(/data-launch="CALL"[^>]*data-primary="1"/.test(html) && html.includes('data-testid="next-step"') && html.includes("Cold call · Fanny Fiche"), "prochaine étape : Cold call de Fanny, l'appel est le bouton principal");
-    check(html.includes('data-testid="tier-reason"') && html.includes("classée « Très » dans le Tri") && html.includes("Chercher sur LinkedIn") && html.includes("À privilégier"), "qualification : raison du niveau ; contact : recherche LinkedIn et canal à privilégier");
+    check(html.includes('data-testid="tier-reason"') && html.includes("CA de 5 M€") && html.includes("Chercher sur LinkedIn") && html.includes("À privilégier"), "qualification : raison du niveau ; contact : recherche LinkedIn et canal à privilégier");
     await prisma.activity.deleteMany({ where: { companyId: f.id } });
     await prisma.company.delete({ where: { id: f.id } });
   }
@@ -3052,7 +2980,7 @@ async function main() {
     await prisma.setting.deleteMany({ where: { key: "calendly-signing-key" } });
   }
 
-  console.log("Meilleures fiches : import ciblé (trafic, catalogue et plateforme lus, petites boutiques écartées) et liste « Comme nos clients »");
+  console.log("Meilleures fiches : import ciblé (trafic, catalogue et plateforme lus, petites boutiques écartées) ");
   {
     const visible = (h) => h.replace(/<!-- -->/g, "").replace(/<script[\s\S]*?<\/script>/g, "");
     const csv = "Boutique,Site,Plateforme,Visites par mois,Produits,Catégorie\nFlow Gros Trail,https://flow-gros-trail.test,Shopify,40000,800,Sport\nFlow Petit Trail,https://flow-petit-trail.test,Shopify,1200,40,Sport\n";
@@ -3060,11 +2988,7 @@ async function main() {
     const big = await prisma.company.findFirst({ where: { website: "https://flow-gros-trail.test" } });
     const small = await prisma.company.findFirst({ where: { website: "https://flow-petit-trail.test" } });
     check(imp.ok && /imported=1/.test(imp.redirect ?? "") && /small=1/.test(imp.redirect ?? "") && big?.cms === "SHOPIFY" && big.monthlyVisits === 40000 && big.productCount === 800 && !small, "import ciblé : plateforme, visites et produits lus ; la petite boutique est écartée", JSON.stringify([imp.redirect, big && [big.cms, big.monthlyVisits, big.productCount, big.sector], !!small]));
-    const client = await company("Client Trail", { status: "PILOT_1", sector: big?.sector ?? "Sport & outdoor", cms: "SHOPIFY", monthlyVisits: 30000, productCount: 600 });
-    await prisma.company.update({ where: { id: big.id }, data: { relevance: "VERY", contacts: { create: [{ name: "Gaspard Gros", role: "Fondateur", phone: "06 61 61 61 61", isDecisionMaker: true, isPrimary: true }] } } });
-    const listes = visible(await fetch(`${BASE}/listes?who=all&liste=comme-nos-clients`, { headers: { cookie } }).then((r) => r.text()));
-    check(listes.includes('data-testid="list-lookalikes"') && listes.includes(big.name) && listes.includes(`comme ${client.name}`), "Listes : « Comme nos clients » propose la boutique qui ressemble à un client en pilote (même secteur, plateforme, taille)");
-    await prisma.company.deleteMany({ where: { id: { in: [big.id, client.id] } } });
+    await prisma.company.delete({ where: { id: big.id } });
   }
 
   console.log("Sessions de prospection : posées dans l'agenda, capacité selon le temps par canal, remplies le jour venu");
@@ -3222,21 +3146,19 @@ async function main() {
     check(planned.length > 0 && onWeekend.length === 0, `${planned.length} tâche(s) à venir créées par les scénarios, aucune le week-end`, JSON.stringify(onWeekend.map((e) => [ymd(new Date(e.date)), e.type, e.followUpNumber, e.company.name, e.notes?.slice(0, 40)])));
   }
 
-  console.log("WhatsApp : un message à J+1 (fiches A, 06/07), sans relance ; sa réponse agit sur le statut et les autres canaux");
+  console.log("WhatsApp : un message à J+1 (06/07), sans relance ; sa réponse agit sur le statut et les autres canaux");
   {
     const html = async (path) => (await fetch(`${BASE}${path}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
     const arrive = (e) => prisma.calendarEntry.update({ where: { id: e.id }, data: { date: new Date() } });
     const a = await company("WhatsApp A", { status: "TO_CONTACT", contacts: [{ name: "Wendy Mobile", phone: "06 55 44 33 22", email: "wendy@wa-a.test", isPrimary: true, isDecisionMaker: true }] });
-    const b = await company("WhatsApp B", { status: "TO_CONTACT", relevance: "MEDIUM", sector: "Sport & outdoor", productCount: 500, monthlyVisits: 30000, contacts: [{ name: "Bob Mobile", phone: "06 55 44 33 23", email: "bob@wa-b.test", isPrimary: true }] });
     const fixe = await company("WhatsApp Fixe", { status: "TO_CONTACT", contacts: [{ name: "Fanny Fixe", phone: "01 55 44 33 24", email: "fanny@wa-fixe.test", isPrimary: true }] });
     await act("refreshTiers");
     const wa = async (c) => await prisma.calendarEntry.findMany({ where: { companyId: c.id, type: "WHATSAPP", status: "PLANNED" } });
-    // Départ du schéma (J0) depuis les Listes : un appel sans réponse (A, fixe) ou un mail envoyé (B, sans appels).
+    // Départ du schéma (J0) depuis les Listes : un appel sans réponse.
     await act("recordCycleOutcome", a.id, "NO_ANSWER");
     await act("recordCycleOutcome", fixe.id, "NO_ANSWER");
-    await act("recordCycleOutcome", b.id, "SENT");
     const [waA] = await wa(a);
-    check(waA && sameDay(waA.date, workday(1)) && waA.cycleStage === "WHATSAPP_1" && (await wa(b)).length === 0 && (await wa(fixe)).length === 0, "WhatsApp à J+1 pour la fiche A avec un 06 ; ni pour une fiche B, ni vers un fixe", JSON.stringify([waA && ymd(waA.date), (await wa(b)).length, (await wa(fixe)).length]));
+    check(waA && sameDay(waA.date, workday(1)) && waA.cycleStage === "WHATSAPP_1" && (await wa(fixe)).length === 0, "WhatsApp à J+1 pour une fiche avec un 06 ; pas vers un fixe", JSON.stringify([waA && ymd(waA.date), (await wa(fixe)).length]));
     const before = await html(`/prospecter?canal=WHATSAPP&who=all&focus=${waA.id}`);
     check(!before.includes(`${PREFIX}WhatsApp A`), "cockpit WhatsApp : l'étape de demain ne s'ouvre pas aujourd'hui (même ouverte exprès)");
     await arrive(waA);

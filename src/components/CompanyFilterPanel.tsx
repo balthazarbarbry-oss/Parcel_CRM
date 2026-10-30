@@ -3,6 +3,7 @@ import { FilterSelect } from "@/components/FilterSelect";
 import { FilterSection } from "@/components/FilterSection";
 import { SectorFilter } from "@/components/SectorFilter";
 import { PHONE_MOBILE, type Filters } from "@/lib/companyFilters";
+import { NO_TIER_LABEL, TIERS, TIER_COLORS, TIER_NAMES, isTier } from "@/lib/tierRules";
 import {
   FILTER_ACTIVE,
   RELEVANCE_UNSET,
@@ -179,6 +180,16 @@ export function CompanyFilterPanel({
               className="border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
             >
               {src === "none" ? "Non renseignée" : leadSourceLabels[src]}
+            </Chip>
+          ))}
+        </div>
+      </FilterSection>
+
+      <FilterSection id="tier" title="Tier" forceOpen={!!filters.tier}>
+        <div className="flex flex-wrap gap-1.5">
+          {[...TIERS, "none"].map((t) => (
+            <Chip key={t} href={filters.tier === t ? hrefFor({ tier: undefined }) : hrefFor({ tier: t })} active={filters.tier === t} className={isTier(t) ? `border-transparent ${TIER_COLORS[t]}` : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"}>
+              {isTier(t) ? TIER_NAMES[t] : NO_TIER_LABEL}
             </Chip>
           ))}
         </div>

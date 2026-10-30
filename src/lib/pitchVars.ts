@@ -59,14 +59,14 @@ export async function personalizeCompany(companyId: string): Promise<PitchVars |
 }
 
 /**
- * Chaque matin : les mails du cycle à envoyer aujourd'hui pour des fiches A ou B jamais personnalisées (quelques dizaines, l'IA lit le site).
+ * Chaque matin : les mails du cycle à envoyer aujourd'hui pour des fiches avec un Tier jamais personnalisées (quelques dizaines, l'IA lit le site).
  * Le commercial trouve ses mails déjà personnalisés en ouvrant le cockpit.
  */
 export async function personalizeDueMails(limit = 60): Promise<{ done: number; empty: number }> {
   const end = new Date();
   end.setHours(23, 59, 59, 999);
   const rows = await prisma.calendarEntry.findMany({
-    where: { status: "PLANNED", type: { in: ["EMAIL", "FOLLOW_UP"] }, date: { lte: end }, company: { is: { tier: { in: ["A", "B"] }, pitchAt: null, website: { not: null } } } },
+    where: { status: "PLANNED", type: { in: ["EMAIL", "FOLLOW_UP"] }, date: { lte: end }, company: { is: { tier: { not: null }, pitchAt: null, website: { not: null } } } },
     select: { companyId: true },
     distinct: ["companyId"],
     take: limit,

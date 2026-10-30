@@ -8,6 +8,7 @@ import { byCycleOrder, categoryCounts, loadCycleRows } from "@/lib/cycleData";
 import { refreshTiers } from "@/lib/tier";
 import { CYCLE, MAIL_STEPS, MAIL_STEP_LABELS, MEETING_LABEL, stageOfEntry } from "@/lib/salesCycle";
 import { conversationStages } from "@/lib/cycleEngine";
+import { TierPill } from "@/components/TierPill";
 import { IN_PIPELINE } from "@/lib/companyFilters";
 import { categoryOf } from "@/lib/shopCategory";
 import { sectorNames } from "@/lib/sectors";
@@ -20,7 +21,7 @@ const PER_COLUMN = 60;
 const chip = (on: boolean) =>
   `rounded-full border px-3 py-1 text-sm font-medium ${on ? "border-blue-950 bg-brand text-on-brand" : "border-black/10 bg-white text-slate-600 hover:bg-slate-100"}`;
 
-type Card = { id: string; name: string; category: string; when: string; late: boolean; contact: string | null };
+type Card = { id: string; name: string; tier: string | null; category: string; when: string; late: boolean; contact: string | null };
 
 /** Cycle de vente : une colonne par étape (Cold call → … → Meeting booké), les entreprises prospectées dedans ; tous les secteurs ou un seul. */
 export default async function CyclePage({ searchParams }: { searchParams: Promise<{ secteur?: string; who?: string; vue?: string }> }) {
@@ -37,18 +38,19 @@ export default async function CyclePage({ searchParams }: { searchParams: Promis
     prisma.company.findMany({
       where: { AND: [IN_PIPELINE, { status: "DEMO_SCHEDULED" }, ...(scope === "mine" ? [{ OR: [{ assignedToId: user.uid }, { assignedToId: null }] }] : [])] },
       select: {
-        id: true, name: true, website: true, tags: true, sector: true, shopCategory: true,
+        id: true, name: true, tier: true, website: true, tags: true, sector: true, shopCategory: true,
         calendarEntries: { where: { type: "DEMO", status: "PLANNED" }, orderBy: { date: "asc" }, take: 1, select: { date: true } },
       },
     }),
     getSectorExtras(),
   ]);
   const names = sectorNames(extras);
-  const active = rows.filter((r) => !r.snoozedUntil && r.stage && r.tier !== "C");
+  const active = rows.filter((r) => !r.snoozedUntil && r.stage);
   const paused = rows.filter((r) => r.snoozedUntil);
   const meetingCards: Card[] = meetings.map((m) => ({
     id: m.id,
     name: m.name,
+    tier: m.tier,
     category: categoryOf({ name: m.name, website: m.website, tags: m.tags, sector: m.sector, shopCategory: m.shopCategory }, names).category,
     when: m.calendarEntries[0] ? `Démo le ${format(m.calendarEntries[0].date, "EEE d MMM", { locale: fr })}` : "Démo à fixer",
     late: false,
@@ -78,6 +80,7 @@ export default async function CyclePage({ searchParams }: { searchParams: Promis
             id: r.id,
             name: r.name,
             category: r.category,
+            tier: r.tier,
             when: !r.task ? "À démarrer" : `${r.task.date.getTime() < todayStart ? "En retard · " : ""}${format(r.task.date, "EEE d MMM", { locale: fr })}`,
             late: !!r.task && r.task.date.getTime() < todayStart,
             contact: r.contact?.name ?? null,
@@ -115,6 +118,7 @@ export default async function CyclePage({ searchParams }: { searchParams: Promis
           return {
             id: r.id,
             name: r.name,
+            tier: r.tier,
             category: r.category,
             when: `${late ? "En retard · " : ""}${format(t.date, "EEE d MMM", { locale: fr })}${last ? ` · dernier mail le ${format(last, "d MMM", { locale: fr })}` : ""}`,
             late,
@@ -188,7 +192,10 @@ export default async function CyclePage({ searchParams }: { searchParams: Promis
                 {col.cards.slice(0, PER_COLUMN).map((c) => (
                   <li key={c.id}>
                     <Link href={`/companies/${c.id}`} className="flex flex-col gap-0.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm hover:border-blue-300 hover:shadow-sm">
-                      <span className="truncate font-semibold text-slate-900">{c.name}</span>
+                      <span className="flex items-center justify-between gap-1.5">
+                        <span className="truncate font-semibold text-slate-900">{c.name}</span>
+                        <TierPill tier={c.tier} />
+                      </span>
                       <span className={`text-xs ${c.late ? "font-semibold text-amber-700" : "text-slate-500"}`}>{c.when}</span>
                       {(c.contact || !secteur) && (
                         <span className="truncate text-xs text-slate-500">

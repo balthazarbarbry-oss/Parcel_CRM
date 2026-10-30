@@ -3,12 +3,16 @@
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { CalendarPlus } from "lucide-react";
 import { openCycleTask, recordCycleOutcome, undoProspectAction } from "@/app/actions";
 import { CycleTaskForm } from "@/components/CycleTaskForm";
 import { REFUSAL_REASONS, type UndoToken } from "@/lib/outcomes";
 import type { CycleStage } from "@/lib/salesCycle";
 import { cleanHref, formatPhone, shortUrl } from "@/lib/format";
-import { TIER_COLORS, TIER_HINTS, type Tier } from "@/lib/tierRules";
+import { PappersLink } from "@/components/PappersLink";
+import { TierPill } from "@/components/TierPill";
+import type { CallTone } from "@/lib/callMarks";
+import type { Tier } from "@/lib/tierRules";
 import { RelevanceSelect } from "@/components/RelevanceSelect";
 import type { CompanyRelevance } from "@/generated/prisma";
 
@@ -20,18 +24,16 @@ export type ListRow = {
   category: string;
   tier: Tier | null;
   namedDecider: boolean;
-  /** Le client auquel elle ressemble (liste « Comme nos clients »). */
-  lookalike?: string | null;
+  /** Couleur de la ligne : rouge à ne pas rappeler, orange appel sans réponse récent, vert à appeler (voir callTone). */
+  tone: CallTone;
   relevance: CompanyRelevance | null;
   stage: CycleStage | null;
   /** Message à envoyer d'après ce que le contact a déjà reçu (LinkedIn 1 : la demande de connexion). */
   step: CycleStage | null;
-  stageLabel: string | null;
   channel: "CALL" | "EMAIL" | "LINKEDIN" | "WHATSAPP" | null;
   /** « Aujourd'hui », « En retard (lun. 13 oct.) », « À démarrer »… */
   when: string;
   late: boolean;
-  tries: number;
   contact: { name: string; role: string | null; phone: string | null; email: string | null } | null;
 };
 
@@ -43,19 +45,24 @@ const TONES = {
   no: `${action} bg-white text-red-800 ring-red-200 hover:bg-red-50`,
   plain: `${action} bg-white text-slate-700 ring-slate-200 hover:bg-slate-50`,
 };
+const ROW_TONES: Record<CallTone, string> = {
+  red: "bg-red-100 [--row-bg:var(--color-red-100)]",
+  orange: "bg-orange-100 [--row-bg:var(--color-orange-100)]",
+  green: "bg-emerald-100 [--row-bg:var(--color-emerald-100)]",
+};
 
 /**
  * Une liste à prospecter : toutes ses entreprises d'un coup, avec les résultats du cycle à portée de clic (pas de fiche à ouvrir l'une après l'autre).
- * `stay` (Top Targets) : une fiche traitée reste affichée, avec sa nouvelle étape.
+ * `pappers` (« CA non indiqué ») : sous chaque fiche, la case où coller le lien Pappers ; une fiche traitée reste affichée.
  */
-export function CycleListTable({ rows, showCategory, stay = false }: { rows: ListRow[]; showCategory: boolean; stay?: boolean }) {
+export function CycleListTable({ rows, showCategory, pappers = false }: { rows: ListRow[]; showCategory: boolean; pappers?: boolean }) {
   const router = useRouter();
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [planning, setPlanning] = useState<string | null>(null);
   const [refusing, setRefusing] = useState<string | null>(null);
   const [toast, setToast] = useState<{ ok: boolean; text: string; undo?: UndoToken; id?: string } | null>(null);
   const [pending, start] = useTransition();
-  const visible = stay ? rows : rows.filter((r) => !hidden.has(r.id));
+  const visible = pappers ? rows : rows.filter((r) => !hidden.has(r.id));
 
   const hide = (id: string, on: boolean) =>
     setHidden((s) => {
@@ -110,35 +117,20 @@ export function CycleListTable({ rows, showCategory, stay = false }: { rows: Lis
 
   return (
     <>
-      <ul className="flex flex-col divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white" data-testid="cycle-list">
+      <ul className="flex flex-col gap-1.5" data-testid="cycle-list">
         {visible.map((r) => (
-          <li key={r.id} className="group relative flex flex-col gap-2 px-4 py-2.5" data-company={r.id} data-stage={r.stage ?? ""}>
+          <li key={r.id} className={`group relative flex flex-col gap-2 rounded-lg px-4 py-2.5 ${ROW_TONES[r.tone]}`} data-company={r.id} data-stage={r.stage ?? ""} data-tone={r.tone}>
             {/* Deux lignes : l'entreprise et son étape, puis le contact et le reste en petit. Les actions à droite, au survol. */}
             <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between md:gap-4">
               <div className="flex min-w-0 flex-col gap-0.5">
                 <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                  {r.tier && (
-                    <span className={`rounded px-1.5 py-0.5 text-xs font-bold ${TIER_COLORS[r.tier]}`} title={TIER_HINTS[r.tier]} data-tier={r.tier}>
-                      {r.tier}
-                    </span>
-                  )}
+                  <TierPill tier={r.tier} />
                   <Link href={`/companies/${r.id}`} className="font-semibold text-slate-900 hover:text-blue-800 hover:underline">
                     {r.name}
                   </Link>
-                  {r.lookalike && (
-                    <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-900 ring-1 ring-inset ring-amber-200" title="Même secteur, plateforme et taille comparable">
-                      ⭐ comme {r.lookalike}
-                    </span>
-                  )}
-                  {r.tier === "A" && !r.namedDecider && (
+                  {r.tier !== "T1" && !r.namedDecider && (
                     <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900" title="Gros potentiel : trouve le dirigeant ou le responsable e-commerce avant d'écrire">
                       Décideur à trouver
-                    </span>
-                  )}
-                  {r.stageLabel && (
-                    <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${r.channel === "CALL" ? "bg-violet-100 text-violet-900" : r.channel === "LINKEDIN" ? "bg-sky-100 text-sky-900" : r.channel === "WHATSAPP" ? "bg-green-100 text-green-900" : "bg-red-50 text-red-800"}`}>
-                      {r.stageLabel}
-                      {r.channel === "CALL" && r.tries > 0 ? ` · essai ${r.tries + 1}` : ""}
                     </span>
                   )}
                   <span className={`text-xs ${r.late ? "font-semibold text-amber-700" : "text-slate-500"}`}>{r.when}</span>
@@ -180,7 +172,7 @@ export function CycleListTable({ rows, showCategory, stay = false }: { rows: Lis
                 )}
                 {r.channel === "EMAIL" && (
                   <>
-                    <button type="button" disabled={pending} onClick={() => open(r)} className={TONES.mail} title="Ouvre le mail dans le cockpit (modèles, brouillon Gmail)">✉ Écrire</button>
+                    <button type="button" disabled={pending} onClick={() => open(r)} className={TONES.mail} title="Ouvre le mail dans le cockpit (modèles, brouillon Gmail)">Écrire</button>
                     <button type="button" disabled={pending} onClick={() => outcome(r, "SENT")} className={TONES.plain}>Mail envoyé</button>
                     <button type="button" disabled={pending} onClick={() => open(r)} className={TONES.meeting}>Meeting</button>
                     <button type="button" disabled={pending} onClick={() => setRefusing(refusing === r.id ? null : r.id)} aria-expanded={refusing === r.id} className={TONES.no} title="Choisis le motif : l'entreprise passe en Perdu (mauvaise personne : contact suivant)">Pas intéressé</button>
@@ -188,7 +180,7 @@ export function CycleListTable({ rows, showCategory, stay = false }: { rows: Lis
                 )}
                 {r.channel === "WHATSAPP" && (
                   <>
-                    <button type="button" disabled={pending} onClick={() => open(r)} className={TONES.mail} title="Ouvre WhatsApp dans le cockpit (message du modèle pré-rempli)">🟢 Ouvrir</button>
+                    <button type="button" disabled={pending} onClick={() => open(r)} className={TONES.mail} title="Ouvre WhatsApp dans le cockpit (message du modèle pré-rempli)">Ouvrir</button>
                     <button type="button" disabled={pending} onClick={() => outcome(r, "SENT")} className={TONES.plain} title="Un seul message, sans relance">
                       Message envoyé
                     </button>
@@ -198,7 +190,7 @@ export function CycleListTable({ rows, showCategory, stay = false }: { rows: Lis
                 )}
                 {r.channel === "LINKEDIN" && (
                   <>
-                    <button type="button" disabled={pending} onClick={() => open(r)} className={TONES.mail} title="Ouvre LinkedIn dans le cockpit (profil, message du modèle)">in Ouvrir</button>
+                    <button type="button" disabled={pending} onClick={() => open(r)} className={TONES.mail} title="Ouvre LinkedIn dans le cockpit (profil, message du modèle)">Ouvrir</button>
                     <button type="button" disabled={pending} onClick={() => outcome(r, r.step === "LINKEDIN_1" ? "INVITE_SENT" : "SENT")} className={TONES.plain}>
                       {r.step === "LINKEDIN_1" ? "Demande envoyée" : "Message envoyé"}
                     </button>
@@ -207,10 +199,11 @@ export function CycleListTable({ rows, showCategory, stay = false }: { rows: Lis
                   </>
                 )}
                 <button type="button" onClick={() => setPlanning(planning === r.id ? null : r.id)} aria-expanded={planning === r.id} aria-label="Tâche datée" title="Tâche datée" className={TONES.plain}>
-                  📅
+                  <CalendarPlus aria-hidden className="h-4 w-4" />
                 </button>
               </div>
             </div>
+            {pappers && <PappersLink companyId={r.id} siren={null} name={r.name} />}
             {refusing === r.id && (
               <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Motif du refus" data-testid="list-reasons">
                 <span className="text-xs font-semibold text-slate-500">Motif :</span>

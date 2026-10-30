@@ -68,7 +68,7 @@ export function CycleStrip({ cycle, companyId }: { cycle: NonNullable<ChannelPip
       {/* Une barre par canal : étapes faites, étape en cours, étapes à venir. */}
       <div className="flex flex-col gap-1.5" aria-label="Schéma de prospection">
         {cycle.lanes.map((lane) => {
-          const steps = laneStages(lane.channel);
+          const steps = laneStages(lane.channel, cycle.tier);
           const current = lane.current ? steps.findIndex((st) => st.key === lane.current) : lane.finished ? steps.length : -1;
           return (
             <div key={lane.channel} className="flex items-center gap-2" data-lane={lane.channel}>

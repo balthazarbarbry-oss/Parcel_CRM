@@ -29,8 +29,8 @@ import { treatHref } from "@/lib/treat";
 import { StatusSelect } from "@/components/StatusSelect";
 import { RelevanceSelect } from "@/components/RelevanceSelect";
 import { TierSelect } from "@/components/TierSelect";
-import { TopTargetToggle } from "@/components/TopTargetToggle";
-import { TIER_COLORS, TIER_LABELS, hasNamedDecider, tierFor, tierOf, tierReason } from "@/lib/tierRules";
+import { hasNamedDecider, tierFor, tierOf, tierReason } from "@/lib/tierRules";
+import { refreshTiers } from "@/lib/tier";
 import { isCycleStage, stageDef, stageLabel, stageOfEntry } from "@/lib/salesCycle";
 import { conversationStages, sentMailCounts } from "@/lib/cycleEngine";
 import { FindDeciderButton } from "@/components/FindDeciderButton";
@@ -118,6 +118,8 @@ export default async function CompanyDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
+  // Le Tier suit le CA : à jour dès l'ouverture, même juste après un lien Pappers collé.
+  await refreshTiers();
 
   const [company, templates, linkedinTemplates, callTemplates, users, user, whatsappTemplates] = await Promise.all([
     prisma.company.findUnique({
@@ -220,7 +222,7 @@ export default async function CompanyDetailPage({
       hasNumber: company.contacts.some((c) => phonesOf(c).some((p) => whatsappUrl(p))),
       sent: company.interactions.filter((i) => i.subject === "WhatsApp" && /^Message (WhatsApp )?envoyé/.test(i.content)).map((i) => i.date),
     },
-    tierA: tierFor(company) === "A",
+    tier: tierFor(company),
   });
   const asQuick = (c: (typeof company.contacts)[number] | null | undefined) =>
     c
@@ -270,8 +272,6 @@ export default async function CompanyDetailPage({
 
   // Prochaine étape : la prochaine tâche prévue, sinon l'étape du cycle à démarrer ; son canal devient le bouton principal.
   const qualified = !!company.relevance && company.relevance !== "LOW";
-  const tier = tierFor(company);
-  const why = tierReason(company);
   // Mail et LinkedIn : l'étape réelle d'après ce qui a été envoyé au contact (Mail 1 tant que rien n'est parti), comme dans le cockpit.
   const nextConv =
     next && (isCycleStage(next.cycleStage) || !next.notes)
@@ -313,18 +313,13 @@ export default async function CompanyDetailPage({
         </LastCompaniesLink>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
-            {qualified && (
-              <span title={`Niveau ${tier} · ${TIER_LABELS[tier]} : ${why}`} className={`inline-flex h-8 min-w-8 items-center justify-center rounded-lg px-2 text-base font-bold ${TIER_COLORS[tier]}`} data-testid="fiche-tier">
-                {tier}
-              </span>
-            )}
             <h1 className={pageTitle}>{company.name}</h1>
             <RelevanceSelect companyId={company.id} relevance={company.relevance} />
             <CmsSelect companyId={company.id} cms={company.cms} />
-            <StatusSelect companyId={company.id} status={company.status} companyName={company.name} archived={company.relevance === "LOW"} contact={reach.contact} call={reach.call} />
+            <StatusSelect companyId={company.id} status={company.status} tier={tierFor(company)} companyName={company.name} archived={company.relevance === "LOW"} contact={reach.contact} call={reach.call} />
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <TopTargetToggle companyId={company.id} on={company.topTarget} />
+            <TierSelect companyId={company.id} tier={company.tier} locked={company.tierLocked} auto={tierOf(company)} />
             <ShareButton kind="company" id={company.id} />
             <MoreMenu>
               <Link href="/companies/duplicates" role="menuitem" className="rounded-md px-3 py-2 text-slate-700 hover:bg-slate-50">
@@ -399,7 +394,7 @@ export default async function CompanyDetailPage({
         <section id="contacts" className={block}>
           <ContactSlider
             title={`Contacts (${company.contacts.length})`}
-            extra={qualified && tier === "A" && !hasNamedDecider(company.contacts) ? <FindDeciderButton companyId={company.id} /> : null}
+            extra={qualified && !hasNamedDecider(company.contacts) ? <FindDeciderButton companyId={company.id} /> : null}
           >
             {sortedContacts.map((contact) => {
               const pref = preferredChannel(contact, company.name);
@@ -700,14 +695,9 @@ export default async function CompanyDetailPage({
                 {users.length > 0 && (
                   <AssigneeSelect companyId={company.id} assignedToId={company.assignedToId} users={users.map((u) => ({ id: u.id, displayName: u.displayName }))} />
                 )}
-                {qualified && (
-                  <div className="flex flex-col gap-1">
-                    <TierSelect companyId={company.id} tier={company.tier} locked={company.tierLocked} auto={tierOf(company).tier} />
-                    <p className="pl-1 text-xs text-slate-500" data-testid="tier-reason">
-                      Pourquoi : {why}
-                    </p>
-                  </div>
-                )}
+                <p className="text-xs text-slate-500" data-testid="tier-reason">
+                  Tier : {tierReason(company)}
+                </p>
                 {company.autoStep > 0 && (
                   <span className="inline-flex h-9 items-center rounded-full bg-slate-100 px-3 text-sm font-semibold text-slate-700" data-testid="auto-sequence-state">
                     Séquence auto : mail {company.autoStep}/{AUTO_STEPS}

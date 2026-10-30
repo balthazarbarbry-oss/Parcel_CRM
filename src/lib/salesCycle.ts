@@ -1,11 +1,14 @@
+import type { Tier } from "@/lib/tierRules";
+
 /**
- * Schéma de prospection : trois canaux en parallèle dès J0, chacun avec ses étapes datées depuis J0 (jours ouvrés) :
+ * Schéma de prospection : les canaux en parallèle dès J0, chacun avec ses étapes datées depuis J0 (jours ouvrés). Le schéma complet :
  *   Cold call : appel 1 (J0) → appel 2 (J+1) → appel 3 (J+3)
  *   LinkedIn  : message 1 (J0, demande de connexion) → message 2 (J+3) → message 3 (J+7)
  *   Mailing   : mail 1 (J0) → mail 2 (J+2) → mail 3 (J+5) → mail 4 (J+7)
- *   WhatsApp  : un message (J+1, niveau A, vers un 06/07), sans relance
+ *   WhatsApp  : un message (J+1, vers un 06/07), sans relance
+ * Chaque Tier a le sien (TIER_DAYS) ; une fiche sans Tier suit le schéma complet.
  * Les canaux dépendent les uns des autres : une personne jointe ou une réponse arrête les autres canaux. Sans aucune réponse, à la fin
- * des trois canaux : pause de 3 semaines, puis un nouveau J0. Chaque tâche porte son étape (cycleStage). Le schéma se change ici.
+ * des canaux : pause de 3 semaines, puis un nouveau J0. Chaque tâche porte son étape (cycleStage). Le schéma se change ici.
  */
 export type CycleChannel = "CALL" | "LINKEDIN" | "EMAIL" | "WHATSAPP";
 export type CycleStage = "COLD_CALL" | "COLD_CALL_2" | "COLD_CALL_3" | "WHATSAPP_1" | "LINKEDIN_1" | "LINKEDIN_2" | "LINKEDIN_3" | "MAIL_1" | "MAIL_2" | "MAIL_3" | "MAIL_4";
@@ -23,6 +26,15 @@ export const CYCLE: { key: CycleStage; label: string; channel: CycleChannel; day
   { key: "MAIL_3", label: "Mail 3", channel: "EMAIL", day: 5 },
   { key: "MAIL_4", label: "Mail 4", channel: "EMAIL", day: 7 },
 ];
+/** Schéma de chaque Tier : le jour de chacune de ses étapes ; une étape absente n'existe pas pour ce Tier (son canal s'arrête avant). */
+export const TIER_DAYS: Record<Tier, Partial<Record<CycleStage, number>>> = {
+  // Petits marchands : cycle court, le fondateur décide seul.
+  T1: { COLD_CALL: 0, COLD_CALL_2: 2, WHATSAPP_1: 1, LINKEDIN_1: 0, LINKEDIN_2: 3, MAIL_1: 0, MAIL_2: 2, MAIL_3: 5 },
+  // Spécialistes : le schéma complet.
+  T2: { COLD_CALL: 0, COLD_CALL_2: 1, COLD_CALL_3: 3, WHATSAPP_1: 1, LINKEDIN_1: 0, LINKEDIN_2: 3, LINKEDIN_3: 7, MAIL_1: 0, MAIL_2: 2, MAIL_3: 5, MAIL_4: 7 },
+  // Grandes enseignes : cycle long et plusieurs décideurs, les relances sont plus espacées.
+  T3: { COLD_CALL: 0, COLD_CALL_2: 3, COLD_CALL_3: 7, WHATSAPP_1: 2, LINKEDIN_1: 0, LINKEDIN_2: 5, LINKEDIN_3: 10, MAIL_1: 0, MAIL_2: 4, MAIL_3: 9, MAIL_4: 14 },
+};
 export const MEETING_LABEL = "Meeting booké";
 /** Les trois canaux du schéma, dans l'ordre d'affichage. */
 export const LANES: CycleChannel[] = ["CALL", "WHATSAPP", "LINKEDIN", "EMAIL"];
@@ -38,12 +50,14 @@ export const isCycleStage = (v: unknown): v is CycleStage => typeof v === "strin
 export const stageDef = (stage: CycleStage) => CYCLE.find((s) => s.key === stage)!;
 export const stageLabel = (stage: CycleStage | null | undefined) => (stage ? stageDef(stage).label : null);
 export const stageIndex = (stage: CycleStage) => CYCLE.findIndex((s) => s.key === stage);
-export const laneStages = (channel: CycleChannel) => CYCLE.filter((s) => s.channel === channel);
-/** Étape suivante du même canal (null : le canal est fini). */
-export const nextInLane = (stage: CycleStage): CycleStage | null => {
-  const lane = laneStages(stageDef(stage).channel);
-  return lane[lane.findIndex((s) => s.key === stage) + 1]?.key ?? null;
-};
+/** Jour d'une étape pour ce Tier (une fiche sans Tier suit le schéma complet). */
+export const stageDay = (stage: CycleStage, tier?: Tier | null) => (tier ? TIER_DAYS[tier][stage] : undefined) ?? stageDef(stage).day;
+/** Étapes d'un canal pour ce Tier, à ses jours. */
+export const laneStages = (channel: CycleChannel, tier?: Tier | null) =>
+  CYCLE.filter((s) => s.channel === channel && (!tier || s.key in TIER_DAYS[tier])).map((s) => ({ ...s, day: stageDay(s.key, tier) }));
+/** Étape suivante du même canal pour ce Tier (null : le canal est fini). Une fiche passée à un autre Tier reprend à l'étape d'après dans son nouveau schéma. */
+export const nextInLane = (stage: CycleStage, tier?: Tier | null): CycleStage | null =>
+  laneStages(stageDef(stage).channel, tier).find((s) => stageIndex(s.key) > stageIndex(stage))?.key ?? null;
 
 /** Les mails du schéma comme on les envoie : le premier mail, puis les relances. */
 export const MAIL_STEP_LABELS: Record<"MAIL_1" | "MAIL_2" | "MAIL_3" | "MAIL_4", string> = { MAIL_1: "Mail 1", MAIL_2: "Relance 1", MAIL_3: "Relance 2", MAIL_4: "Relance 3" };

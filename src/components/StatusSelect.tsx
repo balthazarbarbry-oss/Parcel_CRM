@@ -6,6 +6,7 @@ import { StatusChangeDialog, needsStatusDialog } from "@/components/StatusChange
 import { ChevronDown } from "lucide-react";
 import { StatusPill } from "@/components/StatusPill";
 import { ARCHIVED, ARCHIVED_HINT, STAGE_STATUSES, isProspectStatus, pipelineStatusLabels, statusKey } from "@/lib/labels";
+import { TIER_STAGES, skippedStage, type Tier } from "@/lib/tierRules";
 import type { PipelineStatus } from "@/generated/prisma";
 
 /** Valeur du menu pour « prospect » (statut enregistré : À contacter). */
@@ -23,6 +24,7 @@ export function StatusSelect({
   archived = false,
   contact = false,
   call = false,
+  tier = null,
 }: {
   companyId: string;
   status: PipelineStatus;
@@ -34,6 +36,8 @@ export function StatusSelect({
   /** Le prospect a au moins un email / un numéro utilisable (sert à calculer sa pastille). */
   contact?: boolean;
   call?: boolean;
+  /** Tier de la fiche : les étapes après la démo portent le nom de son parcours. */
+  tier?: Tier | null;
 }) {
   const [isPending, startTransition] = useTransition();
   // Passer en « Call de démo planifié » ou « En test » ouvre un pop-up avant de changer le statut.
@@ -47,13 +51,14 @@ export function StatusSelect({
     );
   }
 
+  const stageName = (s: PipelineStatus) => (tier ? TIER_STAGES[tier][s] : undefined);
   const key = statusKey({ status, relevance: null }, { contact, call });
   const value = isProspectStatus(status) ? PROSPECT : status;
 
   return (
     <>
       <span className={`group relative inline-flex items-center gap-1 rounded-full focus-within:ring-2 focus-within:ring-blue-600 ${isPending ? "opacity-60" : ""}`}>
-        <StatusPill k={key} compact={compact} />
+        <StatusPill k={key} compact={compact} label={stageName(status)} />
         <ChevronDown aria-hidden className={`h-3.5 w-3.5 text-slate-400 ${compact ? "opacity-0 group-hover:opacity-100" : ""}`} />
         <select
           value={value}
@@ -73,9 +78,9 @@ export function StatusSelect({
           className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
         >
           <option value={PROSPECT}>Prospect (selon email et numéro)</option>
-          {STAGE_STATUSES.map((s) => (
+          {STAGE_STATUSES.filter((s) => s === status || !skippedStage(tier, s)).map((s) => (
             <option key={s} value={s}>
-              {pipelineStatusLabels[s]}
+              {stageName(s) ?? pipelineStatusLabels[s]}
             </option>
           ))}
         </select>
