@@ -1638,6 +1638,153 @@ async function main() {
     await act("deletePainSegment", root.id);
   }
 
+  console.log("Agenda : Event (titre, lieu, lien du site, sans entreprise) ; plus de chiffres sous les vues ni de sous-titre");
+  {
+    const d = ymd(day(3));
+    const r = await act("quickAddEntry", form({ type: "VISIT", date: d, time: "10:00", title: "Flow Salon", location: "Porte de Versailles", siteUrl: "https://salon.test", ownerId: owner.id }));
+    const e = await prisma.calendarEntry.findUnique({ where: { id: r.result?.id ?? "" } });
+    check(r.ok && e?.type === "VISIT" && !e.companyId && e.title === "Flow Salon" && e.location === "Porte de Versailles" && e.siteUrl === "https://salon.test", "Event créé sans entreprise : titre, lieu, lien du site", JSON.stringify([r.error, e]));
+    const bad = await act("quickAddEntry", form({ type: "DEMO", date: d, time: "10:00", title: "Démo sans entreprise" }));
+    check(!bad.ok && /concerne une entreprise/.test(bad.error), "une démo reste liée à une entreprise", JSON.stringify(bad));
+    const up = await act("updateAgendaEntry", e.id, form({ date: d, time: "11:00", type: "VISIT", title: "Flow Salon Modifié", location: "Eurexpo, Lyon", siteUrl: "" }));
+    const e2 = await prisma.calendarEntry.findUnique({ where: { id: e.id } });
+    check(up.ok && e2.title === "Flow Salon Modifié" && e2.location === "Eurexpo, Lyon" && e2.siteUrl === null, "Event modifié : titre et lieu changés, lien retiré", JSON.stringify([up.error, e2.title, e2.location, e2.siteUrl]));
+    const page = (await fetch(`${BASE}/calendar?view=agenda&date=${d}`, { headers: { cookie } }).then((x) => x.text())).replace(/<!-- -->/g, "");
+    check(page.includes("Flow Salon Modifié") && page.includes(">Event<") && page.includes("Appel de Suivi") && !page.includes("au même endroit") && !page.includes("de prospection</span>") && !page.includes(">Visite<") && !page.includes(">Rappel promis<"), "agenda : Event et Appel de Suivi dans la légende, sans sous-titre ni chiffres sous les vues");
+    await prisma.calendarEntry.delete({ where: { id: e.id } });
+  }
+
+  console.log("Historique : tâches automatiques cachées, seuls les échanges et les modifications de fiche comptés, couleur par canal");
+  {
+    const co = await company("Histo Couleurs");
+    const list = async (q = "") => (await fetch(`${BASE}/historique?period=today&q=${encodeURIComponent(co.name)}${q}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    const total = (html) => Number(html.match(new RegExp(`data-user="${owner.id}"[^>]*data-total="(\\d+)"`))?.[1]);
+    const before = total(await list());
+    const by = { companyId: co.id, authorId: owner.id, authorName: owner.displayName };
+    await prisma.interaction.create({ data: { ...by, type: "EMAIL", content: "Mail coloré" } });
+    await prisma.interaction.create({ data: { ...by, type: "CALL", content: "Appel coloré" } });
+    await prisma.interaction.create({ data: { ...by, type: "NOTE", subject: "LinkedIn", content: "LinkedIn coloré" } });
+    await prisma.interaction.create({ data: { ...by, type: "NOTE", content: "Note non comptée" } });
+    await prisma.activity.create({ data: { companyId: co.id, companyName: co.name, kind: "company", action: "update", summary: "Fiche colorée", userId: owner.id } });
+    await prisma.activity.create({ data: { companyId: co.id, companyName: co.name, kind: "task", action: "update", summary: "Appel déplacé par le cycle", userId: owner.id } });
+    await prisma.activity.create({ data: { companyId: co.id, companyName: co.name, kind: "task", action: "update", summary: "Report automatique", userId: null } });
+    const html = await list();
+    check(["Mail coloré", "Appel coloré", "LinkedIn coloré", "Fiche colorée", "Note non comptée"].every((t) => html.includes(t)) && !html.includes("Appel déplacé par le cycle") && !html.includes("Report automatique"), "par défaut : échanges, notes et modifications de fiche, pas de tâches");
+    check(["bg-red-50 text-red-800", "bg-violet-50 text-violet-800", "bg-blue-50 text-blue-800", "bg-orange-50 text-orange-800"].every((c) => html.includes(c)), "couleurs : rouge mail, violet appel, bleu LinkedIn, orange fiche");
+    check(total(html) === before + 4 && /Aujourd(&#x27;|')hui · 4</.test(html), "comptés : 3 échanges + 1 modification de fiche (ni la note, ni les tâches)", JSON.stringify([before, total(html)]));
+    const tasks = await list("&cat=task");
+    check(tasks.includes("Appel déplacé par le cycle") && !tasks.includes("Report automatique") && (await list("&cat=task&auto=1")).includes("Report automatique"), "tâches à cocher ; ce que le CRM fait tout seul reste caché sans « Actions automatiques »");
+    await prisma.activity.deleteMany({ where: { companyId: co.id } });
+    await prisma.company.delete({ where: { id: co.id } });
+  }
+
+  console.log("Pipeline : ligne verte = un 06/07, pas appelée aujourd'hui, pas eue au téléphone les 3 jours d'avant");
+  {
+    const mobile = [{ name: "Marc Mobile", phone: "06 12 12 12 12", isPrimary: true }];
+    const done = (c, daysAgo, outcome) =>
+      prisma.calendarEntry.create({ data: { companyId: c.id, contactId: c.contacts[0].id, ownerId: owner.id, type: "CALL", status: "DONE", outcome, date: day(-daysAgo), completedAt: new Date(Date.now() - daysAgo * 86_400_000) } });
+    const never = await company("Vert Jamais Appelee", { contacts: mobile });
+    const today = await company("Vert Appelee Ce Jour", { contacts: mobile });
+    await done(today, 0, "NO_ANSWER");
+    const reached = await company("Vert Eue Avant Hier", { contacts: mobile });
+    await done(reached, 2, "TALKED");
+    const missed = await company("Vert Pas De Reponse", { contacts: mobile });
+    await done(missed, 2, "NO_ANSWER");
+    const old = await company("Vert Eue Il Y A 5 Jours", { contacts: mobile });
+    await done(old, 5, "INTERESTED");
+    const fixe = await company("Vert Ligne Fixe", { contacts: [{ name: "Fanny Fixe", phone: "01 44 44 44 44", isPrimary: true }] });
+    const lost = await company("Vert Perdue", { contacts: mobile, status: "LOST" });
+    const html = await fetch(`${BASE}/companies?q=${encodeURIComponent(`${PREFIX}Vert`)}&size=100`, { headers: { cookie } }).then((r) => r.text());
+    const green = (c) => new RegExp(`data-company="${c.id}"[^>]*data-to-call="1"`).test(html);
+    check(html.includes(`data-company="${never.id}"`) && green(never) && green(missed) && green(old), "en vert : jamais appelée, appel sans réponse il y a 2 jours, eue au téléphone il y a 5 jours");
+    check(!green(today) && !green(reached) && !green(fixe) && !green(lost), "pas en vert : appelée aujourd'hui, eue au téléphone avant-hier, ligne fixe seulement, perdue");
+    await prisma.company.deleteMany({ where: { id: { in: [never, today, reached, missed, old, fixe, lost].map((c) => c.id) } } });
+  }
+
+  console.log("Listes : Prospection, Pipeline, Liste ; Cycle de vente dans Pilotage ; « À trier » et « À prospecter » sans doublon ; glisser sans rien programmer");
+  {
+    const get = async (path) => (await fetch(`${BASE}${path}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    const both = await company("Colonne Deux", { status: "TO_CONTACT", contacts: [{ name: "Bea Both", phone: "06 31 31 31 31", email: "bea@both.test", isPrimary: true }] });
+    const vide = await company("Colonne Vide", { status: "TO_CONTACT", contacts: [] });
+    const step = await task(both, "CALL", { cycleStage: "COLD_CALL" });
+    const q = encodeURIComponent(`${PREFIX}Colonne`);
+    const board = await get(`/companies?view=pipeline&q=${q}`);
+    check(board.split(`href="/companies/${both.id}"`).length - 1 === 1 && board.includes(">À prospecter<") && board.includes(">À trier<") && board.includes(`href="/companies/${vide.id}"`) && !board.includes(">À appeler<"), "Pipeline : une fiche avec email et numéro une seule fois, dans « À prospecter » ; « À trier » pour les autres");
+    check(!board.includes('href="/companies/duplicates"') && !board.includes('href="/companies/corbeille"') && board.includes('data-testid="space-nav-listes"') && board.includes(">Pipeline</h1>"), "Pipeline : ni Doublons, ni Secteurs, ni Nettoyage, ni Corbeille");
+    const t3Board = await get(`/companies?view=pipeline&tier=T3&q=${q}`);
+    const t1Board = await get(`/companies?view=pipeline&tier=T1&q=${q}`);
+    check(t3Board.includes(">P0 gratuit<") && t3Board.includes(">P2 trafic<") && t1Board.includes(">Essai 2 semaines<") && !t1Board.includes(">Pilote 2<") && !board.includes(">P0 gratuit<"), "Pipeline filtré sur un Tier : les colonnes portent les noms de son parcours");
+    const list = await get(`/companies?q=${q}`);
+    check(list.includes('href="/companies/duplicates"') && list.includes('href="/companies/corbeille"') && list.includes(">Liste</h1>"), "Liste : Doublons, Secteurs, Nettoyage et Corbeille");
+    const nav = list.match(/data-testid="space-nav-listes"[\s\S]*?<\/nav>/)?.[0] ?? "";
+    check(nav.includes(">Prospection<") && nav.includes(">Pipeline<") && nav.includes(">Liste<") && !nav.includes("Cycle de vente"), "sous-navigation Listes : Prospection, Pipeline, Liste", nav.slice(0, 200));
+    const cycle = await get("/cycle");
+    check((cycle.match(/data-testid="space-nav-pilotage"[\s\S]*?<\/nav>/)?.[0] ?? "").includes(">Cycle de vente<"), "Cycle de vente dans Pilotage");
+    const moved = await act("updateCompanyStatus", both.id, "TESTING");
+    const after = await prisma.company.findUnique({ where: { id: both.id }, select: { status: true } });
+    const stepAfter = await prisma.calendarEntry.findUnique({ where: { id: step.id } });
+    check(moved.ok && after.status === "TESTING" && stepAfter.status === "CANCELLED" && !(await prisma.calendarEntry.count({ where: { companyId: both.id, status: "PLANNED" } })), "glisser une fiche en test : statut changé sans rien programmer, ses étapes de prospection tombent", JSON.stringify([moved.error, after, stepAfter.status]));
+    const back = await act("updateCompanyStatus", both.id, "TO_CONTACT");
+    check(back.ok && (await prisma.company.findUnique({ where: { id: both.id } })).status === "TO_CONTACT", "glisser une fiche dans « À prospecter » : de nouveau prospect");
+    await prisma.company.deleteMany({ where: { id: { in: [both.id, vide.id] } } });
+  }
+
+  console.log("Prospection : couleur de la ligne selon les appels, sans pastilles d'étape ni emojis ; Mes listes / Toutes listes");
+  {
+    const S = "Sport & outdoor";
+    const done = (c, daysAgo, outcome) =>
+      prisma.calendarEntry.create({ data: { companyId: c.id, contactId: c.contacts[0].id, ownerId: owner.id, type: "CALL", status: "DONE", outcome, date: day(-daysAgo), completedAt: new Date(Date.now() - daysAgo * 86_400_000) } });
+    const mk = async (name) => {
+      const c = await company(name, { sector: S });
+      await task(c, "CALL", { cycleStage: "COLD_CALL" });
+      return c;
+    };
+    const green = await mk("Ligne Verte");
+    const today = await mk("Ligne Appelee Ce Jour");
+    await done(today, 0, "NO_ANSWER");
+    const reached = await mk("Ligne Eue");
+    await done(reached, 3, "TALKED");
+    const missed = await mk("Ligne Sans Reponse");
+    await done(missed, 2, "NO_ANSWER");
+    const old = await mk("Ligne Ancienne");
+    await done(old, 3, "NO_ANSWER");
+    await act("refreshTiers");
+    const html = (await fetch(`${BASE}/listes?who=all&liste=${encodeURIComponent(S)}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    const tone = (c, t) => new RegExp(`data-company="${c.id}"[^>]*data-tone="${t}"`).test(html);
+    check(tone(today, "red") && tone(reached, "red"), "rouge : appelée aujourd'hui (même sans réponse), ou eue au téléphone ces 3 derniers jours");
+    check(tone(missed, "orange"), "orange : appel sans réponse hier ou avant-hier");
+    check(tone(green, "green") && tone(old, "green"), "vert : sinon");
+    check(!html.includes("Tâches du jour") && !html.includes("Comme nos clients") && !html.includes("Toute l&#x27;équipe") && !/📅|🆕|⭐|🎯|✉|🟢/.test(html.replace(/<script[\s\S]*?<\/script>/g, "")) && html.includes('data-testid="list-scope"') && html.includes("Toutes listes") && html.includes('data-testid="list-tier-filter"'), "Prospection : ni « Tâches du jour », ni « Comme nos clients », ni emojis ; menus Tier et Mes listes / Toutes listes");
+    await prisma.company.deleteMany({ where: { id: { in: [green, today, reached, missed, old].map((c) => c.id) } } });
+  }
+
+  console.log("Prospecter : choix du Tier avant le cockpit, trois blocs avec ce qu'il y a à faire");
+  {
+    const get = async (path) => (await fetch(`${BASE}${path}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    const stat = (html, t, k) => Number((html.match(new RegExp(`data-stat="${t}-${k}"[\\s\\S]*?(?:<dd[^>]*>|<strong[^>]*>)([\\d\\s\u202f\u00a0]+)<`))?.[1] ?? "").replace(/\D/g, ""));
+    const before = await get("/prospecter");
+    check(before.includes('data-testid="tier-chooser"') && ["T1", "T2", "T3"].every((t) => before.includes(`data-tier="${t}"`)) && before.includes("Petits marchands") && before.includes("Grandes enseignes"), "Prospecter : trois blocs, un par Tier");
+    const small = await company("Choix Petit", { revenue: 300_000, contacts: [{ name: "Pia Petit", role: "Fondatrice", phone: "06 41 41 41 41", email: "pia@choixpetit.fr", isDecisionMaker: true, isPrimary: true }] });
+    const big = await company("Choix Grand", { revenue: 50_000_000 });
+    await act("refreshTiers");
+    await task(small, "CALL", { cycleStage: "COLD_CALL" });
+    await task(small, "EMAIL", { cycleStage: "MAIL_1" });
+    await task(small, "LINKEDIN", { cycleStage: "LINKEDIN_1" });
+    await task(big, "CALL", { cycleStage: "COLD_CALL" });
+    const html = await get("/prospecter");
+    check(stat(html, "T1", "CALL") === stat(before, "T1", "CALL") + 1 && stat(html, "T1", "EMAIL") === stat(before, "T1", "EMAIL") + 1 && stat(html, "T1", "MAIL_1") === stat(before, "T1", "MAIL_1") + 1 && stat(html, "T1", "LINKEDIN") === stat(before, "T1", "LINKEDIN") + 1 && stat(html, "T3", "CALL") === stat(before, "T3", "CALL") + 1, "blocs : appels, mails (dont Mail 1), LinkedIn comptés par Tier", JSON.stringify(["CALL", "EMAIL", "MAIL_1", "LINKEDIN"].map((k) => [k, stat(before, "T1", k), stat(html, "T1", k)]).concat([["T3", stat(before, "T3", "CALL"), stat(html, "T3", "CALL")]])));
+    const cockpit = await get("/prospecter?tier=T1&canal=CALL");
+    check(cockpit.includes(small.name) && !cockpit.includes(big.name) && cockpit.includes("tier=T1") && cockpit.includes('data-testid="cockpit-tier-switch"'), "cockpit : seulement le Tier choisi, gardé d'un canal à l'autre, avec de quoi en changer");
+    check((await get("/prospecter?canal=CALL")).includes(big.name), "un lien vers un canal va droit au cockpit, tous Tiers confondus");
+    await prisma.company.deleteMany({ where: { id: { in: [small.id, big.id] } } });
+  }
+
+  console.log("Ma journée : plus de sous-pages ni de soleil, agenda 8 h – 20 h dans la hauteur de l'écran");
+  {
+    const home = (await fetch(`${BASE}/`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    check(!home.includes("Toutes les tâches du jour") && !home.includes("Maintenant<") && !home.includes("☀") && !home.includes("space-nav-journee") && home.includes('data-testid="day-timeline"') && home.includes("100dvh"), "Ma journée : ni sous-navigation, ni soleil ; agenda à la hauteur de l'écran");
+  }
+
   console.log("« J'ai fait… » : WhatsApp noté comme les autres canaux");
   {
     const co = await prisma.company.create({ data: { name: `${PREFIX}Jai Fait WhatsApp`, relevance: "VERY", status: "TO_CONTACT", contacts: { create: [{ name: "Nina Whats", phone: "06 12 34 56 78", isPrimary: true }] } } });

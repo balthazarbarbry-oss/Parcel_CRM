@@ -114,12 +114,7 @@ export async function NowPanel({ userId, restricted = false }: { userId: string;
     <section className="rounded-xl border border-slate-200 bg-white p-5 flex flex-col gap-4">
       <div className="flex items-baseline justify-between flex-wrap gap-2">
         <h2 className="font-semibold text-lg">À faire maintenant</h2>
-        <span className="flex items-baseline gap-3">
-          <span className="text-sm text-slate-500 capitalize">{day}</span>
-          <Link href="/today" className="text-sm font-semibold text-blue-800 hover:underline">
-            Toutes les tâches du jour →
-          </Link>
-        </span>
+        <span className="text-sm text-slate-500 capitalize">{day}</span>
       </div>
 
       {goal && goal.calls + goal.mails > 0 ? (

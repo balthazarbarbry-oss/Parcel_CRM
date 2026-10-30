@@ -200,7 +200,7 @@ export function CommandPalette({ isAdmin }: { isAdmin: boolean }) {
       { title: "Pilotage › Prospection — semaine, objectifs, taux, objections", keywords: "semaine prospection suivi hebdo hebdomadaire objectifs taux conversion demos refus", href: "/semaine" },
       { title: "Listes — Cycle de vente", keywords: "cycle cold call mail etapes tableau", href: "/cycle" },
       ...(isAdmin ? [{ title: "P&L", keywords: "pnl chiffre affaires simulation clients", href: "/pnl" }] : []),
-      { title: "Ma journée — toutes les tâches du jour", keywords: "aujourd'hui tâches du jour agenda", href: "/today" },
+      { title: "Ma journée", keywords: "aujourd'hui tâches du jour agenda", href: "/" },
       { title: "Ma journée — maintenant", keywords: "accueil suivi quoi faire maintenant", href: isAdmin ? "/" : "/mon-suivi" },
       { title: "Listes — Pipeline (toutes les entreprises)", keywords: "entreprises liste pipeline colonnes", href: "/companies" },
       { title: "Nouvelle entreprise", keywords: "créer ajouter", href: "/companies/new" },

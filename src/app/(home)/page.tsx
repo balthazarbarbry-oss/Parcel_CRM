@@ -25,7 +25,6 @@ import type { GoalRow } from "@/components/GoalBars";
 import { ENTRY_IN_PIPELINE, IN_PIPELINE, POOLS } from "@/lib/companyFilters";
 import { ensureDayPlan } from "@/lib/dayPlan";
 import { dailyAutoMerge } from "@/lib/autoMerge";
-import { SpaceNav } from "@/components/SpaceNav";
 import { DayTimeline } from "@/components/DayTimeline";
 import { CHANNEL_ENTRY_TYPES } from "@/lib/outcomes";
 import { LANES, LANE_LABELS, isCycleStage, stageLabel, stageOfEntry } from "@/lib/salesCycle";
@@ -166,17 +165,14 @@ export default async function Home() {
   return (
     // Comme la maquette : la page à gauche, une colonne à droite (profil, actions rapides, carte, dernières activités).
     <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_300px]">
-    <div className="flex min-w-0 flex-col gap-8">
-      <SpaceNav space="journee" />
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="text-3xl font-semibold tracking-tight">
-          Ma journée <span aria-hidden>☀️</span>
-        </h1>
+    <div className="flex min-w-0 flex-col gap-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold tracking-tight">Ma journée</h1>
         {user && <TodayKpis userId={user.uid} />}
       </div>
 
-      {/* Agenda du jour à la verticale sur le tiers gauche ; à droite, ce qu'il y a à faire. */}
-      <div className="grid gap-6 lg:grid-cols-3 lg:items-start">
+      {/* Agenda du jour à la verticale sur le tiers gauche (8 h – 20 h visibles sans descendre) ; à droite, ce qu'il y a à faire. */}
+      <div className="-mt-2 grid gap-6 lg:grid-cols-3 lg:items-start">
         {user && <DayTimeline userId={user.uid} />}
         <div className="flex flex-col gap-6 lg:col-span-2">
           {user && <NowPanel userId={user.uid} />}
@@ -443,7 +439,6 @@ async function RestrictedDashboard({ userId, now }: { userId: string; now: Date 
 
   return (
     <div className="flex flex-col gap-8">
-      <SpaceNav space="journee" admin={false} />
       <h1 className="text-2xl font-semibold tracking-tight">Ma journée</h1>
 
       <NowPanel userId={userId} restricted />
