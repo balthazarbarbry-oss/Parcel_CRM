@@ -118,7 +118,7 @@ export default async function ListesPage({ searchParams }: { searchParams: Promi
   const visible = shown.slice(0, MAX_ROWS);
   const calls = await recentCalls(visible.map((r) => r.id));
   const navItem = (on: boolean) => `flex shrink-0 items-center justify-between gap-2 rounded-lg px-3 py-2 font-semibold ${on ? "bg-brand text-on-brand" : "text-slate-800 hover:bg-slate-100"}`;
-  const navCount = (on: boolean) => (on ? "text-blue-200" : "text-slate-400");
+  const navCount = (on: boolean) => (on ? "opacity-60" : "text-slate-400");
 
   return (
     <div className="flex flex-col gap-4">
@@ -188,7 +188,7 @@ export default async function ListesPage({ searchParams }: { searchParams: Promi
               key={s.category}
               href={href({ liste: s.category, canal: null })}
               aria-current={liste === s.category ? "page" : undefined}
-              className={`flex shrink-0 items-center justify-between gap-2 rounded-lg px-3 py-1.5 ${liste === s.category ? "bg-blue-950 font-semibold text-white" : "text-slate-700 hover:bg-slate-100"}`}
+              className={`flex shrink-0 items-center justify-between gap-2 rounded-lg px-3 py-1.5 ${liste === s.category ? "bg-brand font-semibold text-on-brand" : "text-slate-700 hover:bg-slate-100"}`}
             >
               <span className="truncate">{s.category}</span>
               <span className={navCount(liste === s.category)}>{s.n}</span>

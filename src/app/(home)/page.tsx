@@ -92,7 +92,7 @@ function ObjectivesPanel({ volet, goals, freeObjectives }: { volet: Volet; goals
           <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${taskPriorityColors[o.priority].bg} ${taskPriorityColors[o.priority].text}`}>
             {taskPriorityLabels[o.priority]}
           </span>
-          {o.dueDate && <span className="text-xs text-slate-500">📅 {format(o.dueDate, "dd/MM")}</span>}
+          {o.dueDate && <span className="text-xs text-slate-500">{format(o.dueDate, "dd/MM")}</span>}
         </li>
       ))}
     </ul>
@@ -485,7 +485,7 @@ async function RestrictedDashboard({ userId, now }: { userId: string; now: Date 
                           </form>
                         </div>
                         {task.calendarEntries[0] && (
-                          <span className="text-xs font-medium text-blue-900">📅 <span className="inline-block first-letter:uppercase">{format(task.calendarEntries[0].date, "EEE d MMM 'à' HH:mm", { locale: fr })}</span></span>
+                          <span className="text-xs font-medium text-blue-900"><span className="inline-block first-letter:uppercase">{format(task.calendarEntries[0].date, "EEE d MMM 'à' HH:mm", { locale: fr })}</span></span>
                         )}
                         {task.description && <span className="text-xs text-slate-500">{task.description}</span>}
                       </li>

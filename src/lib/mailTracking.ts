@@ -81,7 +81,7 @@ export async function recordOpen(token: string, now = new Date()): Promise<boole
         contactId: t.contactId,
         type: "NOTE",
         subject: "Mail ouvert",
-        content: `👀 ${first ? "Mail ouvert" : `Mail rouvert (${t.opens.length}e ouverture)`} par ${contact?.name ?? t.to} — « ${t.subject} »`,
+        content: `${first ? "Mail ouvert" : `Mail rouvert (${t.opens.length}e ouverture)`} par ${contact?.name ?? t.to} — « ${t.subject} »`,
       },
     })
     .catch(() => {});

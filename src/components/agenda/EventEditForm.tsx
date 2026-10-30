@@ -9,9 +9,9 @@ import { PeoplePicker } from "./PeoplePicker";
 const field = "w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-100";
 const label = "mb-1 block text-xs font-semibold text-slate-500";
 const TYPES = [
-  { key: "DEMO", label: "Démo", emoji: "🎥", on: "bg-emerald-600 text-white ring-emerald-600" },
-  { key: "VISIT", label: "Event", emoji: "📍", on: "bg-fuchsia-600 text-white ring-fuchsia-600" },
-  { key: "OTHER", label: "Partenaire / autre", emoji: "🤝", on: "bg-indigo-600 text-white ring-indigo-600" },
+  { key: "DEMO", label: "Démo", on: "bg-emerald-600 text-white ring-emerald-600" },
+  { key: "VISIT", label: "Event", on: "bg-fuchsia-600 text-white ring-fuchsia-600" },
+  { key: "OTHER", label: "Partenaire / autre", on: "bg-indigo-600 text-white ring-indigo-600" },
 ] as const;
 
 /** Modifier un événement depuis sa fiche : jour, heure, type, titre, contact, responsable et autres personnes, notes. */
@@ -92,7 +92,7 @@ export function EventEditForm({
               onClick={() => setType(t.key)}
               className={`flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs font-semibold ring-1 transition-all ${type === t.key ? `${t.on} shadow` : "bg-white text-slate-600 ring-slate-200 hover:bg-slate-50"}`}
             >
-              <span>{t.emoji}</span> {t.label}
+              {t.label}
             </button>
           ))}
         </div>

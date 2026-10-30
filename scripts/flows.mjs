@@ -523,7 +523,7 @@ async function main() {
     const soonAt = new Date(Date.now() + 5 * 60_000);
     soonAt.setSeconds(0, 7);
     const soon = await task(c, "CALL", { date: soonAt, notes: "Rappel promis au téléphone" });
-    const reply = await task(c, "EMAIL", { notes: "↩ Réponse reçue de Jean Test" });
+    const reply = await task(c, "EMAIL", { notes: "Réponse reçue de Jean Test" });
     const other = await prisma.user.findUniqueOrThrow({ where: { name: "vianney" } });
     const theirs = await prisma.calendarEntry.create({ data: { companyId: c.id, ownerId: other.id, type: "DEMO", date: new Date(Date.now() + 6 * 60_000) } });
     const startToday = new Date();
@@ -1268,7 +1268,7 @@ async function main() {
       ],
     });
     const [tanguy, francis] = co.contacts;
-    const reply = await task(co, "EMAIL", { contact: tanguy, notes: "↩ Réponse reçue de Tanguy Test : « Re: Suite à notre appel »" });
+    const reply = await task(co, "EMAIL", { contact: tanguy, notes: "Réponse reçue de Tanguy Test : « Re: Suite à notre appel »" });
     const first = await task(co, "EMAIL", { contact: francis });
     const r = await act("recordProspectOutcome", first.id, "SENT", form());
     const replyAfter = await prisma.calendarEntry.findUnique({ where: { id: reply.id } });
@@ -1777,6 +1777,19 @@ async function main() {
     check(cockpit.includes(small.name) && !cockpit.includes(big.name) && cockpit.includes("tier=T1") && cockpit.includes('data-testid="cockpit-tier-switch"'), "cockpit : seulement le Tier choisi, gardé d'un canal à l'autre, avec de quoi en changer");
     check((await get("/prospecter?canal=CALL")).includes(big.name), "un lien vers un canal va droit au cockpit, tous Tiers confondus");
     await prisma.company.deleteMany({ where: { id: { in: [small.id, big.id] } } });
+  }
+
+  console.log("Cockpit Prospecter : sobre (pastilles neutres, pas de compteurs ni de choix d'équipe), la réponse s'affiche à la place du modèle de mail");
+  {
+    const get = async (path) => (await fetch(`${BASE}${path}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "").replace(/<script[\s\S]*?<\/script>/g, "");
+    const co = await company("Cockpit Reponse", { contacts: [{ name: "Rita Reponse", role: "Gérante", phone: "06 51 51 51 51", email: "rita@cockpit.test", isDecisionMaker: true, isPrimary: true }] });
+    await prisma.interaction.create({ data: { companyId: co.id, contactId: co.contacts[0].id, type: "EMAIL", subject: "Réponse reçue", content: "Réponse reçue de rita@cockpit.test : Bonjour, parlons-en mardi." } });
+    const reply = await task(co, "EMAIL", { notes: "Réponse reçue de Rita Reponse : « Re: Votre site »" });
+    const html = await get(`/prospecter?canal=EMAIL&focus=${reply.id}`);
+    check(html.includes('data-testid="cockpit-reply"') && html.includes("parlons-en mardi") && html.includes("Répondre par mail") && !html.includes("Mail qui sera dans le brouillon"), "réponse du prospect : affichée à la place du modèle de mail, au-dessus de « Répondre par mail »");
+    check(!html.includes("À faire :") && !html.includes("</strong> à traiter") && !html.includes("Ma file") && !html.includes("Toute l&#x27;équipe") && !html.includes('data-testid="day-goal"'), "cockpit : ni « À faire », ni compteurs, ni choix Ma file / Toute l'équipe");
+    check(html.includes("pill-mono") && html.includes("ink-mono") && !/[\u{1F300}-\u{1FAFF}]/u.test(html), "cockpit : pastilles et chiffres neutres, aucun emoji");
+    await prisma.company.delete({ where: { id: co.id } });
   }
 
   console.log("Ma journée : plus de sous-pages ni de soleil, agenda 8 h – 20 h dans la hauteur de l'écran");
@@ -3018,10 +3031,6 @@ async function main() {
     await act("setDemoTarget", owner.id, form({ target: "" }));
     const g = await company("Objectif Jour", { relevance: "VERY" });
     await task(g, "CALL", { cycleStage: "COLD_CALL" });
-    const cockpit = visible(await fetch(`${BASE}/prospecter?canal=CALL`, { headers: { cookie } }).then((r) => r.text()));
-    // Le week-end, pas d'objectif du jour.
-    const weekendNow = weekend(new Date());
-    check(weekendNow ? !cockpit.includes('data-testid="day-goal"') : cockpit.includes('data-testid="day-goal"') && /appels aujourd/.test(cockpit), weekendNow ? "cockpit : pas d'objectif du jour le week-end" : "cockpit : objectif du jour affiché (appels)");
     const slots = await act("saveCallSlots", form({ start0: "09:30", end0: "11:00", start1: "", end1: "" }));
     const row = await prisma.setting.findUnique({ where: { key: "call-slots" } });
     check(slots.ok && row?.value === "09:30-11:00", "créneaux d'appels enregistrés dans Gestion", row?.value);

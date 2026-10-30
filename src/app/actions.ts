@@ -3024,7 +3024,7 @@ export async function openWhatsappReply(companyId: string) {
     (await prisma.calendarEntry.create({
       data: { companyId, contactId: last?.contactId ?? null, ownerId: me.uid, type: "WHATSAPP", date: new Date(), volet: "SALES", notes: `${REPLY_NOTE_PREFIX} sur WhatsApp : note sa réponse` },
     }));
-  redirect(`/prospecter?canal=WHATSAPP&who=all&focus=${task.id}`);
+  redirect(`/prospecter?canal=WHATSAPP&focus=${task.id}`);
 }
 
 /**
@@ -4777,10 +4777,10 @@ export async function applyLinkedinJobChange(input: {
   }
   await prisma.calendarEntry.updateMany({ where: { contactId: old.id, status: "PLANNED", type: { in: PROSPECTING_TYPES } }, data: { status: "CANCELLED" } });
   await prisma.interaction.create({
-    data: { companyId: old.companyId, contactId: old.id, type: "NOTE", subject: "Changement de poste", authorName: user.displayName, authorId: user.id, content: `🔄 ${old.name} a quitté l'entreprise : désormais${role ? ` ${role}` : ""} chez ${target.name} (vu sur LinkedIn). Sa prospection ici est arrêtée.` },
+    data: { companyId: old.companyId, contactId: old.id, type: "NOTE", subject: "Changement de poste", authorName: user.displayName, authorId: user.id, content: `${old.name} a quitté l'entreprise : désormais${role ? ` ${role}` : ""} chez ${target.name} (vu sur LinkedIn). Sa prospection ici est arrêtée.` },
   });
   await prisma.interaction.create({
-    data: { companyId, contactId: fresh.id, type: "NOTE", subject: "Changement de poste", authorName: user.displayName, authorId: user.id, content: `🔄 ${old.name} arrive de ${old.company.name}${role ? ` (${role})` : ""} — un contact qui nous connaît déjà.` },
+    data: { companyId, contactId: fresh.id, type: "NOTE", subject: "Changement de poste", authorName: user.displayName, authorId: user.id, content: `${old.name} arrive de ${old.company.name}${role ? ` (${role})` : ""} — un contact qui nous connaît déjà.` },
   });
   await ensureCycleStep(old.companyId, { ownerId: old.company.assignedToId ?? user.id, volet: "SALES", authorName: user.displayName, authorId: user.id });
   await settle();

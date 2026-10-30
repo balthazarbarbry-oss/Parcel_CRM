@@ -80,7 +80,7 @@ export function GoogleMeetButton({ companyName, attendeeEmail }: { companyName: 
           rel="noopener noreferrer"
           className="inline-flex items-center gap-2 rounded-lg bg-violet-600 text-white text-sm font-semibold px-3 py-2 hover:bg-violet-700 transition-colors self-start"
         >
-          🎥 Ouvrir Google Meet →
+          Ouvrir Google Meet →
         </a>
         <span className="text-slate-500">
           {result.invited ? `Invitation envoyée à ${attendeeEmail}.` : "Aucun email connu : partage ce lien toi-même."}
@@ -97,7 +97,7 @@ export function GoogleMeetButton({ companyName, attendeeEmail }: { companyName: 
         onClick={create}
         className="inline-flex items-center gap-2 rounded-lg border-2 border-violet-300 text-violet-700 text-sm font-semibold px-3 py-2 hover:bg-violet-50 transition-colors disabled:opacity-60 self-start"
       >
-        🎥 {pending ? "Création…" : "Créer une invitation Meet"}
+        {pending ? "Création…" : "Créer une invitation Meet"}
       </button>
       {error && <span className="text-xs text-red-600">{error}</span>}
     </div>

@@ -116,7 +116,7 @@ export function agendaEvents(entries: EntryInput[], external: ExternalEvent[]): 
       endMin,
       time: hhmm(startMin),
       endTime: hhmm(endMin),
-      title: session ? `${SESSION_LABELS[session].emoji} ${SESSION_LABELS[session].label}` : (e.company?.name ?? entrySubject(e)),
+      title: session ? SESSION_LABELS[session].label : (e.company?.name ?? entrySubject(e)),
       companyId: e.companyId,
       contact: e.contact?.name ?? null,
       phone: e.contact?.phone ?? null,

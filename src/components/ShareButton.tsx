@@ -112,7 +112,7 @@ export function ShareButton({
                       onClick={() => setTo(key)}
                       className={`rounded-full px-3 py-1 text-xs font-semibold ring-1 transition-colors ${to === key ? "bg-brand text-on-brand ring-blue-950" : "bg-white text-slate-700 ring-slate-200 hover:bg-slate-50"}`}
                     >
-                      {c.peerId ? c.title : "👥 Équipe"}
+                      {c.peerId ? c.title : "Équipe"}
                     </button>
                   );
                 })}

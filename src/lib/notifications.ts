@@ -64,10 +64,10 @@ export async function buildNotifications(user: { uid: string; role?: string }, n
     const who = [entrySubject(e), e.contact?.name].filter(Boolean).join(" · ");
     const href = treatHref(e) ?? (e.companyId ? `/companies/${e.companyId}` : "/today");
     if (at >= t - 5 * 60_000 && at <= t + SOON_MS) {
-      const label = e.type === "DEMO" ? "🎥 Démo" : e.type === "CALL" ? "📞 Appel de Suivi" : e.type === "VISIT" ? "📍 Event" : meeting ? "📌 Rendez-vous" : "⏰ À faire";
+      const label = e.type === "DEMO" ? "Démo" : e.type === "CALL" ? "Appel de Suivi" : e.type === "VISIT" ? "Event" : meeting ? "Rendez-vous" : "À faire";
       out.push({ id: `soon:${e.id}`, kind: "soon", title: `${label} à ${hhmm}`, body: who, href, at: e.date.toISOString(), urgent: true });
     } else if (!meeting && at < t - SOON_MS) {
-      out.push({ id: `missed:${e.id}`, kind: "missed", title: `⚠️ Appel de Suivi à ${hhmm} pas encore fait`, body: who, href, at: e.date.toISOString(), urgent: true });
+      out.push({ id: `missed:${e.id}`, kind: "missed", title: `Appel de Suivi à ${hhmm} pas encore fait`, body: who, href, at: e.date.toISOString(), urgent: true });
     }
   }
   for (const r of replies) {
@@ -75,7 +75,7 @@ export async function buildNotifications(user: { uid: string; role?: string }, n
     out.push({
       id: `reply:${r.id}`,
       kind: "reply",
-      title: `↩ ${from || "Un prospect"} a répondu`,
+      title: `${from || "Un prospect"} a répondu`,
       body: r.company?.name ?? "",
       href: treatHref(r),
       at: r.createdAt.toISOString(),
@@ -89,7 +89,7 @@ export async function buildNotifications(user: { uid: string; role?: string }, n
       out.push({
         id: `open:${o.token}:${o.at}`,
         kind: "open",
-        title: `👀 ${o.contactName ?? "Ton prospect"} (${o.companyName}) vient d'ouvrir ton mail`,
+        title: `${o.contactName ?? "Ton prospect"} (${o.companyName}) vient d'ouvrir ton mail`,
         body: `« ${o.subject} » — c'est le bon moment pour l'appeler`,
         href: `/companies/${o.companyId}`,
         at: o.at,
@@ -104,11 +104,11 @@ export async function buildNotifications(user: { uid: string; role?: string }, n
   try {
     const { latest } = await unreadMessages(user.uid, 3);
     for (const m of latest) {
-      const preview = m.text || (m.ref ? `📎 ${m.ref.label}` : "");
+      const preview = m.text || (m.ref ? `${m.ref.label}` : "");
       out.push({
         id: `message:${m.key}`,
         kind: "message",
-        title: `💬 ${m.fromName}${m.conv === "team" ? " (équipe)" : ""}`,
+        title: `${m.fromName}${m.conv === "team" ? " (équipe)" : ""}`,
         body: preview.length > 120 ? `${preview.slice(0, 117)}…` : preview,
         href: `/messages?c=${encodeURIComponent(m.conv)}`,
         at: m.at,
@@ -129,7 +129,7 @@ export async function buildNotifications(user: { uid: string; role?: string }, n
       out.push({
         id: `decide:${d.id}:${day}`,
         kind: "stale",
-        title: `⏳ ${d.name} : en test depuis ${days} jours`,
+        title: `${d.name} : en test depuis ${days} jours`,
         body: "À trancher : lance le Pilote 1, relance, ou passe-le en « Perdu ».",
         href: `/companies/${d.id}#taches`,
         at: now.toISOString(),
@@ -140,7 +140,7 @@ export async function buildNotifications(user: { uid: string; role?: string }, n
       out.push({
         id: `stale:${d.id}:${day}`,
         kind: "stale",
-        title: `🧊 ${d.name} : rien depuis ${staleDaysOf(d.status)} jours ouvrés`,
+        title: `${d.name} : rien depuis ${staleDaysOf(d.status)} jours ouvrés`,
         body: `${statusName(d.status)} — aucune tâche prévue. Planifie la suite avant que le deal refroidisse.`,
         href: `/companies/${d.id}#taches`,
         at: now.toISOString(),
@@ -163,7 +163,7 @@ export async function buildNotifications(user: { uid: string; role?: string }, n
       out.push({
         id: `brief:${day}`,
         kind: "brief",
-        title: "☀️ Ta journée est prête",
+        title: "Ta journée est prête",
         body: `${remaining} tâche${remaining > 1 ? "s" : ""} de prospection${promised ? `, dont ${promised} à heure fixe` : ""}${replies.length ? `, ${replies.length} réponse${replies.length > 1 ? "s" : ""}` : ""}. ≈ ${Math.max(1, Math.round(minutes))} min.`,
         href: "/today",
         at: now.toISOString(),
@@ -175,7 +175,7 @@ export async function buildNotifications(user: { uid: string; role?: string }, n
       out.push({
         id: `nudge:${day}`,
         kind: "nudge",
-        title: "⏳ Encore un effort",
+        title: "Encore un effort",
         body: `Il te reste ${remaining} tâches (≈ ${Math.round(minutes)} min). Une session maintenant et la journée est pliée.`,
         href: "/today",
         at: now.toISOString(),
@@ -186,7 +186,7 @@ export async function buildNotifications(user: { uid: string; role?: string }, n
       out.push({
         id: `recap:${day}`,
         kind: "recap",
-        title: "🏁 Bilan du jour",
+        title: "Bilan du jour",
         body: `${stats.actions} action${stats.actions > 1 ? "s" : ""}${stats.demos ? `, ${stats.demos} démo${stats.demos > 1 ? "s" : ""} décrochée${stats.demos > 1 ? "s" : ""}` : ""}`,
         href: "/today",
         at: now.toISOString(),

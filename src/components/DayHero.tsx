@@ -84,9 +84,9 @@ export function DayHero({
           )}
           {stats && (
             <div className="flex flex-wrap gap-2 text-sm">
-              <Chip>📞 {stats.calls}</Chip>
-              <Chip>✉️ {stats.messages}</Chip>
-              {stats.demos > 0 && <Chip>🎯 {stats.demos} démo{stats.demos > 1 ? "s" : ""}</Chip>}
+              <Chip>{stats.calls} appels</Chip>
+              <Chip>{stats.messages} messages</Chip>
+              {stats.demos > 0 && <Chip>{stats.demos} démo{stats.demos > 1 ? "s" : ""}</Chip>}
             </div>
           )}
         </div>
@@ -96,10 +96,10 @@ export function DayHero({
               href={startHref}
               className="inline-flex items-center justify-center gap-2 rounded-xl bg-white px-6 py-3.5 text-lg font-bold text-blue-950 shadow-lg transition-transform hover:-translate-y-0.5 hover:bg-blue-50"
             >
-              ▶ {done > 0 ? "Continuer" : "Démarrer"}
+              {done > 0 ? "Continuer" : "Démarrer"}
             </Link>
           ) : (
-            <span className="rounded-xl bg-white/10 px-5 py-3 text-center font-semibold">Piste dégagée 🎉</span>
+            <span className="rounded-xl bg-white/10 px-5 py-3 text-center font-semibold">Piste dégagée</span>
           )}
           {canFill && (
             <div className="flex flex-wrap justify-end gap-1.5 text-xs">
@@ -121,9 +121,6 @@ export function DayHero({
 
       {soon && (
         <div className="flex flex-wrap items-center gap-3 border-t border-white/10 bg-amber-400 px-5 py-3 text-sm text-slate-900 sm:px-6">
-          <span className="text-lg" aria-hidden>
-            ⏰
-          </span>
           <span className="font-bold tabular-nums">{soon.at}</span>
           <span className="min-w-0 flex-1">
             <strong>{soon.label}</strong>

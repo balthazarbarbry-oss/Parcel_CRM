@@ -13,12 +13,12 @@ import type { Channel } from "@/lib/outcomes";
 type Company = { id: string; name: string; city: string | null; contacts: { id: string; name: string }[] };
 type Kind = "DEMO" | "VISIT" | "CALL" | "OTHER" | "SESSION";
 
-const KINDS: { key: Kind; label: string; emoji: string; on: string }[] = [
-  { key: "DEMO", label: "Démo", emoji: "🎥", on: "bg-emerald-600 text-white ring-emerald-600" },
-  { key: "CALL", label: "Appel de Suivi", emoji: "📞", on: "bg-amber-500 text-white ring-amber-500" },
-  { key: "VISIT", label: "Event", emoji: "📍", on: "bg-fuchsia-600 text-white ring-fuchsia-600" },
-  { key: "OTHER", label: "Partenaire / autre", emoji: "🤝", on: "bg-indigo-600 text-white ring-indigo-600" },
-  { key: "SESSION", label: "Prospection", emoji: "🎯", on: "bg-violet-600 text-white ring-violet-600" },
+const KINDS: { key: Kind; label: string; on: string }[] = [
+  { key: "DEMO", label: "Démo", on: "bg-emerald-600 text-white ring-emerald-600" },
+  { key: "CALL", label: "Appel de Suivi", on: "bg-amber-500 text-white ring-amber-500" },
+  { key: "VISIT", label: "Event", on: "bg-fuchsia-600 text-white ring-fuchsia-600" },
+  { key: "OTHER", label: "Partenaire / autre", on: "bg-indigo-600 text-white ring-indigo-600" },
+  { key: "SESSION", label: "Prospection", on: "bg-violet-600 text-white ring-violet-600" },
 ];
 const CHANNEL_ON: Record<Channel, string> = {
   CALL: "bg-violet-600 text-white ring-violet-600",
@@ -186,7 +186,6 @@ export function QuickCreate({
               }}
               className={`flex flex-col items-center gap-0.5 rounded-xl px-2 py-2 text-xs font-semibold ring-1 transition-all ${kind === k.key ? `${k.on} scale-[1.03] shadow` : "bg-white text-slate-600 ring-slate-200 hover:bg-slate-50"}`}
             >
-              <span className="text-lg leading-none">{k.emoji}</span>
               {k.label}
             </button>
           ))}
@@ -218,7 +217,7 @@ export function QuickCreate({
                   onClick={() => setChannel(c)}
                   className={`rounded-lg px-2 py-2 text-xs font-semibold ring-1 transition-all ${channel === c ? CHANNEL_ON[c] : "bg-white text-slate-600 ring-slate-200 hover:bg-slate-50"}`}
                 >
-                  {SESSION_LABELS[c].emoji} {CHANNEL_SHORT[c]}
+                  {CHANNEL_SHORT[c]}
                 </button>
               ))}
             </div>
@@ -306,7 +305,7 @@ export function QuickCreate({
         {!isSession && !isEvent && (
           <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
             <input type="checkbox" checked={meet} onChange={(e) => setMeet(e.target.checked)} />
-            🎥 Ajouter un lien Google Meet
+            Ajouter un lien Google Meet
           </label>
         )}
 

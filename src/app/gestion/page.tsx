@@ -99,12 +99,12 @@ function CalendarSlot({
     <div className="mt-1 flex flex-col gap-1.5 border-t border-black/10 pt-2">
       {entry && (
         <p className="text-xs font-medium text-blue-900 flex items-center gap-2 flex-wrap">
-          <span>📅 À l&apos;agenda {de} : <span className="inline-block first-letter:uppercase">{format(entry.date, "EEE d MMM 'à' HH:mm", { locale: fr })}</span></span>
+          <span>À l&apos;agenda {de} : <span className="inline-block first-letter:uppercase">{format(entry.date, "EEE d MMM 'à' HH:mm", { locale: fr })}</span></span>
           {hasGoogleEvent(entry.googleEventId) && <span className="rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 px-1.5 py-0.5 text-[10px]">✓ Google Agenda</span>}
         </p>
       )}
       <details>
-        <summary className="cursor-pointer text-xs text-blue-800 hover:underline">{entry ? "Changer la date" : `📅 Ajouter à l'agenda ${de}`}</summary>
+        <summary className="cursor-pointer text-xs text-blue-800 hover:underline">{entry ? "Changer la date" : `Ajouter à l'agenda ${de}`}</summary>
         <form action={scheduleAssignedTask.bind(null, task.id)} className="mt-2 flex flex-wrap items-center gap-2">
           <DateField name="date" required offsetDays={1} defaultValue={entry ? format(entry.date, "yyyy-MM-dd") : undefined} className={field} />
           <input type="time" name="time" defaultValue={entry ? format(entry.date, "HH:mm") : "09:00"} className={field} />
@@ -634,7 +634,7 @@ export default async function GestionPage({
                                           {taskPriorityLabels[o.priority]}
                                         </span>
                                         {o.dueDate && (
-                                          <span className="text-xs text-slate-500">📅 {format(o.dueDate, "dd/MM/yy")}</span>
+                                          <span className="text-xs text-slate-500">{format(o.dueDate, "dd/MM/yy")}</span>
                                         )}
                                       </div>
                                       {o.description && <p className="text-sm text-slate-600">{o.description}</p>}

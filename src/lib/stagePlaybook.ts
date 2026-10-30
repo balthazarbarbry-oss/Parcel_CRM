@@ -184,7 +184,7 @@ const TYPE = { CALL: "CALL", EMAIL: "EMAIL", LINKEDIN: "LINKEDIN", WHATSAPP: "WH
 const noAnswer = (note: string, days = 2) =>
   o("ST_NO_ANSWER", "Pas de réponse", "warning", `Rappel dans ${days} jour${days > 1 ? "s" : ""}`, { next: { type: "CALL", days, note } });
 const lost = (label = "Plus intéressé") => o("ST_LOST", label, "negative", "Passe en « Perdu » (tâches restantes annulées)", { status: "LOST", closing: true }, "reason");
-const deployed = () => o("ST_DEPLOYED", "Déployé 🎉", "positive", "Passe en « Déployé » (tâches restantes annulées)", { status: "DEPLOYMENT", closing: true });
+const deployed = () => o("ST_DEPLOYED", "Déployé", "positive", "Passe en « Déployé » (tâches restantes annulées)", { status: "DEPLOYMENT", closing: true });
 /** Client chaud, mais pas un sujet tout de suite : « En veille », réveil à la date choisie (il reste dans Clients, sans alerte). */
 const onHold = (T: "CALL" | "EMAIL" | "LINKEDIN" | "WHATSAPP", note: string) =>
   o("ST_LATER_HOLD", "Pas le moment : en veille", "warning", "Passe en « En veille (chaud) » + réveil à la date choisie", { status: "STANDBY", next: { type: T, days: 30, note } }, "callback");

@@ -35,7 +35,6 @@ import { rerouteDueFor } from "@/lib/reroute";
 import { TIERS, isTier, tierRank, type Tier } from "@/lib/tierRules";
 import { TierChooser, type TierStats } from "@/components/TierChooser";
 import { pitchOf } from "@/lib/pitchTypes";
-import { todayObjective } from "@/lib/weekly";
 import { hasRealName, isMobileNumber, phonesOf } from "@/lib/contactPlan";
 
 const CHANNELS = ["CALL", "EMAIL", "LINKEDIN", "WHATSAPP"] as const;
@@ -201,9 +200,8 @@ export async function CockpitPage({
       e.contactId = reachable.id;
     })
   );
-  const [contacted, dayGoal, convo] = await Promise.all([
+  const [contacted, convo] = await Promise.all([
     contactedChannels(entries.map((e) => e.company.id)),
-    mode === "prospect" && user ? todayObjective(user).catch(() => null) : null,
     // Mail 1, relance 1… et LinkedIn 1, 2… : d'après ce qui a vraiment été envoyé au contact visé (historique), pas d'après la tâche.
     mode === "prospect"
       ? conversationStages(
@@ -358,8 +356,8 @@ export async function CockpitPage({
     .sort((a, b) => b.n - a.n || a.name.localeCompare(b.name, "fr"));
   const byCms = allItems.filter((it) => keep(it, { step: true, sector: true }));
   const sideLink = (on: boolean) =>
-    `flex shrink-0 items-center justify-between gap-2 rounded-lg px-3 py-1.5 ${on ? "bg-blue-950 font-semibold text-white" : "text-slate-700 hover:bg-slate-100"}`;
-  const count = (on: boolean, n: number) => <span className={on ? "text-blue-200" : "text-slate-400"}>{n}</span>;
+    `flex shrink-0 items-center justify-between gap-2 rounded-lg px-3 py-1.5 ${on ? "bg-brand font-semibold text-on-brand" : "text-slate-700 hover:bg-slate-100"}`;
+  const count = (on: boolean, n: number) => <span className={on ? "opacity-60" : "text-slate-400"}>{n}</span>;
   const mailSteps = mailSide ? (
     <nav aria-label="Étape des mails" className="grid grid-cols-2 gap-2 sm:grid-cols-5" data-testid="mail-steps">
       {[{ k: null, label: "Toutes", n: allItems.filter((it) => keep(it, { sector: true, cms: true })).length }, ...stepCounts.map(({ k, n }) => ({ k, label: MAIL_STEP_LABELS[k], n }))].map(
@@ -370,11 +368,11 @@ export async function CockpitPage({
             aria-current={etape === k ? "page" : undefined}
             data-step={k ?? "all"}
             className={`flex items-center justify-between gap-2 rounded-xl border-2 px-4 py-3 text-base font-bold whitespace-nowrap transition-colors xl:text-lg ${
-              etape === k ? "border-red-500 bg-red-50 text-red-900" : "border-slate-200 bg-white text-slate-800 hover:border-red-300"
+              etape === k ? "border-brand bg-slate-100 text-slate-900" : "border-slate-200 bg-white text-slate-800 hover:border-slate-400"
             }`}
           >
             {label}
-            <span className={`text-2xl tabular-nums ${n ? "text-red-700" : "text-slate-300"}`}>{n}</span>
+            <span className="ink-mono text-2xl tabular-nums">{n}</span>
           </Link>
         )
       )}
@@ -429,7 +427,6 @@ export async function CockpitPage({
       canSeeAll={!restricted}
       counts={{ CALL: counts[0], EMAIL: counts[1], LINKEDIN: counts[2], WHATSAPP: counts[3] }}
       unratedHidden={unratedHidden}
-      dayGoal={dayGoal}
       items={items}
       templates={
         // Clients en suivi : leurs modèles, complétés des modèles par défaut de chaque étape (relance de proposition, bienvenue…).

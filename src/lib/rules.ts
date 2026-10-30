@@ -95,7 +95,7 @@ export async function runRules(ev: RuleEvent) {
       if (!done) continue;
       await prisma.$transaction([
         prisma.rule.update({ where: { id: rule.id }, data: { runs: { increment: 1 }, lastRunAt: new Date() } }),
-        prisma.interaction.create({ data: { companyId: ev.companyId, type: "NOTE", subject: "Automatisation", content: `🤖 « ${rule.name} » : ${done}` } }),
+        prisma.interaction.create({ data: { companyId: ev.companyId, type: "NOTE", subject: "Automatisation", content: `« ${rule.name} » : ${done}` } }),
       ]);
     } catch (e) {
       await alertAdmins(`Automatisation « ${rule.name} » en échec`, e instanceof Error ? (e.stack ?? e.message) : String(e));
@@ -143,7 +143,7 @@ async function apply(rule: { name: string; action: string; params: Prisma.JsonVa
         data: {
           conv: TEAM,
           fromId: null,
-          text: `🤖 ${rule.name} — ${company.name}${params.text ? ` : ${params.text}` : ""}`,
+          text: `${rule.name} — ${company.name}${params.text ? ` : ${params.text}` : ""}`,
           ref: { kind: "company", id: company.id, label: company.name, href: `/companies/${company.id}`, detail: company.city },
         },
       });

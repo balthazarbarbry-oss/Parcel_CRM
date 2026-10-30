@@ -31,11 +31,11 @@ export function toneOf(e: Pick<AgendaEvent, "kind" | "type"> & { session?: strin
 }
 
 /** Sessions de prospection du jour (tâches sans heure) : mêmes couleurs que sur Aujourd'hui et Prospecter. */
-export const SESSION_TONE: Record<string, { pill: string; bar: string; dot: string; canal: string; emoji: string }> = {
-  call: { pill: "bg-violet-50 text-violet-900 ring-violet-200 hover:bg-violet-100", bar: "bg-violet-500", dot: "bg-violet-500", canal: "CALL", emoji: "📞" },
-  mail: { pill: "bg-rose-50 text-rose-900 ring-rose-200 hover:bg-rose-100", bar: "bg-rose-500", dot: "bg-rose-500", canal: "EMAIL", emoji: "✉️" },
-  linkedin: { pill: "bg-sky-50 text-sky-900 ring-sky-200 hover:bg-sky-100", bar: "bg-sky-600", dot: "bg-sky-600", canal: "LINKEDIN", emoji: "in" },
-  whatsapp: { pill: "bg-green-50 text-green-900 ring-green-200 hover:bg-green-100", bar: "bg-green-600", dot: "bg-green-600", canal: "WHATSAPP", emoji: "🟢" },
+export const SESSION_TONE: Record<string, { pill: string; bar: string; dot: string; canal: string }> = {
+  call: { pill: "bg-violet-50 text-violet-900 ring-violet-200 hover:bg-violet-100", bar: "bg-violet-500", dot: "bg-violet-500", canal: "CALL" },
+  mail: { pill: "bg-rose-50 text-rose-900 ring-rose-200 hover:bg-rose-100", bar: "bg-rose-500", dot: "bg-rose-500", canal: "EMAIL" },
+  linkedin: { pill: "bg-sky-50 text-sky-900 ring-sky-200 hover:bg-sky-100", bar: "bg-sky-600", dot: "bg-sky-600", canal: "LINKEDIN" },
+  whatsapp: { pill: "bg-green-50 text-green-900 ring-green-200 hover:bg-green-100", bar: "bg-green-600", dot: "bg-green-600", canal: "WHATSAPP" },
 };
 
 export const BLOCK_TONE: Record<string, { cls: string; btn: string; label: string }> = {

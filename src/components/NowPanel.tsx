@@ -121,7 +121,6 @@ export async function NowPanel({ userId, restricted = false }: { userId: string;
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg bg-white px-4 py-2.5 text-sm ring-1 ring-inset ring-violet-100" data-testid="now-goal">
           {goal && goal.calls + goal.mails > 0 && (
             <span>
-              <span aria-hidden>🎯 </span>
               <strong>Objectif du jour :</strong> {goal.callsDone} / {goal.calls} appels · {goal.mailsDone} / {goal.mails} mails
             </span>
           )}

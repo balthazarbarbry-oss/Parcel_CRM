@@ -399,9 +399,9 @@ async function main() {
   const s2 = await syncNow();
   check(s2.replies === 1, "réponse du prospect détectée (newsletter et inconnu ignorés)", `réponse non détectée : ${JSON.stringify(s2)}`);
   const e2 = await entriesOf();
-  const replyTasks = e2.filter((e) => e.status === "PLANNED" && e.notes?.startsWith("↩ Réponse reçue"));
+  const replyTasks = e2.filter((e) => e.status === "PLANNED" && e.notes?.startsWith("Réponse reçue"));
   check(replyTasks.length === 1, "tâche « Répondre » créée", `tâche « Répondre » : ${replyTasks.length}`);
-  check(e2.filter((e) => e.status === "PLANNED" && !e.notes?.startsWith("↩")).length === 0, "séquence de relances arrêtée", "des relances sont restées actives");
+  check(e2.filter((e) => e.status === "PLANNED" && !e.notes?.startsWith("Réponse reçue")).length === 0, "séquence de relances arrêtée", "des relances sont restées actives");
   const s2b = await syncNow();
   check(s2b.changed === false, "synchronisation idempotente (rien de retraité)", `retraitement : ${JSON.stringify(s2b)}`);
   const cockpit = await get("/prospecter?canal=EMAIL", admin);
@@ -412,7 +412,7 @@ async function main() {
   await control("messages", { labelIds: ["INBOX"], snippet: "Je suis son collègue", headers: { From: "collegue@smokegmail.test", To: "balthazar@example.test", Subject: "Re: SmokeGmail Test × Parcel" } });
   const s3 = await syncNow();
   const e3 = await entriesOf();
-  check(s3.replies === 1 && e3.filter((e) => e.status === "PLANNED" && e.notes?.startsWith("↩ Réponse reçue")).length === 1, "réponse d'un collègue (même domaine) notée, une seule tâche ouverte", `collègue : ${JSON.stringify(s3)}`);
+  check(s3.replies === 1 && e3.filter((e) => e.status === "PLANNED" && e.notes?.startsWith("Réponse reçue")).length === 1, "réponse d'un collègue (même domaine) notée, une seule tâche ouverte", `collègue : ${JSON.stringify(s3)}`);
 
   // 5. Brouillon de réponse dans le fil du prospect, puis envoi détecté → « J'ai répondu »
   const d2 = await post("/api/mail/draft", { companyId: gco.id, contactId: lea.id, reply: true });
@@ -424,7 +424,7 @@ async function main() {
   const s4 = await syncNow();
   const e4 = await entriesOf();
   check(s4.sent === 1 && e4.some((e) => e.status === "PLANNED" && e.notes?.startsWith("Relance : pas de nouvelle")), "envoi de la réponse détecté : relance dans 3 jours", `réponse envoyée : ${JSON.stringify(s4)}`);
-  check(!e4.some((e) => e.status === "PLANNED" && e.notes?.startsWith("↩ Réponse reçue")), "tâche « Répondre » terminée", "tâche « Répondre » toujours ouverte");
+  check(!e4.some((e) => e.status === "PLANNED" && e.notes?.startsWith("Réponse reçue")), "tâche « Répondre » terminée", "tâche « Répondre » toujours ouverte");
 
   // 6. Mails rejetés : 2e adresse, puis contact arrêté
   await control("messages", { labelIds: ["INBOX"], snippet: "Delivery has failed to paul@smokegmail.test", headers: { From: "Mail Delivery Subsystem <mailer-daemon@googlemail.com>", To: "balthazar@example.test", Subject: "Delivery Status Notification (Failure)", "X-Failed-Recipients": "paul@smokegmail.test" } });
@@ -476,7 +476,7 @@ async function main() {
   const s7m = await syncNow();
   const progress = await prisma.calendarEntry.findFirst({ where: { companyId: client.id, title: "Call d'avancement" } });
   check(
-    s7m.replies === 2 && progress?.date.getTime() === callAt.getTime() && progress.answer === "accepted" && !(await prisma.calendarEntry.count({ where: { companyId: { in: [gco.id, client.id] }, notes: { startsWith: "↩ Réponse reçue" }, status: "PLANNED" } })),
+    s7m.replies === 2 && progress?.date.getTime() === callAt.getTime() && progress.answer === "accepted" && !(await prisma.calendarEntry.count({ where: { companyId: { in: [gco.id, client.id] }, notes: { startsWith: "Réponse reçue" }, status: "PLANNED" } })),
     "réponse « ok pour… » : démo du prospect acceptée sans tâche « Répondre », call d'avancement du client posé dans l'agenda",
     `rendez-vous : ${JSON.stringify([s7m, progress?.date, progress?.answer])}`
   );
@@ -782,7 +782,7 @@ async function main() {
   check(mMsg.status === 200 && mMsg.html.includes("Équipe"), "Messages : accessibles au profil restreint", `Messages Alexis : ${mMsg.status}`);
   check(mCal.status === 200 && mCal.html.includes("SmokeMgmt aujourd&#x27;hui") && mCal.html.includes("SmokeMgmt plus tard"), "Calendrier : les tâches de Management apparaissent chez Alexis", "Calendrier : tâches de Management absentes");
   const mHome = await get("/mon-suivi", restricted);
-  check(mHome.status === 200 && mHome.html.includes("SmokeMgmt plus tard") && mHome.html.includes("📅"), "Suivi d'Alexis : la date est affichée sur la tâche", "Suivi d'Alexis : date absente sur la tâche");
+  check(mHome.status === 200 && mHome.html.includes("SmokeMgmt plus tard") && mHome.html.includes("first-letter:uppercase"), "Suivi d'Alexis : la date est affichée sur la tâche", "Suivi d'Alexis : date absente sur la tâche");
   const mAdmin = await get("/calendar?who=all", admin);
   check(mAdmin.status === 200 && mAdmin.html.includes("SmokeMgmt aujourd&#x27;hui"), "Calendrier (tout le monde) : la tâche de Management est visible", "Calendrier admin : tâche absente");
   const mGestion = await get("/gestion", admin);
@@ -1226,7 +1226,7 @@ async function main() {
   const pos = ["SmokeOrdre C Extreme", "SmokeOrdre A Tres", "SmokeOrdre B Tres"].map((n) => tri.indexOf(n));
   const items = tri.match(/"name":"SmokeOrdre [^"]+"/g) ?? [];
   check(items.join("|") === '"name":"SmokeOrdre C Extreme deux contacts"|"name":"SmokeOrdre A Tres sans contact"|"name":"SmokeOrdre B Tres un contact"' || (pos.every((x) => x > -1) && pos[0] < pos[1] && pos[1] < pos[2]), "Tri : pertinence d'abord, puis le moins de contacts", `Tri : ordre incorrect (${items.join(" | ")} / ${pos.join(",")})`);
-  check(tri.includes("Ouvrir la fiche complète") && tri.includes("Utilise un concurrent") && tri.includes("✎ Note"), "Tri : titre cliquable, case « concurrent » et bouton « Note »", "Tri : titre cliquable / concurrent / note absents");
+  check(tri.includes("Ouvrir la fiche complète") && tri.includes("Utilise un concurrent") && tri.includes(">Note<"), "Tri : titre cliquable, case « concurrent » et bouton « Note »", "Tri : titre cliquable / concurrent / note absents");
   const orderCompany = await prisma.company.findFirstOrThrow({ where: { name: "SmokeOrdre A Tres sans contact" } });
   await prisma.company.update({ where: { id: orderCompany.id }, data: { tags: ["concurrent:iAdvize"] } });
   const ficheConcurrent = flatHtml((await get(`/companies/${orderCompany.id}`, admin)).html);

@@ -114,7 +114,7 @@ export async function listConversations(uid: string): Promise<Conversation[]> {
       const last = lastRow ? toChat(lastRow, uid, names) : null;
       return {
         ...c,
-        last: last ? { text: last.text || (last.ref ? `📎 ${last.ref.label}` : ""), fromName: last.mine ? "Vous" : last.fromName, at: last.at } : null,
+        last: last ? { text: last.text || (last.ref ? `${last.ref.label}` : ""), fromName: last.mine ? "Vous" : last.fromName, at: last.at } : null,
         unread,
       };
     })

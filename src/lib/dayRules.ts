@@ -70,11 +70,11 @@ export function toAdd(budgetMinutes: number, mix: Mix, due: Record<Channel, numb
 /** Durée par défaut d'une session de prospection créée sans durée. */
 export const SESSION_DEFAULT_MIN = 120;
 /** Sessions de prospection posées dans l'agenda : nom, et nombre de fiches traitées dans la durée (temps par fiche de lib/agendaPlan). */
-export const SESSION_LABELS: Record<Channel, { label: string; noun: string; emoji: string }> = {
-  CALL: { label: "Session cold call", noun: "appel", emoji: "📞" },
-  EMAIL: { label: "Session mailing", noun: "mail", emoji: "✉️" },
-  LINKEDIN: { label: "Session LinkedIn", noun: "message LinkedIn", emoji: "💬" },
-  WHATSAPP: { label: "Session WhatsApp", noun: "message WhatsApp", emoji: "🟢" },
+export const SESSION_LABELS: Record<Channel, { label: string; noun: string }> = {
+  CALL: { label: "Session cold call", noun: "appel" },
+  EMAIL: { label: "Session mailing", noun: "mail" },
+  LINKEDIN: { label: "Session LinkedIn", noun: "message LinkedIn" },
+  WHATSAPP: { label: "Session WhatsApp", noun: "message WhatsApp" },
 };
 export const isSessionChannel = (v: unknown): v is Channel => typeof v === "string" && (CHANNELS as string[]).includes(v);
 export const sessionCapacity = (channel: Channel, minutes: number) => Math.floor(minutes / MINUTES_PER_TASK[channel]);

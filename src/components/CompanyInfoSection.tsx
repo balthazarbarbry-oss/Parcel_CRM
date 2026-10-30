@@ -32,7 +32,7 @@ export function CompanyInfoSection({
         {view}
         <div className="flex items-center gap-3 pt-3 border-t border-slate-200">
           <span className="text-xs text-slate-500 flex items-center gap-1.5">
-            <span aria-hidden>🔒</span> Informations verrouillées
+            Informations verrouillées
           </span>
           <button
             type="button"

@@ -205,7 +205,7 @@ export function MailComposer({
                         .filter((a) => attach.includes(a.id))
                         .map((a) => (
                           <span key={a.id} className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700">
-                            📎 {a.filename}
+                            {a.filename}
                           </span>
                         ))}
                     </div>
@@ -259,7 +259,7 @@ export function MailComposer({
                       {preview.attachments.map((a) => (
                         <label key={a.id} className="flex items-center gap-2 text-sm">
                           <input type="checkbox" checked={attach.includes(a.id)} onChange={(e) => setAttach(e.target.checked ? [...attach, a.id] : attach.filter((x) => x !== a.id))} />
-                          📎 <span className="font-medium">{a.filename}</span>
+                          <span className="font-medium">{a.filename}</span>
                           <span className="text-xs text-slate-500">({a.size >= 1_000_000 ? `${(a.size / 1_000_000).toFixed(1).replace(".", ",")} Mo` : `${Math.max(1, Math.round(a.size / 1000))} Ko`})</span>
                         </label>
                       ))}

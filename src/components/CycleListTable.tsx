@@ -91,7 +91,7 @@ export function CycleListTable({ rows, showCategory, pappers = false }: { rows: 
     start(async () => {
       try {
         const t = await openCycleTask(r.id);
-        router.push(`/prospecter?canal=${t.channel}&who=all&focus=${t.id}`);
+        router.push(`/prospecter?canal=${t.channel}&focus=${t.id}`);
       } catch (e) {
         setToast({ ok: false, text: e instanceof Error ? e.message : "Ouverture impossible" });
       }

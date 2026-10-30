@@ -14,13 +14,19 @@ html:not([data-theme="dark"]) .logo-adaptive {
   filter: invert(1);
 }
 
-/* Accent de la maquette (orange relevé sur la vidéo : boutons #F4631D, icône active #F18348) : actions principales, élément actif, halo. */
+/* Accent : actions principales et élément actif, noir le jour, blanc la nuit. */
 @theme {
-  --color-brand: #f4631d;
-  --color-brand-strong: #e0520f;
-  --color-brand-soft: #f18348;
-  /* Texte sur le bleu Parcel : toujours blanc (le « white » de la palette s'inverse la nuit). */
+  --color-brand: #111;
+  --color-brand-strong: #000;
+  --color-brand-soft: #404040;
+  /* Texte sur l'accent (le « white » de la palette s'inverse la nuit : couleurs fixes ici). */
   --color-on-brand: #fff;
+}
+html[data-theme="dark"] {
+  --color-brand: #fff;
+  --color-brand-strong: #e5e5e5;
+  --color-brand-soft: #d4d4d4;
+  --color-on-brand: #111;
 }
 
 @theme inline {
@@ -66,11 +72,6 @@ body {
   100% { opacity: 0; transform: scale(1.02); }
 }
 .anim-pop { animation: pop-in 2.2s ease-out forwards; }
-@keyframes confetti-fall {
-  0% { transform: translateY(-20vh) rotate(0deg); opacity: 1; }
-  100% { transform: translateY(80vh) rotate(540deg); opacity: 0; }
-}
-.anim-confetti { animation: confetti-fall 2.2s ease-in forwards; }
 @keyframes pulse-once {
   0% { transform: scale(1); }
   40% { transform: scale(1.18); }
@@ -86,7 +87,7 @@ body {
   .group:hover .hover-reveal, .group:focus-within .hover-reveal { opacity: 1; pointer-events: auto; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .anim-float-up, .anim-pop, .anim-confetti, .anim-pulse-once { animation-duration: 0.01s; }
+  .anim-float-up, .anim-pop, .anim-pulse-once { animation-duration: 0.01s; }
 }
 
 /* Agenda et messagerie : apparition des panneaux, des fenêtres et des bulles. */
@@ -201,9 +202,15 @@ body::before {
 }
 .rail-active {
   background: var(--color-brand);
-  color: #fff;
-  box-shadow: 0 0 0 4px rgb(244 99 29 / 0.2), 0 10px 26px -6px rgb(244 99 29 / 0.85);
+  color: var(--color-on-brand);
+  box-shadow: 0 0 0 4px color-mix(in oklab, var(--color-brand) 15%, transparent);
 }
+
+/* Neutre : pastilles grises le jour, blanches la nuit ; chiffres gris le jour, blancs la nuit. */
+.pill-mono { background: #e5e7eb; color: #374151; }
+.ink-mono { color: #6b7280; }
+html[data-theme="dark"] .pill-mono { background: #fff; color: #111; }
+html[data-theme="dark"] .ink-mono { color: #fff; }
 
 /* Contenu : cartes en verre (claires le jour, verre fumé la nuit). Les menus et fenêtres (absolute, fixed) restent pleins. */
 :where(div, section, aside, article, details, nav, header, form, ul, ol, li, dl, main, a).bg-white:is(.rounded-lg, .rounded-xl, .rounded-2xl):not(.absolute, .fixed) {

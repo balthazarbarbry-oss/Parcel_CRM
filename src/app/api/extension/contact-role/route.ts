@@ -18,7 +18,7 @@ export async function POST(request: Request) {
   const decider = contact.isDecisionMaker || DECIDER_RE.test(role);
   await prisma.contact.update({ where: { id: contact.id }, data: { role, isDecisionMaker: decider } });
   await prisma.interaction.create({
-    data: { companyId: contact.companyId, contactId: contact.id, type: "NOTE", subject: "Changement de poste", authorName: user.displayName, authorId: user.id, content: `🔄 ${contact.name} : ${contact.role ? `« ${contact.role} » → ` : ""}« ${role} » (vu sur LinkedIn)` },
+    data: { companyId: contact.companyId, contactId: contact.id, type: "NOTE", subject: "Changement de poste", authorName: user.displayName, authorId: user.id, content: `${contact.name} : ${contact.role ? `« ${contact.role} » → ` : ""}« ${role} » (vu sur LinkedIn)` },
   });
   revalidatePath(`/companies/${contact.companyId}`);
   return extJson({ ok: true, decider, url: `${new URL(request.url).origin}/companies/${contact.companyId}` });

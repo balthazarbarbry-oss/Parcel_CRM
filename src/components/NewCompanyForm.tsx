@@ -128,7 +128,7 @@ export function NewCompanyForm({ users, meId, sectors }: { users: { id: string; 
           step.state === "loading" ? "border-violet-200 bg-white text-violet-900" : step.state === "ok" ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-red-200 bg-red-50 text-red-800"
         }`}
       >
-        {step.state === "loading" && <span className="inline-block animate-pulse">⏳ </span>}
+        {step.state === "loading" && <span className="inline-block animate-pulse">… </span>}
         {step.state === "ok" && "✓ "}
         {step.state === "error" && "✗ "}
         {step.message}
@@ -218,7 +218,7 @@ export function NewCompanyForm({ users, meId, sectors }: { users: { id: string; 
         </div>
         {existing.length > 0 && (
           <p className="text-sm rounded-lg border border-amber-300 bg-amber-50 text-amber-900 px-3 py-2">
-            ⚠ Cette entreprise existe peut-être déjà :{" "}
+            Cette entreprise existe peut-être déjà :{" "}
             {existing.map((e, i) => (
               <span key={e.id}>
                 {i > 0 && ", "}

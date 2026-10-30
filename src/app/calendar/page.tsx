@@ -288,7 +288,7 @@ export default async function CalendarPage({
             <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
               <h2 className="text-sm font-semibold text-slate-900">Prochains rendez-vous</h2>
               {upcoming.length === 0 ? (
-                <p className="mt-2 text-sm text-slate-500">Aucun rendez-vous dans les 7 jours. 📭</p>
+                <p className="mt-2 text-sm text-slate-500">Aucun rendez-vous dans les 7 jours.</p>
               ) : (
                 <ul className="mt-2 flex flex-col gap-2">
                   {upcoming.map((u) => {
@@ -359,7 +359,7 @@ export default async function CalendarPage({
 
       <details className="group rounded-2xl border border-slate-200 bg-white shadow-sm">
         <summary className="flex cursor-pointer items-center justify-between gap-2 px-5 py-4 font-semibold text-slate-900">
-          <span>⚙️ Connexions (Google Agenda, Gmail, iCal) et outils de planification</span>
+          <span>Connexions (Google Agenda, Gmail, iCal) et outils de planification</span>
           <span className="text-sm font-normal text-slate-400 group-open:hidden">Afficher</span>
         </summary>
         <div className="flex flex-col gap-4 border-t border-slate-100 p-5">

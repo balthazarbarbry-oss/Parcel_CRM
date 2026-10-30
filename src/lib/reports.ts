@@ -408,7 +408,7 @@ export async function buildMondayReport(now = new Date()) {
           ...videoTopics.map(([key, who]) => {
             const t = TOPICS[key];
             return `<div style="margin:10px 0"><div style="font-weight:600;color:#0f172a">${esc(t.title)} <span style="font-weight:400;color:#64748b">· pour ${esc(andList(who))}</span></div>${t.videos
-              .map((v) => `<div style="margin:2px 0;color:#334155">▶ <a href="${youtube(v.id)}" style="color:#1e40af">${esc(v.title)}</a> <span style="color:#64748b">· ${esc(v.channel)}</span></div>`)
+              .map((v) => `<div style="margin:2px 0;color:#334155"><a href="${youtube(v.id)}" style="color:#1e40af">${esc(v.title)}</a> <span style="color:#64748b">· ${esc(v.channel)}</span></div>`)
               .join("")}<div style="font-size:12px;margin-top:2px"><a href="${search(t.search)}" style="color:#64748b">Plus de vidéos sur ce sujet</a></div></div>`;
           }),
         ]

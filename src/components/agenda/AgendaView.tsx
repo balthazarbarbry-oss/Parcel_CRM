@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { Check, ChevronLeft, ChevronRight, Plus } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Plus, Video } from "lucide-react";
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
 import { moveEntries, resizeEntry, scheduleEntry, updateCalendarEntryStatus } from "@/app/actions";
@@ -828,8 +828,8 @@ export function AgendaView(p: Props) {
                               <span className="shrink-0 font-semibold tabular-nums opacity-80">{e.time}</span>
                               <span className="truncate font-semibold">{e.title}</span>
                               {e.meetUrl && (
-                                <span aria-label="Avec Google Meet" title="Avec Google Meet" className="shrink-0">
-                                  🎥
+                                <span title="Avec Google Meet" className="shrink-0 opacity-70">
+                                  <Video aria-label="Avec Google Meet" className="h-3 w-3" />
                                 </span>
                               )}
                               {ownerDot(e)}

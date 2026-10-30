@@ -165,11 +165,11 @@ export function NotificationCenter() {
               onClick={async () => setPermission(await Notification.requestPermission())}
               className="flex w-full items-center gap-2 border-b border-amber-100 bg-amber-50 px-4 py-2.5 text-left text-sm font-medium text-amber-900 hover:bg-amber-100"
             >
-              🔔 Activer les notifications du navigateur (rappels promis, démos, réponses)
+              Activer les notifications du navigateur (rappels promis, démos, réponses)
             </button>
           )}
           {items.length === 0 ? (
-            <p className="px-4 py-8 text-center text-sm text-slate-500">Rien de neuf pour l&apos;instant 🎉</p>
+            <p className="px-4 py-8 text-center text-sm text-slate-500">Rien de neuf pour l&apos;instant</p>
           ) : (
             <ul className="max-h-[60vh] divide-y divide-slate-100 overflow-y-auto">
               {items.map((n) => (

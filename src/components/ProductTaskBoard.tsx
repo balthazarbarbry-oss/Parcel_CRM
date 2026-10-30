@@ -271,12 +271,12 @@ export function ProductTaskBoard({
                             )}
                             <div className="flex items-center justify-between gap-2 flex-wrap">
                               <span className="text-xs text-slate-500">{t.assigneeNames.join(", ") || "Sans assigné"}</span>
-                              {t.dueDate && <span className="text-xs text-slate-500">📅 {format(new Date(t.dueDate), "dd/MM")}</span>}
+                              {t.dueDate && <span className="text-xs text-slate-500">{format(new Date(t.dueDate), "dd/MM")}</span>}
                             </div>
                             {(t.checklist.length > 0 || t.attachments.length > 0) && (
                               <div className="flex items-center gap-2 text-xs text-slate-400">
-                                {t.checklist.length > 0 && <span>☑ {checklistDone}/{t.checklist.length}</span>}
-                                {t.attachments.length > 0 && <span>📎 {t.attachments.length}</span>}
+                                {t.checklist.length > 0 && <span>{checklistDone}/{t.checklist.length}</span>}
+                                {t.attachments.length > 0 && <span>{t.attachments.length} PJ</span>}
                               </div>
                             )}
                           </div>
@@ -538,7 +538,7 @@ function TaskDetail({
                       className="flex h-16 w-16 items-center justify-center rounded-md border border-black/10 bg-sky-50 text-[10px] text-center px-1 text-sky-700 hover:bg-sky-100"
                       title={a.content}
                     >
-                      🔗 {a.name}
+                      {a.name}
                     </a>
                   ) : (
                     <span
@@ -556,7 +556,7 @@ function TaskDetail({
                     className="flex h-16 w-16 items-center justify-center rounded-md border border-black/10 bg-slate-50 text-[10px] text-center px-1 text-slate-600 hover:bg-slate-100"
                     title={a.name}
                   >
-                    📄 {a.name.length > 10 ? `${a.name.slice(0, 9)}…` : a.name}
+                    {a.name.length > 10 ? `${a.name.slice(0, 9)}…` : a.name}
                   </a>
                 )}
                 <form action={deleteProductTaskAttachment.bind(null, a.id)} className="absolute -top-1.5 -right-1.5">

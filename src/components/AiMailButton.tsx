@@ -11,7 +11,7 @@ type Drafted = { ok: boolean; url?: string; mode?: string; error?: string; missi
 const QUICK = ["Plus court", "Plus direct", "Plus chaleureux", "Parle de leur catalogue", "Propose un créneau précis"];
 
 /**
- * « ✨ Rédiger avec l'IA » : Claude propose un mail (premier contact ou relance) d'après la fiche, le site et l'historique.
+ * « Rédiger avec l'IA » : Claude propose un mail (premier contact ou relance) d'après la fiche, le site et l'historique.
  * On le relit, on le corrige ou on le régénère avec une consigne, puis on crée le brouillon Gmail (rien n'est envoyé).
  */
 export function AiMailButton({

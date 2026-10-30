@@ -19,7 +19,7 @@ export const dynamic = "force-dynamic";
 
 const PER_COLUMN = 60;
 const chip = (on: boolean) =>
-  `rounded-full border px-3 py-1 text-sm font-medium ${on ? "border-blue-950 bg-brand text-on-brand" : "border-black/10 bg-white text-slate-600 hover:bg-slate-100"}`;
+  `rounded-full border px-3 py-1 text-sm font-medium ${on ? "border-brand bg-brand text-on-brand" : "border-black/10 bg-white text-slate-600 hover:bg-slate-100"}`;
 
 type Card = { id: string; name: string; tier: string | null; category: string; when: string; late: boolean; contact: string | null };
 
@@ -164,7 +164,7 @@ export default async function CyclePage({ searchParams }: { searchParams: Promis
 
       <nav aria-label="Vue" className="flex flex-wrap items-center gap-1.5" data-testid="cycle-views">
         <Link href={href({ vue: "tout" })} className={chip(vue === "tout")}>Tout le cycle</Link>
-        <Link href={href({ vue: "mails" })} className={chip(vue === "mails")}>✉ Cycle des mails</Link>
+        <Link href={href({ vue: "mails" })} className={chip(vue === "mails")}>Cycle des mails</Link>
         {vue === "mails" && (
           <Link href="/prospecter?canal=EMAIL" className="ml-1 text-sm font-semibold text-blue-800 hover:underline">
             Envoyer par étape dans Prospecter → Mails

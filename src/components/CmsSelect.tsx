@@ -6,7 +6,7 @@ import type { CompanyCms, LeadSource } from "@/generated/prisma";
 import { PillSelect } from "@/components/PillSelect";
 
 /** CMS e-commerce : une information, pas un statut, donc en gris neutre. */
-export function CmsSelect({ companyId, cms, compact = false }: { companyId: string; cms: CompanyCms | null; compact?: boolean }) {
+export function CmsSelect({ companyId, cms, compact = false, mono = false }: { companyId: string; cms: CompanyCms | null; compact?: boolean; mono?: boolean }) {
   return (
     <PillSelect
       label="CMS"
@@ -15,6 +15,7 @@ export function CmsSelect({ companyId, cms, compact = false }: { companyId: stri
       save={(next) => updateCompanyCms(companyId, next)}
       title="CMS e-commerce utilisé"
       compact={compact}
+      mono={mono}
     />
   );
 }

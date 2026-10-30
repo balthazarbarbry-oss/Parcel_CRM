@@ -9,11 +9,11 @@ import { NEXT_STEP_LABELS, type NextStep, type NextStepKind } from "@/lib/outcom
  * « Et ensuite » : la suite qu'on ajoute à n'importe quel résultat, en un clic et à plusieurs (rappeler à une heure précise, envoyer un mail,
  * la documentation, un message LinkedIn). Rien n'est choisi par défaut : un résultat seul garde son automatisation habituelle.
  */
-const KINDS: { kind: NextStepKind; icon: string; on: string }[] = [
-  { kind: "CALL", icon: "📞", on: "border-violet-600 bg-violet-600 text-white" },
-  { kind: "EMAIL", icon: "✉️", on: "border-red-600 bg-red-600 text-white" },
-  { kind: "DOCS", icon: "📄", on: "border-amber-600 bg-amber-600 text-white" },
-  { kind: "LINKEDIN", icon: "💬", on: "border-sky-700 bg-sky-700 text-white" },
+const KINDS: { kind: NextStepKind; on: string }[] = [
+  { kind: "CALL", on: "border-violet-600 bg-violet-600 text-white" },
+  { kind: "EMAIL", on: "border-red-600 bg-red-600 text-white" },
+  { kind: "DOCS", on: "border-amber-600 bg-amber-600 text-white" },
+  { kind: "LINKEDIN", on: "border-sky-700 bg-sky-700 text-white" },
 ];
 
 /** Valeur par défaut d'une suite qu'on vient de cocher : rappel demain 10 h, le reste aujourd'hui. */
@@ -43,7 +43,7 @@ export function NextStepsBar({
     <div className="flex flex-col gap-2" data-testid="next-steps">
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="text-xs font-bold uppercase tracking-wide text-slate-400">{label}</span>
-        {KINDS.map(({ kind, icon, on }) => {
+        {KINDS.map(({ kind, on }) => {
           const active = has(kind);
           return (
             <button
@@ -55,7 +55,7 @@ export function NextStepsBar({
                 active ? on : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
               }`}
             >
-              {active ? <Check aria-hidden className="h-3.5 w-3.5" /> : <span aria-hidden>{icon}</span>}
+              {active && <Check aria-hidden className="h-3.5 w-3.5" />}
               {NEXT_STEP_LABELS[kind]}
             </button>
           );

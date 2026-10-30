@@ -108,7 +108,7 @@ export const DOCS_NOTE = "Envoyer la documentation (suite à l'appel)";
 export const WANTS_MAIL_NOTE = "Envoyer le mail demandé (à sa demande)";
 
 /** Début de la consigne des tâches « Répondre » créées quand un prospect répond (détecté dans Gmail). */
-export const REPLY_NOTE_PREFIX = "↩ Réponse reçue";
+export const REPLY_NOTE_PREFIX = "Réponse reçue";
 
 /** Résultats d'une tâche « Répondre » : la séquence de relances a été arrêtée quand le prospect a répondu. */
 export const REPLY_OUTCOMES: OutcomeDef[] = [

@@ -134,7 +134,7 @@ export async function autoMergeAll(authorName: string | null = null): Promise<{ 
           companyId: g.keeper.id,
           type: "NOTE",
           subject: "Fusion automatique",
-          content: `🔗 Doublon fusionné automatiquement (${g.reason}) : ${names.map((n) => `« ${n} »`).join(", ")}. Contacts, tâches, historique et statuts repris sur cette fiche.`,
+          content: `Doublon fusionné automatiquement (${g.reason}) : ${names.map((n) => `« ${n} »`).join(", ")}. Contacts, tâches, historique et statuts repris sur cette fiche.`,
           authorName,
         },
       });

@@ -32,7 +32,7 @@ function SettingToggle({ initial, save, title, children }: { initial: boolean; s
 export function MailTrackingToggle({ initial }: { initial: boolean }) {
   return (
     <SettingToggle initial={initial} save={setMyMailTracking} title="Suivre l'ouverture de mes mails">
-      Une image invisible est ajoutée aux brouillons créés par le CRM : quand le prospect ouvre le mail, tu reçois « 👀 Il vient d&apos;ouvrir ton mail »
+      Une image invisible est ajoutée aux brouillons créés par le CRM : quand le prospect ouvre le mail, tu reçois « Il vient d&apos;ouvrir ton mail »
       et c&apos;est noté sur la fiche. Indicatif (certaines messageries bloquent ou préchargent les images). Côté RGPD, la CNIL demande normalement
       un consentement pour ce type de mesure : à toi de juger, tu peux le couper ici.
     </SettingToggle>

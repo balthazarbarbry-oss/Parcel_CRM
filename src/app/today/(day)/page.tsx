@@ -349,7 +349,6 @@ export default async function TodayPage({
           ))}
         {dueTotal === 0 && fixed.length === 0 && (
           <section className="rounded-xl border border-emerald-200 bg-emerald-50 px-5 py-8 text-center">
-            <p className="text-2xl">🎉</p>
             <p className="mt-1 font-semibold text-emerald-900">Rien à faire en prospection {isToday ? "aujourd'hui" : "ce jour-là"} : piste dégagée.</p>
           </section>
         )}

@@ -207,7 +207,7 @@ export function MessagesApp({
         const saved = await postMessage(target, clean, attached ? { kind: "company", id: attached.id } : null);
         if (convRef.current !== target) return;
         setMessages((m) => (m.some((x) => x.key === saved.key) ? m.filter((x) => x.key !== tmpKey) : m.map((x) => (x.key === tmpKey ? saved : x))));
-        setConvs((cs) => cs.map((c) => (c.conv === target ? { ...c, last: { text: saved.text || `📎 ${saved.ref?.label ?? ""}`, fromName: "Vous", at: saved.at } } : c)));
+        setConvs((cs) => cs.map((c) => (c.conv === target ? { ...c, last: { text: saved.text || `${saved.ref?.label ?? ""}`, fromName: "Vous", at: saved.at } } : c)));
       } catch {
         setMessages((m) => m.map((x) => (x.key === tmpKey ? { ...x, pending: false, failed: true } : x)));
       }
@@ -281,7 +281,6 @@ export function MessagesApp({
             <p className="py-10 text-center text-sm text-slate-400">Chargement…</p>
           ) : messages.length === 0 ? (
             <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
-              <span className="text-4xl">👋</span>
               <p className="font-semibold text-slate-700">Dis bonjour !</p>
               <p className="max-w-xs text-sm text-slate-500">Une question sur un prospect, une démo à reprendre ? Tape # pour citer une fiche.</p>
             </div>
@@ -436,15 +435,9 @@ export function MessagesApp({
               placeholder={`Message ${current?.peerId ? `à ${current.title}` : "à l'équipe"}…  (# pour citer une fiche)`}
               className="max-h-40 min-h-10 flex-1 resize-none rounded-2xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm focus:border-blue-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-100"
             />
-            {text.trim() || ref ? (
-              <button type="button" onClick={() => send()} aria-label="Envoyer" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand text-on-brand shadow-sm transition-transform hover:scale-105 hover:bg-brand-strong">
-                <Send aria-hidden className="h-4 w-4" />
-              </button>
-            ) : (
-              <button type="button" onClick={() => send("👍")} aria-label="Envoyer un pouce levé" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-xl transition-transform hover:scale-125">
-                👍
-              </button>
-            )}
+            <button type="button" onClick={() => send()} disabled={!text.trim() && !ref} aria-label="Envoyer" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand text-on-brand shadow-sm transition-colors hover:bg-brand-strong disabled:opacity-30">
+              <Send aria-hidden className="h-4 w-4" />
+            </button>
           </div>
         </div>
       </section>

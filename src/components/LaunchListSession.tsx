@@ -14,7 +14,7 @@ export type ChannelChip = { channel: Channel | null; label: string; href: string
 const part = (on: boolean) => `px-4 py-2 font-semibold ${on ? "bg-brand text-on-brand" : "text-slate-700 hover:bg-slate-100"}`;
 
 /**
- * Filtres par canal de la liste, chacun avec son bouton ▶ qui lance la prospection de la liste sur ce canal :
+ * Filtres par canal de la liste, chacun avec son bouton de lecture qui lance la prospection de la liste sur ce canal :
  * le cockpit s'ouvre sur ces entreprises seulement (session de prospection). Les canaux tournent en parallèle.
  */
 export function LaunchListSession({ chips, ids }: { chips: ChannelChip[]; ids: Record<Channel, string[]> }) {

@@ -96,7 +96,7 @@ export function AdminTaskBoard({
                     {t.description && <p className="text-slate-600 line-clamp-2">{t.description}</p>}
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs text-slate-500">{t.ownerName ?? "Sans responsable"}</span>
-                      {t.link && <span className="text-xs text-slate-400">🔗</span>}
+                      {t.link && <span className="text-xs text-slate-400">lien</span>}
                     </div>
                   </div>
                 );
