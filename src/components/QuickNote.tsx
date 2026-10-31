@@ -7,7 +7,7 @@ import { createNote } from "@/app/actions";
 /**
  * Note rapide, toujours visible en haut de la fiche : on tape, Entrée, c'est enregistré dans l'historique (touche N pour y aller de n'importe où).
  */
-export function QuickNote({ companyId }: { companyId: string }) {
+export function QuickNote({ companyId, onSaved }: { companyId: string; onSaved?: () => void }) {
   const field = useRef<HTMLInputElement>(null);
   const [pending, start] = useTransition();
   const [saved, setSaved] = useState(false);
@@ -29,6 +29,7 @@ export function QuickNote({ companyId }: { companyId: string }) {
       await createNote(companyId, formData);
       if (field.current) field.current.value = "";
       setSaved(true);
+      onSaved?.();
       setTimeout(() => setSaved(false), 2500);
     });
   }

@@ -13,7 +13,8 @@ export function useUrlParam(key: string): [string | null, (value: string | null)
     if (value) next.set(key, value);
     else next.delete(key);
     const qs = next.toString();
-    window.history.replaceState(window.history.state, "", `${window.location.pathname}${qs ? `?${qs}` : ""}${window.location.hash}`);
+    // État vide : Next.js ignore un état qui porte déjà ses marqueurs internes et ne mettrait pas useSearchParams à jour.
+    window.history.replaceState(null, "", `${window.location.pathname}${qs ? `?${qs}` : ""}${window.location.hash}`);
   };
   return [params.get(key), set];
 }

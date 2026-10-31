@@ -1058,7 +1058,7 @@ async function main() {
     check(!notes.some((n) => n.href?.includes(trialRecent.id)), "en test depuis 10 jours : pas d'alerte (14 jours ouvrés avant la stagnation)");
     check(notes.some((n) => n.href?.includes(trialLong.id) && n.title.includes("en test depuis")), "en test depuis plus de 21 jours : alerte « à trancher »");
     const follow = await fetch(`${BASE}/suivre?vue=etapes`, { headers: { cookie } }).then((r) => r.text());
-    check(follow.replace(/<!-- -->/g, "").includes("à trancher") && follow.replace(/<!-- -->/g, "").includes("en test depuis"), "Clients : « à trancher » et « en test depuis N jours » sur l'étape En test");
+    check(/À trancher : en test depuis 30 jours/.test(follow.replace(/<!-- -->/g, "")), "Clients : « à trancher » et « en test depuis N jours » sur l'étape En test");
 
     // Congé : les tâches de prospection prévues pendant l'absence passent au retour.
     const leaveCo = await company("Conge");
@@ -3495,7 +3495,7 @@ async function main() {
     check(positionOf(html, over) === "80" && html.includes("dépassé de 6 j"), "test dépassé : reste au bout de l'étape, en retard", positionOf(html, over));
     check(positionOf(html, pilot) === "43", "Tier 2, jour 7 sur 21 de Pilote 1 : un tiers de l'étape", positionOf(html, pilot));
     const section = (t) => html.split(`data-testid="tier-cycle-${t}"`)[1]?.split('data-testid="tier-cycle-')[0] ?? "";
-    check(!section("T3").includes(">Pilote 1<") && section("T3").includes(">Déploiement<") && section("T2").includes(">Pilote 2<") && section("T1").includes(">Pilote 2<"), "frises : Tier 3 sans pilote, Tier 1 et 2 avec Pilote 1 et Pilote 2");
+    check(!section("T3").includes(">Pilote 1<") && section("T3").includes(">Déployé<") && section("T2").includes(">Pilote 2<") && section("T1").includes(">Pilote 2<"), "frises : Tier 3 sans pilote, Tier 1 et 2 avec Pilote 1 et Pilote 2");
 
     const later = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
     const saved = await act("saveClientPlan", mid.id, form({ TESTING_end: later(14), note: "Équipe du client en congés" }));
@@ -3504,13 +3504,22 @@ async function main() {
     check(saved.result?.ok && positionOf(moved, mid) === "40" && moved.includes("Équipe du client en congés"), "cycle modifié : test allongé d'une semaine, le client recule sur la frise, raison affichée", JSON.stringify(saved) + positionOf(moved, mid));
     check(!!call && ymd(call.date) === later(14), "cycle modifié : call de fin de test posé dans l'agenda à la date choisie", call?.date);
     await act("saveClientPlan", big.id, form({ TESTING_end: later(14) }));
-    const shifted = (await clients()).split(`data-company="${big.id}"`)[1]?.match(/name="PILOT_1_start"[^>]*value="([\d-]+)"/)?.[1];
+    const shifted = (await act("clientDetail", big.id)).result?.fields.find((f) => f.name === "PILOT_1_start")?.value;
     check(shifted === later(14), "cycle modifié : le pilote suivant se recale sur la nouvelle fin de test", shifted);
     const bad = await act("saveClientPlan", mid.id, form({ TESTING_start: later(5), TESTING_end: later(2) }));
     check(bad.result?.ok === false && bad.result.error.includes("la fin doit suivre le début"), "dates incohérentes : refusées avec un message", JSON.stringify(bad));
     const reset = await act("resetClientPlan", mid.id);
     const back = await clients();
     check(reset.result?.ok && positionOf(back, mid) === "50" && (await prisma.calendarEntry.count({ where: { companyId: mid.id, status: "PLANNED", notes: "Call de fin de test" } })) === 0, "retour au cycle standard : position et agenda remis");
+
+    const blank = await client("FriseSansTache", "T2", "PILOT_1", 3);
+    const doneClient = await client("FriseDeploye", "T2", "DEPLOYMENT", 10);
+    const board = await clients();
+    const rowOf = (c) => board.split(`data-company="${c.id}"`)[1]?.split("data-company=")[0] ?? "";
+    check(rowOf(blank).includes("Aucune action prévue") && rowOf(over).includes("Test dépassé de 6 j"), "À traiter : client sans action et test dépassé signalés, avec leur raison", rowOf(blank).slice(0, 300));
+    check(!board.includes(`data-company="${doneClient.id}"`) && board.split('data-testid="clients-deployed"')[1]?.includes("FriseDeploye"), "déployé : hors des frises, dans la section Déployés");
+    const detail = await act("clientDetail", blank.id);
+    check(detail.result?.fields.some((f) => f.name === "TESTING_end") && Array.isArray(detail.result.tasks) && Array.isArray(detail.result.history), "panneau du client : dates du cycle, tâches et échanges", JSON.stringify(detail).slice(0, 200));
 
     await task(mid, "CALL");
     const noPilot = await act("recordStageOutcome", mid.id, "CALL", "ST_PILOT_1", form({ date: ymd(workday(7)), time: "10:00" }));

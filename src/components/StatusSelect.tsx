@@ -25,6 +25,7 @@ export function StatusSelect({
   contact = false,
   call = false,
   tier = null,
+  plainStages = false,
 }: {
   companyId: string;
   status: PipelineStatus;
@@ -38,6 +39,8 @@ export function StatusSelect({
   call?: boolean;
   /** Tier de la fiche : les étapes après la démo portent le nom de son parcours. */
   tier?: Tier | null;
+  /** Page Clients : les noms de la frise (Test, Pilote 1…), pas ceux du parcours du Tier. */
+  plainStages?: boolean;
 }) {
   const [isPending, startTransition] = useTransition();
   // Passer en « Call de démo planifié » ou « En test » ouvre un pop-up avant de changer le statut.
@@ -51,7 +54,7 @@ export function StatusSelect({
     );
   }
 
-  const stageName = (s: PipelineStatus) => (tier ? TIER_STAGES[tier][s] : undefined);
+  const stageName = (s: PipelineStatus) => (tier && !plainStages ? TIER_STAGES[tier][s] : undefined);
   const key = statusKey({ status, relevance: null }, { contact, call });
   const value = isProspectStatus(status) ? PROSPECT : status;
 

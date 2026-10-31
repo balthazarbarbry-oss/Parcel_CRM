@@ -34,7 +34,10 @@ import {
 import { readCompanyFile, toNumber } from "@/lib/companyImport";
 import { parseTargets } from "@/lib/templateTarget";
 import { isSmallShop, isTier, tierFor } from "@/lib/tierRules";
-import { STAGE_INFO, TEST_END_NOTE, TIMED_STAGES, clientCycle, cycleInputs, planOf, ymdOf, type ClientPlan } from "@/lib/clientCycle";
+import { STAGE_INFO, TEST_END_NOTE, TIMED_STAGES, clientCycle, clientTaskLabel, planFields, planOf, ymdOf, type ClientPlan } from "@/lib/clientCycle";
+import { cycleInputs } from "@/lib/clientBoard";
+import { activityFeed } from "@/lib/activityFeed";
+import { treatHref } from "@/lib/treat";
 import { setTier } from "@/lib/tier";
 import { findDecider } from "@/lib/decider";
 import { personalizeCompany } from "@/lib/pitchVars";
@@ -2036,6 +2039,45 @@ export async function resetClientPlan(companyId: string): Promise<{ ok: true } |
   await logActivity({ kind: "company", action: "update", companyId, summary: "Cycle client : retour au cycle standard" });
   await settle();
   return { ok: true };
+}
+
+/** Clients : ce que montre le panneau d'un client, chargé à son ouverture (contacts, tâches prévues, derniers échanges, dates du cycle). */
+export async function clientDetail(companyId: string) {
+  const me = await currentUser();
+  if (!me) throw new Error("Non connecté");
+  const company = await prisma.company.findUnique({
+    where: { id: companyId },
+    select: {
+      tier: true,
+      status: true,
+      website: true,
+      clientPlan: true,
+      assignedToId: true,
+      contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }], select: { id: true, name: true, role: true, email: true, phone: true, linkedin: true } },
+      calendarEntries: { where: { status: "PLANNED" }, orderBy: { date: "asc" }, take: 5, select: { id: true, type: true, date: true, notes: true } },
+    },
+  });
+  if (!company || (me.role === "RESTRICTED" && company.assignedToId !== me.uid)) throw new Error("Entreprise introuvable");
+  const tier = isTier(company.tier) ? company.tier : null;
+  const input = (await cycleInputs([companyId])).get(companyId);
+  const cycle = clientCycle({ tier, status: company.status, plan: planOf(company.clientPlan), ...input });
+  const [history, ready] = await Promise.all([activityFeed({ companyId, limit: 8, categories: ["exchange", "note", "status"] }), googleReady(me.uid)]);
+  return {
+    website: company.website,
+    contacts: company.contacts,
+    tasks: company.calendarEntries.map((e) => ({
+      id: e.id,
+      label: clientTaskLabel(e),
+      notes: e.notes === TEST_END_NOTE ? null : e.notes,
+      when: format(e.date, hasTime(e.type) ? "EEE d MMM 'à' HH'h'mm" : "EEE d MMM", { locale: fr }),
+      late: e.date < startOfDay(new Date()),
+      href: treatHref({ ...e, companyId, company: { status: company.status } }),
+    })),
+    fields: planFields(cycle, tier, input.demoEntryId, input.demoAt),
+    history: history.items,
+    more: !!history.next,
+    googleReady: ready,
+  };
 }
 
 /** Agenda : notes d'une tâche, modifiées depuis sa fiche dans l'agenda. */

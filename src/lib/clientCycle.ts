@@ -1,8 +1,7 @@
 import { addDays, addMonths, differenceInCalendarDays, format, parseISO } from "date-fns";
 import { fr } from "date-fns/locale";
-import type { PipelineStatus } from "@/generated/prisma";
-import { pipelineStatusLabels } from "@/lib/labels";
-import { prisma } from "@/lib/prisma";
+import type { CalendarEntryType, PipelineStatus } from "@/generated/prisma";
+import { calendarEntryTypeLabels, pipelineStatusLabels } from "@/lib/labels";
 import type { Tier } from "@/lib/tierRules";
 
 /**
@@ -23,6 +22,9 @@ export const TEST_DAYS = 14;
 export const PILOT_1_DAYS = 21;
 /** Tâche de l'agenda posée à la date de fin de test. */
 export const TEST_END_NOTE = "Call de fin de test";
+
+/** Nom d'une tâche chez un client : le call de fin de test, sinon son type (un appel n'y est plus un « cold call »). */
+export const clientTaskLabel = (e: { type: CalendarEntryType; notes: string | null }) => (e.notes === TEST_END_NOTE ? TEST_END_NOTE : e.type === "CALL" ? "Appel" : calendarEntryTypeLabels[e.type]);
 
 export const STAGE_INFO: Record<StageKey, { label: string; short: string; hint: string }> = {
   DEMO: { label: "Call de démo", short: "Démo", hint: "date du call" },
@@ -134,37 +136,25 @@ export function clientCycle({ tier, status, plan, demoAt, testCallAt, entered, n
   return { stages, current, position: Math.round(position), lateDays, label, dates, testCallConfirmed: !!(testCallAt ?? plan.TESTING?.end) };
 }
 
-/** Ce que le calcul lit en base, par entreprise : dernières entrées dans chaque étape, call de démo, call de fin de test. */
-export async function cycleInputs(ids: string[]) {
-  const [changes, entries] = await Promise.all([
-    prisma.statusChange.findMany({ where: { companyId: { in: ids } }, orderBy: { createdAt: "asc" }, select: { companyId: true, status: true, createdAt: true } }),
-    prisma.calendarEntry.findMany({
-      where: { companyId: { in: ids }, OR: [{ type: "DEMO", status: { not: "CANCELLED" } }, { type: "CALL", status: "PLANNED", notes: TEST_END_NOTE }] },
-      orderBy: { date: "asc" },
-      select: { id: true, companyId: true, type: true, status: true, date: true },
-    }),
-  ]);
-  const out = new Map<string, { entered: CycleInput["entered"]; demoAt: Date | null; demoEntryId: string | null; testCallAt: Date | null; testCallId: string | null }>();
-  const of = (id: string) => {
-    if (!out.has(id)) out.set(id, { entered: {}, demoAt: null, demoEntryId: null, testCallAt: null, testCallId: null });
-    return out.get(id)!;
-  };
-  for (const c of changes) of(c.companyId).entered[c.status] = c.createdAt;
-  for (const e of entries) {
-    const row = of(e.companyId!);
-    if (e.type === "CALL") {
-      row.testCallAt ??= e.date;
-      row.testCallId ??= e.id;
-    } else if (e.status === "PLANNED") {
-      // La prochaine démo prévue l'emporte sur les précédentes, faites.
-      if (!row.demoEntryId) [row.demoAt, row.demoEntryId] = [e.date, e.id];
-    } else if (!row.demoEntryId) {
-      row.demoAt = e.date;
-    }
-  }
-  return { get: (id: string) => out.get(id) ?? { entered: {}, demoAt: null, demoEntryId: null, testCallAt: null, testCallId: null } };
-}
-
 export const planOf = (raw: unknown): ClientPlan => (raw && typeof raw === "object" ? (raw as ClientPlan) : {});
 export const ymdOf = ymd;
 export const TIMED_STAGES = TIMED;
+
+export type PlanField = { name: string; label: string; type: "date" | "time"; value: string };
+
+/** Les champs de l'éditeur de cycle d'un client (Clients) : le call de démo s'il est à venir, le test, les pilotes de son Tier. */
+export function planFields(cycle: ReturnType<typeof clientCycle>, tier: Tier | null, demoEntryId: string | null, demoAt: Date | null): PlanField[] {
+  const date = (name: string, label: string, value: Date): PlanField => ({ name, label, type: "date", value: ymd(value) });
+  const fields: PlanField[] = [];
+  if (demoEntryId && demoAt) fields.push(date("demo_date", "Call de démo", demoAt), { name: "demo_time", label: "Heure", type: "time", value: format(demoAt, "HH:mm") });
+  fields.push(date("TESTING_start", "Début du test", cycle.dates.TESTING.start), date("TESTING_end", "Call de fin de test", cycle.dates.TESTING.end));
+  if (tier !== "T3") {
+    fields.push(
+      date("PILOT_1_start", "Début du pilote 1", cycle.dates.PILOT_1.start),
+      date("PILOT_1_end", "Fin du pilote 1", cycle.dates.PILOT_1.end),
+      date("PILOT_2_start", "Début du pilote 2", cycle.dates.PILOT_2.start),
+      date("PILOT_2_end", "Fin du pilote 2", cycle.dates.PILOT_2.end)
+    );
+  }
+  return fields;
+}
