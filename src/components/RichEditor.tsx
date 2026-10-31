@@ -105,10 +105,10 @@ export const RichEditor = forwardRef<
   return (
     <div className="rounded-md border border-slate-300 bg-white focus-within:border-blue-400 focus-within:ring-2 focus-within:ring-blue-100">
       <div className="flex items-center gap-0.5 border-b border-slate-200 bg-slate-50 px-1.5 py-1">
-        <button type="button" onMouseDown={keep} onClick={() => format("bold")} className={btn} title="Gras (⌘/Ctrl + B)" aria-label="Gras">
+        <button type="button" onMouseDown={keep} onClick={() => format("bold")} className={btn} title="Gras" aria-label="Gras">
           <Bold aria-hidden className="h-3.5 w-3.5" />
         </button>
-        <button type="button" onMouseDown={keep} onClick={() => format("italic")} className={btn} title="Italique (⌘/Ctrl + I)" aria-label="Italique">
+        <button type="button" onMouseDown={keep} onClick={() => format("italic")} className={btn} title="Italique" aria-label="Italique">
           <Italic aria-hidden className="h-3.5 w-3.5" />
         </button>
         <button type="button" onMouseDown={keep} onClick={link} className={btn} title="Mettre un lien sur le texte sélectionné">

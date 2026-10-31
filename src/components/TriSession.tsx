@@ -74,7 +74,7 @@ function SuggestionBanner({ s }: { s: Suggestion }) {
         <span className="font-semibold">Suggestion Parcel : {s.reviewOnly ? "à vérifier" : companyRelevanceLabels[s.level]}</span>
         <span className="font-bold tabular-nums">{s.score}/100</span>
         <span className="text-xs opacity-70">confiance {CONFIDENCE_LABELS[s.confidence]}</span>
-        {!s.reviewOnly && <span className="text-xs opacity-70">· Entrée pour l&apos;appliquer</span>}
+        
       </p>
       <p className="text-xs opacity-80">
         Secteur {s.parts.sector}/40 · Catalogue {s.parts.catalogue}/25 · Trafic {s.parts.traffic}/25 · Maturité {s.parts.maturity}/10
@@ -629,7 +629,7 @@ export function TriSession({ mode, items, total, competitorOptions, sectors = []
                     href={cleanHref(current.facts.companyWebsite)}
                     target="_blank"
                     rel="noopener noreferrer"
-                    title="Ouvrir le site (touche O)"
+                    title="Ouvrir le site"
                     className="inline-flex w-fit items-center gap-2 rounded-lg bg-blue-800 px-3.5 py-2 text-sm font-bold text-white shadow-sm hover:bg-blue-900"
                   >
                     {shortUrl(current.facts.companyWebsite)} ↗<span className="text-xs font-medium opacity-70">O</span>
@@ -641,7 +641,7 @@ export function TriSession({ mode, items, total, competitorOptions, sectors = []
                     target="_blank"
                     rel="noopener noreferrer"
                     data-testid="tri-company-linkedin"
-                    title={linkedinKnown ? "Ouvrir la page LinkedIn de l'entreprise (touche L)" : "Pas de page LinkedIn enregistrée : chercher l'entreprise sur LinkedIn (touche L)"}
+                    title={linkedinKnown ? "Ouvrir la page LinkedIn de l'entreprise" : "Pas de page LinkedIn enregistrée : chercher l'entreprise sur LinkedIn"}
                     className={`inline-flex w-fit items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-bold shadow-sm ${linkedinKnown ? "bg-[#0a66c2] text-white hover:bg-[#004182]" : "border-2 border-[#0a66c2] bg-white text-[#0a66c2] hover:bg-blue-50"}`}
                   >
                     in {linkedinKnown ? "LinkedIn" : "Chercher sur LinkedIn"} ↗<span className="text-xs font-medium opacity-70">L</span>
@@ -653,10 +653,10 @@ export function TriSession({ mode, items, total, competitorOptions, sectors = []
                     target="_blank"
                     rel="noopener noreferrer"
                     data-testid="tri-pappers"
-                    title="Ouvrir la recherche Pappers (touche Entrée)"
+                    title="Ouvrir la recherche Pappers"
                     className="inline-flex w-fit items-center gap-2 rounded-lg bg-brand px-3.5 py-2 text-sm font-bold text-on-brand shadow-sm"
                   >
-                    {current.siren ? "Voir sur Pappers" : "Chercher sur Pappers"} ↗<span className="kbd-hint text-xs font-medium opacity-70">Entrée</span>
+                    {current.siren ? "Voir sur Pappers" : "Chercher sur Pappers"} ↗
                   </a>
                 )}
               </div>
@@ -714,7 +714,7 @@ export function TriSession({ mode, items, total, competitorOptions, sectors = []
                       if (e.key === "Escape") setNoteOpen(false);
                     }}
                     rows={2}
-                    placeholder="Une info utile sur cette entreprise… (⌘↵ pour enregistrer)"
+                    placeholder="Une info utile sur cette entreprise…"
                     className="w-full rounded-md border border-black/15 bg-white px-3 py-2 text-sm"
                   />
                   {noteError && <p className="text-xs font-medium text-red-600">{noteError}</p>}
@@ -879,18 +879,16 @@ export function TriSession({ mode, items, total, competitorOptions, sectors = []
             <button key={a.relevance} type="button" onClick={() => decide(a.relevance)} className={`flex flex-col items-center gap-0.5 rounded-xl px-0.5 py-2.5 text-[11px] font-bold shadow-sm transition-colors sm:px-3 sm:py-3 sm:text-base ${a.className} ${a.relevance === suggested ? "ring-4 ring-amber-700/50 ring-offset-2" : ""}`}>
               <span className="text-lg leading-none">{a.arrow}</span>
               <span>{companyRelevanceLabels[a.relevance]}</span>
-              <span className="kbd-hint text-[10px] font-medium opacity-70">touche {a.key}</span>
             </button>
           ))}
         </div>
         </>
       ) : mode === "tier" ? (
         <div className="sticky bottom-[var(--rail-space)] z-20 grid grid-cols-3 gap-1.5 sm:gap-2 md:static" data-testid="tri-tier-actions">
-          {TIERS.map((t, i) => (
+          {TIERS.map((t) => (
             <button key={t} type="button" onClick={() => chooseTier(t)} data-tier={t} className={`flex flex-col items-center gap-0.5 rounded-xl px-1 py-3 font-bold shadow-sm transition-opacity hover:opacity-90 ${TIER_COLORS[t]}`}>
               <span>{TIER_NAMES[t]}</span>
               <span className="text-[11px] font-medium opacity-80">{TIER_HINTS[t].replace(" de CA", "")}</span>
-              <span className="kbd-hint text-[10px] font-medium opacity-70">touche {i + 1}</span>
             </button>
           ))}
         </div>
@@ -903,7 +901,7 @@ export function TriSession({ mode, items, total, competitorOptions, sectors = []
             type="button"
             onClick={finish}
             data-testid="tri-done"
-            title="La fiche part en prospection avec ses contacts actuels et sort de « À contacter » (touche N ou →)"
+            title="La fiche part en prospection avec ses contacts actuels et sort de « À contacter »"
             className="rounded-xl bg-emerald-600 px-4 py-3 font-bold text-white hover:bg-emerald-700"
           >
             Terminé →
@@ -913,16 +911,14 @@ export function TriSession({ mode, items, total, competitorOptions, sectors = []
 
       <div className="flex items-center justify-between gap-3 text-sm text-slate-500">
         <button type="button" onClick={undo} disabled={history.length === 0} className="shrink-0 whitespace-nowrap rounded-md border border-black/15 bg-white px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40">
-          ↶ Annuler <span className="kbd-hint opacity-60">Z</span>
+          ↶ Annuler
         </button>
         {mode !== "contacts" && (
           <button type="button" onClick={pass} className="shrink-0 whitespace-nowrap rounded-md border border-black/15 bg-white px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50">
-            Passer <span className="kbd-hint opacity-60">S</span>
+            Passer
           </button>
         )}
-        <span className="kbd-hint hidden text-xs sm:inline">
-          {mode === "tier" ? "Entrée ouvre la recherche Pappers · touches 1 à 3 pour le Tier · O ouvre le site · L ouvre LinkedIn" : mode === "relevance" ? "Glisse la carte (souris ou doigt) ou utilise les flèches et les touches 1 à 4 · Entrée applique la suggestion · O ouvre le site · L ouvre LinkedIn" : "Glisse la carte vers la droite quand c'est bon, vers la gauche pour passer"}
-        </span>
+        {mode !== "tier" && <span className="hidden text-xs sm:inline">{mode === "relevance" ? "Glisse la carte (souris ou doigt)" : "Glisse la carte vers la droite quand c'est bon, vers la gauche pour passer"}</span>}
       </div>
     </div>
   );

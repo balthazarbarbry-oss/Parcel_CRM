@@ -284,7 +284,7 @@ export function MailComposer({
                 onClick={send}
                 disabled={!preview || !preview.canSend || pending || missing.length > 0 || !subject.trim() || !body.trim()}
                 className="inline-flex items-center gap-2 rounded-md bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50"
-                title="Envoyer depuis le CRM (⌘/Ctrl + Entrée)"
+                title="Envoyer depuis le CRM"
               >
                 <Send aria-hidden className="h-4 w-4" />
                 {pending ? "Envoi…" : "Envoyer maintenant"}

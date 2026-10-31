@@ -316,7 +316,7 @@ export function QuickLaunch({
           <button
             key={b.key}
             type="button"
-            title={`${plays[b.key].label} (touche ${b.shortcut})`}
+            title={`${plays[b.key].label}`}
             aria-label={plays[b.key].label}
             data-launch={b.key}
             data-primary={b.key === primary ? "1" : undefined}
@@ -331,7 +331,7 @@ export function QuickLaunch({
           <button
             type="button"
             onClick={openWhatsapp}
-            title="Écrire sur WhatsApp (message pré-rempli, touche W)"
+            title="Écrire sur WhatsApp (message pré-rempli)"
             aria-label="Écrire sur WhatsApp"
             className={primary === "WHATSAPP" ? `${buttonBase} h-10 px-5 bg-green-600 hover:bg-green-700` : secondary}
             data-testid="quick-whatsapp"
@@ -346,7 +346,7 @@ export function QuickLaunch({
         <button
           type="button"
           onClick={() => setLogging(true)}
-          title="Noter un appel, un mail ou un message déjà fait (hors du CRM) : la suite se planifie toute seule (touche J)"
+          title="Noter un appel, un mail ou un message déjà fait (hors du CRM) : la suite se planifie toute seule"
           className={secondary}
         >
           <CircleCheck aria-hidden className="h-4 w-4 text-emerald-600" />

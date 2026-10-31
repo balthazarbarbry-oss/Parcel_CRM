@@ -40,7 +40,6 @@ import {
 import { NextStepsBar, serializeSteps } from "@/components/NextSteps";
 import { LANES, laneOf, reasonOf } from "@/lib/priority";
 import { AiMailButton } from "@/components/AiMailButton";
-import { Kbd } from "@/components/Kbd";
 import { isMobileNumber, phonesOf, whatsappUrl } from "@/lib/contactPlan";
 import { LinkedText } from "@/components/LinkedText";
 import { OutcomeForm, OutcomeGrid } from "@/components/OutcomePicker";
@@ -497,7 +496,7 @@ export function Cockpit({
     if (kind === "EMAIL") {
       if (!hrefs.mail) {
         setEditingContact(true);
-        setToast({ ok: false, text: "Ajoute l'email du contact pour lui écrire (touche E)" });
+        setToast({ ok: false, text: "Ajoute l'email du contact pour lui écrire" });
         return;
       }
       if (!mailDrafts) {
@@ -844,7 +843,7 @@ export function Cockpit({
             )}
             {lastAction && (
               <button type="button" onClick={undoLast} className="rounded-md border border-black/15 bg-white px-2.5 py-1 text-slate-700 hover:bg-slate-50" title={`Annuler la dernière action (${lastAction.companyName})`}>
-                ↶ Annuler <Kbd>Z</Kbd>
+                ↶ Annuler
               </button>
             )}
             {mailDrafts && (
@@ -987,7 +986,7 @@ export function Cockpit({
             )}
             {toast.undo && lastAction && (
               <button type="button" onClick={undoLast} className="rounded border border-emerald-300 bg-white px-1.5 py-0 font-semibold hover:bg-emerald-50">
-                Annuler <Kbd>Z</Kbd>
+                Annuler
               </button>
             )}
           </div>
@@ -1231,11 +1230,11 @@ export function Cockpit({
                       )}
                       <div className="shrink-0 flex items-center gap-3">
                         <button type="button" onClick={() => setEditingContact(true)} className="text-sm text-slate-700 underline hover:text-slate-900">
-                          {current.contact ? "Modifier" : "Ajouter"} <Kbd>E</Kbd>
+                          {current.contact ? "Modifier" : "Ajouter"}
                         </button>
                         {current.contact && (
                           <button type="button" onClick={() => setAddingContact(true)} className="text-sm text-slate-700 underline hover:text-slate-900">
-                            + Autre contact <Kbd>A</Kbd>
+                            + Autre contact
                           </button>
                         )}
                       </div>
@@ -1354,11 +1353,11 @@ export function Cockpit({
                       {express.map((x) =>
                         x.href ? (
                           <a key={x.label} href={x.href} title={x.label} aria-label={x.label} className={`${expressBtn} ${x.className}`}>
-                            {x.icon} <Kbd>{x.key}</Kbd>
+                            {x.icon}
                           </a>
                         ) : (
                           <button key={x.label} type="button" onClick={x.onClick} title={x.label} aria-label={x.label} className={`${expressBtn} ${x.className}`}>
-                            {x.icon} {x.key && <Kbd>{x.key}</Kbd>}
+                            {x.icon}
                           </button>
                         )
                       )}
@@ -1374,14 +1373,14 @@ export function Cockpit({
                               onClick={() => confirmExpress("LINKEDIN_INVITE")}
                               className="rounded-md bg-brand text-on-brand font-semibold px-3 py-1.5 hover:bg-brand-strong"
                             >
-                              Demande envoyée, à contacter quand acceptée (J+2) {linkedinRequestStep && <Kbd dark>↵</Kbd>}
+                              Demande envoyée, à contacter quand acceptée (J+2)
                             </button>
                             <button
                               type="button"
                               onClick={() => confirmExpress("LINKEDIN")}
                               className="rounded-md bg-brand text-on-brand font-semibold px-3 py-1.5 hover:bg-brand-strong"
                             >
-                              Message (relances selon la cadence) {!linkedinRequestStep && <Kbd dark>↵</Kbd>}
+                              Message (relances selon la cadence)
                             </button>
                           </>
                         ) : (
@@ -1390,7 +1389,7 @@ export function Cockpit({
                               {expressPending.label}. {waitingForMail ? "Envoie-le depuis Gmail : je le détecte tout seul. Déjà envoyé ?" : "C'est envoyé ?"}
                             </span>
                             <button type="button" onClick={() => confirmExpress()} className="rounded-md bg-brand text-on-brand font-semibold px-3 py-1.5 hover:bg-brand-strong">
-                              Oui, noter{expressPending.kind === "EMAIL" ? (replyTask ? " + relance dans 3 jours" : " + planifier les relances") : ""} <Kbd dark>↵</Kbd>
+                              Oui, noter{expressPending.kind === "EMAIL" ? (replyTask ? " + relance dans 3 jours" : " + planifier les relances") : ""}
                             </button>
                           </>
                         )}
@@ -1522,10 +1521,9 @@ export function Cockpit({
                           ? mailDrafts
                             ? "Aperçu du mail tel qu'il partira (signature et pièces jointes comprises) : relis, modifie si besoin, puis envoie"
                             : "Ouvre Gmail avec le mail pré-rempli"
-                          : "Ajoute d'abord l'email du contact (touche E)"}
+                          : "Ajoute d'abord l'email du contact"}
                       </span>
                     </span>
-                    <Kbd dark>M</Kbd>
                   </button>
                   {hrefs.mail && !replyTask && (
                     <AiMailButton
@@ -1588,7 +1586,7 @@ export function Cockpit({
                         {channel === "WHATSAPP" &&
                           (hrefs.whatsapp ? (
                             <button type="button" onClick={() => launch("WHATSAPP")} className="rounded-md bg-brand text-on-brand px-4 py-2 text-sm font-semibold hover:bg-brand-strong" data-testid="open-whatsapp">
-                              Ouvrir WhatsApp avec ce message <Kbd dark>W</Kbd>
+                              Ouvrir WhatsApp avec ce message
                             </button>
                           ) : (
                             <span className="text-sm font-medium text-red-600">Pas de portable (06 / 07) : WhatsApp impossible pour ce contact</span>
@@ -1696,10 +1694,10 @@ export function Cockpit({
 
               <div className="flex items-center gap-2 text-sm">
                 <button type="button" onClick={skip} disabled={queue.length < 2} className="rounded-md border border-black/15 px-3 py-1.5 hover:bg-slate-50 disabled:opacity-40">
-                  Passer <Kbd>S</Kbd>
+                  Passer
                 </button>
                 <button type="button" onClick={postpone} className="rounded-md border border-black/15 px-3 py-1.5 hover:bg-slate-50">
-                  Reporter au surlendemain <Kbd>D</Kbd>
+                  Reporter au surlendemain
                 </button>
               </div>
               </div>

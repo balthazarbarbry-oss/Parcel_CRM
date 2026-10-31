@@ -80,13 +80,11 @@ const GROUPS: { title: string; keys: [string, string][] }[] = [
 export function ShortcutsHelp() {
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const [going, setGoing] = useState(false);
   useEffect(() => {
     let armed: ReturnType<typeof setTimeout> | undefined;
     const disarm = () => {
       clearTimeout(armed);
       armed = undefined;
-      setGoing(false);
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setOpen(false);
@@ -112,7 +110,6 @@ export function ShortcutsHelp() {
       }
       // Dans le cockpit, G lance la démo ; une fenêtre ouverte garde ses touches.
       if (e.key.toLowerCase() === "g" && !new URLSearchParams(window.location.search).has("canal") && !document.querySelector('[role="dialog"], [role="alertdialog"]')) {
-        setGoing(true);
         armed = setTimeout(disarm, 1500);
       }
     };
@@ -124,11 +121,6 @@ export function ShortcutsHelp() {
   }, [router]);
   return (
     <>
-      {going && (
-        <p role="status" className="pointer-events-none fixed bottom-6 left-1/2 z-[55] max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-full bg-brand px-4 py-2 text-xs font-semibold text-on-brand shadow-lg" data-testid="go-hint">
-          Aller à : {GO.map((g) => `${g.key} ${g.label}`).join(" · ")}
-        </p>
-      )}
       {open && (
         <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 pt-24" onMouseDown={(e) => e.target === e.currentTarget && setOpen(false)}>
           <div role="dialog" aria-modal="true" aria-label="Raccourcis clavier" className="max-h-[80dvh] w-full max-w-lg overflow-y-auto rounded-xl bg-white p-6 text-slate-900 shadow-2xl" data-testid="shortcuts-help">

@@ -191,16 +191,16 @@ function Panel({ id, hint, onClose, onStep }: { id: string; hint: string | null;
               )}
             </p>
           </div>
-          <button type="button" onClick={() => onStep(-1)} aria-label="Fiche précédente" title="Fiche précédente (↑)" className="hidden h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 sm:flex">
+          <button type="button" onClick={() => onStep(-1)} aria-label="Fiche précédente" title="Fiche précédente" className="hidden h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 sm:flex">
             <ChevronUp aria-hidden className="h-4 w-4" />
           </button>
-          <button type="button" onClick={() => onStep(1)} aria-label="Fiche suivante" title="Fiche suivante (↓)" className="hidden h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 sm:flex">
+          <button type="button" onClick={() => onStep(1)} aria-label="Fiche suivante" title="Fiche suivante" className="hidden h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 sm:flex">
             <ChevronDown aria-hidden className="h-4 w-4" />
           </button>
-          <Link href={`/companies/${id}`} data-full-page aria-label="Ouvrir la fiche complète" title="Ouvrir la fiche complète (Entrée)" className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100">
+          <Link href={`/companies/${id}`} data-full-page aria-label="Ouvrir la fiche complète" title="Ouvrir la fiche complète" className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100">
             <Maximize2 aria-hidden className="h-4 w-4" />
           </Link>
-          <button type="button" onClick={onClose} autoFocus aria-label="Fermer" title="Fermer (Échap)" className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100">
+          <button type="button" onClick={onClose} autoFocus aria-label="Fermer" title="Fermer" className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100">
             <X aria-hidden className="h-4 w-4" />
           </button>
         </header>

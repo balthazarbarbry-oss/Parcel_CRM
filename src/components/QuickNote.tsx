@@ -42,11 +42,10 @@ export function QuickNote({ companyId, onSaved }: { companyId: string; onSaved?:
         name="content"
         required
         disabled={pending}
-        placeholder="Note rapide… (Entrée pour enregistrer)"
+        placeholder="Note rapide…"
         aria-label="Note rapide"
         className="min-w-0 flex-1 bg-transparent py-1 text-sm outline-none placeholder:text-slate-400"
       />
-      <span className="hidden rounded border border-slate-300 px-1.5 text-xs font-semibold text-slate-500 sm:inline" title="Raccourci : touche N">N</span>
       {saved && <span className="text-xs font-semibold text-emerald-700">Note ajoutée</span>}
     </form>
   );

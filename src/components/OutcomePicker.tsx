@@ -50,7 +50,6 @@ export function OutcomeGrid({
   outcomes,
   active,
   googleReady,
-  withKeys = true,
   columns = 2,
   singleRow = false,
   compact = false,
@@ -59,7 +58,6 @@ export function OutcomeGrid({
   outcomes: OutcomeDef[];
   active: OutcomeDef | null;
   googleReady: boolean;
-  withKeys?: boolean;
   /** Nombre de colonnes sur écran large (3 dans le cockpit, où la place ne manque pas). */
   columns?: 2 | 3;
   /** Tous les résultats sur une seule ligne (écran large) : une colonne par résultat. */
@@ -73,7 +71,7 @@ export function OutcomeGrid({
       className={`grid ${compact ? "grid-cols-3 gap-1.5 max-sm:flex max-sm:snap-x max-sm:overflow-x-auto max-sm:[scrollbar-width:none] sm:gap-2" : "grid-cols-2 gap-2"} ${singleRow ? "sm:grid-cols-3 xl:[grid-template-columns:repeat(var(--cols),minmax(0,1fr))]" : columns === 3 ? "sm:grid-cols-3" : ""}`}
       style={singleRow ? ({ "--cols": outcomes.length } as React.CSSProperties) : undefined}
     >
-      {outcomes.map((o, i) => {
+      {outcomes.map((o) => {
         const t = TONE[o.tone];
         return (
           <button
@@ -88,7 +86,6 @@ export function OutcomeGrid({
             <ToneIcon kind={t.icon} />
             <span className="leading-tight">{o.label}</span>
             <span className={`${compact ? "hidden 2xl:block" : ""} line-clamp-3 text-xs font-medium leading-tight opacity-80`} title={o.hint}>{o.input === "demo" && googleReady ? "Démo + invitation Google Meet" : o.hint}</span>
-            {withKeys && <span className={`${compact ? "hidden xl:block" : ""} text-xs font-medium opacity-70`}>touche {i + 1}</span>}
           </button>
         );
       })}
@@ -193,7 +190,7 @@ function CallbackDialog({
           <textarea value={note} onChange={(e) => onNoteChange(e.target.value)} rows={2} placeholder="Note (optionnelle) : ce qu'il faut lui dire, l'interlocuteur…" className={field} />
           <div className="flex items-center gap-3">
             <button type="submit" className="rounded-lg bg-slate-800 px-5 py-2 text-sm font-semibold text-white hover:bg-slate-900">
-              {isCall ? "Reprogrammer l'appel" : "Valider"} <span className="font-normal opacity-60">⌘↵</span>
+              {isCall ? "Reprogrammer l'appel" : "Valider"}
             </button>
             <button type="button" onClick={onCancel} className="text-sm text-slate-600 hover:underline">
               Annuler <span className="opacity-60">Échap</span>
@@ -392,7 +389,7 @@ function InterestedDialog({
               <textarea value={note} onChange={(e) => onNoteChange(e.target.value)} rows={2} placeholder="Note (optionnelle)" className={field} />
               <div className="flex items-center gap-3">
                 <button type="submit" className="rounded-lg bg-blue-950 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-900">
-                  Valider la démo <span className="font-normal opacity-60">⌘↵</span>
+                  Valider la démo
                 </button>
               </div>
             </div>
@@ -525,7 +522,7 @@ function FollowDialog({
           <textarea value={note} onChange={(e) => onNoteChange(e.target.value)} rows={2} placeholder="Ce qu'il a dit (ajouté à l'historique)" className={field} />
           <div className="flex items-center gap-3">
             <button type="submit" className="rounded-lg bg-blue-950 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-900">
-              {steps.length ? "Valider la suite" : "Valider (point dans 3 jours)"} <span className="font-normal opacity-60">⌘↵</span>
+              {steps.length ? "Valider la suite" : "Valider (point dans 3 jours)"}
             </button>
             <button type="button" onClick={onCancel} className="text-sm text-slate-600 hover:underline">
               Annuler <span className="opacity-60">Échap</span>
@@ -549,7 +546,6 @@ export function OutcomeForm({
   onCancel,
   onMeetNow,
   formRef,
-  withKeys = true,
   interestedChoices,
   nextSteps,
 }: {
@@ -562,7 +558,6 @@ export function OutcomeForm({
   onCancel: () => void;
   onMeetNow?: (form: FormData) => void;
   formRef?: RefObject<HTMLFormElement | null>;
-  withKeys?: boolean;
   /** Appel : « Intéressé » ouvre un pop-up (démo Google Meet ou mail de documentation) ; donne l'entreprise et le contact du brouillon. */
   interestedChoices?: { companyId: string; contactId: string | null };
   /** Suites déjà cochées dans « Et ensuite » (reprises dans le pop-up « à suivre »). */
@@ -634,11 +629,11 @@ export function OutcomeForm({
       <div className="flex items-center gap-3">
         {def.key !== "NOT_INTERESTED" && (
           <button type="submit" className="rounded-lg bg-brand text-on-brand text-sm font-semibold px-4 py-2 hover:bg-brand-strong">
-            Valider {withKeys && <span className="opacity-60 font-normal">⌘↵</span>}
+            Valider
           </button>
         )}
         <button type="button" onClick={onCancel} className="text-sm text-slate-600 hover:underline">
-          Annuler {withKeys && <span className="opacity-60">Échap</span>}
+          Annuler
         </button>
       </div>
     </form>
@@ -714,7 +709,6 @@ export function OutcomePicker({
         outcomes={outcomes}
         active={active}
         googleReady={googleReady}
-        withKeys={false}
         onChoose={(def) => (def.input ? setActive(def) : submit(def))}
       />
       {active && (
@@ -726,7 +720,6 @@ export function OutcomePicker({
           onNoteChange={setNote}
           onSubmit={(fd) => submit(active, fd)}
           onCancel={() => setActive(null)}
-          withKeys={false}
           interestedChoices={!stageDefs.length ? { companyId, contactId: contactId ?? null } : undefined}
           nextSteps={steps}
         />

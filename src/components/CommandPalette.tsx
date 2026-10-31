@@ -62,7 +62,7 @@ export function PaletteButton() {
   return (
     <button
       type="button"
-      title="Rechercher une entreprise, un contact, un numéro ou une page (⌘K)"
+      title="Rechercher une entreprise, un contact, un numéro ou une page"
       aria-label="Rechercher"
       onClick={() => window.dispatchEvent(new Event(OPEN_EVENT))}
       className="flex h-9 items-center gap-2.5 rounded-lg bg-slate-100 px-3 text-sm text-slate-500 ring-1 ring-inset ring-black/5 transition-colors hover:bg-slate-200/70 hover:text-slate-900 sm:w-72 lg:w-96 xl:w-[28rem]"
@@ -70,7 +70,6 @@ export function PaletteButton() {
     >
       <Search aria-hidden className="h-4 w-4 shrink-0" />
       <span className="hidden flex-1 truncate text-left sm:inline">Rechercher une entreprise, un contact, un numéro…</span>
-      <kbd className="hidden shrink-0 rounded border border-black/15 px-1.5 text-xs font-medium sm:inline">⌘K</kbd>
     </button>
   );
 }
@@ -375,10 +374,7 @@ export function CommandPalette({ isAdmin }: { isAdmin: boolean }) {
           {searching && (!data || data.term !== term) && <li className="px-4 py-3 text-sm text-slate-500">Recherche…</li>}
           {searching && data?.term === term && rows.length === 0 && <li className="px-4 py-3 text-sm text-slate-500">Aucun résultat pour « {term} ».</li>}
         </ul>
-        <div className="border-t border-black/10 bg-slate-50 px-4 py-2 text-xs text-slate-500 flex items-center justify-between gap-3 flex-wrap">
-          <span className="kbd-hint">↑↓ choisir · Tab changer d&apos;action · ↵ lancer · Échap fermer</span>
-          {status && <span className="font-medium text-slate-700">{status}</span>}
-        </div>
+        {status && <p className="border-t border-black/10 bg-slate-50 px-4 py-2 text-xs font-medium text-slate-700">{status}</p>}
       </div>
     </div>
   );

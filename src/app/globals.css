@@ -230,10 +230,6 @@ body::before {
   .rows-as-cards td:nth-child(n + 3) { flex-basis: 100%; padding-left: 34px; }
   .rows-as-cards td:nth-child(n + 5) { display: none; }
 }
-/* Au toucher, pas de clavier : les touches de raccourci et leurs explications disparaissent. */
-@media (hover: none) {
-  kbd, .kbd-hint { display: none; }
-}
 /* Barre d'icônes : une pilule en verre qui flotte à gauche (en bas de l'écran sur téléphone). */
 .rail {
   background: var(--rail);

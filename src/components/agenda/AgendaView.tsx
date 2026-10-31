@@ -501,7 +501,7 @@ export function AgendaView(p: Props) {
           <button
             type="button"
             onClick={openNew}
-            title="Créer (C)"
+            title="Créer"
             className="inline-flex items-center gap-2 self-start justify-self-start rounded-2xl bg-white px-5 py-3.5 text-sm font-semibold max-lg:-order-2 text-slate-800 shadow-md ring-1 ring-slate-200 transition-shadow hover:bg-slate-50 hover:shadow-lg"
           >
             <Plus aria-hidden className="h-5 w-5 text-blue-700" /> Créer
@@ -531,14 +531,14 @@ export function AgendaView(p: Props) {
     <div className="flex min-w-0 flex-col gap-3 max-lg:-order-1">
       {/* Barre d'outils : aujourd'hui, précédent / suivant, période, vues, week-ends. */}
       <div className="flex flex-wrap items-center gap-2">
-        <Link href={p.nav.today} className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50" title="Aujourd'hui (T)">
+        <Link href={p.nav.today} className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50" title="Aujourd'hui">
           Aujourd&apos;hui
         </Link>
         <div className="flex items-center">
-          <Link href={p.nav.prev} aria-label="Précédent" title="Précédent (←)" className="rounded-full p-1.5 text-slate-600 hover:bg-slate-100">
+          <Link href={p.nav.prev} aria-label="Précédent" title="Précédent" className="rounded-full p-1.5 text-slate-600 hover:bg-slate-100">
             <ChevronLeft aria-hidden className="h-5 w-5" />
           </Link>
-          <Link href={p.nav.next} aria-label="Suivant" title="Suivant (→)" className="rounded-full p-1.5 text-slate-600 hover:bg-slate-100">
+          <Link href={p.nav.next} aria-label="Suivant" title="Suivant" className="rounded-full p-1.5 text-slate-600 hover:bg-slate-100">
             <ChevronRight aria-hidden className="h-5 w-5" />
           </Link>
         </div>
@@ -556,7 +556,7 @@ export function AgendaView(p: Props) {
           ))}
         </div>
         {(p.view === "week" || p.view === "month") && (
-          <Link href={p.nav.weekends} title="Afficher ou masquer le samedi et le dimanche (W)" className={`rounded-lg px-3 py-1.5 text-sm font-medium ring-1 ${p.showWeekends ? "bg-slate-100 text-slate-800 ring-slate-200" : "text-slate-500 ring-slate-200 hover:bg-slate-50"}`}>
+          <Link href={p.nav.weekends} title="Afficher ou masquer le samedi et le dimanche" className={`rounded-lg px-3 py-1.5 text-sm font-medium ring-1 ${p.showWeekends ? "bg-slate-100 text-slate-800 ring-slate-200" : "text-slate-500 ring-slate-200 hover:bg-slate-50"}`}>
             {p.showWeekends ? "Masquer les week-ends" : "Afficher les week-ends"}
           </Link>
         )}
@@ -873,10 +873,7 @@ export function AgendaView(p: Props) {
         </>
       )}
 
-      <p className="kbd-hint text-xs text-slate-400">
-        {p.canEdit ? "Clique ou balaie un créneau pour créer · glisse un événement pour le déplacer, tire son bord bas pour changer sa durée (Échap annule) · " : ""}
-        Raccourcis : ← → naviguer · T aujourd&apos;hui · J/S/M/P vue · W week-ends{p.canEdit ? " · C créer" : ""}
-      </p>
+      {p.canEdit && <p className="text-xs text-slate-400 max-md:hidden">Clique ou balaie un créneau pour créer · glisse un événement pour le déplacer, tire son bord bas pour changer sa durée</p>}
 
       {drag && cursor && (
         <div className="pointer-events-none fixed z-[70] flex max-w-[260px] items-center gap-1.5 rounded-full bg-slate-900/90 px-3 py-1.5 text-xs font-semibold text-white shadow-xl" style={{ left: cursor.x + 14, top: cursor.y + 14 }}>
