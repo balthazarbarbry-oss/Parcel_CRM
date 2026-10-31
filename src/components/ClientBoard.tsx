@@ -4,7 +4,6 @@ import { Search } from "lucide-react";
 import { useState, useTransition, type DragEvent } from "react";
 import Link from "next/link";
 import { updateCompanyStatus } from "@/app/actions";
-import { ClientDrawer } from "@/components/ClientDrawer";
 import { StatusChangeDialog, needsStatusDialog } from "@/components/StatusChangeDialog";
 import { TierPill } from "@/components/TierPill";
 import type { PipelineStatus } from "@/generated/prisma";
@@ -73,20 +72,22 @@ function NextLine({ c }: { c: BoardClient }) {
   return <p className={`truncate ${c.next.tone ? `font-semibold ${LEVELS[c.next.tone].text}` : "text-slate-500"}`}>{c.next.text}</p>;
 }
 
-function ClientRow({ c, selected, onOpen }: { c: BoardClient; selected: boolean; onOpen: (id: string) => void }) {
+function ClientRow({ c }: { c: BoardClient }) {
   return (
     <article
-      onClick={() => onOpen(c.id)}
-      className={`grid cursor-pointer grid-cols-1 items-center gap-x-5 gap-y-2 border-t border-black/5 px-4 py-2.5 transition-colors hover:bg-slate-50 ${ROW} ${selected ? "bg-slate-100" : ""}`}
+      onClick={(e) => {
+        if (!(e.target as Element).closest("a")) e.currentTarget.querySelector("a")?.click();
+      }}
+      className={`grid cursor-pointer grid-cols-1 items-center gap-x-5 gap-y-2 border-t border-black/5 px-4 py-2.5 transition-colors hover:bg-slate-50 ${ROW}`}
       data-company={c.id}
     >
       <div className="flex min-w-0 items-center gap-2.5">
         {c.owner ? <Owner name={c.owner.name} /> : <span className="h-7 w-7 shrink-0 rounded-full border border-dashed border-slate-300" title="Sans responsable" />}
         <div className="min-w-0">
-          <button type="button" className="block max-w-full truncate text-left text-sm font-semibold text-slate-900">
+          <Link href={`/companies/${c.id}`} className="block max-w-full truncate text-left text-sm font-semibold text-slate-900">
             {c.alert && <span className={`mr-1.5 inline-block h-2 w-2 rounded-full align-middle ${LEVELS[c.alert.level].dot}`} title={c.alert.text} />}
             {c.name}
-          </button>
+          </Link>
           <p className="truncate text-xs text-slate-500">{c.contact?.name ?? "Aucun contact"}</p>
         </div>
       </div>
@@ -104,7 +105,7 @@ function ClientRow({ c, selected, onOpen }: { c: BoardClient; selected: boolean;
 }
 
 /** Une frise par Tier : les étapes de son cycle en tête, avec le nombre de clients à chacune. */
-function TierSection({ tier, clients, openId, onOpen }: { tier: Tier | null; clients: BoardClient[]; openId: string | null; onOpen: (id: string) => void }) {
+function TierSection({ tier, clients }: { tier: Tier | null; clients: BoardClient[] }) {
   const frise = friseOf(tier);
   if (!clients.length) {
     return (
@@ -138,14 +139,14 @@ function TierSection({ tier, clients, openId, onOpen }: { tier: Tier | null; cli
         </div>
       </header>
       {[...clients].sort(byPosition).map((c) => (
-        <ClientRow key={c.id} c={c} selected={c.id === openId} onOpen={onOpen} />
+        <ClientRow key={c.id} c={c} />
       ))}
     </section>
   );
 }
 
 /** Déployés et clients en veille : hors de la frise, une petite carte suffit. */
-function CompactGroup({ title, hint, clients, onOpen, testId, showPrice }: { title: string; hint?: string; clients: BoardClient[]; onOpen: (id: string) => void; testId: string; showPrice: boolean }) {
+function CompactGroup({ title, hint, clients, testId, showPrice }: { title: string; hint?: string; clients: BoardClient[]; testId: string; showPrice: boolean }) {
   if (!clients.length) return null;
   return (
     <section className="flex flex-col gap-2" data-testid={testId}>
@@ -157,7 +158,7 @@ function CompactGroup({ title, hint, clients, onOpen, testId, showPrice }: { tit
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 2xl:grid-cols-3">
         {clients.map((c) => (
           <div key={c.id} className={card}>
-            <button type="button" onClick={() => onOpen(c.id)} className="flex w-full min-w-0 flex-col gap-0.5 rounded-xl p-3 text-left text-xs transition-colors hover:bg-slate-50" data-compact={c.id}>
+            <Link href={`/companies/${c.id}`} className="flex w-full min-w-0 flex-col gap-0.5 rounded-xl p-3 text-left text-xs transition-colors hover:bg-slate-50" data-compact={c.id}>
               <span className="flex w-full items-center gap-2">
                 <span className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-900">{c.name}</span>
                 {showPrice && c.price ? <span className="shrink-0 font-semibold tabular-nums text-slate-700">{euros(c.price)}/mois</span> : null}
@@ -165,7 +166,7 @@ function CompactGroup({ title, hint, clients, onOpen, testId, showPrice }: { tit
               </span>
               <span className="w-full truncate text-slate-500">{c.status === "STANDBY" ? (c.next?.text ?? c.alert?.text) : c.label}</span>
               <span className="w-full truncate text-slate-500">{c.status === "STANDBY" ? c.lastExchange : (c.next?.text ?? c.lastExchange)}</span>
-            </button>
+            </Link>
           </div>
         ))}
       </div>
@@ -173,7 +174,7 @@ function CompactGroup({ title, hint, clients, onOpen, testId, showPrice }: { tit
   );
 }
 
-function TodoCard({ clients, onOpen }: { clients: BoardClient[]; onOpen: (id: string) => void }) {
+function TodoCard({ clients }: { clients: BoardClient[] }) {
   const [all, setAll] = useState(false);
   const list = [...clients].sort(urgency);
   return (
@@ -186,10 +187,10 @@ function TodoCard({ clients, onOpen }: { clients: BoardClient[]; onOpen: (id: st
         {(all ? list : list.slice(0, PREVIEW)).map((c) => (
           <li key={c.id} className="flex items-center gap-2 rounded-lg px-1 py-1.5 hover:bg-slate-50">
             <span className={`h-2 w-2 shrink-0 rounded-full ${LEVELS[c.alert!.level].dot}`} />
-            <button type="button" onClick={() => onOpen(c.id)} className="min-w-0 flex-1 text-left">
+            <Link href={`/companies/${c.id}`} className="min-w-0 flex-1 text-left">
               <span className="block truncate text-sm font-semibold text-slate-900">{c.name}</span>
               <span className={`block truncate text-xs ${LEVELS[c.alert!.level].text}`}>{c.alert!.text}</span>
-            </button>
+            </Link>
             {c.next?.tone && c.next.href && (
               <Link href={c.next.href} className="shrink-0 rounded-md px-2 py-2 text-xs font-semibold text-slate-700 underline hover:text-slate-900">
                 Traiter
@@ -208,7 +209,7 @@ function TodoCard({ clients, onOpen }: { clients: BoardClient[]; onOpen: (id: st
 }
 
 /** Les prochains jalons du cycle (démos, fins de test et de pilote), jour par jour. */
-function UpcomingCard({ clients, onOpen }: { clients: BoardClient[]; onOpen: (id: string) => void }) {
+function UpcomingCard({ clients }: { clients: BoardClient[] }) {
   const [all, setAll] = useState(false);
   const list = clients.filter((c) => c.milestone).sort((a, b) => a.milestone!.at - b.milestone!.at);
   const seen = all ? list : list.slice(0, PREVIEW);
@@ -221,7 +222,7 @@ function UpcomingCard({ clients, onOpen }: { clients: BoardClient[]; onOpen: (id
       <ul className="flex flex-col">
         {seen.map((c) => (
           <li key={c.id}>
-            <button type="button" onClick={() => onOpen(c.id)} className="flex w-full items-center gap-3 rounded-lg px-1 py-1.5 text-left hover:bg-slate-50">
+            <Link href={`/companies/${c.id}`} className="flex w-full items-center gap-3 rounded-lg px-1 py-1.5 text-left hover:bg-slate-50">
               <span className="w-16 shrink-0 text-xs font-semibold capitalize text-slate-500">{c.milestone!.day}</span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-semibold text-slate-900">{c.name}</span>
@@ -231,7 +232,7 @@ function UpcomingCard({ clients, onOpen }: { clients: BoardClient[]; onOpen: (id
                   {c.milestone!.estimated && " · à confirmer"}
                 </span>
               </span>
-            </button>
+            </Link>
           </li>
         ))}
       </ul>
@@ -266,10 +267,10 @@ function Tile({ label, value, hint, tone = "", onClick, on = false, testId }: { 
   );
 }
 
-function StageCard({ c, onOpen }: { c: BoardClient; onOpen: (id: string) => void }) {
+function StageCard({ c }: { c: BoardClient }) {
   return (
-    <div draggable onDragStart={(e) => e.dataTransfer.setData("text/plain", c.id)} className={`${card} active:cursor-grabbing`} data-stage-card={c.id}>
-      <button type="button" onClick={() => onOpen(c.id)} className="flex w-full min-w-0 flex-col gap-1 rounded-xl p-3 text-left text-xs transition-colors hover:bg-slate-50">
+    <div className={card} data-stage-card={c.id}>
+      <Link href={`/companies/${c.id}`} draggable onDragStart={(e) => e.dataTransfer.setData("text/plain", c.id)} className="flex w-full min-w-0 flex-col gap-1 rounded-xl p-3 text-left text-xs transition-colors hover:bg-slate-50 active:cursor-grabbing">
         <span className="flex w-full items-center gap-2">
           {c.alert && <span className={`h-2 w-2 shrink-0 rounded-full ${LEVELS[c.alert.level].dot}`} title={c.alert.text} />}
           <span className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-900">{c.name}</span>
@@ -281,13 +282,13 @@ function StageCard({ c, onOpen }: { c: BoardClient; onOpen: (id: string) => void
         </span>
         <span className={`w-full truncate ${c.lateDays > 0 ? "font-semibold text-red-600" : "text-slate-800"}`}>{c.label}</span>
         {c.alert ? <span className={`w-full truncate ${LEVELS[c.alert.level].text}`}>{c.alert.text}</span> : c.next && <span className="w-full truncate text-slate-500">{c.next.text}</span>}
-      </button>
+      </Link>
     </div>
   );
 }
 
 /** Par étape : une colonne par statut, glisser une carte change le client d'étape (même pop-up que sur la fiche). */
-function StageBoard({ clients, onOpen, onMove }: { clients: BoardClient[]; onOpen: (id: string) => void; onMove: (id: string, status: PipelineStatus) => void }) {
+function StageBoard({ clients, onMove }: { clients: BoardClient[]; onMove: (id: string, status: PipelineStatus) => void }) {
   const [over, setOver] = useState<PipelineStatus | null>(null);
   const zone = (status: PipelineStatus) => ({
     onDragOver: (e: DragEvent) => {
@@ -312,7 +313,7 @@ function StageBoard({ clients, onOpen, onMove }: { clients: BoardClient[]; onOpe
               <span className="text-sm font-semibold tabular-nums text-slate-500">{list.length}</span>
             </header>
             {list.map((c) => (
-              <StageCard key={c.id} c={c} onOpen={onOpen} />
+              <StageCard key={c.id} c={c} />
             ))}
           </section>
         );
@@ -323,13 +324,12 @@ function StageBoard({ clients, onOpen, onMove }: { clients: BoardClient[]; onOpe
 
 /**
  * Clients : ce qui est à traiter et ce qui arrive (colonne de droite), chaque client sur la frise de son Tier, ou par étape.
- * Un clic sur un client ouvre son panneau : avancer d'étape, noter, planifier, sans quitter la page. Tout se filtre dans le navigateur.
+ * Un clic sur un client ouvre l'aperçu de sa fiche (CompanyPeek) : avancer d'étape, noter, planifier, sans quitter la page. Tout se filtre dans le navigateur.
  */
 export function ClientBoard({ clients, canEdit }: { clients: BoardClient[]; canEdit: boolean }) {
   const [vue, setVue] = useUrlParam("vue");
   const [who, setWho] = useUrlParam("resp");
   const [only, setOnly] = useUrlParam("filtre");
-  const [openId, setOpenId] = useUrlParam("client");
   const [query, setQuery] = useState("");
   const [moving, setMoving] = useState<{ id: string; name: string; status: PipelineStatus } | null>(null);
   const [, start] = useTransition();
@@ -346,7 +346,6 @@ export function ClientBoard({ clients, canEdit }: { clients: BoardClient[]; canE
   const standby = shown.filter((c) => c.status === "STANDBY");
   const groups: (Tier | null)[] = [...TIERS, ...(inCycle.some((c) => !c.tier) ? [null] : [])];
   const inTier = (t: Tier | null) => inCycle.filter((c) => c.tier === t);
-  const order = byStage ? shown : [...groups.flatMap((t) => inTier(t).sort(byPosition)), ...deployed, ...standby];
 
   const todo = shown.filter((c) => c.alert);
   const late = todo.filter((c) => c.alert!.level === "late").length;
@@ -357,12 +356,6 @@ export function ClientBoard({ clients, canEdit }: { clients: BoardClient[]; canE
   const potential = inCycle.reduce((n, c) => n + (c.price ?? 0), 0);
   const count = (...statuses: PipelineStatus[]) => inCycle.filter((c) => statuses.includes(c.status)).length;
 
-  const opened = clients.find((c) => c.id === openId) ?? null;
-  const step = (delta: number) => {
-    const i = order.findIndex((c) => c.id === openId);
-    const target = order[i + delta];
-    if (target) setOpenId(target.id);
-  };
   function move(id: string, status: PipelineStatus) {
     const c = clients.find((x) => x.id === id);
     if (!c || c.status === status) return;
@@ -441,29 +434,28 @@ export function ClientBoard({ clients, canEdit }: { clients: BoardClient[]; canE
       ) : shown.length === 0 ? (
         <p className={`${card} p-8 text-center text-slate-500`}>Aucun client pour ces filtres.</p>
       ) : byStage ? (
-        <StageBoard clients={shown} onOpen={setOpenId} onMove={move} />
+        <StageBoard clients={shown} onMove={move} />
       ) : (
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_19rem]">
           <aside className="flex min-w-0 flex-col gap-4 xl:sticky xl:top-20 xl:order-2 xl:max-h-[calc(100dvh-6rem)] xl:self-start xl:overflow-y-auto">
-            <TodoCard clients={todo} onOpen={setOpenId} />
+            <TodoCard clients={todo} />
             <div className="hidden xl:block">
-              <UpcomingCard clients={shown} onOpen={setOpenId} />
+              <UpcomingCard clients={shown} />
             </div>
           </aside>
           <div className="flex min-w-0 flex-col gap-4">
             {groups.map((t) => (
-              <TierSection key={t ?? "none"} tier={t} clients={inTier(t)} openId={openId} onOpen={setOpenId} />
+              <TierSection key={t ?? "none"} tier={t} clients={inTier(t)} />
             ))}
-            <CompactGroup title="Déployés" hint={canEdit && signed ? `${euros(signed)}/mois` : undefined} clients={deployed} onOpen={setOpenId} testId="clients-deployed" showPrice={canEdit} />
-            <CompactGroup title="En veille" clients={standby} onOpen={setOpenId} testId="clients-standby" showPrice={canEdit} />
+            <CompactGroup title="Déployés" hint={canEdit && signed ? `${euros(signed)}/mois` : undefined} clients={deployed} testId="clients-deployed" showPrice={canEdit} />
+            <CompactGroup title="En veille" clients={standby} testId="clients-standby" showPrice={canEdit} />
             <div className="xl:hidden">
-              <UpcomingCard clients={shown} onOpen={setOpenId} />
+              <UpcomingCard clients={shown} />
             </div>
           </div>
         </div>
       )}
 
-      {opened && <ClientDrawer key={opened.id} client={opened} canEdit={canEdit} onClose={() => setOpenId(null)} onStep={step} />}
       {moving && <StatusChangeDialog companyId={moving.id} companyName={moving.name} status={moving.status} onClose={() => setMoving(null)} />}
     </div>
   );

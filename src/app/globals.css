@@ -248,6 +248,9 @@ body::before {
   box-shadow: 0 0 0 4px color-mix(in oklab, var(--color-brand) 15%, transparent);
 }
 
+/* Aperçu de fiche : la ligne de la fiche ouverte reste repérable derrière le panneau. */
+:root { --peek-row: color-mix(in oklab, var(--color-slate-500, #64748b) 16%, transparent); }
+
 /* Neutre : pastilles grises le jour, blanches la nuit ; chiffres gris le jour, blancs la nuit. */
 .pill-mono { background: #e5e7eb; color: #374151; }
 .ink-mono { color: #6b7280; }

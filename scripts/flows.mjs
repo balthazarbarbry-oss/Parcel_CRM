@@ -3504,7 +3504,7 @@ async function main() {
     check(saved.result?.ok && positionOf(moved, mid) === "40" && moved.includes("Équipe du client en congés"), "cycle modifié : test allongé d'une semaine, le client recule sur la frise, raison affichée", JSON.stringify(saved) + positionOf(moved, mid));
     check(!!call && ymd(call.date) === later(14), "cycle modifié : call de fin de test posé dans l'agenda à la date choisie", call?.date);
     await act("saveClientPlan", big.id, form({ TESTING_end: later(14) }));
-    const shifted = (await act("clientDetail", big.id)).result?.fields.find((f) => f.name === "PILOT_1_start")?.value;
+    const shifted = (await act("companyPeek", big.id)).result?.fields.find((f) => f.name === "PILOT_1_start")?.value;
     check(shifted === later(14), "cycle modifié : le pilote suivant se recale sur la nouvelle fin de test", shifted);
     const bad = await act("saveClientPlan", mid.id, form({ TESTING_start: later(5), TESTING_end: later(2) }));
     check(bad.result?.ok === false && bad.result.error.includes("la fin doit suivre le début"), "dates incohérentes : refusées avec un message", JSON.stringify(bad));
@@ -3518,7 +3518,7 @@ async function main() {
     const rowOf = (c) => board.split(`data-company="${c.id}"`)[1]?.split("data-company=")[0] ?? "";
     check(rowOf(blank).includes("Aucune action prévue") && rowOf(over).includes("Test dépassé de 6 j"), "À traiter : client sans action et test dépassé signalés, avec leur raison", rowOf(blank).slice(0, 300));
     check(!board.includes(`data-company="${doneClient.id}"`) && board.split('data-testid="clients-deployed"')[1]?.includes("FriseDeploye"), "déployé : hors des frises, dans la section Déployés");
-    const detail = await act("clientDetail", blank.id);
+    const detail = await act("companyPeek", blank.id);
     check(detail.result?.fields.some((f) => f.name === "TESTING_end") && Array.isArray(detail.result.tasks) && Array.isArray(detail.result.history), "panneau du client : dates du cycle, tâches et échanges", JSON.stringify(detail).slice(0, 200));
 
     await task(mid, "CALL");

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Suspense } from "react";
 import { HeaderHeight } from "@/components/HeaderHeight";
 import { cookies } from "next/headers";
 import { logout } from "@/app/auth-actions";
@@ -9,6 +10,7 @@ import { MailboxSyncer } from "@/components/MailboxSyncer";
 import { NotificationCenter } from "@/components/NotificationCenter";
 import { MessagesLink } from "@/components/messages/MessagesLink";
 import { CommandPalette, PaletteButton } from "@/components/CommandPalette";
+import { CompanyPeek } from "@/components/CompanyPeek";
 import { prisma } from "@/lib/prisma";
 import { getGoogleAccount, hasGmailAccess } from "@/lib/google";
 import { REPLY_NOTE_PREFIX } from "@/lib/outcomes";
@@ -158,6 +160,9 @@ export async function NavBar() {
       </header>
       {hasGmailAccess(mailAccount) && <MailboxSyncer />}
       <CommandPalette isAdmin={isAdmin} />
+      <Suspense fallback={null}>
+        <CompanyPeek />
+      </Suspense>
     </>
   );
 }

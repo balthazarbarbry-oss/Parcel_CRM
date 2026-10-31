@@ -35,8 +35,9 @@ import { readCompanyFile, toNumber } from "@/lib/companyImport";
 import { parseTargets } from "@/lib/templateTarget";
 import { isSmallShop, isTier, tierFor } from "@/lib/tierRules";
 import { STAGE_INFO, TEST_END_NOTE, TIMED_STAGES, clientCycle, clientTaskLabel, planFields, planOf, ymdOf, type ClientPlan } from "@/lib/clientCycle";
-import { cycleInputs } from "@/lib/clientBoard";
+import { clientBoard, cycleInputs } from "@/lib/clientBoard";
 import { activityFeed } from "@/lib/activityFeed";
+import { isFollowStatus } from "@/lib/followUp";
 import { treatHref } from "@/lib/treat";
 import { setTier } from "@/lib/tier";
 import { findDecider } from "@/lib/decider";
@@ -46,7 +47,7 @@ import { isSmtpConfigured, sendMail } from "@/lib/mail";
 import { CALL_SLOTS_KEY, formatSlots, parseSlots } from "@/lib/callSlots";
 import { AUTO_SENDER_KEY, AUTO_SEQUENCE_KEY } from "@/lib/autoSequence";
 import { connectCalendly, disconnectCalendly } from "@/lib/calendly";
-import { ARCHIVED, calendarEntryTypeLabels, companyCmsLabels, hasTime, isFilterStatus, isProspectStatus, leadSourceOrder, pipelineStatusLabels, statusName } from "@/lib/labels";
+import { ARCHIVED, calendarEntryTypeLabels, companyCmsLabels, hasTime, isFilterStatus, isProspectStatus, leadSourceOrder, pipelineStatusLabels, reachOf, statusName } from "@/lib/labels";
 import { TEAM, deleteMessage, dmConv, markRead, sendMessage, type MessageRef } from "@/lib/messages";
 import { addMeetToEvent, createMeetEvent, createMeetInvite, disconnectGoogleAccount, ensureEntryMeet, getGoogleAccount, hasGmailAccess, isGoogleConfigured, listCalendars, pushEntry, removeEvent, saveReadCalendars } from "@/lib/google";
 import { GmailAuthError, getMessages, listMessageIds, sendMessage as sendGmail } from "@/lib/gmail";
@@ -2041,29 +2042,47 @@ export async function resetClientPlan(companyId: string): Promise<{ ok: true } |
   return { ok: true };
 }
 
-/** Clients : ce que montre le panneau d'un client, chargé à son ouverture (contacts, tâches prévues, derniers échanges, dates du cycle). */
-export async function clientDetail(companyId: string) {
+/** Aperçu d'une fiche (panneau ouvert depuis n'importe quelle page) : l'essentiel pour agir sans quitter la page, le cycle pour un client. */
+export async function companyPeek(companyId: string) {
   const me = await currentUser();
   if (!me) throw new Error("Non connecté");
   const company = await prisma.company.findUnique({
     where: { id: companyId },
     select: {
+      name: true,
       tier: true,
       status: true,
+      relevance: true,
       website: true,
+      sector: true,
+      city: true,
+      monthlyPrice: true,
       clientPlan: true,
       assignedToId: true,
-      contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }], select: { id: true, name: true, role: true, email: true, phone: true, linkedin: true } },
+      assignedTo: { select: { displayName: true } },
+      contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }], select: { id: true, name: true, role: true, email: true, email2: true, phone: true, phone2: true, linkedin: true, stoppedChannels: true } },
       calendarEntries: { where: { status: "PLANNED" }, orderBy: { date: "asc" }, take: 5, select: { id: true, type: true, date: true, notes: true } },
     },
   });
-  if (!company || (me.role === "RESTRICTED" && company.assignedToId !== me.uid)) throw new Error("Entreprise introuvable");
+  const restricted = me.role === "RESTRICTED";
+  if (!company || (restricted && company.assignedToId !== me.uid)) throw new Error("Fiche introuvable");
   const tier = isTier(company.tier) ? company.tier : null;
+  const client = isFollowStatus(company.status) ? ((await clientBoard({ id: companyId }))[0] ?? null) : null;
   const input = (await cycleInputs([companyId])).get(companyId);
   const cycle = clientCycle({ tier, status: company.status, plan: planOf(company.clientPlan), ...input });
   const [history, ready] = await Promise.all([activityFeed({ companyId, limit: 8, categories: ["exchange", "note", "status"] }), googleReady(me.uid)]);
   return {
+    name: company.name,
+    tier,
+    status: company.status,
     website: company.website,
+    owner: company.assignedTo?.displayName ?? null,
+    price: restricted ? null : company.monthlyPrice,
+    facts: [company.sector, company.city].filter(Boolean).join(" · ") || null,
+    reach: reachOf(company.contacts),
+    archived: company.relevance === "LOW",
+    canEdit: !restricted,
+    client,
     contacts: company.contacts,
     tasks: company.calendarEntries.map((e) => ({
       id: e.id,
@@ -2073,9 +2092,8 @@ export async function clientDetail(companyId: string) {
       late: e.date < startOfDay(new Date()),
       href: treatHref({ ...e, companyId, company: { status: company.status } }),
     })),
-    fields: planFields(cycle, tier, input.demoEntryId, input.demoAt),
+    fields: client ? planFields(cycle, tier, input.demoEntryId, input.demoAt) : [],
     history: history.items,
-    more: !!history.next,
     googleReady: ready,
   };
 }
