@@ -190,7 +190,8 @@ async function main() {
   // Une tâche LinkedIn due aujourd'hui doit exister pour que le cockpit affiche ses résultats.
   const liOwner = await prisma.user.findUniqueOrThrow({ where: { name: "balthazar" } });
   await prisma.company.deleteMany({ where: { name: { startsWith: "SmokeLI" } } });
-  const liCompany = await prisma.company.create({ data: { name: "SmokeLI Test", status: "TO_CALL", relevance: "VERY", contacts: { create: [{ name: "Test LI", isPrimary: true }] } } });
+  // Un numéro et une adresse : sans eux, la première ouverture du cockpit annule les tâches d'appel et de mail de la fiche (rerouteUnreachable).
+  const liCompany = await prisma.company.create({ data: { name: "SmokeLI Test", status: "TO_CALL", relevance: "VERY", contacts: { create: [{ name: "Test LI", phone: "01 23 45 67 91", email: "test@smokeli.test", isPrimary: true }] } } });
   const liDate = new Date();
   liDate.setHours(9, 0, 0, 0);
   await prisma.calendarEntry.create({ data: { companyId: liCompany.id, ownerId: liOwner.id, type: "LINKEDIN", date: liDate, notes: "Envoyer la demande de connexion LinkedIn" } });
