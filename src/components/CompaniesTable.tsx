@@ -602,7 +602,9 @@ export function CompaniesTable({
         <p className="text-sm text-slate-600">
           <span className="font-semibold tabular-nums text-slate-900">{total.toLocaleString("fr-FR")}</span> résultat{total > 1 ? "s" : ""}
         </p>
-        <ColumnPicker hidden={hiddenColumns.hidden} toggle={hiddenColumns.toggle} />
+        <span className="max-md:hidden">
+          <ColumnPicker hidden={hiddenColumns.hidden} toggle={hiddenColumns.toggle} />
+        </span>
       </div>
       <div className="overflow-auto rounded-xl border border-slate-200 bg-white md:max-h-[calc(100dvh-13rem)]">
         {rows.length === 0 ? (

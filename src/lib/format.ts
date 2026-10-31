@@ -45,7 +45,7 @@ export function wwwHost(u: string): string {
 /** Message d'une erreur attrapée : en production, Next.js remplace celui d'une action serveur par un texte anglais générique. */
 export function errorText(e: unknown, fallback: string) {
   const message = e instanceof Error ? e.message : "";
-  return !message || message.startsWith("An error occurred in the Server Components render") ? fallback : message;
+  return !message || /Server Components|Minified React error/.test(message) ? fallback : message;
 }
 
 /** Chiffre d'affaires de la fiche, sinon son résultat net (annuaire sans CA publié) : intitulé et montant court, ou null. */

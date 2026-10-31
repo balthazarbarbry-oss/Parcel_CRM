@@ -31,7 +31,7 @@ export function CompanySearchBar({
     <form
       action="/companies"
       role="search"
-      className="relative min-w-0 flex-1 basis-64"
+      className="relative min-w-0 flex-1 sm:basis-64"
       onSubmit={(e) => {
         e.preventDefault();
         apply(q);

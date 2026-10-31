@@ -354,7 +354,7 @@ export default async function CompaniesPage({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {!restricted && view === "liste" && (
-            <details className="relative">
+            <details className="relative max-md:hidden">
               <summary className={`${btn("ghost")} cursor-pointer list-none`}>
                 Outils
                 <ChevronDown aria-hidden className="h-4 w-4 text-slate-400" />
@@ -383,7 +383,7 @@ export default async function CompaniesPage({
               </div>
             </details>
           )}
-          <details className="relative">
+          <details className="relative max-md:hidden">
             <summary className={`${btn("secondary")} cursor-pointer list-none`}>
               <Download aria-hidden className="h-4 w-4" />
               Exporter
@@ -394,9 +394,9 @@ export default async function CompaniesPage({
               <a href="/api/export/xlsx" className="rounded-md px-3 py-2 text-slate-700 hover:bg-slate-50">Fichier Excel</a>
             </div>
           </details>
-          <Link href="/companies/new" className={btn("primary")}>
+          <Link href="/companies/new" aria-label="Nouvelle entreprise" className={btn("primary")}>
             <Plus aria-hidden className="h-4 w-4" />
-            Nouvelle entreprise
+            <span className="max-sm:hidden">Nouvelle entreprise</span>
           </Link>
         </div>
       </div>
@@ -433,9 +433,9 @@ export default async function CompaniesPage({
           <details className="relative" data-testid="saved-views">
             <summary className={`${btn("secondary")} cursor-pointer list-none`}>
               <Bookmark aria-hidden className="h-4 w-4" />
-              Vues
+              <span className="max-sm:sr-only">Vues</span>
               {views.length > 0 && <span className="text-slate-500">{views.length}</span>}
-              <ChevronDown aria-hidden className="h-4 w-4 text-slate-400" />
+              <ChevronDown aria-hidden className="h-4 w-4 text-slate-400 max-sm:hidden" />
             </summary>
             <div className="absolute right-0 z-20 mt-1 flex w-72 flex-col gap-1 rounded-lg border border-slate-200 bg-white p-1.5 text-sm shadow-lg">
               {views.map((v) => (
