@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AutoFilterForm } from "@/components/AutoFilterForm";
 import { endOfDay, format, formatDistanceToNowStrict, isToday, startOfDay } from "date-fns";
 import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
@@ -37,10 +38,9 @@ export default async function RelationsPage({ searchParams }: { searchParams: Pr
       <p className="text-sm text-slate-600">Ton réseau proche : une fiche par personne, suivie pour elle-même (son entreprise n&apos;est pas prospectée). Visible de toi seul.</p>
 
       <div className="flex flex-wrap items-start gap-3">
-        <form className="flex w-full gap-2 sm:w-auto">
-          <input name="q" data-page-search aria-label="Chercher une relation" defaultValue={q} placeholder="Chercher un nom, une entreprise…" className={`${field} min-w-0 flex-1 sm:w-72`} />
-          <button className={btn("secondary")}>Chercher</button>
-        </form>
+        <AutoFilterForm className="w-full sm:w-auto">
+          <input name="q" data-page-search aria-label="Chercher une relation" defaultValue={q} placeholder="Chercher un nom, une entreprise…" className={`${field} w-full sm:w-72`} />
+        </AutoFilterForm>
         <details className="ml-auto w-full sm:w-auto open:rounded-xl open:border open:border-slate-200 open:bg-white open:p-4 open:sm:min-w-[36rem]" open={relations.length === 0 && !q}>
           <summary className={`${btn("primary")} cursor-pointer list-none`}>+ Nouvelle relation</summary>
           <form action={createRelation} className="mt-4 flex flex-col gap-3">

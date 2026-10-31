@@ -207,6 +207,10 @@ export const outcomesForTask = (channel: Channel, notes: string | null | undefin
 
 export const CHANNEL_LABELS: Record<Channel, string> = { CALL: "Appels", EMAIL: "Mails", LINKEDIN: "LinkedIn", WHATSAPP: "WhatsApp" };
 
+/** Le canal dans une phrase : « File appels terminée », « Passer à LinkedIn ». */
+export const CHANNEL_IN_TEXT: Record<Channel, string> = { CALL: "appels", EMAIL: "mails", LINKEDIN: "LinkedIn", WHATSAPP: "WhatsApp" };
+export const CHANNEL_GOTO: Record<Channel, string> = { CALL: "aux appels", EMAIL: "aux mails", LINKEDIN: "à LinkedIn", WHATSAPP: "à WhatsApp" };
+
 /** Types de tâches du calendrier traités par chaque canal du cockpit. */
 export const CHANNEL_ENTRY_TYPES = {
   CALL: ["CALL"],

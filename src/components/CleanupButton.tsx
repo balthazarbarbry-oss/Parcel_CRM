@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { cleanupBatch } from "@/app/actions";
 import { btn } from "@/lib/ui";
+import { errorText } from "@/lib/format";
 
 /** Met à la corbeille (30 jours) les fiches d'une règle de nettoyage, par lots courts et avec une progression : ça passe même avec des milliers de fiches. */
 export function CleanupButton({ rule, count }: { rule: string; count: number }) {
@@ -28,7 +29,7 @@ export function CleanupButton({ rule, count }: { rule: string; count: number }) 
       setStep("done");
       router.refresh();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Suppression impossible");
+      setError(errorText(e, "Suppression impossible"));
       setStep("idle");
       router.refresh();
     }

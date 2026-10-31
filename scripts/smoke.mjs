@@ -1321,8 +1321,10 @@ async function main() {
   if (!WEEKEND) check(lateAll >= 45, "Aujourd'hui : « Tout afficher » montre tous les retards", "Aujourd'hui : retards incomplets avec retard=tout");
   const bToday = await get("/today?retard=tout", admin);
   if (!WEEKEND) check(bToday.html.includes("SmokeLoad Unowned") && bToday.html.includes("SmokeLoad Autre") && !bToday.html.includes("SmokeLoad Mine"), "Aujourd'hui : un administrateur (vue « moi ») garde les tâches sans responsable", "Aujourd'hui : vue administrateur modifiée");
-  const aCal = await timed("/calendar", restricted);
-  const aCalAll = await get("/calendar?who=all", restricted);
+  // Date explicite : le week-end, l'agenda s'ouvre sur la semaine qui vient, sans les tâches du jour.
+  const calDay = new Date().toLocaleDateString("sv-SE");
+  const aCal = await timed(`/calendar?date=${calDay}`, restricted);
+  const aCalAll = await get(`/calendar?who=all&date=${calDay}`, restricted);
   check(aCal.html.includes("SmokeLoad Mine") && !aCal.html.includes("SmokeLoad Unowned") && !aCal.html.includes("SmokeLoad Autre") && !aCalAll.html.includes("SmokeLoad Autre"), "Calendrier : Alexis ne voit que ses tâches (même avec ?who=all)", "Calendrier : tâches d'autres personnes visibles chez Alexis");
   const aCockpit = await get("/prospecter?canal=CALL", restricted);
   check(aCockpit.html.includes("SmokeLoad Mine") && !aCockpit.html.includes("SmokeLoad Unowned"), "Prospecter : Alexis ne voit que ses tâches", "Prospecter : tâches sans responsable chez Alexis");

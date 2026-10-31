@@ -6,6 +6,7 @@ import { X } from "lucide-react";
 import { addCompanyPain, removeCompanyPain, setCompanyPainNote, setCompanyPainSegment, toggleCompanyPain } from "@/app/actions";
 import { byMoment, childrenOf, gridProblem, painText, pathTo, rootFor, type CompanyPain, type PainNode } from "@/lib/painPoints";
 import { btn, field, fieldLabel, textarea } from "@/lib/ui";
+import { errorText } from "@/lib/format";
 
 /**
  * Pain points de la fiche : segment de la grille (secteur › sous-secteur › …), problèmes récurrents du segment et de ses parents à cocher,
@@ -41,7 +42,7 @@ export function PainPoints({
       try {
         setState(await fn());
       } catch (e) {
-        setError(e instanceof Error ? e.message : "Enregistrement impossible");
+        setError(errorText(e, "Enregistrement impossible"));
       }
     });
   const checked = new Set(state.points.map((p) => p.problemId).filter(Boolean));

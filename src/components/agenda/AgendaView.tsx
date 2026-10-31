@@ -13,6 +13,7 @@ import { formatDuration } from "@/lib/sessions";
 import { BLOCK_TONE, SESSION_TONE, hhmm, toneOf } from "./agendaStyle";
 import { EventDrawer } from "./EventDrawer";
 import { QuickCreate } from "./QuickCreate";
+import { errorText } from "@/lib/format";
 
 export type AgendaDay = { key: string; weekday: string; short: string; dayNum: number; isToday: boolean; inMonth: boolean; sessions: BoardSession[] };
 export type AgendaBlock = { channel: "CALL" | "EMAIL" | "LINKEDIN" | "WHATSAPP"; dayKey: string; startMin: number; endMin: number; count: number };
@@ -179,7 +180,7 @@ export function AgendaView(p: Props) {
           });
         } : undefined);
       } catch (e) {
-        toast(e instanceof Error ? e.message : "Déplacement impossible");
+        toast(errorText(e, "Déplacement impossible"));
         router.refresh();
       }
     });
@@ -202,7 +203,7 @@ export function AgendaView(p: Props) {
           });
         });
       } catch (e) {
-        toast(e instanceof Error ? e.message : "Durée non modifiée");
+        toast(errorText(e, "Durée non modifiée"));
         router.refresh();
       }
     });
@@ -286,7 +287,7 @@ export function AgendaView(p: Props) {
           });
         } : undefined);
       } catch (e) {
-        toast(e instanceof Error ? e.message : "Déplacement impossible");
+        toast(errorText(e, "Déplacement impossible"));
       }
     });
   }

@@ -469,6 +469,7 @@ export default async function CompaniesPage({
 
       {activeFilters.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="sr-only">Filtres actifs :</span>
           {activeFilters.map((f) => (
             <Link
               key={f.key}

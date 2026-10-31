@@ -9,6 +9,7 @@ import { PeoplePicker } from "./PeoplePicker";
 import { MINUTES_PER_TASK } from "@/lib/agendaPlan";
 import { CHANNELS, durationText, SESSION_DEFAULT_MIN, SESSION_LABELS, sessionCountLabel } from "@/lib/dayRules";
 import type { Channel } from "@/lib/outcomes";
+import { errorText } from "@/lib/format";
 
 type Company = { id: string; name: string; city: string | null; contacts: { id: string; name: string }[] };
 type Kind = "DEMO" | "VISIT" | "CALL" | "OTHER" | "SESSION";
@@ -153,7 +154,7 @@ export function QuickCreate({
         }
         onClose();
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Création impossible");
+        setError(errorText(err, "Création impossible"));
       }
     });
   }

@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { Sparkles, X } from "lucide-react";
 import { generateCompanyBrief } from "@/app/actions";
+import { errorText } from "@/lib/format";
 
 /** « Brief IA » : résumé de la fiche juste avant un appel ou une démo (où on en est, interlocuteurs, à creuser, angle). */
 export function BriefButton({ companyId, className = "" }: { companyId: string; className?: string }) {
@@ -15,7 +16,7 @@ export function BriefButton({ companyId, className = "" }: { companyId: string; 
       try {
         setBrief(await generateCompanyBrief(companyId));
       } catch (e) {
-        setError(e instanceof Error ? e.message : "Brief impossible");
+        setError(errorText(e, "Brief impossible"));
       }
     });
   return (

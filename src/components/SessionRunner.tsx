@@ -10,7 +10,7 @@ import { FollowUpBadge } from "@/components/FollowUpBadge";
 import { CallOutcomeButtons } from "@/components/CallOutcomeButtons";
 import { CopyButton } from "@/components/CopyButton";
 import { CompanyFacts, type CompanyFactsData } from "@/components/ProspectInfo";
-import { cleanHref, formatPhone, shortUrl } from "@/lib/format";
+import { cleanHref, formatPhone, shortUrl, errorText } from "@/lib/format";
 import type { CalendarEntryType } from "@/generated/prisma";
 
 type EntryData = {
@@ -66,7 +66,7 @@ export function GoogleMeetButton({ companyName, attendeeEmail }: { companyName: 
         const r = await createGoogleMeetInvite(companyName, attendeeEmail ?? null);
         setResult(r);
       } catch (e) {
-        setError(e instanceof Error ? e.message : "Échec de la création");
+        setError(errorText(e, "Échec de la création"));
       }
     });
   }

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { triSetPappers } from "@/app/actions";
 import { field } from "@/lib/ui";
 import { FILLED_LABELS, pappersPage, pappersSearch } from "@/lib/pappersLinks";
+import { errorText } from "@/lib/format";
 
 /**
  * Fiche › Informations : le lien Pappers de l'entreprise (copiable), et une case où coller le bon lien. Dès qu'il est collé, le SIREN est enregistré
@@ -28,7 +29,7 @@ export function PappersLink({ companyId, siren, name }: { companyId: string; sir
         setValue("");
         router.refresh();
       } catch (e) {
-        setMsg({ ok: false, text: e instanceof Error ? e.message : "Lien non reconnu" });
+        setMsg({ ok: false, text: errorText(e, "Lien non reconnu") });
       }
     });
   }

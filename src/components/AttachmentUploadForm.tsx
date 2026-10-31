@@ -2,6 +2,7 @@
 
 import { useRef, useState, useTransition } from "react";
 import { uploadProductTaskAttachment } from "@/app/actions";
+import { errorText } from "@/lib/format";
 
 export function AttachmentUploadForm({ taskId }: { taskId: string }) {
   const formRef = useRef<HTMLFormElement>(null);
@@ -18,7 +19,7 @@ export function AttachmentUploadForm({ taskId }: { taskId: string }) {
             await uploadProductTaskAttachment(taskId, formData);
             formRef.current?.reset();
           } catch (e) {
-            setError(e instanceof Error ? e.message : "Échec de l'upload");
+            setError(errorText(e, "Échec de l'upload"));
           }
         });
       }}

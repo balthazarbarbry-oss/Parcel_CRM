@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { deleteLowBatch } from "@/app/actions";
 import { btn } from "@/lib/ui";
+import { errorText } from "@/lib/format";
 
 /**
  * Suppression groupée des fiches « Peu » : elles vont à la corbeille (récupérables 30 jours). Traitées par lots courts, avec une progression,
@@ -30,7 +31,7 @@ export function LowCleanup({ deletable, kept }: { deletable: number; kept: numbe
       setStep("done");
       router.refresh();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Suppression impossible");
+      setError(errorText(e, "Suppression impossible"));
       setStep("idle");
       router.refresh();
     }

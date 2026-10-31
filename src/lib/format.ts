@@ -33,13 +33,6 @@ export const euros = (n: number) => `${Math.round(n).toLocaleString("fr-FR")} �
 export const shortRevenue = (n: number): string =>
   n < 0 ? `−${shortRevenue(-n)}` : n >= 1e6 ? `${(n / 1e6).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} M€` : n >= 1e3 ? `${Math.round(n / 1e3)} k€` : euros(n);
 
-/** Chiffre d'affaires de la fiche, sinon son résultat net (annuaire sans CA publié) : intitulé et montant court, ou null. */
-export function revenueOrNet(c: { revenue: number | null; revenueYear?: string | null; netIncome?: number | null; netIncomeYear?: string | null }) {
-  if (c.revenue != null) return { label: "Chiffre d'affaires", value: `${shortRevenue(c.revenue)}${c.revenueYear ? ` (${c.revenueYear})` : ""}` };
-  if (c.netIncome != null) return { label: "Résultat net", value: `${shortRevenue(c.netIncome)}${c.netIncomeYear ? ` (${c.netIncomeYear})` : ""}` };
-  return null;
-}
-
 /** Adresse d'un site sous la forme « www.exemple.fr » (sans protocole, chemin ni paramètres de suivi). */
 export function wwwHost(u: string): string {
   try {
@@ -47,4 +40,17 @@ export function wwwHost(u: string): string {
   } catch {
     return shortUrl(u);
   }
+}
+
+/** Message d'une erreur attrapée : en production, Next.js remplace celui d'une action serveur par un texte anglais générique. */
+export function errorText(e: unknown, fallback: string) {
+  const message = e instanceof Error ? e.message : "";
+  return !message || message.startsWith("An error occurred in the Server Components render") ? fallback : message;
+}
+
+/** Chiffre d'affaires de la fiche, sinon son résultat net (annuaire sans CA publié) : intitulé et montant court, ou null. */
+export function revenueOrNet(c: { revenue: number | null; revenueYear?: string | null; netIncome?: number | null; netIncomeYear?: string | null }) {
+  if (c.revenue != null) return { label: "Chiffre d'affaires", value: `${shortRevenue(c.revenue)}${c.revenueYear ? ` (${c.revenueYear})` : ""}` };
+  if (c.netIncome != null) return { label: "Résultat net", value: `${shortRevenue(c.netIncome)}${c.netIncomeYear ? ` (${c.netIncomeYear})` : ""}` };
+  return null;
 }

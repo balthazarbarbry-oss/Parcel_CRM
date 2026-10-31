@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { sendWeekReport } from "@/app/actions";
 import { btn, field } from "@/lib/ui";
+import { errorText } from "@/lib/format";
 
 /** Envoi du compte rendu en PDF (adresse modifiable) ; le résultat s'affiche sans quitter la page. */
 export function SendReportForm({ week, to }: { week: string; to: string }) {
@@ -18,7 +19,7 @@ export function SendReportForm({ week, to }: { week: string; to: string }) {
             await sendWeekReport(week, fd);
             setMsg({ ok: true, text: `Envoyé à ${fd.get("to")}` });
           } catch (e) {
-            setMsg({ ok: false, text: e instanceof Error ? e.message : "Envoi impossible" });
+            setMsg({ ok: false, text: errorText(e, "Envoi impossible") });
           }
         })
       }

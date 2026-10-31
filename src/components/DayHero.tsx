@@ -8,6 +8,7 @@ import { fillProspectQueue } from "@/app/actions";
 import { formatDuration } from "@/lib/sessions";
 import type { DayPlan } from "@/lib/dayPlan";
 import type { DayStats } from "@/lib/stats";
+import { errorText } from "@/lib/format";
 
 /**
  * En-tête de « Ma journée » : où j'en suis (barre de progression, série, points), ce qui presse (rappel dont l'heure approche)
@@ -51,7 +52,7 @@ export function DayHero({
         setFlash(r.added ? `+${r.added} prospect${r.added > 1 ? "s" : ""} dans ta file` : "Plus de prospect disponible sur ce canal");
         router.refresh();
       } catch (e) {
-        setFlash(e instanceof Error ? e.message : "Échec");
+        setFlash(errorText(e, "Échec"));
       }
     });
   }

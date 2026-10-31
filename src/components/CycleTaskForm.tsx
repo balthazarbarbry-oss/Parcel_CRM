@@ -6,6 +6,7 @@ import { addDays, format } from "date-fns";
 import { planCycleTask } from "@/app/actions";
 import { CYCLE, type CycleStage } from "@/lib/salesCycle";
 import { btn } from "@/lib/ui";
+import { errorText } from "@/lib/format";
 
 const field = "h-8 rounded-lg border border-black/15 bg-white px-2 text-sm";
 
@@ -28,7 +29,7 @@ export function CycleTaskForm({ companyId, initialStage = "COLD_CALL", onDone }:
         onDone?.(r.text);
         router.refresh();
       } catch (e) {
-        setMsg({ ok: false, text: e instanceof Error ? e.message : "Enregistrement impossible" });
+        setMsg({ ok: false, text: errorText(e, "Enregistrement impossible") });
       }
     });
   }

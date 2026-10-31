@@ -6,6 +6,7 @@ import { saveTemplate } from "@/app/actions";
 import { TEMPLATE_HELP, fillTemplateNodes, type TemplateVars } from "@/lib/templateVars";
 import { RichEditor, type RichEditorHandle } from "@/components/RichEditor";
 import { TemplateTargetFields } from "@/components/TemplateTargetFields";
+import { errorText } from "@/lib/format";
 
 type Channel = "CALL" | "EMAIL" | "LINKEDIN" | "WHATSAPP";
 
@@ -75,7 +76,7 @@ export function TemplateEditDialog({
         const r = await saveTemplate({ id: template.id, channel, name, subject, body, roles, cms, sectors, stage });
         onSaved(r.id);
       } catch (e) {
-        setError(e instanceof Error ? e.message : "Enregistrement impossible");
+        setError(errorText(e, "Enregistrement impossible"));
       }
     });
   }

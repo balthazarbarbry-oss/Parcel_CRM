@@ -248,6 +248,13 @@ body::before {
   box-shadow: 0 0 0 4px color-mix(in oklab, var(--color-brand) 15%, transparent);
 }
 
+/* Texte secondaire : ce gris clair ne se lit pas assez sur le verre, jour comme nuit. */
+.text-slate-400 { color: var(--color-slate-500); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
+
 /* Entreprises et Pipeline : filtres repliés par défaut sur ordinateur, la liste a toute la largeur (FilterToggle). */
 @media (min-width: 768px) {
   html:not([data-filters="open"]) .filter-panel { display: none; }

@@ -9,7 +9,7 @@ import { askConfirm } from "@/components/ConfirmDialog";
 import { createEntryMeet, createGoogleEventMeet, saveEntryNotes, scheduleEntry, updateCalendarEntryStatus } from "@/app/actions";
 import { ShareButton } from "@/components/ShareButton";
 import type { AgendaEvent } from "@/lib/agendaData";
-import { cleanHref, formatPhone, shortUrl } from "@/lib/format";
+import { cleanHref, formatPhone, shortUrl, errorText } from "@/lib/format";
 import { workday } from "@/lib/dates";
 import { hhmm, toneOf } from "./agendaStyle";
 import { EventEditForm } from "./EventEditForm";
@@ -102,7 +102,7 @@ export function EventDrawer({
           void scheduleEntry(event.id, undo.dayKey, hhmm(undo.startMin));
         });
       } catch (e) {
-        onToast(e instanceof Error ? e.message : "Report impossible");
+        onToast(errorText(e, "Report impossible"));
       }
     });
   }

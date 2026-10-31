@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { createRule } from "@/app/actions";
+import { errorText } from "@/lib/format";
 
 type Option = { value: string; label: string };
 
@@ -19,7 +20,7 @@ export function RuleForm({ triggers, actions, taskTypes, statuses, users }: { tr
           try {
             await createRule(fd);
           } catch (e) {
-            setError(e instanceof Error ? e.message : "Enregistrement impossible");
+            setError(errorText(e, "Enregistrement impossible"));
           }
         })
       }

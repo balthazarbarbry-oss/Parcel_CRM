@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { setCompanyBilling } from "@/app/actions";
 import { PNL_START, pnlMonths, revenueOf } from "@/lib/pnl";
+import { errorText } from "@/lib/format";
 
 export type PnlRow = { id: string; name: string; status: string; monthlyPrice: number | null; billingStart: string | null };
 export type PnlGroup = { status: string; label: string; className: string };
@@ -67,7 +68,7 @@ export function PnlSimulator({ rows, groups }: { rows: PnlRow[]; groups: PnlGrou
         await setCompanyBilling(id, input);
         setSaved(id);
       } catch (e) {
-        setError(e instanceof Error ? e.message : "Enregistrement impossible");
+        setError(errorText(e, "Enregistrement impossible"));
       }
     });
   }

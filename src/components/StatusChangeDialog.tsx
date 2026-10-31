@@ -7,6 +7,7 @@ import { changeStatusWithDetails, statusDialogData } from "@/app/actions";
 import { DateField, TimeInput } from "@/components/DateFields";
 import type { PipelineStatus } from "@/generated/prisma";
 import { pipelineStatusLabels } from "@/lib/labels";
+import { errorText } from "@/lib/format";
 
 /** Statuts qui ouvrent un pop-up quand on y déplace une entreprise. */
 export const DIALOG_STATUSES: PipelineStatus[] = ["DEMO_SCHEDULED", "AWAITING_TEST", "TESTING", "PILOT_1", "PILOT_2", "STANDBY"];
@@ -56,7 +57,7 @@ export function StatusChangeDialog({
     let alive = true;
     statusDialogData(companyId)
       .then((d) => alive && setData(d))
-      .catch((e) => alive && setError(e instanceof Error ? e.message : "Chargement impossible"));
+      .catch((e) => alive && setError(errorText(e, "Chargement impossible")));
     return () => {
       alive = false;
     };
@@ -77,7 +78,7 @@ export function StatusChangeDialog({
         const r = await changeStatusWithDetails(companyId, status, form);
         setResult(r.summary);
       } catch (e) {
-        setError(e instanceof Error ? e.message : "Enregistrement impossible");
+        setError(errorText(e, "Enregistrement impossible"));
       }
     });
   }

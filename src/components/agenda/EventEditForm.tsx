@@ -5,6 +5,7 @@ import { agendaEntryOptions, updateAgendaEntry } from "@/app/actions";
 import type { AgendaEvent } from "@/lib/agendaData";
 import type { AgendaPerson } from "./AgendaView";
 import { PeoplePicker } from "./PeoplePicker";
+import { errorText } from "@/lib/format";
 
 const field = "w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-100";
 const label = "mb-1 block text-xs font-semibold text-slate-500";
@@ -76,7 +77,7 @@ export function EventEditForm({
         await updateAgendaEntry(event.id, fd);
         onSaved("✓ Modifications enregistrées");
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Enregistrement impossible");
+        setError(errorText(err, "Enregistrement impossible"));
       }
     });
   }

@@ -19,7 +19,7 @@ import { StatusSelect } from "@/components/StatusSelect";
 import { TierPill } from "@/components/TierPill";
 import type { CalendarEntryType, PipelineStatus } from "@/generated/prisma";
 import { clientTaskLabel } from "@/lib/clientCycle";
-import { cleanHref, euros, formatPhone, shortUrl } from "@/lib/format";
+import { cleanHref, euros, formatPhone, shortUrl, errorText } from "@/lib/format";
 import { STAGE_STATUSES, hasTime, pipelineStatusLabels } from "@/lib/labels";
 import { skippedStage } from "@/lib/tierRules";
 import { btn, field, iconBtn, sectionTitle } from "@/lib/ui";
@@ -54,7 +54,7 @@ function PlanTask({ companyId, contactId, onDone }: { companyId: string; contact
             await createCalendarEntry(data);
             onDone();
           } catch (err) {
-            setError(err instanceof Error ? err.message : "Enregistrement impossible");
+            setError(errorText(err, "Enregistrement impossible"));
           }
         });
       }}
@@ -98,7 +98,7 @@ function Panel({ id, hint, onClose, onStep }: { id: string; hint: string | null;
     let alive = true;
     companyPeek(id)
       .then((d) => alive && setData(d))
-      .catch((e) => alive && setError(e instanceof Error ? e.message : "Chargement impossible"));
+      .catch((e) => alive && setError(errorText(e, "Chargement impossible")));
     return () => {
       alive = false;
     };

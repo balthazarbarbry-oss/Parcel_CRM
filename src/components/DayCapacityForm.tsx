@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { saveDayCapacity } from "@/app/actions";
 import { MINUTES_PER_TASK } from "@/lib/agendaPlan";
 import { LATEST_END, MAX_PROSPECT_HOURS, normalizeMix, tasksForMinutes, type Mix } from "@/lib/dayRules";
+import { errorText } from "@/lib/format";
 
 const input = "rounded-md border border-black/15 px-3 py-2 text-sm";
 const CHANNELS = [
@@ -44,7 +45,7 @@ export function DayCapacityForm({ capacity }: { capacity: { hours: number; mix: 
         setMix({ CALL: String(r.mix.CALL), EMAIL: String(r.mix.EMAIL), LINKEDIN: String(r.mix.LINKEDIN) });
         router.refresh();
       } catch (err) {
-        setResult({ ok: false, text: err instanceof Error ? err.message : "Enregistrement impossible" });
+        setResult({ ok: false, text: errorText(err, "Enregistrement impossible") });
       }
     });
   }

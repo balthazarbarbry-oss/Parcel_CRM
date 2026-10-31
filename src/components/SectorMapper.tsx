@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { addSectorOption, applySectorMapping, removeSectorOption } from "@/app/actions";
+import { errorText } from "@/lib/format";
 
 type Row = { sector: string; count: number; standard: boolean; suggestion: string | null };
 
@@ -30,7 +31,7 @@ export function SectorMapper({ rows, options, extras }: { rows: Row[]; options: 
         const text = await fn();
         if (text) setMessage(text);
       } catch (e) {
-        setError(e instanceof Error ? e.message : "Échec");
+        setError(errorText(e, "Échec"));
       }
     });
   }

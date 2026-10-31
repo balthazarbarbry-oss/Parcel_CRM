@@ -13,6 +13,7 @@ import { NextStepsBar, defaultStep, serializeSteps } from "@/components/NextStep
 import { stageOutcomesFor } from "@/lib/stagePlaybook";
 import { DOCS_TEMPLATE_ID } from "@/lib/stageTemplates";
 import type { PipelineStatus } from "@/generated/prisma";
+import { errorText } from "@/lib/format";
 
 /**
  * Boutons de résultat : fond teinté, texte et contour de la couleur de la famille (sobre, et lisible en mode nuit), geste en haut,
@@ -688,7 +689,7 @@ export function OutcomePicker({
         setNote("");
         setResult({ ok: true, text: r.summary, undo: r.undo, meetLink: r.meetLink });
       } catch (e) {
-        setResult({ ok: false, text: e instanceof Error ? e.message : "Échec de l'enregistrement" });
+        setResult({ ok: false, text: errorText(e, "Échec de l'enregistrement") });
       }
     });
   }
@@ -701,7 +702,7 @@ export function OutcomePicker({
         await undoProspectAction(token);
         setResult({ ok: true, text: "Action annulée : tout est revenu comme avant" });
       } catch (e) {
-        setResult({ ok: false, text: e instanceof Error ? e.message : "Échec de l'annulation" });
+        setResult({ ok: false, text: errorText(e, "Échec de l'annulation") });
       }
     });
   }

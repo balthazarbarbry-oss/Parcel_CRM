@@ -8,7 +8,7 @@ import { openCycleTask, recordCycleOutcome, undoProspectAction } from "@/app/act
 import { CycleTaskForm } from "@/components/CycleTaskForm";
 import { REFUSAL_REASONS, type UndoToken } from "@/lib/outcomes";
 import type { CycleStage } from "@/lib/salesCycle";
-import { cleanHref, formatPhone, shortUrl } from "@/lib/format";
+import { cleanHref, formatPhone, shortUrl, errorText } from "@/lib/format";
 import { PappersLink } from "@/components/PappersLink";
 import { TierPill } from "@/components/TierPill";
 import type { CallTone } from "@/lib/callMarks";
@@ -82,7 +82,7 @@ export function CycleListTable({ rows, showCategory, pappers = false }: { rows: 
         router.refresh();
       } catch (e) {
         hide(r.id, false);
-        setToast({ ok: false, text: e instanceof Error ? e.message : "Enregistrement impossible" });
+        setToast({ ok: false, text: errorText(e, "Enregistrement impossible") });
       }
     });
   }
@@ -93,7 +93,7 @@ export function CycleListTable({ rows, showCategory, pappers = false }: { rows: 
         const t = await openCycleTask(r.id);
         router.push(`/prospecter?canal=${t.channel}&focus=${t.id}`);
       } catch (e) {
-        setToast({ ok: false, text: e instanceof Error ? e.message : "Ouverture impossible" });
+        setToast({ ok: false, text: errorText(e, "Ouverture impossible") });
       }
     });
   }
@@ -108,7 +108,7 @@ export function CycleListTable({ rows, showCategory, pappers = false }: { rows: 
         if (t.id) hide(t.id, false);
         router.refresh();
       } catch (e) {
-        setToast({ ok: false, text: e instanceof Error ? e.message : "Annulation impossible" });
+        setToast({ ok: false, text: errorText(e, "Annulation impossible") });
       }
     });
   }

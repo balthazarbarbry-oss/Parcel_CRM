@@ -7,6 +7,7 @@ import { Search } from "lucide-react";
 import { companyRelevanceColors, companyRelevanceLabels, type StatusKey } from "@/lib/labels";
 import type { CompanyRelevance } from "@/generated/prisma";
 import type { SearchCompany, SearchContact } from "@/app/api/search/route";
+import { errorText } from "@/lib/format";
 
 type ActionKey = "open" | "call" | "mail" | "linkedin";
 type Action = { key: ActionKey; label: string; run: () => void };
@@ -167,7 +168,7 @@ export function CommandPalette({ isAdmin }: { isAdmin: boolean }) {
       })
       .catch((e) => {
         popup?.close();
-        setStatus(e instanceof Error ? e.message : "Brouillon impossible");
+        setStatus(errorText(e, "Brouillon impossible"));
       });
   }
 

@@ -3,6 +3,7 @@
 import { useEffect, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { addCompetitorOption, setCompanyCompetitors } from "@/app/actions";
+import { errorText } from "@/lib/format";
 
 /**
  * Pop-up « Quel concurrent utilise-t-il ? » : on coche un ou plusieurs concurrents (Ask Dialog, iAdvize…), on peut en ajouter un à la liste.
@@ -43,7 +44,7 @@ export function CompetitorDialog({
       try {
         onSaved(await setCompanyCompetitors(companyId, names));
       } catch (e) {
-        setError(e instanceof Error ? e.message : "Enregistrement impossible");
+        setError(errorText(e, "Enregistrement impossible"));
       }
     });
   }
@@ -59,7 +60,7 @@ export function CompetitorDialog({
         setSelected((s) => (s.includes(name) ? s : [...s, name]));
         setNewName("");
       } catch (e) {
-        setError(e instanceof Error ? e.message : "Ajout impossible");
+        setError(errorText(e, "Ajout impossible"));
       }
     });
   }

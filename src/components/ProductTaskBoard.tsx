@@ -27,6 +27,7 @@ import {
 } from "@/lib/labels";
 import { AttachmentUploadForm } from "@/components/AttachmentUploadForm";
 import type { ProductTaskStatus, ProductTaskCategory, TaskPriority } from "@/generated/prisma";
+import { errorText } from "@/lib/format";
 
 type ChecklistItem = { id: string; text: string; done: boolean };
 type Attachment = { id: string; url: string | null; name: string; contentType: string | null; content: string | null };
@@ -379,7 +380,7 @@ function PasteZone({ taskId }: { taskId: string }) {
         fd.set("file", file, file.name || `image-${Date.now()}.png`);
         await uploadProductTaskAttachment(taskId, fd);
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Échec de l'upload");
+        setError(errorText(err, "Échec de l'upload"));
       }
     });
   }
@@ -395,7 +396,7 @@ function PasteZone({ taskId }: { taskId: string }) {
         await addProductTaskLink(taskId, fd);
         setText("");
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Échec de l'ajout");
+        setError(errorText(err, "Échec de l'ajout"));
       }
     });
   }

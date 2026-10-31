@@ -4,6 +4,7 @@ import { Pencil } from "lucide-react";
 import { btn } from "@/lib/ui";
 import { useState, type ReactNode } from "react";
 import { CompanyFields, type CompanyFieldKey, type CompanyValues } from "@/components/CompanyFields";
+import { errorText } from "@/lib/format";
 
 /**
  * Informations de l'entreprise : verrouillées (simple affichage) tant qu'on n'a pas cliqué sur « Modifier les informations ».
@@ -59,7 +60,7 @@ export function CompanyInfoSection({
           setError(null);
           setEditing(false);
         } catch (e) {
-          setError(e instanceof Error ? e.message : "Enregistrement impossible");
+          setError(errorText(e, "Enregistrement impossible"));
         }
       }}
       className="flex flex-col gap-5"

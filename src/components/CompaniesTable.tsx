@@ -9,7 +9,7 @@ import { RelevanceSelect } from "@/components/RelevanceSelect";
 import { TierPill } from "@/components/TierPill";
 import { DateField } from "@/components/DateFields";
 import { StatusSelect } from "@/components/StatusSelect";
-import { cleanHref, formatPhone, shortUrl } from "@/lib/format";
+import { cleanHref, formatPhone, wwwHost } from "@/lib/format";
 import { btn as button, field } from "@/lib/ui";
 import { ChevronDown, Columns3, Globe, Mail, Phone, X } from "lucide-react";
 import { LinkedinIcon } from "@/components/ChannelIcons";
@@ -702,7 +702,7 @@ export function CompaniesTable({
                         onClick={stop}
                         className="text-blue-800 hover:underline"
                       >
-                        {shortUrl(r.website)}
+                        {wwwHost(r.website)}
                       </a>
                     ) : (
                       "—"

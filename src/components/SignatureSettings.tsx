@@ -6,6 +6,7 @@ import { FileText, ImagePlus, Trash2, Upload } from "lucide-react";
 import { removeMyMailFile, saveMySignature, setMyDocumentAuto } from "@/app/actions";
 import { RichEditor } from "@/components/RichEditor";
 import { signatureHtml, type SignatureLayout } from "@/lib/mailHtml";
+import { errorText } from "@/lib/format";
 
 type Doc = { id: string; filename: string; size: number; autoAttach: boolean };
 const sizeLabel = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1).replace(".", ",")} Mo` : `${Math.max(1, Math.round(n / 1000))} Ko`);
@@ -97,7 +98,7 @@ export function SignatureSettings({
         try {
           await uploadDocument(f);
         } catch (e) {
-          errors.push(`${f.name} : ${e instanceof Error ? e.message : "refusé"}`);
+          errors.push(`${f.name} : ${errorText(e, "refusé")}`);
         }
       }
       setProgress(null);
@@ -114,7 +115,7 @@ export function SignatureSettings({
         await saveMySignature({ text, imageWidth: width, enabled: true, layout, bigName });
         setMsg({ ok: true, text: "✓ Signature enregistrée : elle est ajoutée à tous tes mails envoyés depuis le CRM" });
       } catch (e) {
-        setMsg({ ok: false, text: e instanceof Error ? e.message : "Enregistrement impossible" });
+        setMsg({ ok: false, text: errorText(e, "Enregistrement impossible") });
       }
     });
   }

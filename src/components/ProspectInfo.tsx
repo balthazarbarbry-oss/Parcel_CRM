@@ -6,7 +6,7 @@ import { saveContactDetail } from "@/app/actions";
 import { CopyButton } from "@/components/CopyButton";
 import { hasRealName, isMobileNumber } from "@/lib/contactPlan";
 import { mailKindLabel, mailRank } from "@/lib/mailKind";
-import { cleanHref, euros, formatPhone, revenueOrNet, shortUrl } from "@/lib/format";
+import { cleanHref, euros, formatPhone, revenueOrNet, shortUrl, errorText } from "@/lib/format";
 
 type Channel = "CALL" | "EMAIL" | "LINKEDIN";
 
@@ -57,7 +57,7 @@ function InlineAdd({ contactId, field, label, placeholder }: { contactId: string
         setWarning(r.warning);
         setValue("");
       } catch (e) {
-        setError(e instanceof Error ? e.message : "Enregistrement impossible");
+        setError(errorText(e, "Enregistrement impossible"));
       }
     });
   }

@@ -315,7 +315,7 @@ export default async function CompanyDetailPage({
       <header className={`${card} flex flex-col gap-3 p-5`}>
         <LastCompaniesLink className="hidden items-center gap-1 self-start text-sm font-medium text-slate-500 hover:text-slate-900 sm:inline-flex">
           <ChevronLeft aria-hidden className="h-4 w-4" />
-          Liste
+          Entreprises
         </LastCompaniesLink>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">

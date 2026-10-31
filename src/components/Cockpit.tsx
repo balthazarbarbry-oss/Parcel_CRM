@@ -21,6 +21,8 @@ import {
   updateContact,
 } from "@/app/actions";
 import {
+  CHANNEL_GOTO,
+  CHANNEL_IN_TEXT,
   CHANNEL_LABELS,
   LINKEDIN_REQUEST_NOTE,
   DOCS_NOTE,
@@ -48,7 +50,7 @@ import { CmsSelect } from "@/components/CmsSelect";
 import { fillTemplate, fillTemplateNodes, templateVarsFrom } from "@/lib/templateVars";
 import { mailPain, type CompanyPain, type PainNode } from "@/lib/painPoints";
 import { gmailComposeUrl } from "@/lib/gmailCompose";
-import { shortRevenue, shortUrl } from "@/lib/format";
+import { shortRevenue, shortUrl, errorText } from "@/lib/format";
 import { FAMILY_PATTERN, isStageStatus, playFor, type StageOutcomeDef } from "@/lib/stagePlaybook";
 import { TemplateEditDialog } from "@/components/TemplateEditDialog";
 import { localDay } from "@/lib/dates";
@@ -471,7 +473,7 @@ export function Cockpit({
           next.delete(id);
           return next;
         });
-        setToast({ ok: false, text: e instanceof Error ? e.message : "Échec de l'enregistrement" });
+        setToast({ ok: false, text: errorText(e, "Échec de l'enregistrement") });
       }
     });
   }
@@ -551,7 +553,7 @@ export function Cockpit({
         const r = await logExpressAction(id, kind, form ?? new FormData());
         showResult(r, company.name);
       } catch (e) {
-        setToast({ ok: false, text: e instanceof Error ? e.message : "Échec" });
+        setToast({ ok: false, text: errorText(e, "Échec") });
       }
     });
   }
@@ -578,7 +580,7 @@ export function Cockpit({
         router.refresh();
       } catch (e) {
         setLastAction(t);
-        setToast({ ok: false, text: e instanceof Error ? e.message : "Échec de l'annulation" });
+        setToast({ ok: false, text: errorText(e, "Échec de l'annulation") });
       }
     });
   }
@@ -608,7 +610,7 @@ export function Cockpit({
           next.delete(id);
           return next;
         });
-        setToast({ ok: false, text: e instanceof Error ? e.message : "Échec du report" });
+        setToast({ ok: false, text: errorText(e, "Échec du report") });
       }
     });
   }
@@ -624,7 +626,7 @@ export function Cockpit({
         setToast({ ok: true, text: `${company.name} — contact mis à jour` });
         router.refresh();
       } catch (e) {
-        setToast({ ok: false, text: e instanceof Error ? e.message : "Échec de la mise à jour du contact" });
+        setToast({ ok: false, text: errorText(e, "Échec de la mise à jour du contact") });
       }
     });
   }
@@ -639,7 +641,7 @@ export function Cockpit({
         setToast({ ok: true, text: `${company.name} — ${created.name} ajouté${form.get("target") === "on" ? " et ciblé pour cette tâche" : ""}` });
         router.refresh();
       } catch (e) {
-        setToast({ ok: false, text: e instanceof Error ? e.message : "Échec de l'ajout du contact" });
+        setToast({ ok: false, text: errorText(e, "Échec de l'ajout du contact") });
       }
     });
   }
@@ -653,7 +655,7 @@ export function Cockpit({
         setToast({ ok: true, text: `Tâche transférée à ${name}` });
         router.refresh();
       } catch (e) {
-        setToast({ ok: false, text: e instanceof Error ? e.message : "Échec du changement de contact" });
+        setToast({ ok: false, text: errorText(e, "Échec du changement de contact") });
       }
     });
   }
@@ -1019,7 +1021,7 @@ export function Cockpit({
 
         {!current ? (
           <section className="rounded-2xl border border-black/10 bg-white p-10 flex flex-col items-center gap-4 text-center">
-            <h2 className="text-xl font-semibold">{session ? "Session terminée" : `File ${CHANNEL_LABELS[channel].toLowerCase()} terminée`}</h2>
+            <h2 className="text-xl font-semibold">{session ? "Session terminée" : `File ${CHANNEL_IN_TEXT[channel]} terminée`}</h2>
             {processed > 0 && (
               <div className="flex flex-wrap justify-center gap-2 text-sm">
                 <span className="rounded-full bg-slate-100 px-3 py-1 font-semibold">{processed} action{processed > 1 ? "s" : ""}</span>
@@ -1032,7 +1034,7 @@ export function Cockpit({
                 const nextChannel = (Object.keys(CHANNEL_LABELS) as Channel[]).filter((c) => c !== channel && counts[c] > 0).sort((a, b) => counts[b] - counts[a])[0];
                 return nextChannel ? (
                   <Link href={tabHref(nextChannel)} className="rounded-xl bg-brand text-on-brand px-6 py-3 text-lg font-bold shadow hover:bg-brand-strong">
-                    Continuer : {CHANNEL_LABELS[nextChannel].toLowerCase()} ({counts[nextChannel]}) →
+                    Continuer : {CHANNEL_IN_TEXT[nextChannel]} ({counts[nextChannel]}) →
                   </Link>
                 ) : (
                   <Link href="/today" className="rounded-xl bg-brand text-on-brand px-6 py-3 text-lg font-bold shadow hover:bg-brand-strong">
@@ -1079,7 +1081,7 @@ export function Cockpit({
                         setToast({ ok: r.added > 0, text: r.added > 0 ? `${r.added} prospect(s) ajouté(s) à ta file` : "Aucun prospect disponible pour ce canal" });
                         router.refresh();
                       } catch (e) {
-                        setToast({ ok: false, text: e instanceof Error ? e.message : "Échec" });
+                        setToast({ ok: false, text: errorText(e, "Échec") });
                       }
                     })
                   }
@@ -1094,7 +1096,7 @@ export function Cockpit({
                 .filter((c) => c !== channel && counts[c] > 0)
                 .map((c) => (
                   <Link key={c} href={tabHref(c)} className="text-slate-700 underline hover:text-slate-900">
-                    Passer aux {CHANNEL_LABELS[c].toLowerCase()} ({counts[c]}) →
+                    Passer {CHANNEL_GOTO[c]} ({counts[c]}) →
                   </Link>
                 ))}
             </div>

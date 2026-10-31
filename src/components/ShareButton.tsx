@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { MessageCircle, Send, X } from "lucide-react";
 import { shareWithColleague } from "@/app/actions";
 import type { Conversation } from "@/lib/messages";
+import { errorText } from "@/lib/format";
 
 /**
  * « Partager » : envoie une fiche (entreprise ou tâche de l'agenda) à l'équipe ou à un collègue, avec un mot. Le message arrive dans la
@@ -66,7 +67,7 @@ export function ShareButton({
         setText("");
         onShared?.(target?.title ?? "l'équipe");
       } catch (e) {
-        setError(e instanceof Error ? e.message : "Envoi impossible");
+        setError(errorText(e, "Envoi impossible"));
       }
     });
   }

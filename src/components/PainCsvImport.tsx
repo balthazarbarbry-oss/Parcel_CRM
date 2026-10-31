@@ -3,6 +3,7 @@
 import { useRef, useState, useTransition } from "react";
 import { importPainCsv } from "@/app/actions";
 import { btn } from "@/lib/ui";
+import { errorText } from "@/lib/format";
 
 /** Gestion › Pain points : import d'un fichier CSV de problèmes par secteur (ajoutés à la grille, ou complétés s'ils y sont déjà). */
 export function PainCsvImport() {
@@ -18,7 +19,7 @@ export function PainCsvImport() {
       try {
         setResult({ ok: true, text: await importPainCsv(form) });
       } catch (e) {
-        setResult({ ok: false, text: e instanceof Error ? e.message : "Import impossible" });
+        setResult({ ok: false, text: errorText(e, "Import impossible") });
       }
       if (input.current) input.current.value = "";
     });

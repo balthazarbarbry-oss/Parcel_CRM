@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Send, Sparkles, X } from "lucide-react";
 import { sendMailFromCrm } from "@/app/actions";
 import { RichEditor } from "@/components/RichEditor";
+import { errorText } from "@/lib/format";
 
 type AiMail = { subject: string; body: string; kind: "first" | "relance"; to: string; contactName: string; contactId: string; site: boolean };
 type Drafted = { ok: boolean; url?: string; mode?: string; error?: string; missing?: string[]; threaded?: boolean; signature?: boolean; signatureNote?: string; warning?: string };
@@ -92,7 +93,7 @@ export function AiMailButton({
       setToast(`✓ Mail envoyé à ${r.to}`);
       setTimeout(() => setToast(null), 4000);
     } catch (e) {
-      setError({ text: e instanceof Error ? e.message : "Envoi impossible" });
+      setError({ text: errorText(e, "Envoi impossible") });
     } finally {
       setCreating(false);
     }
@@ -124,7 +125,7 @@ export function AiMailButton({
       if (onDrafted) setOpen(false);
     } catch (e) {
       popup?.close();
-      setError({ text: e instanceof Error ? e.message : "Brouillon impossible" });
+      setError({ text: errorText(e, "Brouillon impossible") });
     } finally {
       setCreating(false);
     }

@@ -7,6 +7,7 @@ import { sendMailFromCrm } from "@/app/actions";
 import { RichEditor } from "@/components/RichEditor";
 import type { MailPreview } from "@/lib/mailDraft";
 import type { ActionResult } from "@/lib/outcomes";
+import { errorText } from "@/lib/format";
 
 type Drafted = { ok: boolean; url?: string; mode?: string; error?: string; missing?: string[]; threaded?: boolean; signature?: boolean; signatureNote?: string; warning?: string };
 export type MailRequest = { companyId: string; contactId?: string | null; templateId?: string | null; reply?: boolean; thread?: boolean };
@@ -90,7 +91,7 @@ export function MailComposer({
           }, 4000);
         } else onClose();
       } catch (e) {
-        setError(e instanceof Error ? e.message : "Envoi impossible");
+        setError(errorText(e, "Envoi impossible"));
       }
     });
   }
@@ -120,7 +121,7 @@ export function MailComposer({
         onClose();
       } catch (e) {
         popup?.close();
-        setError(e instanceof Error ? e.message : "Brouillon impossible");
+        setError(errorText(e, "Brouillon impossible"));
       }
     });
   }

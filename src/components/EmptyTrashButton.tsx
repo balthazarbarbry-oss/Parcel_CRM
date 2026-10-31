@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { emptyTrash } from "@/app/actions";
 import { btn } from "@/lib/ui";
+import { errorText } from "@/lib/format";
 
 /** « Vider la corbeille » : confirmation explicite, puis les fiches affichées sont effacées pour de bon (celles supprimées entre-temps restent). */
 export function EmptyTrashButton({ count, shownAt }: { count: number; shownAt: string }) {
@@ -20,7 +21,7 @@ export function EmptyTrashButton({ count, shownAt }: { count: number; shownAt: s
         setConfirm(false);
         router.refresh();
       } catch (e) {
-        setMsg({ ok: false, text: e instanceof Error ? e.message : "Impossible de vider la corbeille" });
+        setMsg({ ok: false, text: errorText(e, "Impossible de vider la corbeille") });
       }
     });
   }

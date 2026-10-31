@@ -19,6 +19,22 @@ const TONE: Record<FeedCategory | FeedChannel, { dot: string; chip: string; labe
   record: { dot: "bg-orange-500", chip: "bg-orange-50 text-orange-800", label: "Fiche" },
 };
 
+/** Avant et après de chaque champ modifié. */
+function ChangeList({ changes }: { changes: NonNullable<FeedItem["changes"]> }) {
+  return (
+    <ul className="mt-1 flex flex-col gap-0.5 text-xs">
+      {changes.map((c, i) => (
+        <li key={i} className="flex flex-wrap items-baseline gap-1">
+          <span className="font-semibold text-slate-600">{c.field} :</span>
+          {c.before !== null && <span className="text-slate-400 line-through decoration-slate-300">{c.before}</span>}
+          {c.before !== null && c.after !== null && <span className="text-slate-400">→</span>}
+          {c.after !== null ? <span className="text-slate-800">{c.after}</span> : <span className="italic text-slate-400">(vide)</span>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 const dayTitle = (d: Date) => (isToday(d) ? "Aujourd'hui" : isYesterday(d) ? "Hier" : format(d, "EEEE d MMMM yyyy", { locale: fr }));
 
 /**
@@ -59,6 +75,8 @@ export function HistoryTimeline({
             {day.items.map((it) => {
               const tone = TONE[it.channel ?? it.category];
               const long = (it.detail?.length ?? 0) > 400;
+              // Au-delà de 3 champs, le détail se déplie : une fiche enrichie ne prend pas tout l'écran.
+              const fold = (it.changes?.length ?? 0) > 3;
               return (
                 <li key={it.id} className={`relative flex gap-3 border-l-2 py-2 pl-4 ${it.deleted ? "border-red-200" : "border-slate-200"}`}>
                   <span className={`absolute -left-[5px] top-3.5 h-2 w-2 rounded-full ${it.deleted ? "bg-red-500" : tone.dot}`} aria-hidden />
@@ -99,7 +117,7 @@ export function HistoryTimeline({
                         </ConfirmButton>
                       )}
                     </div>
-                    <p className={`mt-0.5 text-sm font-medium ${it.deleted ? "text-red-800" : "text-slate-900"}`}>{it.title}</p>
+                    <p className={`mt-0.5 text-sm font-medium ${it.deleted ? "text-red-800" : "text-slate-900"}`}>{fold ? `${it.title.split(" : ")[0]} : ${it.changes!.length} champs` : it.title}</p>
                     {it.detail &&
                       (long ? (
                         <details className="mt-0.5 text-sm text-slate-700">
@@ -109,18 +127,7 @@ export function HistoryTimeline({
                       ) : (
                         <p className="mt-0.5 whitespace-pre-wrap text-sm text-slate-700">{it.detail}</p>
                       ))}
-                    {it.changes && it.changes.length > 0 && (
-                      <ul className="mt-1 flex flex-col gap-0.5 text-xs">
-                        {it.changes.map((c, i) => (
-                          <li key={i} className="flex flex-wrap items-baseline gap-1">
-                            <span className="font-semibold text-slate-600">{c.field} :</span>
-                            {c.before !== null && <span className="text-slate-400 line-through decoration-slate-300">{c.before}</span>}
-                            {c.before !== null && c.after !== null && <span className="text-slate-400">→</span>}
-                            {c.after !== null ? <span className="text-slate-800">{c.after}</span> : <span className="italic text-slate-400">(vide)</span>}
-                          </li>
-                        ))}
-                      </ul>
-                    )}
+                    {it.changes && it.changes.length > 0 && (fold ? <details className="mt-0.5"><summary className="cursor-pointer text-xs font-semibold text-slate-500 hover:text-slate-900">Voir le détail</summary><ChangeList changes={it.changes} /></details> : <ChangeList changes={it.changes} />)}
                   </div>
                 </li>
               );

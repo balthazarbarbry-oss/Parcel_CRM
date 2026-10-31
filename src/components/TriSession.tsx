@@ -9,7 +9,7 @@ import { CompanyFacts, type CompanyFactsData } from "@/components/ProspectInfo";
 import { TRI_EMAILS, TRI_MOBILES, type TriMode } from "@/lib/triQueueShared";
 import { isMobileNumber } from "@/lib/contactPlan";
 import { TIERS, TIER_COLORS, TIER_HINTS, TIER_NAMES, personalMail, type Tier } from "@/lib/tierRules";
-import { cleanHref, formatPhone, shortUrl } from "@/lib/format";
+import { cleanHref, formatPhone, shortUrl, errorText } from "@/lib/format";
 import { MailIcon, PhoneIcon } from "@/components/ChannelIcons";
 import { StatusPill } from "@/components/StatusPill";
 import { FILLED_LABELS, pappersPage, pappersSearch } from "@/lib/pappersLinks";
@@ -129,7 +129,7 @@ function QuickField({ onSave, placeholder, label }: { onSave: (value: string) =>
             setValue("");
             setOpen(false);
           } catch (err) {
-            setError(err instanceof Error ? err.message : "Échec");
+            setError(errorText(err, "Échec"));
           }
         });
       }}
@@ -173,7 +173,7 @@ function PappersForm({ onSubmit }: { onSubmit: (input: string) => Promise<string
             setMsg(warning ? { ok: false, text: warning } : { ok: true, text: "Fiche remplie depuis l'annuaire" });
             setValue("");
           } catch (err) {
-            setMsg({ ok: false, text: err instanceof Error ? err.message : "Lien non reconnu" });
+            setMsg({ ok: false, text: errorText(err, "Lien non reconnu") });
           }
         });
       }}
@@ -322,7 +322,7 @@ export function TriSession({ mode, items, total, competitorOptions, sectors = []
         setNoteText("");
         setNoteOpen(false);
       } catch (e) {
-        setNoteError(e instanceof Error ? e.message : "Note impossible");
+        setNoteError(errorText(e, "Note impossible"));
       }
     });
   }
@@ -334,7 +334,7 @@ export function TriSession({ mode, items, total, competitorOptions, sectors = []
     setQueue((q) => q.filter((c) => c.id !== item.id));
     setHistory((h) => [{ item, kind: "relevance" as const }, ...h]);
     triSetRelevance(item.id, relevance).catch((e) => {
-      setError(e instanceof Error ? e.message : "Enregistrement impossible");
+      setError(errorText(e, "Enregistrement impossible"));
       setQueue((q) => [item, ...q]);
       setHistory((h) => h.filter((x) => x.item.id !== item.id));
     });
@@ -348,7 +348,7 @@ export function TriSession({ mode, items, total, competitorOptions, sectors = []
     setQueue((q) => q.filter((c) => c.id !== item.id));
     setHistory((h) => [{ item, kind: "tier" as const }, ...h]);
     triSetTier(item.id, tier).catch((e) => {
-      setError(e instanceof Error ? e.message : "Enregistrement impossible");
+      setError(errorText(e, "Enregistrement impossible"));
       setQueue((q) => [item, ...q]);
       setHistory((h) => h.filter((x) => x.item.id !== item.id));
     });
@@ -367,7 +367,7 @@ export function TriSession({ mode, items, total, competitorOptions, sectors = []
         else throw new Error(r.error);
       })
       .catch((e) => {
-        setError(e instanceof Error ? e.message : "Suppression impossible");
+        setError(errorText(e, "Suppression impossible"));
         setQueue((q) => [item, ...q]);
         setHistory((h) => h.filter((x) => !(x.item.id === item.id && x.kind === "deleted")));
       });
@@ -384,7 +384,7 @@ export function TriSession({ mode, items, total, competitorOptions, sectors = []
     setQueue((q) => q.filter((c) => c.id !== item.id));
     setHistory((h) => [{ item, kind: "nomore" as const }, ...h]);
     triNoMoreContacts(item.id).catch((e) => {
-      setError(e instanceof Error ? e.message : "Enregistrement impossible");
+      setError(errorText(e, "Enregistrement impossible"));
       setQueue((q) => [item, ...q]);
       setHistory((h) => h.filter((x) => !(x.item.id === item.id && x.kind === "nomore")));
     });
@@ -402,13 +402,13 @@ export function TriSession({ mode, items, total, competitorOptions, sectors = []
     setQueue((q) => [last.item, ...q]);
     if (last.kind === "deleted" && last.snapshot) {
       triRestoreCompany(last.snapshot).catch((e) => {
-        setError(e instanceof Error ? e.message : "Annulation impossible");
+        setError(errorText(e, "Annulation impossible"));
         setQueue((q) => q.filter((c) => c.id !== last.item.id));
       });
     }
-    if (last.kind === "relevance") triSetRelevance(last.item.id, last.item.relevance ?? "").catch((e) => setError(e instanceof Error ? e.message : "Annulation impossible"));
-    if (last.kind === "tier") triSetTier(last.item.id, "").catch((e) => setError(e instanceof Error ? e.message : "Annulation impossible"));
-    if (last.kind === "nomore") triNoMoreContacts(last.item.id, false).catch((e) => setError(e instanceof Error ? e.message : "Annulation impossible"));
+    if (last.kind === "relevance") triSetRelevance(last.item.id, last.item.relevance ?? "").catch((e) => setError(errorText(e, "Annulation impossible")));
+    if (last.kind === "tier") triSetTier(last.item.id, "").catch((e) => setError(errorText(e, "Annulation impossible")));
+    if (last.kind === "nomore") triNoMoreContacts(last.item.id, false).catch((e) => setError(errorText(e, "Annulation impossible")));
   }
 
   // Les raccourcis clavier voient toujours l'état courant sans se réinscrire à chaque geste.
@@ -830,7 +830,7 @@ export function TriSession({ mode, items, total, competitorOptions, sectors = []
                       patchCurrent(current.id, (list) => [...list, created]);
                       form.reset();
                     } catch (err) {
-                      setAddError(err instanceof Error ? err.message : "Ajout impossible");
+                      setAddError(errorText(err, "Ajout impossible"));
                     }
                   });
                 }}

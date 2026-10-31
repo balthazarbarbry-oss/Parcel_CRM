@@ -58,7 +58,9 @@ export default async function CalendarPage({
   const showWeekends = sp.we === "1";
   const raw = sp.date ?? sp.week;
   const parsed = raw ? new Date(raw) : new Date();
-  const anchor = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+  // Week-ends masqués, un samedi ou un dimanche : la semaine qui vient, pas celle qui est finie.
+  const weekOver = !raw && !showWeekends && view === "week" && [0, 6].includes(parsed.getDay());
+  const anchor = Number.isNaN(parsed.getTime()) ? new Date() : weekOver ? addDays(parsed, 2) : parsed;
 
   const weekStart = startOfWeek(anchor, { weekStartsOn: 1 });
   const monthStart = startOfMonth(anchor);
