@@ -2,14 +2,14 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { askConfirm } from "@/components/ConfirmDialog";
 import { bulkAssignOwner, bulkDelete, bulkSetCms, bulkPlanTasks, bulkUpdateStatus, companyLinks, startProspectSession } from "@/app/actions";
 import { RelevanceSelect } from "@/components/RelevanceSelect";
 import { TierPill } from "@/components/TierPill";
 import { DateField } from "@/components/DateFields";
 import { StatusSelect } from "@/components/StatusSelect";
-import { cleanHref, formatPhone, wwwHost } from "@/lib/format";
+import { cleanHref, formatPhone, shortUrl } from "@/lib/format";
 import { btn as button, field } from "@/lib/ui";
 import { ChevronDown, Columns3, Globe, Mail, Phone, X } from "lucide-react";
 import { LinkedinIcon } from "@/components/ChannelIcons";
@@ -198,6 +198,29 @@ export function CompaniesTable({
   const [job, setJob] = useState<OpenJob | null>(null);
   const [copied, setCopied] = useState(false);
 
+  const [cursor, setCursor] = useState(-1);
+  // Clavier : ↑ ↓ ou J K pour se déplacer, Entrée pour ouvrir l'aperçu, X pour cocher.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (e.metaKey || e.ctrlKey || e.altKey || t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName)) return;
+      const key = e.key.toLowerCase();
+      const delta = key === "arrowdown" || key === "j" ? 1 : key === "arrowup" || key === "k" ? -1 : 0;
+      if (delta) {
+        e.preventDefault();
+        const next = Math.max(0, Math.min(rows.length - 1, cursor + delta));
+        setCursor(next);
+        document.querySelector(`[data-company="${rows[next]?.id}"]`)?.scrollIntoView({ block: "nearest" });
+      }
+      const row = rows[cursor];
+      if (!row) return;
+      if (key === "enter" && t.tagName !== "BUTTON" && t.tagName !== "A") document.querySelector<HTMLAnchorElement>(`[data-company="${row.id}"] a[data-row-link]`)?.click();
+      if (key === "x") toggle(row.id);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
   const pageIds = useMemo(() => rows.map((r) => r.id), [rows]);
   const allOnPage = pageIds.length > 0 && pageIds.every((id) => selected.has(id));
   const count = allResults ? total : selected.size;
@@ -337,7 +360,7 @@ export function CompaniesTable({
           </div>
 
           {canLaunch && (
-            <div className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2.5">
+            <div className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-white px-3 py-1.5">
               <span className="font-semibold text-slate-900">Démarrer une session</span>
               {(
                 [
@@ -363,7 +386,7 @@ export function CompaniesTable({
             </div>
           )}
 
-          <div className="flex flex-col gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2.5">
+          <div className="flex flex-col gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5">
             <div className="flex items-center gap-3 flex-wrap">
               <span className="font-semibold text-slate-900">Ouvrir dans Chrome</span>
               <button type="button" disabled={pending} onClick={() => openLinks("website")} className={button("secondary", "sm")}>
@@ -402,7 +425,7 @@ export function CompaniesTable({
                       {job.fallback > 0 && ` · ${job.fallback} sans page LinkedIn : recherche LinkedIn ouverte à la place`}.
                     </p>
                     {job.blocked.length > 0 && (
-                      <div className={`flex flex-col gap-2.5 rounded-md border px-3 py-2.5 text-amber-950 ${job.stillBlocked ? "border-red-400 bg-red-50" : "border-amber-300 bg-amber-50"}`}>
+                      <div className={`flex flex-col gap-2.5 rounded-md border px-3 py-1.5 text-amber-950 ${job.stillBlocked ? "border-red-400 bg-red-50" : "border-amber-300 bg-amber-50"}`}>
                         <p className="font-semibold">
                           {job.stillBlocked
                             ? "Toujours bloqué : Chrome n'ouvre qu'un onglet par clic tant que les pop-ups ne sont pas autorisés pour le CRM."
@@ -575,46 +598,55 @@ export function CompaniesTable({
       {error && <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2">{error}</p>}
       {message && <p className="text-sm text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-md px-3 py-2">{message}</p>}
 
-      <div className="flex justify-end">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-sm text-slate-600">
+          <span className="font-semibold tabular-nums text-slate-900">{total.toLocaleString("fr-FR")}</span> résultat{total > 1 ? "s" : ""}
+        </p>
         <ColumnPicker hidden={hiddenColumns.hidden} toggle={hiddenColumns.toggle} />
       </div>
-      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+      <div className="overflow-auto rounded-xl border border-slate-200 bg-white md:max-h-[calc(100dvh-13rem)]">
         {rows.length === 0 ? (
           <p className="px-5 py-6 text-sm text-slate-500">Aucune entreprise pour ces filtres.</p>
         ) : (
           <table className="rows-as-cards w-full text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50 text-left text-xs font-semibold text-slate-500">
+            <thead className="sticky top-0 z-[1] border-b border-slate-200 bg-[var(--color-white)] text-left text-xs font-semibold text-slate-500">
               <tr>
-                <th className="pl-4 pr-1 py-2.5 w-8">
+                <th className="pl-4 pr-1 py-2 w-8">
                   <input type="checkbox" checked={allOnPage} onChange={toggleAllOnPage} aria-label="Tout sélectionner sur la page" />
                 </th>
                 {columns.slice(0, 1).map((c) => <Th key={c.key} c={c} />)}
                 {columns.slice(-1).map((c) => <Th key={c.key} c={c} />)}
-                {show("contact") && <th className="px-3 py-2.5 font-semibold">Contact principal</th>}
-                {show("site") && <th className="px-3 py-2.5 font-semibold">Site</th>}
-                {show("assignee") && <th className="px-3 py-2.5 font-semibold">Assigné</th>}
+                {show("contact") && <th className="px-3 py-2 font-semibold">Contact principal</th>}
+                {show("site") && <th className="px-3 py-2 font-semibold">Site</th>}
+                {show("assignee") && <th className="px-3 py-2 font-semibold" title="Assigné à">Resp.</th>}
                 {columns.slice(1, -1).map((c) => (show(c.key as OptionalColumn) ? <Th key={c.key} c={c} /> : null))}
-                {show("last") && <th className="px-3 py-2.5 font-semibold whitespace-nowrap">Dernier contact</th>}
-                {show("next") && <th className="px-3 py-2.5 font-semibold whitespace-nowrap">Prochaine action</th>}
+                {show("last") && <th className="px-3 py-2 font-semibold whitespace-nowrap">Dernier contact</th>}
+                {show("next") && <th className="px-3 py-2 font-semibold whitespace-nowrap">Prochaine action</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {rows.map((r) => (
+              {rows.map((r, i) => (
                 <tr
                   key={r.id}
-                  onClick={() => router.push(`/companies/${r.id}`)}
+                  onClick={(e) => {
+                    if (!(e.target as Element).closest("a, button, input, select, label")) e.currentTarget.querySelector<HTMLAnchorElement>("a[data-row-link]")?.click();
+                  }}
+                  onMouseEnter={() => setCursor(i)}
+                  aria-selected={i === cursor || undefined}
                   title={r.toCall ? "Mobile (06/07) : pas appelée aujourd'hui, pas eue au téléphone ces 3 derniers jours" : undefined}
                   data-company={r.id}
                   data-to-call={r.toCall ? "1" : undefined}
-                  className={`cursor-pointer transition-colors ${selected.has(r.id) || allResults ? "bg-blue-50" : r.toCall ? "bg-emerald-100 hover:bg-emerald-200" : "hover:bg-slate-50"}`}
+                  className={`cursor-pointer transition-colors aria-selected:outline aria-selected:outline-1 aria-selected:-outline-offset-1 aria-selected:outline-slate-300 ${selected.has(r.id) || allResults ? "bg-blue-50" : r.toCall ? "bg-emerald-50 shadow-[inset_3px_0_0_0_var(--color-emerald-500)] hover:bg-emerald-100" : "hover:bg-slate-50"}`}
                 >
-                  <td className="pl-4 pr-1 py-2.5" onClick={(e) => e.stopPropagation()}>
+                  <td className="pl-4 pr-1 py-1.5" onClick={(e) => e.stopPropagation()}>
                     <input type="checkbox" checked={allResults || selected.has(r.id)} onChange={() => toggle(r.id)} aria-label={`Sélectionner ${r.name}`} />
                   </td>
-                  <td className="px-3 py-2.5">
-                    <Link href={`/companies/${r.id}`} className="font-semibold text-slate-900 hover:underline" onClick={(e) => e.stopPropagation()}>{r.name}</Link>
-                    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1" onClick={stop}>
+                  <td className="max-w-[15rem] px-3 py-1.5">
+                    <span className="flex items-center gap-2">
+                      <Link href={`/companies/${r.id}`} data-row-link className="min-w-0 truncate font-semibold text-slate-900 hover:underline">{r.name}</Link>
                       <TierPill tier={r.tier} />
+                    </span>
+                    <div className="mt-0.5 flex items-center gap-x-2 overflow-hidden whitespace-nowrap" onClick={stop}>
                       <RelevanceSelect companyId={r.id} relevance={r.relevance} table />
                       {r.cms && <span className="text-xs font-medium text-slate-500">{companyCmsLabels[r.cms]}</span>}
                       {[...r.tags.filter(isCompetitorTag), ...r.tags.filter((t) => !isCompetitorTag(t))].slice(0, 2).map((tag) => (
@@ -634,34 +666,34 @@ export function CompaniesTable({
                       {r.tags.length > 2 && <span className="text-xs text-slate-500" title={r.tags.map(tagLabel).join(", ")}>+{r.tags.length - 2}</span>}
                     </div>
                   </td>
-                  <td className="whitespace-nowrap px-3 py-2.5" onClick={stop}>
+                  <td className="whitespace-nowrap px-3 py-1.5" onClick={stop}>
                     <StatusSelect companyId={r.id} status={r.status} companyName={r.name} compact archived={r.relevance === "LOW"} contact={r.reachContact} call={r.reachCall} />
                   </td>
                   {show("contact") && (
-                  <td className="px-3 py-2.5 text-slate-600">
-                    {r.contactName ? (
-                      <>
-                        <span className="whitespace-nowrap">{r.contactName}</span>
-                        {r.contactRole && <span className="block max-w-[11rem] truncate text-xs text-slate-500">{r.contactRole}</span>}
-                        {r.contactCount > 1 && <span className="text-xs text-slate-500"> +{r.contactCount - 1}</span>}
-                      </>
-                    ) : "—"}
-                    {r.contactPhone && (
-                      <a href={`tel:${r.contactPhone.replace(/\s/g, "")}`} onClick={stop} className="mt-1 flex items-center gap-1.5 whitespace-nowrap font-semibold tabular-nums text-slate-900 hover:text-blue-800 hover:underline">
-                        <Phone aria-hidden className="h-3.5 w-3.5 text-slate-500" />
-                        {formatPhone(r.contactPhone)}
-                      </a>
-                    )}
-                    {r.contactEmail && (
-                      <a href={`mailto:${r.contactEmail}`} onClick={stop} className="mt-0.5 flex max-w-[16rem] items-center gap-1.5 font-medium text-slate-800 hover:text-blue-800 hover:underline" title={r.contactEmail}>
-                        <Mail aria-hidden className="h-3.5 w-3.5 shrink-0 text-slate-500" />
-                        <span className="truncate">{r.contactEmail}</span>
-                      </a>
-                    )}
+                  <td className="max-w-[16rem] px-3 py-1.5 text-slate-600">
+                    <span className="flex items-baseline gap-1.5 whitespace-nowrap">
+                      <span className="truncate">{r.contactName ?? "—"}</span>
+                      {r.contactRole && <span className="min-w-0 truncate text-xs text-slate-500">{r.contactRole}</span>}
+                      {r.contactCount > 1 && <span className="text-xs text-slate-500">+{r.contactCount - 1}</span>}
+                    </span>
+                    <span className="mt-0.5 flex items-center gap-3 whitespace-nowrap text-xs">
+                      {r.contactPhone && (
+                        <a href={`tel:${r.contactPhone.replace(/\s/g, "")}`} onClick={stop} className="flex items-center gap-1 font-semibold tabular-nums text-slate-900 hover:text-blue-800 hover:underline">
+                          <Phone aria-hidden className="h-3 w-3 text-slate-500" />
+                          {formatPhone(r.contactPhone)}
+                        </a>
+                      )}
+                      {r.contactEmail && (
+                        <a href={`mailto:${r.contactEmail}`} onClick={stop} className="flex min-w-0 items-center gap-1 font-medium text-slate-700 hover:text-blue-800 hover:underline" title={r.contactEmail}>
+                          <Mail aria-hidden className="h-3 w-3 shrink-0 text-slate-500" />
+                          <span className="truncate">{r.contactEmail}</span>
+                        </a>
+                      )}
+                    </span>
                   </td>
                   )}
                   {show("site") && (
-                  <td className="max-w-[11rem] truncate px-3 py-2.5 text-slate-600 whitespace-nowrap">
+                  <td className="max-w-[8rem] truncate px-3 py-1.5 text-slate-600 whitespace-nowrap">
                     {r.website ? (
                       <a
                         href={cleanHref(r.website)}
@@ -670,7 +702,7 @@ export function CompaniesTable({
                         onClick={stop}
                         className="text-blue-800 hover:underline"
                       >
-                        {wwwHost(r.website)}
+                        {shortUrl(r.website)}
                       </a>
                     ) : (
                       "—"
@@ -678,7 +710,7 @@ export function CompaniesTable({
                   </td>
                   )}
                   {show("assignee") && (
-                  <td className="px-3 py-2.5">
+                  <td className="px-3 py-1.5">
                     {r.assignedToName && r.assignedToId ? (
                       <Link
                         href={narrow("assignedTo", r.assignedToId)}
@@ -695,9 +727,9 @@ export function CompaniesTable({
                   </td>
                   )}
                   {show("sector") && (
-                    <td className="max-w-[10rem] px-3 py-2.5 text-slate-600">
+                    <td className="max-w-[8rem] px-3 py-1.5 text-slate-600">
                       {r.sector ? (
-                        <Link href={narrow("sector", r.sector)} onClick={stop} className="line-clamp-2 hover:text-slate-900 hover:underline" title="Filtrer la liste sur ce secteur">
+                        <Link href={narrow("sector", r.sector)} onClick={stop} className="block truncate hover:text-slate-900 hover:underline" title={`Filtrer la liste sur ${r.sector}`}>
                           {r.sector}
                         </Link>
                       ) : (
@@ -707,7 +739,7 @@ export function CompaniesTable({
                     </td>
                   )}
                   {show("city") && (
-                  <td className="whitespace-nowrap px-3 py-2.5 text-slate-600">
+                  <td className="whitespace-nowrap px-3 py-1.5 text-slate-600">
                     {r.city ? (
                       <Link href={narrow("city", r.city)} onClick={stop} className="hover:text-slate-900 hover:underline" title="Filtrer la liste sur cette ville">
                         {r.city}
@@ -717,9 +749,9 @@ export function CompaniesTable({
                     )}
                   </td>
                   )}
-                  {show("revenue") && <td className="whitespace-nowrap px-3 py-2.5 tabular-nums text-slate-600">{formatRevenue(r.revenue)}</td>}
+                  {show("revenue") && <td className="whitespace-nowrap px-3 py-1.5 tabular-nums text-slate-600">{formatRevenue(r.revenue)}</td>}
                   {show("last") && (
-                    <td className="px-3 py-2.5 whitespace-nowrap text-xs text-slate-600" title={r.lastContact?.day}>
+                    <td className="px-3 py-1.5 whitespace-nowrap text-xs text-slate-600" title={r.lastContact?.day}>
                       {r.lastContact ? (
                         <>
                           <span className="font-medium text-slate-800">{r.lastContact.label}</span>
@@ -731,7 +763,7 @@ export function CompaniesTable({
                     </td>
                   )}
                   {show("next") && (
-                    <td className="px-3 py-2.5 whitespace-nowrap text-xs">
+                    <td className="px-3 py-1.5 whitespace-nowrap text-xs">
                       {r.nextAction ? (
                         <span className={r.nextAction.overdue ? "font-semibold text-red-600" : r.nextAction.today ? "font-semibold text-sky-700" : "text-slate-600"}>
                           {r.nextAction.label}
@@ -760,7 +792,7 @@ const stop = (e: React.SyntheticEvent) => e.stopPropagation();
 
 function Th({ c }: { c: Column }) {
   return (
-    <th className="px-3 py-2.5 font-semibold whitespace-nowrap">
+    <th className="px-3 py-2 font-semibold whitespace-nowrap">
       <Link href={c.href} className="inline-flex items-center gap-1 hover:text-slate-900">
         {c.label} <span className="text-slate-500">{c.arrow}</span>
       </Link>

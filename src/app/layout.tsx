@@ -39,6 +39,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: `try{if(localStorage.getItem("crm-filters")==="open")document.documentElement.dataset.filters="open"}catch(e){}` }} />
       </head>
       <body className="min-h-full bg-background text-foreground">
         <Suspense fallback={null}>

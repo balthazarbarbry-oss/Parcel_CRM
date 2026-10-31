@@ -58,7 +58,7 @@ async function page(path, cookie, mustContain = []) {
 const resultCount = (html) => {
   // Le nombre est mis en valeur dans sa propre balise : on lit le texte sans les balises.
   const text = html.replace(/<!-- -->/g, "").replace(/<\/?span[^>]*>/g, "");
-  const m = text.match(/>([\d\s\u00a0\u202f]+) résultat\(s\)/);
+  const m = text.match(/>([\d\s\u00a0\u202f]+) résultats?\b/);
   const raw = (m?.[1] ?? "").replace(/[\s\u00a0\u202f]/g, "");
   return raw ? Number(raw) : NaN;
 };

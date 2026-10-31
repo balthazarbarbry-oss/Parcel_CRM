@@ -1,8 +1,8 @@
 import Link from "next/link";
-import { Eraser, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, Plus, Tags, Trash2, X } from "lucide-react";
+import { Bookmark, Eraser, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, Plus, Tags, Trash2, X } from "lucide-react";
 import { redirect } from "next/navigation";
 import { TRASH_DAYS } from "@/lib/trash";
-import { btn, card, field, pageTitle, textarea, toolPageInner, toolPageOuter } from "@/lib/ui";
+import { btn, card, field, textarea, toolPageInner, toolPageOuter } from "@/lib/ui";
 import { endOfDay, format, formatDistanceToNowStrict, startOfDay } from "date-fns";
 import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
@@ -20,6 +20,8 @@ import { ImportCompaniesForm } from "@/components/ImportCompaniesForm";
 import { KanbanBoard } from "@/components/KanbanBoard";
 import { CompanyFilterPanel } from "@/components/CompanyFilterPanel";
 import { CompanySearchBar } from "@/components/CompanySearchBar";
+import { FilterToggle } from "@/components/FilterToggle";
+import { AutoFilterForm } from "@/components/AutoFilterForm";
 import { RememberCompaniesUrl } from "@/components/CompaniesListMemory";
 import { PIPELINE_HREF, SpaceNav } from "@/components/SpaceNav";
 import { ARCHIVED, STAGE_STATUSES, isFilterStatus, calendarEntryTypeLabels, companyCmsLabels, companyRelevanceLabels, leadSourceLabels, hasTime, reachOf, statusLabel, type FilterStatus } from "@/lib/labels";
@@ -49,6 +51,7 @@ const DEFAULT_DIR: Record<SortKey, "asc" | "desc"> = {
   name: "asc", sector: "asc", city: "asc", dept: "asc", score: "desc", revenue: "desc", status: "asc", updated: "desc",
 };
 const PER_COLUMN = 30;
+const toolLink = "flex items-center gap-2 rounded-md px-3 py-2 font-medium text-slate-700 hover:bg-slate-50";
 
 export default async function CompaniesPage({
   searchParams,
@@ -326,8 +329,7 @@ export default async function CompaniesPage({
 
   return (
     <div className={toolPageOuter}>
-    <div className={`${toolPageInner} flex flex-col gap-5`}>
-      <SpaceNav space="listes" current={view === "pipeline" ? PIPELINE_HREF : "/companies"} />
+    <div className={`${toolPageInner} flex flex-col gap-3`}>
       {view === "liste" && <RememberCompaniesUrl href={`/companies${currentQuery ? `?${currentQuery}` : ""}`} />}
       {trashed && (
         <div className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm">
@@ -345,28 +347,41 @@ export default async function CompaniesPage({
           <Link href="/companies/corbeille" className="text-slate-600 hover:underline">Voir la corbeille</Link>
         </div>
       )}
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <h1 className={pageTitle}>{view === "pipeline" ? "Pipeline" : "Entreprises"}</h1>
+      <div className="flex items-center justify-between flex-wrap gap-2">
+        <div className="flex items-center gap-3">
+          <SpaceNav space="listes" current={view === "pipeline" ? PIPELINE_HREF : "/companies"} />
+          <h1 className="sr-only">{view === "pipeline" ? "Pipeline" : "Entreprises"}</h1>
+        </div>
         <div className="flex flex-wrap items-center gap-2">
           {!restricted && view === "liste" && (
-            <>
-              <Link href="/companies/duplicates" className={btn("ghost")}>
-                <Copy aria-hidden className="h-4 w-4" />
-                Doublons
-              </Link>
-              <Link href="/companies/secteurs" className={btn("ghost")}>
-                <Tags aria-hidden className="h-4 w-4" />
-                Secteurs
-              </Link>
-              <Link href="/companies/nettoyage" className={btn("ghost")}>
-                <Eraser aria-hidden className="h-4 w-4" />
-                Nettoyage
-              </Link>
-              <Link href="/companies/corbeille" className={btn("ghost")}>
-                <Trash2 aria-hidden className="h-4 w-4" />
-                Corbeille
-              </Link>
-            </>
+            <details className="relative">
+              <summary className={`${btn("ghost")} cursor-pointer list-none`}>
+                Outils
+                <ChevronDown aria-hidden className="h-4 w-4 text-slate-400" />
+              </summary>
+              <div className="absolute right-0 z-20 mt-1 flex min-w-[13rem] flex-col rounded-lg border border-slate-200 bg-white p-1.5 text-sm shadow-lg">
+                <Link href="/companies/duplicates" className={toolLink}>
+                  <Copy aria-hidden className="h-4 w-4" />
+                  Doublons
+                </Link>
+                <Link href="/companies/secteurs" className={toolLink}>
+                  <Tags aria-hidden className="h-4 w-4" />
+                  Secteurs
+                </Link>
+                <Link href="/companies/nettoyage" className={toolLink}>
+                  <Eraser aria-hidden className="h-4 w-4" />
+                  Nettoyage
+                </Link>
+                <Link href="/companies/corbeille" className={toolLink}>
+                  <Trash2 aria-hidden className="h-4 w-4" />
+                  Corbeille
+                </Link>
+                <a href="#importer" className={toolLink}>
+                  <Download aria-hidden className="h-4 w-4 rotate-180" />
+                  Importer un fichier
+                </a>
+              </div>
+            </details>
           )}
           <details className="relative">
             <summary className={`${btn("secondary")} cursor-pointer list-none`}>
@@ -402,48 +417,58 @@ export default async function CompaniesPage({
         </p>
       )}
 
-      {(views.length > 0 || hasFilters) && (
-        <div className="flex flex-wrap items-center gap-2 text-sm">
-          <span className="text-slate-500">Vues :</span>
-          {views.map((v) => (
-            <span key={v.id} className="inline-flex h-8 items-center overflow-hidden rounded-full bg-white ring-1 ring-inset ring-slate-300">
-              <Link href={`/companies${v.query ? `?${v.query}` : ""}`} className="px-3 font-medium text-slate-700 hover:bg-slate-50 h-full inline-flex items-center">
-                {v.name}
-              </Link>
-              <ConfirmButton
-                action={deleteView.bind(null, v.id)}
-                message={`Supprimer la vue « ${v.name} » ?`}
-                className="flex h-8 w-8 items-center justify-center border-l border-slate-200 text-slate-400 hover:text-red-600"
-              >
-                <X aria-hidden className="h-3.5 w-3.5" />
-                <span className="sr-only">Supprimer la vue</span>
-              </ConfirmButton>
-            </span>
-          ))}
-          {hasFilters && (
-            <form action={saveView} className="inline-flex items-center gap-2">
-              <input type="hidden" name="query" value={viewQuery} />
-              <input name="name" required placeholder="Nom de la vue" className={`${input} h-8`} />
-              <button className={btn("secondary", "sm")}>Enregistrer cette vue</button>
-            </form>
-          )}
-        </div>
-      )}
-
-      <CompanySearchBar
-        defaultValue={filters.q}
-        hiddenFields={[
-          ...FILTER_KEYS.filter((k) => k !== "q").map((k) => ({ name: k, value: filters[k] })),
-          { name: "sort", value: sortKey !== DEFAULT_SORT ? sortKey : undefined },
-          { name: "dir", value: dir !== DEFAULT_DIR[sortKey] ? dir : undefined },
-          { name: "view", value: view === "pipeline" ? "pipeline" : undefined },
-        ]}
-        inputClassName={`${input} h-10 w-full ${filters.q ? "border-emerald-800 ring-1 ring-emerald-800" : ""}`}
-      />
+      <div className="flex flex-wrap items-center gap-2">
+        <FilterToggle count={activeCount} />
+        <CompanySearchBar
+          defaultValue={filters.q}
+          hiddenFields={[
+            ...FILTER_KEYS.filter((k) => k !== "q").map((k) => ({ name: k, value: filters[k] })),
+            { name: "sort", value: sortKey !== DEFAULT_SORT ? sortKey : undefined },
+            { name: "dir", value: dir !== DEFAULT_DIR[sortKey] ? dir : undefined },
+            { name: "view", value: view === "pipeline" ? "pipeline" : undefined },
+          ]}
+          inputClassName={`${input} h-9 w-full ${filters.q ? "border-emerald-800 ring-1 ring-emerald-800" : ""}`}
+        />
+        {(views.length > 0 || hasFilters) && (
+          <details className="relative" data-testid="saved-views">
+            <summary className={`${btn("secondary")} cursor-pointer list-none`}>
+              <Bookmark aria-hidden className="h-4 w-4" />
+              Vues
+              {views.length > 0 && <span className="text-slate-500">{views.length}</span>}
+              <ChevronDown aria-hidden className="h-4 w-4 text-slate-400" />
+            </summary>
+            <div className="absolute right-0 z-20 mt-1 flex w-72 flex-col gap-1 rounded-lg border border-slate-200 bg-white p-1.5 text-sm shadow-lg">
+              {views.map((v) => (
+                <span key={v.id} className="flex items-center rounded-md hover:bg-slate-50">
+                  <Link href={`/companies${v.query ? `?${v.query}` : ""}`} className="min-w-0 flex-1 truncate px-3 py-2 font-medium text-slate-700">
+                    {v.name}
+                  </Link>
+                  <ConfirmButton
+                    action={deleteView.bind(null, v.id)}
+                    message={`Supprimer la vue « ${v.name} » ?`}
+                    className="flex h-8 w-8 items-center justify-center text-slate-400 hover:text-red-600"
+                  >
+                    <X aria-hidden className="h-3.5 w-3.5" />
+                    <span className="sr-only">Supprimer la vue</span>
+                  </ConfirmButton>
+                </span>
+              ))}
+              {hasFilters ? (
+                <form action={saveView} className="flex items-center gap-2 border-t border-slate-100 p-1.5 pt-2">
+                  <input type="hidden" name="query" value={viewQuery} />
+                  <input name="name" required aria-label="Nom de la vue" placeholder="Nom de la vue" className={`${input} h-8 min-w-0 flex-1`} />
+                  <button className={btn("secondary", "sm")}>Enregistrer</button>
+                </form>
+              ) : (
+                <p className="px-3 py-1.5 text-xs text-slate-500">Filtre la liste pour enregistrer une nouvelle vue.</p>
+              )}
+            </div>
+          </details>
+        )}
+      </div>
 
       {activeFilters.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 text-sm">
-          <span className="text-slate-500">Filtres actifs :</span>
           {activeFilters.map((f) => (
             <Link
               key={f.key}
@@ -481,48 +506,41 @@ export default async function CompaniesPage({
             <KanbanBoard columns={kanbanColumns} archived={archivedCards} archivedTotal={archivedInView} perColumn={PER_COLUMN} tier={tierFilter} />
           ) : (
             <>
-              <p className="text-sm text-slate-600"><span className="font-semibold tabular-nums text-slate-900">{total.toLocaleString("fr-FR")}</span> résultat(s)</p>
-
               <CompaniesTable rows={rows} columns={columns} total={total} filterQuery={filterQuery} users={users.map((u) => ({ id: u.id, displayName: u.displayName }))} canLaunch={!restricted} />
 
               <div className="flex items-center justify-between flex-wrap gap-3 text-sm">
-                <form action="/companies" className="flex items-center gap-2">
+                <AutoFilterForm className="flex items-center gap-2">
                   {FILTER_KEYS.map((k) => filters[k] && <input key={k} type="hidden" name={k} value={filters[k]} />)}
                   {sortKey !== DEFAULT_SORT && <input type="hidden" name="sort" value={sortKey} />}
                   {dir !== DEFAULT_DIR[sortKey] && <input type="hidden" name="dir" value={dir} />}
-                  <label className="text-slate-500">Par page</label>
-                  <select name="size" defaultValue={String(size)} className={`${input} h-8`}>
+                  <label htmlFor="page-size" className="text-slate-500">Par page</label>
+                  <select id="page-size" name="size" defaultValue={String(size)} className={`${input} h-8`}>
                     {PAGE_SIZES.map((n) => (
                       <option key={n} value={n}>{n}</option>
                     ))}
                   </select>
-                  <button className={btn("secondary", "sm")}>OK</button>
-                </form>
-
-                <div className="flex items-center gap-3">
-                  {page > 1 && (
-                    <Link href={link({ page: String(page - 1) })} className={btn("secondary", "sm")}>
-                      <ChevronLeft aria-hidden className="h-4 w-4" />
-                      Précédent
-                    </Link>
-                  )}
-                  <span className="tabular-nums text-slate-600">Page {page} / {pageCount}</span>
-                  {page < pageCount && (
-                    <Link href={link({ page: String(page + 1) })} className={btn("secondary", "sm")}>
-                      Suivant
-                      <ChevronRight aria-hidden className="h-4 w-4" />
-                    </Link>
-                  )}
-                </div>
+                </AutoFilterForm>
 
                 <form action="/companies" className="flex items-center gap-2">
                   {FILTER_KEYS.map((k) => filters[k] && <input key={k} type="hidden" name={k} value={filters[k]} />)}
                   {sortKey !== DEFAULT_SORT && <input type="hidden" name="sort" value={sortKey} />}
                   {dir !== DEFAULT_DIR[sortKey] && <input type="hidden" name="dir" value={dir} />}
                   {size !== 50 && <input type="hidden" name="size" value={size} />}
-                  <label className="text-slate-500">Aller à la page</label>
-                  <input name="page" type="number" min={1} max={pageCount} defaultValue={page} className={`${input} h-8 w-20`} />
-                  <button className={btn("secondary", "sm")}>Aller</button>
+                  {page > 1 && (
+                    <Link href={link({ page: String(page - 1) })} rel="prev" aria-label="Page précédente" className={btn("secondary", "sm")}>
+                      <ChevronLeft aria-hidden className="h-4 w-4" />
+                    </Link>
+                  )}
+                  <label className="flex items-center gap-1.5 tabular-nums text-slate-600">
+                    Page
+                    <input name="page" type="number" min={1} max={pageCount} defaultValue={page} aria-label="Aller à la page" className={`${input} h-8 w-16 px-2 text-center`} />
+                    / {pageCount}
+                  </label>
+                  {page < pageCount && (
+                    <Link href={link({ page: String(page + 1) })} rel="next" aria-label="Page suivante" className={btn("secondary", "sm")}>
+                      <ChevronRight aria-hidden className="h-4 w-4" />
+                    </Link>
+                  )}
                 </form>
               </div>
             </>
@@ -558,7 +576,7 @@ export default async function CompaniesPage({
       )}
 
       {view === "liste" && (
-        <details className={`${card} p-5`}>
+        <details id="importer" className={`${card} scroll-mt-24 p-5`}>
           <summary className="cursor-pointer font-semibold text-slate-900">Importer un fichier Excel ou CSV</summary>
           <p className="text-sm text-slate-500 mt-3">
             Fichier Excel (.xlsx) ou CSV, la première ligne contenant les en-têtes. Il faut le nom de l&apos;entreprise (« Entreprise » ou « Nom ») ou

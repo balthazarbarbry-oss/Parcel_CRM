@@ -35,6 +35,23 @@ const GROUPS: { title: string; keys: [string, string][] }[] = [
   },
   { title: "Aller à (G puis la lettre)", keys: GO.map((g) => [`G ${g.key}`, g.label]) },
   {
+    title: "Liste Entreprises",
+    keys: [
+      ["↑ ↓ · J K", "Se déplacer dans la liste"],
+      ["Entrée", "Ouvrir l'aperçu de la fiche"],
+      ["X", "Cocher la ligne"],
+    ],
+  },
+  {
+    title: "Aperçu d'une fiche",
+    keys: [
+      ["↑ ↓", "Fiche suivante, fiche précédente"],
+      ["N", "Note rapide"],
+      ["Entrée", "Ouvrir la fiche complète"],
+      ["Échap", "Fermer"],
+    ],
+  },
+  {
     title: "Fiche entreprise",
     keys: [
       ["C · M · L · W", "Appel · mail · LinkedIn · WhatsApp (script et modèle déjà choisis)"],

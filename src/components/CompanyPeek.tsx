@@ -120,9 +120,13 @@ function Panel({ id, hint, onClose, onStep }: { id: string; hint: string | null;
         e.preventDefault();
         box.current?.querySelector<HTMLInputElement>('input[name="content"]')?.focus();
       }
-      if (e.key === "Enter" && t.tagName !== "BUTTON" && t.tagName !== "A") router.push(`/companies/${id}`);
+      if (e.key === "Enter" && t.tagName !== "BUTTON" && t.tagName !== "A") {
+        e.stopImmediatePropagation();
+        router.push(`/companies/${id}`);
+      }
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
+        e.stopImmediatePropagation();
         onStep(e.key === "ArrowDown" ? 1 : -1);
       }
     };

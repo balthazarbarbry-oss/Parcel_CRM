@@ -84,13 +84,13 @@ export function KanbanBoard({
             }
             onDragLeave={droppable ? () => setDragOver(null) : undefined}
             onDrop={droppable ? (e) => drop(key, e.dataTransfer.getData("text/plain")) : undefined}
-            className={`w-72 shrink-0 snap-start rounded-xl border p-3 flex flex-col gap-2 min-h-[240px] transition-colors ${
+            className={`w-60 shrink-0 snap-start rounded-xl border p-2.5 flex flex-col gap-2 min-h-[240px] transition-colors ${
               dragOver === key ? "bg-blue-50 border-blue-400" : "bg-slate-50 border-slate-200"
             }`}
           >
-            <div className="flex flex-col items-center gap-1 pb-2">
-              <StatusPill k={key} className="text-center" label={tier ? TIER_STAGES[tier][key as PipelineStatus] : undefined} />
-              <span className="text-xs text-slate-500 font-medium">{total} entreprise(s)</span>
+            <div className="flex items-center justify-between gap-2 pb-1">
+              <StatusPill k={key} compact label={tier ? TIER_STAGES[tier][key as PipelineStatus] : undefined} />
+              <span className="text-sm font-semibold tabular-nums text-slate-500">{total}</span>
             </div>
             {cards.map((card) => (
               // Toute la carte est cliquable (elle reste déplaçable vers une étape).
@@ -124,10 +124,10 @@ export function KanbanBoard({
         );
       })}
       {(archived.length > 0 || archivedTotal > 0) && (
-        <div className="w-72 shrink-0 rounded-lg border border-dashed border-slate-300 bg-slate-50/60 p-3 flex flex-col gap-2 min-h-[240px]" title={ARCHIVED_HINT}>
-          <div className="flex flex-col items-center gap-1 pb-2">
-            <StatusPill k={ARCHIVED} />
-            <span className="text-xs text-slate-500 font-medium">{archivedTotal} entreprise(s) · hors pipeline</span>
+        <div className="w-60 shrink-0 rounded-lg border border-dashed border-slate-300 bg-slate-50/60 p-2.5 flex flex-col gap-2 min-h-[240px]" title={ARCHIVED_HINT}>
+          <div className="flex items-center justify-between gap-2 pb-1">
+            <StatusPill k={ARCHIVED} compact />
+            <span className="text-sm font-semibold tabular-nums text-slate-500">{archivedTotal}</span>
           </div>
           {archived.map((card) => (
             <Link key={card.id} href={`/companies/${card.id}`} className="block rounded-md border border-black/10 bg-white/80 p-3 text-sm text-slate-600 shadow-sm transition-all hover:border-slate-400 hover:shadow-md">

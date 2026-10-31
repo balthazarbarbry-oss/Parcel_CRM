@@ -248,6 +248,11 @@ body::before {
   box-shadow: 0 0 0 4px color-mix(in oklab, var(--color-brand) 15%, transparent);
 }
 
+/* Entreprises et Pipeline : filtres repliés par défaut sur ordinateur, la liste a toute la largeur (FilterToggle). */
+@media (min-width: 768px) {
+  html:not([data-filters="open"]) .filter-panel { display: none; }
+}
+
 /* Aperçu de fiche : la ligne de la fiche ouverte reste repérable derrière le panneau. */
 :root { --peek-row: color-mix(in oklab, var(--color-slate-500, #64748b) 16%, transparent); }
 

@@ -122,7 +122,7 @@ export function CompanyFilterPanel({
 
   return (
     <MobileFold id="company-filters" label="Filtres" badge={activeCount}>
-    <aside className="mt-2 flex flex-col gap-6 rounded-xl border border-slate-200 bg-white p-5 md:sticky md:top-24 md:mt-0 md:max-h-[calc(100dvh-7rem)] md:w-64 md:shrink-0 md:overflow-y-auto">
+    <aside className="filter-panel mt-2 flex flex-col gap-6 rounded-xl border border-slate-200 bg-white p-5 md:sticky md:top-24 md:mt-0 md:max-h-[calc(100dvh-7rem)] md:w-64 md:shrink-0 md:overflow-y-auto">
       <div className="flex items-center gap-2.5">
         <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
           <svg viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4" aria-hidden>
