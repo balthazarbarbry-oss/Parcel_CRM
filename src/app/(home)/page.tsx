@@ -30,6 +30,8 @@ import { CHANNEL_ENTRY_TYPES } from "@/lib/outcomes";
 import { LANES, LANE_LABELS, isCycleStage, stageLabel, stageOfEntry } from "@/lib/salesCycle";
 import { conversationStages } from "@/lib/cycleEngine";
 
+export const metadata = { title: "Ma journée" };
+
 export const dynamic = "force-dynamic";
 
 const UPCOMING_PER_POLE = 8;

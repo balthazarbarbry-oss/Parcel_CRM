@@ -36,6 +36,8 @@ import { holidayName, isOffDay } from "@/lib/dates";
 import { isFullDay, leaveMatches, leaveOn } from "@/lib/leaves";
 import { blockedSlots, dueByChannel, getCapacity, prospectingWindow } from "@/lib/dayPlan";
 
+export const metadata = { title: "Agenda" };
+
 export const dynamic = "force-dynamic";
 
 /** Vue Planning : les jours à venir sous forme de liste (comme le « Planning » de Google Agenda). */

@@ -5,6 +5,8 @@ import { prisma } from "@/lib/prisma";
 import { MessagesApp } from "@/components/messages/MessagesApp";
 import { PEOPLE_COLORS } from "@/components/agenda/agendaStyle";
 
+export const metadata = { title: "Messages" };
+
 export const dynamic = "force-dynamic";
 
 /** Messagerie de l'équipe : le fil « Équipe » et une conversation privée avec chaque collègue. */

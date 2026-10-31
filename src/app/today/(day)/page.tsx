@@ -30,6 +30,8 @@ import { dayStats } from "@/lib/stats";
 import { contactedChannels } from "@/lib/contactHistory";
 import { getGoogleAccount, isGoogleConfigured } from "@/lib/google";
 
+export const metadata = { title: "À faire aujourd'hui" };
+
 export const dynamic = "force-dynamic";
 
 type Entry = Awaited<

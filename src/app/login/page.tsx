@@ -1,6 +1,8 @@
 import { prisma } from "@/lib/prisma";
 import { login, setupAccounts } from "@/app/auth-actions";
 
+export const metadata = { title: "Connexion" };
+
 export const dynamic = "force-dynamic";
 
 // Page de connexion toute noire dans les deux thèmes : couleurs fixes (la palette, elle, s'inverse en mode nuit).

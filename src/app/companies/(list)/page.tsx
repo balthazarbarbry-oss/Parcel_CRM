@@ -38,6 +38,8 @@ import {
   type SortKey,
 } from "@/lib/companyFilters";
 
+export const metadata = { title: "Entreprises" };
+
 export const dynamic = "force-dynamic";
 
 const input = field;
@@ -344,7 +346,7 @@ export default async function CompaniesPage({
         </div>
       )}
       <div className="flex items-center justify-between flex-wrap gap-3">
-        <h1 className={pageTitle}>{view === "pipeline" ? "Pipeline" : "Liste"}</h1>
+        <h1 className={pageTitle}>{view === "pipeline" ? "Pipeline" : "Entreprises"}</h1>
         <div className="flex flex-wrap items-center gap-2">
           {!restricted && view === "liste" && (
             <>

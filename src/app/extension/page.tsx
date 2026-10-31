@@ -3,6 +3,8 @@ import { currentUser } from "@/lib/currentUser";
 import { crmPublicUrl, extensionTokenInfo } from "@/lib/extensionAuth";
 import { ExtensionSetup } from "@/components/ExtensionSetup";
 
+export const metadata = { title: "Extension LinkedIn" };
+
 export const dynamic = "force-dynamic";
 
 /** Extension LinkedIn pour tout le monde, profils restreints compris (qui n'ont pas Gestion) : installation et clé personnelle. */

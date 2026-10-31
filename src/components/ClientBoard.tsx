@@ -409,7 +409,7 @@ export function ClientBoard({ clients, canEdit }: { clients: BoardClient[]; canE
         <label className="relative min-w-0 basis-full sm:max-w-xs sm:flex-1 sm:basis-auto">
           <span className="sr-only">Chercher un client</span>
           <Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Client ou contact…" className={`${field} w-full pl-9`} data-testid="clients-search" />
+          <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Client ou contact…" className={`${field} w-full pl-9`} data-testid="clients-search" data-page-search />
         </label>
         {owners.length > 1 && (
           <select aria-label="Responsable" value={who ?? ""} onChange={(e) => setWho(e.target.value || null)} className={field} data-testid="clients-owner">

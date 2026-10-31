@@ -3,6 +3,8 @@ import { currentUser } from "@/lib/currentUser";
 import { NewCompanyForm } from "@/components/NewCompanyForm";
 import { getSectorOptions } from "@/lib/sectorSettings";
 
+export const metadata = { title: "Nouvelle entreprise" };
+
 export const dynamic = "force-dynamic";
 
 export default async function NewCompanyPage() {

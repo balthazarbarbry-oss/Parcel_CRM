@@ -5,20 +5,20 @@ import { usePathname } from "next/navigation";
 import { LastCompaniesLink } from "@/components/CompaniesListMemory";
 
 /**
- * Sous-navigation d'un espace (en haut de ses pages) : Listes (Prospection, Pipeline en colonnes, Liste des entreprises) et Pilotage
- * (Prospection : la semaine ; Tri : les fiches ; Cycle de vente ; P&L). Une seule entrée dans la barre du haut par espace, les pages de l'espace à un clic.
+ * Sous-navigation d'un espace (en haut de ses pages) : Listes (À prospecter, Pipeline en colonnes, Entreprises) et Pilotage
+ * (Activité : la semaine ; Qualité des fiches ; Cycle de vente ; P&L). Une seule entrée dans la barre du haut par espace, les pages de l'espace à un clic.
  */
 export const PIPELINE_HREF = "/companies?view=pipeline";
 
 const SPACES = {
   listes: () => [
-    { href: "/listes", label: "Prospection" },
+    { href: "/listes", label: "À prospecter" },
     { href: PIPELINE_HREF, label: "Pipeline" },
-    { href: "/companies", label: "Liste" },
+    { href: "/companies", label: "Entreprises" },
   ],
   pilotage: (admin: boolean) => [
-    { href: "/semaine", label: "Prospection" },
-    { href: "/tableau-de-bord", label: "Tri" },
+    { href: "/semaine", label: "Activité" },
+    { href: "/tableau-de-bord", label: "Qualité des fiches" },
     { href: "/cycle", label: "Cycle de vente" },
     ...(admin ? [{ href: "/pnl", label: "P&L" }] : []),
   ],

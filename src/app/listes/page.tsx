@@ -20,6 +20,8 @@ import { isProspectStatus } from "@/lib/labels";
 import { callTone, recentCalls } from "@/lib/callMarks";
 import { field } from "@/lib/ui";
 
+export const metadata = { title: "À prospecter" };
+
 export const dynamic = "force-dynamic";
 
 /** Fiches fraîchement sorties du Tri › À contacter (NEW_DAYS derniers jours), les dernières d'abord. */
@@ -126,7 +128,7 @@ export default async function ListesPage({ searchParams }: { searchParams: Promi
       {/* Une seule ligne : objectif du jour, effectifs par Tier, puis les deux filtres de la page. */}
       <header className="flex flex-wrap items-center gap-x-5 gap-y-2">
         <h1 className="text-2xl font-semibold tracking-tight" title="Une liste par secteur : les mêmes arguments d'un appel à l'autre. Le cycle de vente pose l'étape suivante tout seul.">
-          Prospection
+          À prospecter
         </h1>
         {goal && goal.calls + goal.mails > 0 && (
           <Link href="/semaine" title="Objectif du jour · Pilotage › Prospection" className="text-sm tabular-nums text-slate-600 hover:text-blue-800" data-testid="lists-goal">

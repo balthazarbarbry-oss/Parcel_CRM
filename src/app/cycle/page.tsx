@@ -15,6 +15,8 @@ import { sectorNames } from "@/lib/sectors";
 import { getSectorExtras } from "@/lib/sectorSettings";
 import { SpaceNav } from "@/components/SpaceNav";
 
+export const metadata = { title: "Cycle de vente" };
+
 export const dynamic = "force-dynamic";
 
 const PER_COLUMN = 60;

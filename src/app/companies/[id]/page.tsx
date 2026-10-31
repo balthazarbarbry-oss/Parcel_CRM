@@ -112,6 +112,12 @@ const block = `${card} flex min-w-0 scroll-mt-32 flex-col gap-3 p-5 lg:h-[30rem]
 /** Réponse de l'invité à l'invitation (lue dans Gmail). */
 const answerText = (a: string | null) => (a === "accepted" ? " · ✓ acceptée" : a === "declined" ? " · ✗ refusée" : a === "tentative" ? " · acceptée provisoirement" : "");
 
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const company = await prisma.company.findUnique({ where: { id }, select: { name: true } });
+  return { title: company?.name ?? "Fiche" };
+}
+
 export default async function CompanyDetailPage({
   params,
 }: {

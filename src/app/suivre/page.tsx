@@ -2,6 +2,8 @@ import { CockpitPage } from "@/components/CockpitPage";
 import { FollowOverview } from "@/components/FollowOverview";
 import { rollOverdueDaily } from "@/lib/rollover";
 
+export const metadata = { title: "Clients" };
+
 // Envoi de mails depuis cette page (pièces jointes lourdes comprises) : jusqu'à 60 secondes.
 export const maxDuration = 60;
 

@@ -55,6 +55,8 @@ export function CompanySearchBar({
       <div ref={containerRef} className="relative flex-1">
         <input
           name="q"
+          data-page-search
+          aria-label="Rechercher dans les entreprises"
           value={q}
           onChange={(e) => {
             const val = e.target.value;

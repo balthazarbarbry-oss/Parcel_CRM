@@ -7,6 +7,8 @@ import { CleanupButton } from "@/components/CleanupButton";
 import { cleanupPreview, MIN_MONTHLY_VISITS, MIN_REVENUE_YEAR, NO_TRAFFIC_RANK, type CleanupRow, type CleanupRule } from "@/lib/prestaCleanup";
 import { card, pageTitle } from "@/lib/ui";
 
+export const metadata = { title: "Nettoyage" };
+
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 

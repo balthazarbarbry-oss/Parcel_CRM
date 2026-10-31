@@ -7,6 +7,8 @@ import { activityFeed, FEED_CATEGORIES, teamSummary, type FeedCategory } from "@
 import { HistoryTimeline } from "@/components/HistoryTimeline";
 import { AutoFilterForm } from "@/components/AutoFilterForm";
 
+export const metadata = { title: "Historique" };
+
 export const dynamic = "force-dynamic";
 
 type SP = { who?: string; cat?: string | string[]; period?: string; from?: string; to?: string; q?: string; company?: string; auto?: string; before?: string };

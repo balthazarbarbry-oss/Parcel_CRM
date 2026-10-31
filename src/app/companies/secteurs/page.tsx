@@ -6,6 +6,8 @@ import { getSectorExtras } from "@/lib/sectorSettings";
 import { sectorNames, suggestSector } from "@/lib/sectors";
 import { SectorMapper } from "@/components/SectorMapper";
 
+export const metadata = { title: "Secteurs" };
+
 export const dynamic = "force-dynamic";
 
 /** Standardisation des secteurs : chaque intitulé existant est rattaché à un secteur de la liste (réservé aux administrateurs). */

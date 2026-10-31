@@ -1715,9 +1715,9 @@ async function main() {
     const t3Board = await get(`/companies?view=pipeline&tier=T3&q=${q}`);
     check(t1Board.includes(">P0 gratuit<") && t1Board.includes(">P2 trafic<") && t3Board.includes(">Essai 2 semaines<") && !t3Board.includes(">Pilote 2<") && !board.includes(">P0 gratuit<"), "Pipeline filtré sur un Tier : les colonnes portent les noms de son parcours");
     const list = await get(`/companies?q=${q}`);
-    check(list.includes('href="/companies/duplicates"') && list.includes('href="/companies/corbeille"') && list.includes(">Liste</h1>"), "Liste : Doublons, Secteurs, Nettoyage et Corbeille");
+    check(list.includes('href="/companies/duplicates"') && list.includes('href="/companies/corbeille"') && list.includes(">Entreprises</h1>"), "Liste : Doublons, Secteurs, Nettoyage et Corbeille");
     const nav = list.match(/data-testid="space-nav-listes"[\s\S]*?<\/nav>/)?.[0] ?? "";
-    check(nav.includes(">Prospection<") && nav.includes(">Pipeline<") && nav.includes(">Liste<") && !nav.includes("Cycle de vente"), "sous-navigation Listes : Prospection, Pipeline, Liste", nav.slice(0, 200));
+    check(nav.includes(">À prospecter<") && nav.includes(">Pipeline<") && nav.includes(">Entreprises<") && !nav.includes("Cycle de vente"), "sous-navigation Listes : Prospection, Pipeline, Liste", nav.slice(0, 200));
     const cycle = await get("/cycle");
     check((cycle.match(/data-testid="space-nav-pilotage"[\s\S]*?<\/nav>/)?.[0] ?? "").includes(">Cycle de vente<"), "Cycle de vente dans Pilotage");
     const moved = await act("updateCompanyStatus", both.id, "TESTING");
@@ -2117,7 +2117,7 @@ async function main() {
     // Tableau de bord : mêmes chiffres que les onglets du Tri, et le tri du jour se voit dans l'activité
     const dash = await get("/tableau-de-bord");
     const stat = (html, k) => { const m = html.match(new RegExp(`data-stat="${k}"[^>]*>([\\d\\s\u202f\u00a0]+|·)<`)); return m ? num(m[1] === "·" ? "0" : m[1]) : null; };
-    check(dash.includes(">Tri</h1>") && stat(dash, "tri-shopify") === nShop && stat(dash, "tri-presta") === nPresta && stat(dash, "tri-contacts") === missing, "tableau de bord : « à trier » et « à contacter » = pastilles du Tri", JSON.stringify([stat(dash, "tri-shopify"), nShop, stat(dash, "tri-presta"), nPresta, stat(dash, "tri-contacts"), missing]));
+    check(dash.includes(">Qualité des fiches</h1>") && stat(dash, "tri-shopify") === nShop && stat(dash, "tri-presta") === nPresta && stat(dash, "tri-contacts") === missing, "tableau de bord : « à trier » et « à contacter » = pastilles du Tri", JSON.stringify([stat(dash, "tri-shopify"), nShop, stat(dash, "tri-presta"), nPresta, stat(dash, "tri-contacts"), missing]));
     const gaps = [stat(dash, "gap-phone"), stat(dash, "gap-email"), stat(dash, "gap-both")];
     check(gaps.every((g) => g !== null) && stat(dash, "to-sort") === nUnrated && gaps[0] + gaps[1] - gaps[2] === missing, "tableau de bord : « ce qui manque » (mobile, emails, les deux) se recoupe avec le total", JSON.stringify([gaps, missing]));
     const cmsRows = await prisma.company.groupBy({ by: ["cms"], _count: true });

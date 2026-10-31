@@ -9,6 +9,8 @@ import { purgeTrash, TRASH_DAYS } from "@/lib/trash";
 import { EmptyTrashButton } from "@/components/EmptyTrashButton";
 import { btn, card, pageTitle } from "@/lib/ui";
 
+export const metadata = { title: "Corbeille" };
+
 export const dynamic = "force-dynamic";
 
 /** Corbeille : les fiches supprimées restent récupérables 30 jours (réservé aux administrateurs). */

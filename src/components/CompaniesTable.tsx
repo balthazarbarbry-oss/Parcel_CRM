@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
+import { askConfirm } from "@/components/ConfirmDialog";
 import { bulkAssignOwner, bulkDelete, bulkSetCms, bulkPlanTasks, bulkUpdateStatus, companyLinks, startProspectSession } from "@/app/actions";
 import { RelevanceSelect } from "@/components/RelevanceSelect";
 import { TierPill } from "@/components/TierPill";
@@ -555,10 +556,12 @@ export function CompaniesTable({
               className={button("danger", "sm")}
               disabled={pending}
               onClick={() => {
-                if (!confirm(`Mettre ${count.toLocaleString("fr-FR")} fiche(s) à la corbeille ? Elles restent récupérables 30 jours (Entreprises › Corbeille).`)) return;
-                run("suppression", async () => {
-                  const r = await bulkDelete(target());
-                  return `${r.deleted} fiche(s) mise(s) à la corbeille (récupérables 30 jours).`;
+                askConfirm(`Mettre ${count.toLocaleString("fr-FR")} fiche(s) à la corbeille ? Elles restent récupérables 30 jours (Entreprises › Corbeille).`, { action: "Mettre à la corbeille" }).then((yes) => {
+                  if (!yes) return;
+                  run("suppression", async () => {
+                    const r = await bulkDelete(target());
+                    return `${r.deleted} fiche(s) mise(s) à la corbeille (récupérables 30 jours).`;
+                  });
                 });
               }}
             >

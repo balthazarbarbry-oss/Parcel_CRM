@@ -7,6 +7,8 @@ import { RELEVANCE_UNSET, companyCmsLabels, companyRelevanceColors, companyRelev
 import { card, fieldLabel, pageTitle, pill, sectionTitle, toolPageInner, toolPageOuter } from "@/lib/ui";
 import { SpaceNav } from "@/components/SpaceNav";
 
+export const metadata = { title: "Qualité des fiches" };
+
 export const dynamic = "force-dynamic";
 // La suppression groupée des « Peu » appelle une action serveur par lots : on laisse chaque lot finir tranquillement.
 export const maxDuration = 60;
@@ -66,7 +68,7 @@ export default async function DashboardPage() {
       <div className={`${toolPageInner} flex flex-col gap-6 pb-10`}>
         <SpaceNav space="pilotage" admin={canDelete} />
         <div className="flex flex-col gap-1">
-          <h1 className={pageTitle}>Tri</h1>
+          <h1 className={pageTitle}>Qualité des fiches</h1>
           <p className="text-sm text-slate-500">
             <span data-stat="total">{n(total)}</span> fiches au total. Les chiffres cliquables mènent à la liste qu&apos;ils comptent.
           </p>

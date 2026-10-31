@@ -14,6 +14,8 @@ import { autoSequenceStats } from "@/lib/autoSequence";
 import { btn, card, field, pageTitle } from "@/lib/ui";
 import { SpaceNav } from "@/components/SpaceNav";
 
+export const metadata = { title: "Activité" };
+
 export const dynamic = "force-dynamic";
 
 const pct = (n: number) => `${Math.round(n * 100)} %`;
@@ -186,7 +188,7 @@ export default async function SemainePage({ searchParams }: { searchParams: Prom
       <SpaceNav space="pilotage" admin={isAdmin} />
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className={pageTitle}>Prospection</h1>
+          <h1 className={pageTitle}>Activité</h1>
           <p className="text-sm text-slate-500">
             Du {format(start, "EEEE d MMMM", { locale: fr })} au {format(end, "EEEE d MMMM", { locale: fr })}
             {current ? " · semaine en cours" : ""}

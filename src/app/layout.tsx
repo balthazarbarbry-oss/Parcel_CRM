@@ -4,6 +4,8 @@ import { Suspense } from "react";
 import { NavBar } from "@/components/NavBar";
 import { NavProgress } from "@/components/NavProgress";
 import { CloseOnSave } from "@/components/CloseOnSave";
+import { ActionStatus } from "@/components/ActionStatus";
+import { ConfirmHost } from "@/components/ConfirmDialog";
 import "./globals.css";
 
 const inter = Inter({
@@ -23,7 +25,7 @@ const geistMono = Geist_Mono({
 const THEME_SCRIPT = `(function(){try{var d=document.documentElement,m=window.matchMedia("(prefers-color-scheme: dark)");function a(){var t=localStorage.getItem("theme");d.dataset.theme=t==="light"||(t==="auto"&&!m.matches)?"light":"dark";}a();m.addEventListener("change",a);window.addEventListener("storage",a);}catch(e){}})();`;
 
 export const metadata: Metadata = {
-  title: "Parcel CRM",
+  title: { default: "Parcel CRM", template: "%s · Parcel CRM" },
   description: "CRM de prospection pour Parcel",
 };
 
@@ -42,12 +44,17 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <Suspense fallback={null}>
           <NavProgress />
         </Suspense>
+        <a href="#contenu" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[70] focus:rounded-lg focus:bg-brand focus:px-3 focus:py-2 focus:text-sm focus:font-semibold focus:text-on-brand">
+          Aller au contenu
+        </a>
         <CloseOnSave />
+        <ActionStatus />
+        <ConfirmHost />
         {/* Cadre « verre fumé » : barre d'icônes flottante à gauche, grand panneau en verre avec la barre d'outils et la page (globals.css). */}
         <div className="app-shell">
           <div className="app-panel">
             <NavBar />
-            <main className="mx-auto w-full max-w-[1600px] px-3 py-4 sm:px-6 sm:py-6">{children}</main>
+            <main id="contenu" className="mx-auto w-full max-w-[1600px] px-3 py-4 sm:px-6 sm:py-6">{children}</main>
           </div>
         </div>
       </body>

@@ -11,6 +11,8 @@ import { btn, card, field, fieldLabel, pageTitle, textarea } from "@/lib/ui";
 import { SpaceNav } from "@/components/SpaceNav";
 import { SendReportForm } from "@/components/SendReportForm";
 
+export const metadata = { title: "Compte rendu" };
+
 export const dynamic = "force-dynamic";
 
 function Delta({ value, before }: { value: number | string; before?: number }) {

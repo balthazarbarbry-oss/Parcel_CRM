@@ -16,6 +16,8 @@ import { sectorNames } from "@/lib/sectors";
 import { getCompetitorOptions } from "@/lib/competitorSettings";
 import { ARCHIVED, FILTER_ACTIVE, FILTER_STATUS_ORDER, companyCmsLabels, companyRelevanceLabels, filterStatusChip, filterStatusLabel, isFilterStatus } from "@/lib/labels";
 
+export const metadata = { title: "Tri" };
+
 export const dynamic = "force-dynamic";
 
 const chipBase = "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-all duration-150";

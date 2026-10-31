@@ -5,6 +5,7 @@ import { useEffect, useState, useTransition } from "react";
 import { addDays, format } from "date-fns";
 import { fr } from "date-fns/locale";
 import { CalendarClock, Check, ExternalLink, Mail, MapPin, Pencil, Phone, Video, X } from "lucide-react";
+import { askConfirm } from "@/components/ConfirmDialog";
 import { createEntryMeet, createGoogleEventMeet, saveEntryNotes, scheduleEntry, updateCalendarEntryStatus } from "@/app/actions";
 import { ShareButton } from "@/components/ShareButton";
 import type { AgendaEvent } from "@/lib/agendaData";
@@ -333,7 +334,7 @@ export function EventDrawer({
               <span className="text-slate-500">Événement de Google Agenda (lecture seule)</span>
             )}
             {crm && planned && canEdit && (
-              <button type="button" disabled={pending} onClick={() => confirm("Annuler cet événement ?") && setStatus("CANCELLED")} className="text-slate-400 hover:text-red-600 hover:underline">
+              <button type="button" disabled={pending} onClick={() => askConfirm("Annuler cet événement ?", { action: "Annuler l'événement" }).then((yes) => yes && setStatus("CANCELLED"))} className="text-slate-400 hover:text-red-600 hover:underline">
                 Annuler l&apos;événement
               </button>
             )}

@@ -21,6 +21,8 @@ const ICONS = {
 } as const;
 
 /** Un espace de la barre d'icônes ; `match` : ses pages (l'espace est actif sur chacune). */
+const GO_KEYS: Partial<Record<keyof typeof ICONS, string>> = { journee: "J", listes: "L", prospecter: "P", tri: "T", clients: "C", relations: "R", agenda: "A", pilotage: "S" };
+
 export type RailItem = { href: string; label: string; icon: keyof typeof ICONS; match?: string[]; badge?: number; title?: string };
 
 /**
@@ -54,6 +56,7 @@ export function RailLinks({ items }: { items: RailItem[] }) {
             {/* Nom de l'espace en bulle, qui glisse au survol (ordinateur seulement). */}
             <span className="pointer-events-none absolute left-full ml-3 hidden -translate-x-1 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-semibold text-white opacity-0 shadow-lg transition-all duration-200 group-hover:translate-x-0 group-hover:opacity-100 md:block">
               {item.label}
+              {GO_KEYS[item.icon] && <kbd className="ml-2 font-sans font-medium opacity-60">G {GO_KEYS[item.icon]}</kbd>}
             </span>
           </Link>
         );

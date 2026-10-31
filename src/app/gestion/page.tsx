@@ -72,6 +72,8 @@ import { getPainGrid } from "@/lib/painGrid";
 import { getSectorOptions } from "@/lib/sectorSettings";
 import { PainGridEditor } from "@/components/PainGridEditor";
 
+export const metadata = { title: "Gestion" };
+
 export const dynamic = "force-dynamic";
 
 const channels: { key: TemplateChannel; label: string; hint: string }[] = [

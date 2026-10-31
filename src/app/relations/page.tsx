@@ -9,6 +9,8 @@ import { LinkedinIcon, MailIcon, PhoneIcon } from "@/components/ChannelIcons";
 import { cleanHref } from "@/lib/format";
 import { btn, card, field, pageTitle, pill } from "@/lib/ui";
 
+export const metadata = { title: "Relations" };
+
 export const dynamic = "force-dynamic";
 
 /** Relations proches : des personnes suivies pour elles-mêmes (réseau, amis, investisseurs…), hors prospection de leur entreprise. */
@@ -36,7 +38,7 @@ export default async function RelationsPage({ searchParams }: { searchParams: Pr
 
       <div className="flex flex-wrap items-start gap-3">
         <form className="flex w-full gap-2 sm:w-auto">
-          <input name="q" defaultValue={q} placeholder="Chercher un nom, une entreprise…" className={`${field} min-w-0 flex-1 sm:w-72`} />
+          <input name="q" data-page-search aria-label="Chercher une relation" defaultValue={q} placeholder="Chercher un nom, une entreprise…" className={`${field} min-w-0 flex-1 sm:w-72`} />
           <button className={btn("secondary")}>Chercher</button>
         </form>
         <details className="ml-auto w-full sm:w-auto open:rounded-xl open:border open:border-slate-200 open:bg-white open:p-4 open:sm:min-w-[36rem]" open={relations.length === 0 && !q}>

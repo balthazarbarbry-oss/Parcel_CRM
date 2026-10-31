@@ -8,6 +8,7 @@ import { createPortal } from "react-dom";
 import { clientDetail, createCalendarEntry, updateCalendarEntryStatus, updateCompanyStatus } from "@/app/actions";
 import { LinkedinIcon, MailIcon, PhoneIcon } from "@/components/ChannelIcons";
 import { ClientPlanEditor } from "@/components/ClientPlanEditor";
+import { askConfirm } from "@/components/ConfirmDialog";
 import { DateField, TimeField } from "@/components/DateFields";
 import { HistoryTimeline } from "@/components/HistoryTimeline";
 import { LogActionDialog } from "@/components/LogActionDialog";
@@ -128,10 +129,12 @@ export function ClientDrawer({ client: c, canEdit, onClose, onStep }: { client: 
     if (!upcoming) return;
     if (needsStatusDialog(upcoming)) return setDialog(upcoming);
     // Sans pop-up pour cette étape : un clic ne doit pas suffire à déclarer un client déployé.
-    if (!confirm(`Passer ${c.name} en ${pipelineStatusLabels[upcoming]} ?`)) return;
-    start(async () => {
-      await updateCompanyStatus(c.id, upcoming);
-      reload();
+    askConfirm(`Passer ${c.name} en ${pipelineStatusLabels[upcoming]} ?`, { danger: false }).then((yes) => {
+      if (!yes) return;
+      start(async () => {
+        await updateCompanyStatus(c.id, upcoming);
+        reload();
+      });
     });
   };
 

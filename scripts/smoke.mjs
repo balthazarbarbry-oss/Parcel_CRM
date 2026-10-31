@@ -1112,7 +1112,7 @@ async function main() {
   // Tableau de bord : chaque chiffre est celui de la liste qu'il ouvre (onglets du Tri, pastilles de statut et de pertinence, plateformes).
   const dashPage = flatHtml((await get("/tableau-de-bord", admin)).html);
   const stat = (k) => { const m = dashPage.match(new RegExp(`data-stat="${k}"[^>]*>([\\d\\s\u202f\u00a0]+)<`)); return m ? Number(m[1].replace(/[\s\u202f\u00a0]/g, "")) : NaN; };
-  check(dashPage.includes(">Tri</h1>") && dashPage.includes("À traiter") && dashPage.includes("Statuts") && dashPage.includes("Pertinence") && dashPage.includes("Plateformes") && dashPage.includes("Activité des 14 derniers jours"), "tableau de bord : sections À traiter, Statuts, Pertinence, Plateformes, Activité", "tableau de bord : sections manquantes");
+  check(dashPage.includes(">Qualité des fiches</h1>") && dashPage.includes("À traiter") && dashPage.includes("Statuts") && dashPage.includes("Pertinence") && dashPage.includes("Plateformes") && dashPage.includes("Activité des 14 derniers jours"), "tableau de bord : sections À traiter, Statuts, Pertinence, Plateformes, Activité", "tableau de bord : sections manquantes");
   const dashTriSum = (stat("tri-shopify") || 0) + (stat("tri-presta") || 0) + (stat("tri-autres") || 0);
   check(dashTriSum === unrated && stat("to-sort") === unrated, `tableau de bord : fiches à trier = ${unrated} (Shopify + PrestaShop + autres)`, `tableau de bord : ${dashTriSum} / ${stat("to-sort")} au lieu de ${unrated}`);
   for (const st of ["TO_CONTACT", "TO_CALL", "NONE", "DEMO_SCHEDULED", "LOST", "ARCHIVED"]) {
@@ -1273,7 +1273,7 @@ async function main() {
   console.log("Profil restreint");
   const landing = await get("/", restricted);
   check(landing.status === 307 || landing.status === 308, "profil restreint : « / » ouvre les Listes (Prospection)", `« / » → ${landing.status}`);
-  await page("/listes", restricted, ["Prospection", "Pipeline", "Liste"]);
+  await page("/listes", restricted, ["À prospecter", "Pipeline", "Entreprises"]);
   await page("/cycle", restricted, ["Cycle de vente", "Meeting booké"]);
   await page("/mon-suivi", restricted, ["Ma journée", WEEKEND ? WEEKEND_NOTE : "À faire maintenant"]);
   await page("/prospecter", restricted, ["Prospecter"]);

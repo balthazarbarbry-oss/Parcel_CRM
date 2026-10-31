@@ -8,6 +8,8 @@ import { normalizeName as norm, domainOf } from "@/lib/dedupe";
 import { certainDuplicateGroups } from "@/lib/autoMerge";
 import { AutoMergePanel } from "@/components/AutoMergePanel";
 
+export const metadata = { title: "Doublons" };
+
 export const dynamic = "force-dynamic";
 
 const GROUPS_PER_PAGE = 40;
