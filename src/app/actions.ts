@@ -1601,7 +1601,7 @@ export async function createEmailTemplate(formData: FormData) {
   if (channel === "EMAIL" && !subject) throw new Error("L'objet est obligatoire pour un email");
 
   const stage = String(formData.get("stage") ?? "");
-  await prisma.emailTemplate.create({ data: { name, subject, body, channel, volet, stage: isCycleStage(stage) ? stage : null, ...parseTargets(formData.getAll("roles"), formData.getAll("cms"), formData.getAll("sectors")) } });
+  await prisma.emailTemplate.create({ data: { name, subject, body, channel, volet, stage: isCycleStage(stage) ? stage : null, ...parseTargets(formData.getAll("roles"), formData.getAll("cms"), formData.getAll("sectors"), formData.getAll("tiers")) } });
   refreshAll();
 }
 
@@ -1609,7 +1609,7 @@ export async function createEmailTemplate(formData: FormData) {
  * Enregistre un modèle depuis l'éditeur (cockpit, fiche ou Gestion) : modifie un de tes modèles, ou en crée un à partir
  * d'un modèle par défaut du CRM (« Personnaliser »). Réservé aux comptes qui gèrent les modèles (pas les profils restreints).
  */
-export async function saveTemplate(input: { id?: string; channel: string; name: string; subject: string; body: string; roles?: string[]; cms?: string[]; sectors?: string[]; stage?: string | null }): Promise<{ id: string }> {
+export async function saveTemplate(input: { id?: string; channel: string; name: string; subject: string; body: string; roles?: string[]; cms?: string[]; sectors?: string[]; tiers?: string[]; stage?: string | null }): Promise<{ id: string }> {
   await blockIfRestricted();
   const name = String(input.name ?? "").trim();
   const subject = String(input.subject ?? "").trim();
@@ -1617,11 +1617,12 @@ export async function saveTemplate(input: { id?: string; channel: string; name: 
   const channel = (["EMAIL", "LINKEDIN", "CALL", "WHATSAPP"].includes(input.channel) ? input.channel : "EMAIL") as "EMAIL" | "LINKEDIN" | "CALL" | "WHATSAPP";
   if (!name || !body) throw new Error("Nom et contenu sont obligatoires");
   if (channel === "EMAIL" && !subject) throw new Error("L'objet est obligatoire pour un email");
-  // Fonctions, CMS et secteurs visés : gardés tels quels quand l'éditeur ne les envoie pas.
-  const { roles, cms, sectors } = parseTargets(input.roles ?? [], input.cms ?? [], input.sectors ?? []);
+  // Fonctions, CMS, secteurs et Tiers visés : gardés tels quels quand l'éditeur ne les envoie pas.
+  const { roles, cms, sectors, tiers } = parseTargets(input.roles ?? [], input.cms ?? [], input.sectors ?? [], input.tiers ?? []);
   const targets = {
     ...(input.roles || input.cms ? { roles, cms } : {}),
     ...(input.sectors ? { sectors } : {}),
+    ...(input.tiers ? { tiers } : {}),
     // Étape du schéma : gardée telle quelle quand l'éditeur ne l'envoie pas.
     ...(input.stage === undefined ? {} : { stage: isCycleStage(input.stage) ? input.stage : null }),
   };

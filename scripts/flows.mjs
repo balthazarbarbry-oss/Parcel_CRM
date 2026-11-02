@@ -2884,7 +2884,8 @@ async function main() {
     const page = async (focus) =>
       (await fetch(`${BASE}/prospecter?canal=EMAIL&who=all&focus=${focus}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "").replace(/<script[\s\S]*?<\/script>/g, "");
     const mail = async (name, role, cms, opts = {}) => {
-      const c = await company(name, { status: "TO_CONTACT", cms, sector: opts.sector ?? null, contacts: [{ name: "Camille Essai", role, email: `camille@${name.toLowerCase().replace(/\W+/g, "")}.fr`, isPrimary: true }] });
+      // Sans CA, donc sans Tier : les modèles écrits pour un Tier ne s'appliquent pas, seuls la fonction et le CMS comptent.
+      const c = await company(name, { status: "TO_CONTACT", revenue: null, cms, sector: opts.sector ?? null, contacts: [{ name: "Camille Essai", role, email: `camille@${name.toLowerCase().replace(/\W+/g, "")}.fr`, isPrimary: true }] });
       // Une relance suppose les mails d'avant dans l'historique du contact (l'étape proposée suit ce qui a vraiment été envoyé).
       const before = Number((opts.stage ?? "MAIL_1").slice(-1)) - 1;
       for (let i = 0; i < before; i++) await prisma.interaction.create({ data: { companyId: c.id, contactId: c.contacts[0].id, type: "EMAIL", content: "Mail envoyé", date: day(-7 + i) } });
@@ -3006,7 +3007,7 @@ async function main() {
     const td = await task(demo, "EMAIL", { cycleStage: "MAIL_1" });
     const hd = await page(td.id);
     check(hd.includes("J&#x27;ai fait le test sur") && hd.includes("demo.parcel.test/catalogue"), "fiche avec lien démo : le Mail 1 « Démo sur votre catalogue » passe avant celui du poste");
-    const ia = await company("Trail IA", { relevance: "VERY", website: "http://localhost:54331", contacts: [{ name: "Ivan Ia", role: "CEO", email: "ivan@trailia.fr", isPrimary: true }] });
+    const ia = await company("Trail IA", { relevance: "VERY", revenue: null, website: "http://localhost:54331", contacts: [{ name: "Ivan Ia", role: "CEO", email: "ivan@trailia.fr", isPrimary: true }] });
     const ti = await task(ia, "EMAIL", { cycleStage: "MAIL_1" });
     const before = await page(ti.id);
     const p = await act("personalizeCompanyMails", ia.id);
@@ -3306,7 +3307,8 @@ async function main() {
   {
     const html = async (path) => (await fetch(`${BASE}${path}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
     const arrive = (e) => prisma.calendarEntry.update({ where: { id: e.id }, data: { date: new Date() } });
-    const a = await company("WhatsApp A", { status: "TO_CONTACT", contacts: [{ name: "Wendy Mobile", phone: "06 55 44 33 22", email: "wendy@wa-a.test", isPrimary: true, isDecisionMaker: true }] });
+    // Sans Tier : le message WhatsApp par défaut du CRM (ceux écrits pour un Tier sont testés à part).
+    const a = await company("WhatsApp A", { status: "TO_CONTACT", revenue: null, contacts: [{ name: "Wendy Mobile", phone: "06 55 44 33 22", email: "wendy@wa-a.test", isPrimary: true, isDecisionMaker: true }] });
     const fixe = await company("WhatsApp Fixe", { status: "TO_CONTACT", contacts: [{ name: "Fanny Fixe", phone: "01 55 44 33 24", email: "fanny@wa-fixe.test", isPrimary: true }] });
     await act("refreshTiers");
     const wa = async (c) => await prisma.calendarEntry.findMany({ where: { companyId: c.id, type: "WHATSAPP", status: "PLANNED" } });
@@ -3501,6 +3503,24 @@ async function main() {
     );
     check(tierTab.includes(b.name) && ![a, p, n].some((c) => tierTab.includes(c.name)), "onglet « Tier » : seulement les fiches sans CA ni résultat");
     await prisma.company.deleteMany({ where: { id: { in: all.map((c) => c.id) } } });
+  }
+
+  console.log("Modèles par Tier : le Mail 1 proposé est celui du Tier de la fiche, jamais celui d'un autre Tier");
+  {
+    const contacts = [{ name: "Camille Tier", email: "camille@tier-test.fr", isDecisionMaker: true, isPrimary: true }];
+    const big = await company("Enseigne Tier Un", { revenue: 50_000_000, contacts });
+    const small = await company("Petite Boutique Tier Trois", { revenue: 300_000, contacts });
+    const none = await company("Boutique Sans Tier", { revenue: null, contacts });
+    await prisma.company.update({ where: { id: big.id }, data: { tier: "T1" } });
+    await prisma.company.update({ where: { id: small.id }, data: { tier: "T3" } });
+    const preview = async (c) => (await fetch(`${BASE}/api/mail/preview`, { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify({ companyId: c.id }) }).then((r) => r.json())).body ?? "";
+    const [b, sm, n] = [await preview(big), await preview(small), await preview(none)];
+    check(b.includes(`Sur un catalogue aussi large que celui de ${big.name}`) && b.includes("Decathlon ou Weldom"), "fiche Tier 1 : le Mail 1 écrit pour les grandes enseignes", b.slice(0, 120));
+    check(sm.includes(`En parcourant ${small.name}`) && !sm.includes("Weldom"), "fiche Tier 3 : le Mail 1 des petits marchands", sm.slice(0, 120));
+    check(!!n && !n.includes("Sur un catalogue aussi large") && !n.includes(`En parcourant ${none.name}`), "fiche sans Tier : aucun modèle écrit pour un Tier", n.slice(0, 120));
+    const t3 = await prisma.emailTemplate.findMany({ where: { tiers: { has: "T3" } }, select: { stage: true } });
+    check(t3.length === 6 && !t3.some((t) => t.stage === "MAIL_4" || t.stage === "LINKEDIN_3"), "Tier 3 : modèles des seules étapes de son schéma (pas de Mail 4 ni de LinkedIn 3)", JSON.stringify(t3.map((t) => t.stage)));
+    await prisma.company.deleteMany({ where: { id: { in: [big.id, small.id, none.id] } } });
   }
 
   console.log("Clients : une frise par Tier, chaque client placé selon l'avancement de son étape, dates modifiables");

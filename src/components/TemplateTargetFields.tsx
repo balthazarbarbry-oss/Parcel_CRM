@@ -3,12 +3,13 @@ import { ROLE_LABELS } from "@/lib/rolePitch";
 import { TARGET_CMS, TARGET_ROLES, type Targeted } from "@/lib/templateTarget";
 import { CYCLE } from "@/lib/salesCycle";
 import { OTHER_SECTOR, STANDARD_SECTORS } from "@/lib/sectors";
+import { TIERS, TIER_LABELS, TIER_NAMES } from "@/lib/tierRules";
 
 /**
- * Étape du schéma, cases « secteurs », « fonctions » et « CMS » d'un modèle (champs `stage`, `sectors`, `roles` et `cms` du formulaire) :
+ * Étape du schéma, cases « Tiers », « secteurs », « fonctions » et « CMS » d'un modèle (champs `stage`, `tiers`, `sectors`, `roles` et `cms` du formulaire) :
  * rien de coché = pour tous. `channel` : seules les étapes de ce canal sont proposées.
  */
-export function TemplateTargetFields({ roles = [], cms = [], sectors = [], stage = null, channel }: Targeted & { channel?: "CALL" | "EMAIL" | "LINKEDIN" | "WHATSAPP" }) {
+export function TemplateTargetFields({ roles = [], cms = [], sectors = [], tiers = [], stage = null, channel }: Targeted & { channel?: "CALL" | "EMAIL" | "LINKEDIN" | "WHATSAPP" }) {
   // Secteurs du CRM, plus ceux déjà cochés qui n'y sont plus (secteur ajouté à la main puis retiré).
   const sectorList = [...STANDARD_SECTORS.map((s) => s.name).filter((s) => s !== OTHER_SECTOR), ...sectors.filter((s) => !STANDARD_SECTORS.some((x) => x.name === s))];
   const box = "inline-flex items-center gap-1.5 text-sm text-slate-700";
@@ -26,6 +27,15 @@ export function TemplateTargetFields({ roles = [], cms = [], sectors = [], stage
           ))}
         </select>
       </label>
+      <div className="flex flex-wrap gap-x-4 gap-y-1">
+        <span className="w-full text-xs text-slate-500">Tier de la boutique (rien de coché : tous)</span>
+        {TIERS.map((t) => (
+          <label key={t} className={box}>
+            <input type="checkbox" name="tiers" value={t} defaultChecked={tiers.includes(t)} />
+            {TIER_NAMES[t]} · {TIER_LABELS[t]}
+          </label>
+        ))}
+      </div>
       <details className="flex flex-col gap-1" open={sectors.length > 0 || undefined}>
         <summary className="cursor-pointer text-xs text-slate-500">
           Secteur de la boutique (rien de coché : tous){sectors.length ? ` · ${sectors.join(", ")}` : ""}

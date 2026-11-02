@@ -5,7 +5,7 @@ import { TemplateEditDialog } from "@/components/TemplateEditDialog";
 import type { TemplateVars } from "@/lib/templateVars";
 
 /** « Modifier » un modèle depuis Gestion (même éditeur que dans le cockpit et la fiche). */
-export function TemplateEditButton({ template, channel, previewVars }: { template: { id: string; name: string; subject: string; body: string; roles?: string[]; cms?: string[]; sectors?: string[]; stage?: string | null }; channel: "CALL" | "EMAIL" | "LINKEDIN" | "WHATSAPP"; previewVars?: TemplateVars }) {
+export function TemplateEditButton({ template, channel, previewVars }: { template: { id: string; name: string; subject: string; body: string; roles?: string[]; cms?: string[]; sectors?: string[]; tiers?: string[]; stage?: string | null }; channel: "CALL" | "EMAIL" | "LINKEDIN" | "WHATSAPP"; previewVars?: TemplateVars }) {
   const [open, setOpen] = useState(false);
   return (
     <>

@@ -175,7 +175,7 @@ export default async function CompanyDetailPage({
   if (!company) notFound();
   // Message WhatsApp de prospection : le tien écrit pour la fonction du contact (et le CMS), sinon celui par défaut.
   const waContact = sortContacts(company.contacts).find((c) => isMobileNumber(c.phone) || isMobileNumber(c.phone2));
-  const whatsappTemplate = (bestTemplate(whatsappTemplates, roleFamilyOf(waContact?.role), company.cms, !!company.demoUrl, company.sector) ?? WHATSAPP_TEMPLATE).body;
+  const whatsappTemplate = (bestTemplate(whatsappTemplates, roleFamilyOf(waContact?.role), company.cms, !!company.demoUrl, company.sector, company.tier) ?? WHATSAPP_TEMPLATE).body;
   const reach = reachOf(company.contacts);
 
   // Passerelles vers le reste du CRM : mêmes contacts ailleurs, clients du même secteur, messages de l'équipe sur la fiche.
@@ -372,9 +372,9 @@ export default async function CompanyDetailPage({
           contact={knownContact}
           contacts={quickContacts}
           templates={{
-            EMAIL: withBuiltinTemplates("EMAIL", templates.map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body, roles: t.roles, cms: t.cms, sectors: t.sectors }))),
-            LINKEDIN: withBuiltinTemplates("LINKEDIN", linkedinTemplates.map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body, roles: t.roles, cms: t.cms, sectors: t.sectors }))),
-            CALL: withBuiltinTemplates("CALL", callTemplates.map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body, roles: t.roles, cms: t.cms, sectors: t.sectors }))),
+            EMAIL: withBuiltinTemplates("EMAIL", templates.map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body, roles: t.roles, cms: t.cms, sectors: t.sectors, tiers: t.tiers }))),
+            LINKEDIN: withBuiltinTemplates("LINKEDIN", linkedinTemplates.map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body, roles: t.roles, cms: t.cms, sectors: t.sectors, tiers: t.tiers }))),
+            CALL: withBuiltinTemplates("CALL", callTemplates.map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body, roles: t.roles, cms: t.cms, sectors: t.sectors, tiers: t.tiers }))),
           }}
           status={company.status}
           tier={company.tier}

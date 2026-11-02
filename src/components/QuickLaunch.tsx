@@ -24,17 +24,19 @@ import { roleFamilyOf, type RoleFamily } from "@/lib/rolePitch";
 import type { PitchVars } from "@/lib/pitchTypes";
 import { PersonalizeButton } from "@/components/PersonalizeButton";
 
-type TemplateData = { id: string; name: string; subject: string; body: string; roles?: string[]; cms?: string[]; sectors?: string[] };
+type TemplateData = { id: string; name: string; subject: string; body: string; roles?: string[]; cms?: string[]; sectors?: string[]; tiers?: string[] };
 type Channel = "CALL" | "EMAIL" | "LINKEDIN";
 
 /**
  * Modèle proposé par défaut : celui de la famille de l'action (relance, confirmation de démo…) écrit pour la fonction du contact et le CMS
  * de la boutique, sinon le premier contact.
  */
-function pickDefault(templates: TemplateData[], family: keyof typeof FAMILY_PATTERN, favorite: string | null, role: RoleFamily, cms: CompanyCms | null, demo: boolean, sector: string | null) {
-  const own = bestTemplate(templates.filter((t) => FAMILY_PATTERN[family].test(t.name)), role, cms, demo, sector);
-  // Un modèle écrit pour le secteur de la boutique passe avant tout, même le favori.
-  if (own?.sectors?.length) return own.id;
+function pickDefault(all: TemplateData[], family: keyof typeof FAMILY_PATTERN, favorite: string | null, role: RoleFamily, cms: CompanyCms | null, demo: boolean, sector: string | null, tier: string | null) {
+  // Jamais un modèle écrit pour un autre Tier.
+  const templates = all.filter((t) => !t.tiers?.length || t.tiers.includes(tier ?? ""));
+  const own = bestTemplate(templates.filter((t) => FAMILY_PATTERN[family].test(t.name)), role, cms, demo, sector, tier);
+  // Un modèle écrit pour le secteur ou le Tier de la boutique passe avant tout, même le favori.
+  if (own?.sectors?.length || own?.tiers?.length) return own.id;
   // ★ Modèle favori : par défaut pour un nouveau mail (les autres actions gardent le modèle de leur famille).
   if (family === "FIRST" && favorite && templates.some((t) => t.id === favorite)) return favorite;
   if (own) return own.id;
@@ -247,7 +249,7 @@ export function QuickLaunch({
   // Ses modèles, plus les modèles par défaut de l'action en cours (jamais ceux des autres étapes).
   const list = open && play ? templates[open].filter((t) => !t.id.startsWith("builtin:") || [play.family, ...(play.also ?? [])].some((f) => t.id.startsWith(`builtin:${f}:`))) : [];
   const pickKey = open && play ? `${open}:${play.family}` : "";
-  const templateId = open && play ? (picked[pickKey] && list.some((t) => t.id === picked[pickKey]) ? picked[pickKey] : pickDefault(list, play.family, open === "EMAIL" ? favoriteTemplateId : null, roleFamilyOf(contact?.role), companyCms, !!demoUrl, company.companySector ?? null)) : "";
+  const templateId = open && play ? (picked[pickKey] && list.some((t) => t.id === picked[pickKey]) ? picked[pickKey] : pickDefault(list, play.family, open === "EMAIL" ? favoriteTemplateId : null, roleFamilyOf(contact?.role), companyCms, !!demoUrl, company.companySector ?? null, tier ?? null)) : "";
   const template = list.find((t) => t.id === templateId);
   // Problème du secteur : un autre à chaque relance (Mail 1, Relance 1…), choisi selon la fonction du contact.
   const mailStep = open === "EMAIL" && contact ? Math.min(pains?.sent[contact.id] ?? 0, MAIL_STEPS.length - 1) : 0;

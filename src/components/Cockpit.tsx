@@ -138,7 +138,7 @@ export type CockpitItem = {
   history: { id: string; date: string; type: InteractionType; content: string; authorName: string | null }[];
 };
 
-type Template = { id: string; name: string; subject: string; body: string; roles?: string[]; cms?: string[]; sectors?: string[]; stage?: string | null };
+type Template = { id: string; name: string; subject: string; body: string; roles?: string[]; cms?: string[]; sectors?: string[]; tiers?: string[]; stage?: string | null };
 
 const CELEBRATE: Record<string, string> = { INTERESTED: "Démo décrochée !", ST_REVIVED: "Il revient : démo planifiée !", ST_DEPLOYED: "Déployé !", ST_PILOT_1: "Pilote lancé !", ST_DEMO_DONE: "Démo faite !" };
 type Toast = { ok: boolean; text: string; undo?: boolean; meetLink?: string | null };
@@ -348,7 +348,7 @@ export function Cockpit({
   // Poste du contact : le modèle proposé est celui écrit pour sa fonction (et le CMS de la boutique), et l'accroche et les questions des modèles
   // ([Accroche poste], [Questions poste]) s'y adaptent.
   const roleFamily = roleFamilyOf(current?.contact?.role);
-  const best = (list: Template[], match: (t: Template) => boolean) => bestTemplate(list.filter(match), roleFamily, current?.company.cms, !!current?.company.demoUrl, current?.company.sector)?.id;
+  const best = (list: Template[], match: (t: Template) => boolean) => bestTemplate(list.filter(match), roleFamily, current?.company.cms, !!current?.company.demoUrl, current?.company.sector, current?.company.tier)?.id;
   // Mail demandé au téléphone (« Veut un mail », documentation) : un mail « Après appel », pas un premier contact.
   const afterCall = channel === "EMAIL" && (docsTask || !!current?.notes?.startsWith(WANTS_MAIL_NOTE));
   const templateId =
@@ -360,7 +360,8 @@ export function Cockpit({
         // Modèle de l'étape du schéma (choisie dans l'éditeur, sinon d'après son nom), puis celui du poste du contact parmi eux.
         (current.stage && !replyTask && best(channelTemplates, (t) => (isCycleStage(t.stage) ? stageLabel(t.stage) === current.stage : stageNamePattern(current.stage!).test(t.name)))) ||
         ((stageFamily && best(channelTemplates, (t) => FAMILY_PATTERN[stageFamily].test(t.name))) ||
-          defaultTemplateId(channelTemplates, current.followUpNumber, current.notes === LINKEDIN_REQUEST_NOTE, channel === "EMAIL" ? favoriteTemplateId : null))
+          // Jamais celui écrit pour un autre Tier.
+          defaultTemplateId(channelTemplates.filter((t) => !t.tiers?.length || t.tiers.includes(current.company.tier ?? "")), current.followUpNumber, current.notes === LINKEDIN_REQUEST_NOTE, channel === "EMAIL" ? favoriteTemplateId : null))
       : "");
   const template = channelTemplates.find((t) => t.id === templateId);
   const templateTarget = template?.roles?.includes(roleFamily) ? targetLabel(template) : null;

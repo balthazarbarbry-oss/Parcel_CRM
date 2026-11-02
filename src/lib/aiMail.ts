@@ -77,17 +77,17 @@ export async function draftWithAi(input: { companyId: string; contactId?: string
   const [sentBefore, history, templates, vars, site, grid, sent] = await Promise.all([
     prisma.calendarEntry.count({ where: { companyId: company.id, status: "DONE", type: { in: ["EMAIL", "FOLLOW_UP"] }, OR: [{ contactId: contact.id }, { contactId: null }] } }),
     prisma.interaction.findMany({ where: { companyId: company.id }, orderBy: { date: "desc" }, take: 8, select: { type: true, subject: true, content: true, date: true } }),
-    prisma.emailTemplate.findMany({ where: { channel: "EMAIL" }, orderBy: { createdAt: "desc" }, select: { name: true, subject: true, body: true, roles: true, cms: true, sectors: true } }),
+    prisma.emailTemplate.findMany({ where: { channel: "EMAIL" }, orderBy: { createdAt: "desc" }, select: { name: true, subject: true, body: true, roles: true, cms: true, sectors: true, tiers: true } }),
     getMyVars(input.me.uid),
     siteText(company.id, company.website),
     getPainGrid(),
     sentMailCounts(company.id),
   ]);
   const kind: AiMail["kind"] = sentBefore > 0 ? "relance" : "first";
-  // Mêmes critères que les modèles : l'étape (premier mail ou relance), le secteur de la boutique et la fonction du contact.
+  // Mêmes critères que les modèles : l'étape (premier mail ou relance), le Tier et le secteur de la boutique, la fonction du contact.
   const family = roleFamilyOf(contact.role);
   const ofKind = templates.filter((t) => (kind === "relance" ? /relance/i : /premier|contact/i).test(t.name));
-  const best = bestTemplate(ofKind, family, company.cms, !!company.demoUrl, company.sector);
+  const best = bestTemplate(ofKind, family, company.cms, !!company.demoUrl, company.sector, company.tier);
   const reference = [...(best ? [best] : []), ...ofKind, ...templates].filter((t, i, all) => all.indexOf(t) === i).slice(0, 2);
   const pain = mailPain(grid, company, family, Math.min(sent.get(contact.id) ?? 0, MAIL_STEPS.length - 1));
 

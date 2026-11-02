@@ -174,10 +174,14 @@ export function builtinTemplate(id: string | null | undefined): BuiltinTemplate 
   return t ? { id: idOf(family, channel), name: `${NAME[family]} (modèle par défaut)`, ...t } : null;
 }
 
-/** Tes modèles, complétés des modèles par défaut des familles pour lesquelles tu n'en as pas encore. */
-export function withBuiltinTemplates<T extends { name: string; stage?: string | null }>(channel: Channel, own: T[]): (T | BuiltinTemplate)[] {
-  const extra = FAMILIES.filter((family) => !own.some((t) => FAMILY_PATTERN[family].test(t.name))).map((family) => builtinTemplate(idOf(family, channel))!);
-  // WhatsApp : le message de prospection par défaut, tant qu'aucun de tes modèles n'est rangé à l'étape « WhatsApp ».
-  const prospect = channel === "WHATSAPP" && !own.some((t) => t.stage === "WHATSAPP_1") ? [WHATSAPP_TEMPLATE] : [];
+/**
+ * Tes modèles, complétés des modèles par défaut des familles pour lesquelles tu n'en as pas encore. Un modèle écrit pour certains Tiers ne compte pas :
+ * les fiches des autres Tiers et celles sans Tier gardent le modèle par défaut.
+ */
+export function withBuiltinTemplates<T extends { name: string; stage?: string | null; tiers?: string[] }>(channel: Channel, own: T[]): (T | BuiltinTemplate)[] {
+  const forAll = own.filter((t) => !t.tiers?.length);
+  const extra = FAMILIES.filter((family) => !forAll.some((t) => FAMILY_PATTERN[family].test(t.name))).map((family) => builtinTemplate(idOf(family, channel))!);
+  // WhatsApp : le message de prospection par défaut, tant qu'aucun de tes modèles pour tous n'est rangé à l'étape « WhatsApp ».
+  const prospect = channel === "WHATSAPP" && !forAll.some((t) => t.stage === "WHATSAPP_1") ? [WHATSAPP_TEMPLATE] : [];
   return [...own, ...prospect, ...extra];
 }

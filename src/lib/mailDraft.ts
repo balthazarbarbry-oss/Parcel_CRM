@@ -82,8 +82,8 @@ async function prepareMail(input: MailInput) {
   const favorite = !contactedBefore && !input.reply ? await getFavoriteTemplate(user.uid) : null;
   // Sans modèle choisi : celui de l'étape (premier contact ou relance) écrit pour la fonction du contact et le CMS de la boutique.
   const family = roleFamilyOf(contact.role);
-  // Un modèle écrit pour le secteur de la boutique (à cette étape) passe avant le favori.
-  const forSector = bestTemplate(templates.filter((t) => t.sectors.length && pattern.test(t.name)), family, company.cms, !!company.demoUrl, company.sector);
+  // Un modèle écrit pour le secteur ou le Tier de la boutique (à cette étape) passe avant le favori.
+  const forSector = bestTemplate(templates.filter((t) => (t.sectors.length || t.tiers.length) && pattern.test(t.name)), family, company.cms, !!company.demoUrl, company.sector, company.tier);
   const found =
     // Mail d'envoi de documentation : ton propre modèle « Documentation… » s'il existe, sinon celui par défaut du CRM.
     (input.templateId === DOCS_TEMPLATE_ID ? templates.find((t) => /documentation|plaquette/i.test(t.name)) : undefined) ??
@@ -92,9 +92,9 @@ async function prepareMail(input: MailInput) {
     forSector ??
     // Modèle favori (★) : proposé par défaut pour un nouveau mail ; une relance garde le modèle de relance.
     (favorite ? templates.find((t) => t.id === favorite) : undefined) ??
-    bestTemplate(templates.filter((t) => pattern.test(t.name)), family, company.cms, !!company.demoUrl, company.sector) ??
-    bestTemplate(templates.filter((t) => /premier|contact/i.test(t.name)), family, company.cms, !!company.demoUrl, company.sector) ??
-    bestTemplate(templates, family, company.cms, !!company.demoUrl, company.sector) ??
+    bestTemplate(templates.filter((t) => pattern.test(t.name)), family, company.cms, !!company.demoUrl, company.sector, company.tier) ??
+    bestTemplate(templates.filter((t) => /premier|contact/i.test(t.name)), family, company.cms, !!company.demoUrl, company.sector, company.tier) ??
+    bestTemplate(templates, family, company.cms, !!company.demoUrl, company.sector, company.tier) ??
     templates[0];
   const custom = input.custom && input.custom.subject.trim() && input.custom.body.trim()
     ? { subject: input.custom.subject.trim().slice(0, 300), body: input.custom.body.trim().slice(0, 8000) }

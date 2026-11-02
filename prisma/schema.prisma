@@ -368,6 +368,8 @@ model EmailTemplate {
   stage     String?
   /// Secteurs visés (noms des secteurs du CRM) ; vide = tous. Un modèle écrit pour un secteur passe avant les autres pour ce secteur, et n'est jamais proposé ailleurs.
   sectors   String[]        @default([])
+  /// Tiers visés (T1, T2, T3) ; vide = tous. Un modèle écrit pour le Tier de la fiche passe avant les autres, et n'est jamais proposé à un autre Tier ni à une fiche sans Tier.
+  tiers     String[]        @default([])
   createdAt DateTime        @default(now())
 }
 

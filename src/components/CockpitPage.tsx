@@ -48,9 +48,9 @@ const relevanceRank = (r: string | null) => {
   return i === -1 ? companyRelevanceOrder.length : i;
 };
 
-type TemplateRow = { id: string; name: string; subject: string; body: string; channel: string; roles: string[]; cms: string[]; sectors: string[]; stage: string | null };
+type TemplateRow = { id: string; name: string; subject: string; body: string; channel: string; roles: string[]; cms: string[]; sectors: string[]; tiers: string[]; stage: string | null };
 const pick = (rows: TemplateRow[], channel: Channel) =>
-  rows.filter((t) => t.channel === channel).map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body, roles: t.roles, cms: t.cms, sectors: t.sectors, stage: t.stage }));
+  rows.filter((t) => t.channel === channel).map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body, roles: t.roles, cms: t.cms, sectors: t.sectors, tiers: t.tiers, stage: t.stage }));
 
 /**
  * File de travail du cockpit : « Prospecter » (mode prospect : entreprises pas encore en démo) ou « Suivre » (mode follow :
@@ -441,8 +441,8 @@ export async function CockpitPage({
               CALL: pick(templates, "CALL"),
               EMAIL: [...pick(templates, "EMAIL"), DOCS_TEMPLATE],
               LINKEDIN: pick(templates, "LINKEDIN"),
-              // WhatsApp : le message par défaut tant que tu n'as pas rangé le tien à l'étape « WhatsApp ».
-              WHATSAPP: pick(templates, "WHATSAPP").some((t) => t.stage === "WHATSAPP_1") ? pick(templates, "WHATSAPP") : [...pick(templates, "WHATSAPP"), WHATSAPP_TEMPLATE],
+              // WhatsApp : le message par défaut tant que tu n'as pas rangé le tien, pour tous les Tiers, à l'étape « WhatsApp ».
+              WHATSAPP: pick(templates, "WHATSAPP").some((t) => t.stage === "WHATSAPP_1" && !t.tiers.length) ? pick(templates, "WHATSAPP") : [...pick(templates, "WHATSAPP"), WHATSAPP_TEMPLATE],
             }
       }
       googleReady={Boolean(calendarAccount)}
