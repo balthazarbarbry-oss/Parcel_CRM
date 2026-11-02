@@ -831,7 +831,7 @@ export function Cockpit({
             {day && (
               <span className="flex items-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-slate-800">
                 Tâches jusqu&apos;au <strong className="capitalize">{format(new Date(`${day}T00:00`), "EEEE d MMMM", { locale: fr })}</strong>
-                <Link href={`${basePath}?canal=${channel}`} className="font-semibold underline">
+                <Link href={`${basePath}?canal=${channel}${cockpitFilterQuery(filters)}`} className="font-semibold underline">
                   Aujourd&apos;hui
                 </Link>
               </span>

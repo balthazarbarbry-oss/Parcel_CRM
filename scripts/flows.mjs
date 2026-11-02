@@ -3523,6 +3523,26 @@ async function main() {
     await prisma.company.deleteMany({ where: { id: { in: [big.id, small.id, none.id] } } });
   }
 
+  console.log("Prospecter par Tier : changer d'étape, de secteur ou de plateforme dans les mails garde le Tier choisi");
+  {
+    const mk = async (name, revenue, tier) => {
+      const c = await company(name, { status: "TO_CONTACT", revenue, contacts: [{ name: "Tess Tier", email: `tess@${name.toLowerCase().replace(/\W+/g, "")}.fr`, isPrimary: true }] });
+      await prisma.company.update({ where: { id: c.id }, data: { tier } });
+      await task(c, "EMAIL", { cycleStage: "MAIL_1" });
+      return c;
+    };
+    const one = await mk("Mails Tier Un", 50_000_000, "T1");
+    const two = await mk("Mails Tier Deux", 5_000_000, "T2");
+    const get = async (path) => (await fetch(`${BASE}${path}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "").replace(/&amp;/g, "&");
+    const start = await get("/prospecter?tier=T1&canal=EMAIL&who=all");
+    const links = [...start.matchAll(/<a\b[^>]*\bdata-(?:step|sector|cms)="[^>]*>/g)].map((m) => m[0].match(/href="([^"]*)"/)?.[1] ?? "");
+    const mail1 = links.find((h) => h.includes("etape=MAIL_1"));
+    check(links.length > 0 && links.every((h) => h.includes("tier=T1")), "mails du Tier 1 : liens d'étape, de secteur et de plateforme gardent le Tier", JSON.stringify(links.slice(0, 3)));
+    const step = mail1 ? await get(mail1) : "";
+    check(step.includes(one.name) && !step.includes(two.name) && !start.includes(two.name), "Tier 1 puis « Mail 1 » : aucun mail d'un autre Tier dans la file", mail1);
+    await prisma.company.deleteMany({ where: { id: { in: [one.id, two.id] } } });
+  }
+
   console.log("Clients : une frise par Tier, chaque client placé selon l'avancement de son étape, dates modifiables");
   {
     const clients = async () => (await fetch(`${BASE}/suivre`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");

@@ -340,7 +340,8 @@ export async function CockpitPage({
   const items = allItems.filter((i) => keep(i, { step: true, sector: true, cms: true }));
   const mailNavHref = (p: { etape?: string | null; secteur?: string | null; cms?: string | null }) => {
     const q = new URLSearchParams({ canal: "EMAIL" });
-    for (const k of ["who", "owner", "session", "rel", "jour"] as const) if (sp[k]) q.set(k, sp[k]!);
+    // Le Tier choisi reste : changer d'étape, de secteur ou de plateforme ne mélange jamais les Tiers.
+    for (const k of ["who", "owner", "session", "rel", "jour", "tier"] as const) if (sp[k]) q.set(k, sp[k]!);
     const e = p.etape === undefined ? etape : p.etape;
     const sc = p.secteur === undefined ? secteur : p.secteur;
     const cm = p.cms === undefined ? filters.cms : p.cms;
@@ -412,7 +413,7 @@ export async function CockpitPage({
 
   const cockpit = (
     <Cockpit
-      key={`${mode}-${channel}-${who}-${sp.session ?? ""}-${filters.cms ?? ""}-${filters.rel.join(",")}-${etape ?? ""}-${secteur ?? ""}`}
+      key={`${mode}-${channel}-${who}-${sp.session ?? ""}-${filters.tier ?? ""}-${filters.cms ?? ""}-${filters.rel.join(",")}-${etape ?? ""}-${secteur ?? ""}`}
       subNav={mailSteps}
       embedded={mailSide}
       hideCmsFilter={mailSide}
