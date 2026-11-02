@@ -95,7 +95,7 @@ export async function frequentJobs() {
   // Puis les fiches « À contacter » : mentions légales et Pappers, avec le temps qui reste (la tâche a 5 minutes en tout).
   const toContact = await completeToContact({ untilMs: t0 + 240_000 }).catch((e) => ({ error: (e as Error).message }));
   // Puis le CA des fiches sans CA (recherche approfondie : site, nom dans le département, annuaire, Pappers).
-  const revenue = await searchRevenuePending({ untilMs: t0 + 270_000 }).catch((e) => ({ error: (e as Error).message }));
+  const revenue = await searchRevenuePending({ untilMs: t0 + 250_000 }).catch((e) => ({ error: (e as Error).message }));
   return { mail, enriched, toContact, revenue };
 }
 

@@ -48,6 +48,7 @@ function shopify(req, res) {
     const homonym = (siren, postal, city) => ({ siren, nom_complet: "BOUTIQUE HOMONYME", nom_raison_sociale: "BOUTIQUE HOMONYME", siege: { code_postal: postal, libelle_commune: city } });
     const dept = url.searchParams.get("departement");
     if (q?.toLowerCase() === "boutique homonyme") return res.end(JSON.stringify({ results: [homonym("401000005", "75001", "PARIS"), homonym("401000013", "69003", "LYON")].filter((r) => !dept || r.siege.code_postal.startsWith(dept)) }));
+    if (q === "401000047") return res.end(JSON.stringify({ results: [{ siren: "401000047", nom_complet: "ATELIER PROFOND", nom_raison_sociale: "ATELIER PROFOND", finances: { 2024: { ca: 1200000, resultat_net: 40000 } } }] }));
     if (q === "401000013") return res.end(JSON.stringify({ results: [{ ...homonym("401000013", "69003", "LYON"), finances: { 2023: { ca: 2500000, resultat_net: 80000 } } }] }));
     // 401000021 : l'annuaire n'a que le résultat net, Pappers a le CA.
     if (q === "401000021") return res.end(JSON.stringify({ results: [{ siren: "401000021", nom_complet: "CA CHEZ PAPPERS", nom_raison_sociale: "CA CHEZ PAPPERS", finances: { 2023: { ca: null, resultat_net: 30000 } } }] }));
@@ -120,6 +121,17 @@ function legalOnly(req, res) {
         ? `<html><body><h1>Mentions légales</h1><p>Boutique Homonyme, 12 rue de Lyon, 69003 Lyon.</p><p>Site réalisé par l'agence Pixel, RCS Lyon 401 000 039.</p></body></html>`
         : `<html><head><title>Boutique Homonyme</title></head><body><a href="/mentions-legales">Mentions légales</a></body></html>`
     );
+  // Appelé par deep.localhost : une boutique dont la page de l'éditeur n'est ni liée ni à une adresse habituelle, seulement dans le plan du site ;
+  // l'hébergeur y est cité juste avant l'éditeur, et le numéro est écrit avec des espaces fines insécables (entités HTML).
+  if (req.headers.host?.startsWith("deep.")) {
+    const base = `http://${req.headers.host}`;
+    if (url.pathname === "/sitemap.xml")
+      return res.end(`<?xml version="1.0"?><sitemapindex><sitemap><loc>${base}/sitemap_products_1.xml</loc></sitemap><sitemap><loc>${base}/sitemap_pages_1.xml?from=1&amp;to=9</loc></sitemap></sitemapindex>`);
+    if (url.pathname === "/sitemap_pages_1.xml") return res.end(`<?xml version="1.0"?><urlset><url><loc>${base}/pages/notre-histoire</loc></url><url><loc>${base}/pages/informations-legales</loc></url></urlset>`);
+    if (url.pathname === "/pages/informations-legales")
+      return res.end(`<html><body><p>Hébergeur : Shopify Inc., 151 O'Connor Street, Ottawa.</p><p>L'&eacute;diteur du site : Atelier Profond SAS, num&eacute;ro d'entreprise : 401&#8239;000&#8239;047.</p></body></html>`);
+    return res.end(`<html><head><title>Atelier Profond</title></head><body><a href="/pages/notre-histoire">Notre histoire</a></body></html>`);
+  }
   if (url.pathname === "/content/2-mentions-legales")
     return res.end(`<html><body><h1>Mentions légales</h1><p>Atelier Vélo Test SAS. N° TVA intracommunautaire : FR 12 812 345 676.</p></body></html>`);
   return res.end(`<html><head><title>Atelier Vélo Test – vélos, VTT et cyclisme</title></head><body><nav>Vélos de route · VTT · Cyclisme</nav></body></html>`);

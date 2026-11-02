@@ -2,7 +2,8 @@ import { currentUser } from "@/lib/currentUser";
 import { completeToContact, enrichPending, pendingCount, searchRevenuePending } from "@/lib/enrich";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+// Marge au-delà des ~45 s : une recherche approfondie commencée juste avant (site lu jusqu'à 25 s) a le temps de finir.
+export const maxDuration = 120;
 
 /**
  * Complète les fiches importées (SIREN, annuaire, site) pendant ~45 s, 12 à la fois, puis les mentions légales des fiches « À contacter », puis le CA des

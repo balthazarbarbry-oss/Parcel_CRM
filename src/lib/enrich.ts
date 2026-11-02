@@ -22,8 +22,8 @@ const departmentOfCompany = (c: { department: string | null; postalCode: string 
 const num = (v: string | undefined) => (v && Number.isFinite(Number(v)) ? Number(v) : undefined);
 
 type Fill = <K extends keyof Company>(key: K, value: Company[K] | undefined) => void;
-/** Champ encore vide (un secteur « Autre » aussi : celui de l'annuaire le remplace). */
-const isBlank = (key: keyof Company, v: unknown) => v == null || v === "" || (key === "sector" && v === OTHER_SECTOR);
+/** Champ encore vide (un secteur « Autre » aussi : celui de l'annuaire le remplace ; un CA à 0 aussi, la fiche compte comme sans CA). */
+const isBlank = (key: keyof Company, v: unknown) => v == null || v === "" || (key === "sector" && v === OTHER_SECTOR) || (key === "revenue" && v === 0);
 
 /** Champs de l'annuaire des entreprises reportés sur la fiche (seulement ceux qui y sont vides : voir `fill`). */
 async function fillFromRegistry(f: SirenLookup["fields"], fill: Fill) {

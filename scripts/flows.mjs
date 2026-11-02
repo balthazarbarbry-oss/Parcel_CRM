@@ -3482,9 +3482,13 @@ async function main() {
     const nowhere = await company("Homonyme Sans Lieu", { revenue: null, sector, legalName: "Boutique Homonyme" });
     const viaPappers = await company("CA Pappers", { revenue: null, sector, siren: "401000021" });
     const netOnly = await company("Résultat Seul", { revenue: null, sector, siren: "443061841" });
-    const all = [lyon, nowhere, viaPappers, netOnly];
+    const deep = await company("Atelier Profond", { revenue: 0, sector, website: "http://deep.localhost:54334" });
+    const platform = await company("Boutique Leboncoin", { revenue: null, sector, website: "https://www.leboncoin.fr/boutique/123" });
+    const all = [lyon, nowhere, viaPappers, netOnly, deep, platform];
     for (const c of all) await act("searchRevenue", c.id);
-    const [a, b, p, n] = await Promise.all(all.map((c) => prisma.company.findUnique({ where: { id: c.id } })));
+    const [a, b, p, n, d, l] = await Promise.all(all.map((c) => prisma.company.findUnique({ where: { id: c.id } })));
+    check(d.siren === "401000047" && d.revenue === 1_200_000 && d.revenueYear === "2024", "SIREN trouvé par le plan du site (hébergeur cité juste avant l'éditeur, numéro en entités HTML) ; CA à 0 remplacé par le CA publié", JSON.stringify([d.siren, d.revenue]));
+    check(!l.siren && l.revenue === null, "site d'une plateforme (place de marché) : son SIREN n'est jamais pris pour celui de la boutique", JSON.stringify([l.siren, l.revenue]));
     check(a.siren === "401000013" && a.revenue === 2_500_000 && a.revenueYear === "2023", "SIREN de l'agence écarté des mentions légales ; nom identique et seul dans le département de la fiche : SIREN et CA repris", JSON.stringify([a.siren, a.revenue]));
     check(!b.siren && b.revenue === null && !!b.revenueCheckedAt, "même nom sans lieu connu : deux homonymes, rien n'est deviné (fiche notée cherchée)", JSON.stringify([b.siren, b.revenue]));
     check(p.revenue === 750_000 && p.revenueYear === "2024" && p.netIncome === null, "pas de CA dans l'annuaire : celui de Pappers est repris", JSON.stringify([p.revenue, p.revenueYear, p.netIncome]));

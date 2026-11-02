@@ -1,5 +1,5 @@
 import { safeFetchText } from "@/lib/safeFetch";
-import { THIRD_PARTY, legalPages, sirenInText } from "@/lib/sirenFinder";
+import { THIRD_PARTY, legalPages, onPlatform, sirenInText } from "@/lib/sirenFinder";
 import { isMobileNumber } from "@/lib/contactPlan";
 
 /**
@@ -90,7 +90,8 @@ export async function readLegalNotice(website: string): Promise<LegalNotice> {
   const fromLegal = contactsIn(legal.join("\n"), host);
   const found = fromLegal.emails.length || fromLegal.phones.length ? { ...fromLegal, source: "mentions légales" as const } : { ...contactsIn(home.text, host), source: "page d'accueil" as const };
   return {
-    siren: legal.map(sirenInText).find(Boolean) ?? sirenInText(home.text),
+    // Page d'une plateforme (réseau social, place de marché) : son SIREN n'est pas celui de la boutique.
+    siren: onPlatform(home.url) ? null : (legal.map(sirenInText).find(Boolean) ?? sirenInText(home.text)),
     emails: found.emails.slice(0, 2),
     phones: found.phones.slice(0, 2),
     source: found.emails.length || found.phones.length ? found.source : null,
