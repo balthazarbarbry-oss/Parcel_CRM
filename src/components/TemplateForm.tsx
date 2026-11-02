@@ -4,6 +4,8 @@ import { useState, type ReactNode } from "react";
 import { fillTemplateNodes, type TemplateVars } from "@/lib/templateVars";
 import { RichEditor } from "@/components/RichEditor";
 import { TemplateTargetFields } from "@/components/TemplateTargetFields";
+import type { CycleStage } from "@/lib/salesCycle";
+import type { Tier } from "@/lib/tierRules";
 
 const input = "border border-black/15 rounded-md px-3 py-2 text-sm";
 
@@ -15,6 +17,8 @@ export function TemplateForm({
   placeholder,
   sample,
   help,
+  stage = null,
+  tiers = [],
 }: {
   action: (formData: FormData) => void | Promise<void>;
   channel: "CALL" | "EMAIL" | "LINKEDIN" | "WHATSAPP";
@@ -22,6 +26,9 @@ export function TemplateForm({
   placeholder: string;
   sample: TemplateVars;
   help: ReactNode;
+  /** Étape et Tier cochés d'avance : ceux de l'onglet et de l'étape d'où le modèle est ajouté. */
+  stage?: CycleStage | null;
+  tiers?: Tier[];
 }) {
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
@@ -41,7 +48,7 @@ export function TemplateForm({
         <textarea name="body" required rows={6} value={body} onChange={(e) => setBody(e.target.value)} placeholder={placeholder} className={input} />
       )}
       {help}
-      <TemplateTargetFields />
+      <TemplateTargetFields channel={channel} stage={stage} tiers={tiers} />
       {(body.trim() || subject.trim()) && (
         <div className="rounded-lg border border-black/10 bg-slate-50 p-3 text-sm" aria-live="polite">
           <p className="mb-1 text-[11px] font-bold uppercase tracking-wide text-slate-400">Aperçu avec une fiche d&apos;exemple (Léa Martin, Maison Lumière)</p>

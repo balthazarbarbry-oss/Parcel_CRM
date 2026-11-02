@@ -1,7 +1,7 @@
 import { companyCmsLabels } from "@/lib/labels";
 import { ROLE_LABELS } from "@/lib/rolePitch";
 import { TARGET_CMS, TARGET_ROLES, type Targeted } from "@/lib/templateTarget";
-import { CYCLE } from "@/lib/salesCycle";
+import { CYCLE, MAIL_STEP_LABELS } from "@/lib/salesCycle";
 import { OTHER_SECTOR, STANDARD_SECTORS } from "@/lib/sectors";
 import { TIERS, TIER_LABELS, TIER_NAMES } from "@/lib/tierRules";
 
@@ -22,7 +22,7 @@ export function TemplateTargetFields({ roles = [], cms = [], sectors = [], tiers
           <option value="">D&apos;après le nom du modèle</option>
           {CYCLE.filter((st) => !channel || st.channel === channel).map((st) => (
             <option key={st.key} value={st.key}>
-              {st.label} (J+{st.day})
+              {MAIL_STEP_LABELS[st.key as keyof typeof MAIL_STEP_LABELS] ?? st.label} (J+{st.day})
             </option>
           ))}
         </select>

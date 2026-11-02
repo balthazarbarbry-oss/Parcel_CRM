@@ -48,7 +48,7 @@ import { dailyDigestEnabled } from "@/lib/reports";
 import { RuleForm } from "@/components/RuleForm";
 import { ACTION_LABELS, RULE_STATUSES, RULE_TASKS, TRIGGER_OPTIONS, actionLabel, triggerLabel, type RuleParams } from "@/lib/rules";
 import { trackingEnabled } from "@/lib/mailTracking";
-import { LANES, LANE_LABELS, MEETING_LABEL, SNOOZE_DAYS, STAND_BY_DAYS, isCycleStage, laneStages, stageLabel } from "@/lib/salesCycle";
+import { CYCLE, LANES, LANE_LABELS, MAIL_STEP_LABELS, MEETING_LABEL, SNOOZE_DAYS, STAND_BY_DAYS, isCycleStage, laneStages, stageNamePattern } from "@/lib/salesCycle";
 import { getMyVars } from "@/lib/myVars";
 import { currentUser } from "@/lib/currentUser";
 import { TEMPLATE_HELP, sampleTemplateVars } from "@/lib/templateVars";
@@ -67,7 +67,7 @@ import { calendlyConnected } from "@/lib/calendly";
 import { CalendlyConnect } from "@/components/CalendlyConnect";
 import { AUTO_SENDER_KEY, DAILY_CAP, autoSequenceEnabled, autoSequenceStats } from "@/lib/autoSequence";
 import { reportSetup } from "@/lib/reports";
-import { NO_TIER_LABEL, TIERS, TIER_COLORS, TIER_HINTS, TIER_LABELS, TIER_NAMES, TIER_PROFILES } from "@/lib/tierRules";
+import { NO_TIER_LABEL, TIERS, TIER_COLORS, TIER_HINTS, TIER_LABELS, TIER_NAMES, TIER_PROFILES, isTier, type Tier } from "@/lib/tierRules";
 import { getPainGrid } from "@/lib/painGrid";
 import { getSectorOptions } from "@/lib/sectorSettings";
 import { PainGridEditor } from "@/components/PainGridEditor";
@@ -129,7 +129,7 @@ function isVolet(v: string | undefined): v is Volet {
 export default async function GestionPage({
   searchParams,
 }: {
-  searchParams: Promise<{ gv?: string; gp?: string; gdate?: string; tv?: string; tc?: string; rapport?: string }>;
+  searchParams: Promise<{ gv?: string; gp?: string; gdate?: string; tv?: string; tc?: string; tt?: string; ns?: string; rapport?: string }>;
 }) {
   const me = await currentUser();
   if (!me || me.role === "RESTRICTED") redirect("/");
@@ -199,7 +199,20 @@ export default async function GestionPage({
     ? format(start, "MMMM yyyy", { locale: fr })
     : `${format(start, "d MMM", { locale: fr })} – ${format(end, "d MMM yyyy", { locale: fr })}`;
 
-  const templateHref = (v: Volet, c: TemplateChannel) => `/gestion?tv=${v}&tc=${c}#modeles`;
+  const templateHref = (v: Volet, c: TemplateChannel, tt?: string, ns?: string) => `/gestion?tv=${v}&tc=${c}${tt ? `&tt=${tt}` : ""}${ns ? `&ns=${ns}` : ""}#modeles`;
+  // Modèles : un onglet par Tier, plus « Communs » (les modèles sans Tier), rangés par étape du schéma de ce Tier.
+  const templateTier: Tier | "ALL" = sp.tt === "ALL" || isTier(sp.tt) ? sp.tt : templates.some((t) => t.tiers.length) ? "T1" : "ALL";
+  const tabTemplates = templates.filter((t) => (templateTier === "ALL" ? !t.tiers.length : t.tiers.includes(templateTier))).sort((a, b) => a.name.localeCompare(b.name, "fr"));
+  // Étape d'un modèle comme dans le cockpit : celle qu'il porte, sinon celle que donne son nom (« Mail 2 », « LinkedIn 1 »…).
+  const stageOfTemplate = (t: { stage: string | null; name: string }) =>
+    isCycleStage(t.stage) ? t.stage : (CYCLE.find((s) => s.channel === activeChannel.key && stageNamePattern(s.label).test(t.name))?.key ?? null);
+  const tierStages = laneStages(activeChannel.key, templateTier === "ALL" ? null : templateTier);
+  const stageTitle = (s: { key: string; label: string }) => MAIL_STEP_LABELS[s.key as keyof typeof MAIL_STEP_LABELS] ?? s.label;
+  const templateGroups = [
+    ...tierStages.map((s) => ({ stage: s.key, title: stageTitle(s), day: s.day as number | null, items: tabTemplates.filter((t) => stageOfTemplate(t) === s.key) })),
+    { stage: null, title: "Sans étape", day: null, items: tabTemplates.filter((t) => !tierStages.some((s) => s.key === stageOfTemplate(t))) },
+  ];
+  const newStage = tierStages.find((s) => s.key === sp.ns) ?? null;
 
   // Rangées par rubrique dans le menu de gauche ; chaque section garde son adresse (#modeles, #objectifs…).
   const tabs = [
@@ -791,15 +804,139 @@ export default async function GestionPage({
 
                     <p className="text-sm text-slate-500">{activeChannel.hint}</p>
 
+                    <nav className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Tier des modèles" data-testid="template-tiers">
+                      {[...TIERS, "ALL" as const].map((k) => {
+                        const n = templates.filter((t) => (k === "ALL" ? !t.tiers.length : t.tiers.includes(k))).length;
+                        return (
+                          <Link
+                            key={k}
+                            href={templateHref(templateVolet, activeChannel.key, k)}
+                            aria-current={k === templateTier ? "page" : undefined}
+                            className={`rounded-lg border px-3 py-2 transition-colors ${k === templateTier ? "border-slate-900 bg-slate-100" : "border-slate-200 hover:border-slate-400"}`}
+                          >
+                            <span className="flex items-center gap-2 text-sm">
+                              {k === "ALL" ? <span className="font-semibold">Communs</span> : <span className={`rounded px-1.5 py-0.5 text-xs font-bold ${TIER_COLORS[k]}`}>{TIER_NAMES[k]}</span>}
+                              <span className="ml-auto text-xs text-slate-400">{n}</span>
+                            </span>
+                            <span className="mt-0.5 block text-xs text-slate-500">{k === "ALL" ? "Sans Tier, pour tous" : TIER_LABELS[k]}</span>
+                          </Link>
+                        );
+                      })}
+                    </nav>
+                    <p className="text-xs text-slate-500">
+                      {templateTier === "ALL"
+                        ? "Modèles sans Tier : proposés aux fiches sans Tier, et à toute fiche dont le Tier n'a pas de modèle à l'étape."
+                        : `Proposés d'office aux fiches ${TIER_NAMES[templateTier]}, avant les modèles communs. Les étapes sont celles du schéma ${TIER_NAMES[templateTier]}, dans l'ordre.`}
+                    </p>
+
+                    <details open={!!newStage || undefined} className="rounded-lg border border-dashed border-slate-300 p-3">
+                      <summary className="cursor-pointer text-sm font-semibold text-blue-950">
+                        + Nouveau modèle {templateTier === "ALL" ? "commun" : TIER_NAMES[templateTier]}
+                        {newStage ? ` · ${stageTitle(newStage)}` : ""}
+                      </summary>
+                      <div className="mt-3">
+                        <TemplateForm
+                          key={`${activeChannel.key}-${templateTier}-${newStage?.key ?? ""}`}
+                          action={createEmailTemplate}
+                          channel={activeChannel.key}
+                          volet={templateVolet}
+                          stage={newStage?.key ?? null}
+                          tiers={templateTier === "ALL" ? [] : [templateTier]}
+                          sample={sampleVars}
+                          placeholder={
+                            activeChannel.key === "CALL"
+                              ? "Bonjour, [Mon prénom] de Parcel. Je souhaiterais parler à [Nom prospect]…"
+                              : activeChannel.key === "WHATSAPP"
+                                ? "Bonjour [Prénom], c'est [Mon prénom] de Parcel. J'ai essayé de vous joindre hier au sujet de [Entreprise]…"
+                                : "Bonjour [Prénom],\n\nJ'ai découvert [Entreprise]…\n\n[Signature]"
+                          }
+                          help={
+                            <p className="text-xs text-slate-500">
+                              Personnalisation automatique : écris entre crochets, remplacé par les infos de la fiche client —{" "}
+                              {TEMPLATE_HELP.map((v) => (
+                                <code key={v} className="mr-1.5 rounded bg-slate-100 px-1 text-slate-700">{v}</code>
+                              ))}
+                              Un crochet sans info sur la fiche reste surligné en orange pour le compléter.
+                            </p>
+                          }
+                        />
+                      </div>
+                    </details>
+
+                    {templateGroups.map((g) =>
+                      g.stage || g.items.length ? (
+                        <div key={g.stage ?? "none"} className="flex flex-col gap-2" data-template-stage={g.stage ?? "none"}>
+                          <div className="flex flex-wrap items-baseline justify-between gap-x-3 border-b border-black/10 pb-1">
+                            <h3 className="font-semibold">
+                              {g.title}
+                              {g.day !== null && <span className="ml-2 text-xs font-normal text-slate-400">{g.day ? `J+${g.day}` : "J0"}</span>}
+                              <span className="ml-2 text-xs font-normal text-slate-400">· {g.items.length}</span>
+                            </h3>
+                            {g.stage ? (
+                              <Link href={templateHref(templateVolet, activeChannel.key, templateTier, g.stage)} className="text-xs text-blue-900 hover:underline">
+                                + Ajouter à cette étape
+                              </Link>
+                            ) : (
+                              <span className="text-xs text-slate-400">Choisis son étape avec « Modifier » pour qu&apos;il soit proposé d&apos;office.</span>
+                            )}
+                          </div>
+                          {g.items.length ? (
+                            <ul className="flex flex-col gap-2">
+                              {g.items.map((t) => (
+                                <li key={t.id} className="rounded-lg border border-black/10 p-3 text-sm">
+                                  <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+                                    <span className="font-medium">
+                                      {t.name}
+                                      {favoriteTemplate === t.id && <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">★ Favori</span>}
+                                      {/* Le Tier de l'onglet n'est pas répété : seuls les autres ciblages s'affichent. */}
+                                      {targetLabel(templateTier !== "ALL" && t.tiers.length === 1 ? { ...t, tiers: [] } : t) && (
+                                        <span className="ml-2 rounded-full bg-blue-50 px-2 py-0.5 text-xs font-semibold text-blue-900 ring-1 ring-inset ring-blue-200" title="Proposé d'office pour ces contacts (Modifier pour changer)">
+                                          Pour : {targetLabel(templateTier !== "ALL" && t.tiers.length === 1 ? { ...t, tiers: [] } : t)}
+                                        </span>
+                                      )}
+                                    </span>
+                                    <div className="flex items-center gap-4">
+                                      {activeChannel.key === "EMAIL" && (
+                                        <form action={async () => { "use server"; await toggleFavoriteTemplate(t.id); }}>
+                                          <button
+                                            className={`text-xs hover:underline ${favoriteTemplate === t.id ? "text-amber-700" : "text-slate-500"}`}
+                                            title={favoriteTemplate === t.id ? "Retirer des favoris" : "Proposer ce modèle par défaut pour mes nouveaux mails"}
+                                          >
+                                            {favoriteTemplate === t.id ? "★ Retirer le favori" : "☆ Mettre en favori"}
+                                          </button>
+                                        </form>
+                                      )}
+                                      <TemplateEditButton template={{ id: t.id, name: t.name, subject: t.subject, body: t.body, roles: t.roles, cms: t.cms, sectors: t.sectors, tiers: t.tiers, stage: t.stage }} channel={activeChannel.key} previewVars={sampleVars} />
+                                      <form action={deleteEmailTemplate.bind(null, t.id)}>
+                                        <button className="text-red-600 text-xs hover:underline">Supprimer</button>
+                                      </form>
+                                    </div>
+                                  </div>
+                                  {t.subject && <p className="mt-1 truncate text-slate-500">Objet : {t.subject}</p>}
+                                  {/* Aperçu sur deux lignes, sauts de ligne aplatis : on lit le début du message, pas seulement « Bonjour [Prénom], ». */}
+                                  <p className="mt-1 line-clamp-2 text-slate-600">{t.body.replace(/\s*\n\s*/g, " ")}</p>
+                                </li>
+                              ))}
+                            </ul>
+                          ) : (
+                            <p className="text-xs text-slate-400">
+                              {templateTier === "ALL" ? "Aucun modèle commun à cette étape." : `Aucun modèle ${TIER_NAMES[templateTier]} à cette étape : le CRM prend un modèle commun.`}
+                            </p>
+                          )}
+                        </div>
+                      ) : null
+                    )}
+
                     {activeChannel.key === "EMAIL" && (
-                      <div className="rounded-lg border border-blue-200 bg-blue-50/50 p-4 flex flex-col gap-3">
-                        <div>
-                          <h3 className="font-medium">Test d’objets</h3>
+                      <details open={!!subjectTest.running || undefined} className="rounded-lg border border-blue-200 bg-blue-50/50 p-4">
+                        <summary className="cursor-pointer font-medium">
+                          Test d’objets{subjectTest.running ? ` · en cours sur « ${subjectTest.running.templateName} »` : ""}
+                        </summary>
+                        <div className="mt-3 flex flex-col gap-3">
                           <p className="text-xs text-slate-500">
                             Jusqu’à 3 objets, tirés au hasard à chaque mail préparé avec le modèle choisi. Le vendredi, le rapport de la semaine compare les taux de
                             réponse ; dès {MIN_SENT_TO_DECIDE} envois, l’objet gagnant devient l’objet du modèle (sinon le test continue une semaine de plus).
                           </p>
-                        </div>
                         {subjectTest.running && subjectStats ? (
                           <>
                             <p className="text-sm text-slate-700">
@@ -858,75 +995,9 @@ export default async function GestionPage({
                             Dernier test ({format(new Date(subjectTest.last.endedAt), "d MMMM", { locale: fr })}{subjectTest.last.auto ? ", décidé automatiquement" : ""}) : « {subjectTest.last.winner} » gardé pour « {subjectTest.last.templateName} ».
                           </p>
                         )}
-                      </div>
+                        </div>
+                      </details>
                     )}
-
-                    <TemplateForm
-                      action={createEmailTemplate}
-                      channel={activeChannel.key}
-                      volet={templateVolet}
-                      sample={sampleVars}
-                      placeholder={
-                        activeChannel.key === "CALL"
-                          ? "Bonjour, [Mon prénom] de Parcel. Je souhaiterais parler à [Nom prospect]…"
-                          : activeChannel.key === "WHATSAPP"
-                            ? "Bonjour [Prénom], c'est [Mon prénom] de Parcel. J'ai essayé de vous joindre hier au sujet de [Entreprise]…"
-                            : "Bonjour [Prénom],\n\nJ'ai découvert [Entreprise]…\n\n[Signature]"
-                      }
-                      help={
-                        <p className="text-xs text-slate-500">
-                          Personnalisation automatique : écris entre crochets, remplacé par les infos de la fiche client —{" "}
-                          {TEMPLATE_HELP.map((v) => (
-                            <code key={v} className="mr-1.5 rounded bg-slate-100 px-1 text-slate-700">{v}</code>
-                          ))}
-                          Un crochet sans info sur la fiche reste surligné en orange pour le compléter.
-                        </p>
-                      }
-                    />
-
-                    <ul className="flex flex-col gap-3">
-                      {templates.map((t) => (
-                        <li key={t.id} className="rounded-lg border border-black/10 p-4 text-sm">
-                          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-                            <span className="font-medium">
-                              {t.name}
-                              {favoriteTemplate === t.id && <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">★ Favori</span>}
-                              {isCycleStage(t.stage) && (
-                                <span className="ml-2 rounded-full bg-violet-50 px-2 py-0.5 text-xs font-semibold text-violet-900 ring-1 ring-inset ring-violet-200" title="Étape du schéma où ce modèle est proposé">
-                                  {stageLabel(t.stage)}
-                                </span>
-                              )}
-                              {targetLabel(t) && (
-                                <span className="ml-2 rounded-full bg-blue-50 px-2 py-0.5 text-xs font-semibold text-blue-900 ring-1 ring-inset ring-blue-200" title="Proposé d'office pour ces contacts (Modifier pour changer)">
-                                  Pour : {targetLabel(t)}
-                                </span>
-                              )}
-                            </span>
-                            <div className="flex items-center gap-4">
-                              {activeChannel.key === "EMAIL" && (
-                                <form action={async () => { "use server"; await toggleFavoriteTemplate(t.id); }}>
-                                  <button
-                                    className={`text-xs hover:underline ${favoriteTemplate === t.id ? "text-amber-700" : "text-slate-500"}`}
-                                    title={favoriteTemplate === t.id ? "Retirer des favoris" : "Proposer ce modèle par défaut pour mes nouveaux mails"}
-                                  >
-                                    {favoriteTemplate === t.id ? "★ Retirer le favori" : "☆ Mettre en favori"}
-                                  </button>
-                                </form>
-                              )}
-                              <TemplateEditButton template={{ id: t.id, name: t.name, subject: t.subject, body: t.body, roles: t.roles, cms: t.cms, sectors: t.sectors, tiers: t.tiers, stage: t.stage }} channel={activeChannel.key} previewVars={sampleVars} />
-                              <form action={deleteEmailTemplate.bind(null, t.id)}>
-                                <button className="text-red-600 text-xs hover:underline">Supprimer</button>
-                              </form>
-                            </div>
-                          </div>
-                          {t.subject && <p className="text-slate-500 mt-1">Objet : {t.subject}</p>}
-                          <p className="whitespace-pre-wrap text-slate-700 mt-2">{t.body}</p>
-                        </li>
-                      ))}
-                      {templates.length === 0 && (
-                        <p className="text-sm text-slate-500">Aucun modèle {activeChannel.label} pour {voletLabels[templateVolet]}.</p>
-                      )}
-                    </ul>
                   </section>
           ),
           "pain-points": <PainGridEditor grid={painGrid} sectors={sectorOptions} />,

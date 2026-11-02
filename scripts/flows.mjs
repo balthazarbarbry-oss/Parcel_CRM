@@ -2912,7 +2912,7 @@ async function main() {
     const trail = await mail("Trail Running Shop", "Fondatrice", "PRESTASHOP", { sector: "Sport & outdoor" });
     made.push(trail.c.id);
     check(trail.html.includes("Je prépare mon premier marathon") && trail.html.includes("Adapté au poste : Dirigeant"), "accroche métier du playbook remplie selon ce que vend la boutique, badge du poste");
-    const gestion = (await fetch(`${BASE}/gestion?tc=EMAIL&tv=SALES`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    const gestion = (await fetch(`${BASE}/gestion?tc=EMAIL&tv=SALES&tt=ALL`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
     check(gestion.includes("Pour : Dirigeant") && gestion.includes("hors Shopify") && gestion.includes('data-testid="template-targets"'), "Gestion › Modèles : ciblage affiché et modifiable (fonctions, CMS)");
     await prisma.company.deleteMany({ where: { id: { in: made } } });
   }
@@ -3521,6 +3521,21 @@ async function main() {
     const t3 = await prisma.emailTemplate.findMany({ where: { tiers: { has: "T3" } }, select: { stage: true } });
     check(t3.length === 6 && !t3.some((t) => t.stage === "MAIL_4" || t.stage === "LINKEDIN_3"), "Tier 3 : modèles des seules étapes de son schéma (pas de Mail 4 ni de LinkedIn 3)", JSON.stringify(t3.map((t) => t.stage)));
     await prisma.company.deleteMany({ where: { id: { in: [big.id, small.id, none.id] } } });
+  }
+
+  console.log("Gestion › Modèles : un onglet par Tier, modèles rangés par étape du schéma de ce Tier, ajout à une étape prérempli");
+  {
+    const get = async (path) => (await fetch(`${BASE}${path}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    // Partie rangée par étape (le test d'objets, plus bas, liste tous les modèles).
+    const groups = (html) => html.slice(html.indexOf("data-template-stage"), html.indexOf("Test d’objets"));
+    const stages = (html) => [...html.matchAll(/data-template-stage="(\w+)"/g)].map((m) => m[1]);
+    const t1 = await get("/gestion?tc=EMAIL&tv=SALES");
+    check(t1.includes('aria-current="page"') && stages(t1).slice(0, 4).join() === "MAIL_1,MAIL_2,MAIL_3,MAIL_4", "ouvert sur Tier 1 : Mail 1, Relance 1, Relance 2, Relance 3 dans l'ordre", stages(t1).join());
+    check(groups(t1).includes("Relance 2 · Tier 1") && !groups(t1).includes("· Tier 2") && !groups(t1).includes("· Tier 3"), "onglet Tier 1 : seulement les modèles du Tier 1");
+    const t3 = await get("/gestion?tc=EMAIL&tv=SALES&tt=T3");
+    check(!stages(t3).includes("MAIL_4") && groups(t3).includes("Relance 2 · Tier 3") && !groups(t3).includes("· Tier 1"), "onglet Tier 3 : pas de Relance 3 (absente de son schéma), aucun modèle Tier 1", stages(t3).join());
+    const add = await get("/gestion?tc=EMAIL&tv=SALES&tt=T3&ns=MAIL_2");
+    check(add.includes("+ Nouveau modèle Tier 3 · Relance 1") && /<option value="MAIL_2" selected=""/.test(add) && /<input[^>]*name="tiers"[^>]*checked=""[^>]*value="T3"/.test(add), "« + Ajouter à cette étape » : formulaire ouvert, étape Relance 1 et Tier 3 cochés d'avance");
   }
 
   console.log("Prospecter par Tier : changer d'étape, de secteur ou de plateforme dans les mails garde le Tier choisi");
