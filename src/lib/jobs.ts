@@ -102,3 +102,4 @@ export async function frequentJobs() {
 // Tâches lancées aussi une à une (harnais de test, diagnostic).
 export { refreshTiers } from "@/lib/tier";
 export { runAutoSequence } from "@/lib/autoSequence";
+export { reassignIdle } from "@/lib/reassign";

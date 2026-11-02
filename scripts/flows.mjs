@@ -3558,6 +3558,35 @@ async function main() {
     await prisma.company.deleteMany({ where: { id: { in: [one.id, two.id] } } });
   }
 
+  console.log("Fiches de Vianney sans contact de sa part depuis 3 jours ouvrés : réattribuées à Balthazar avec leurs tâches");
+  {
+    const vianney = await prisma.user.findUniqueOrThrow({ where: { name: "vianney" } });
+    const mk = (name, extra = {}) => company(name, { status: "TO_CONTACT", assignedToId: vianney.id, ...extra });
+    const vtask = (c, extra = {}) => prisma.calendarEntry.create({ data: { companyId: c.id, ownerId: vianney.id, type: "EMAIL", cycleStage: "MAIL_2", date: day(0), ...extra } });
+    const contact = (c, authorId, daysAgo) => prisma.interaction.create({ data: { companyId: c.id, type: "EMAIL", content: "Mail envoyé", authorId, date: day(-daysAgo) } });
+    const never = await mk("Idle Jamais contactée");
+    const recent = await mk("Idle Contactée hier");
+    await contact(recent, vianney.id, 1);
+    const waiting = await mk("Idle Cycle en attente");
+    await contact(waiting, vianney.id, 6);
+    await vtask(waiting, { date: day(2), createdAt: day(-10) });
+    const stalled = await mk("Idle Relance oubliée");
+    await contact(stalled, vianney.id, 6);
+    const stalledTask = await vtask(stalled, { createdAt: day(-10) });
+    const queued = await mk("Idle Reçue hier");
+    await vtask(queued, { cycleStage: "MAIL_1", createdAt: day(-1) });
+    const warm = await mk("Idle En attente", { status: "ON_HOLD" });
+    const byMe = await mk("Idle Contactée par moi");
+    await contact(byMe, owner.id, 1);
+    await act("reassignIdle");
+    const who = async (c) => (await prisma.company.findUnique({ where: { id: c.id }, select: { assignedToId: true } })).assignedToId;
+    check((await who(never)) === owner.id && (await who(byMe)) === owner.id, "fiche jamais contactée, ou contactée seulement par moi : passe à Balthazar");
+    check((await who(stalled)) === owner.id && (await prisma.calendarEntry.findUnique({ where: { id: stalledTask.id } })).ownerId === owner.id, "relance oubliée depuis 6 jours : la fiche et sa tâche passent à Balthazar");
+    check((await who(recent)) === vianney.id && (await who(waiting)) === vianney.id && (await who(queued)) === vianney.id, "contactée hier, cycle qui attend son J+n, ou reçue hier : la fiche reste à Vianney");
+    check((await who(warm)) === vianney.id, "fiche plus avancée (en attente) : ne bouge pas");
+    await prisma.company.deleteMany({ where: { id: { in: [never, recent, waiting, stalled, queued, warm, byMe].map((c) => c.id) } } });
+  }
+
   console.log("Clients : une frise par Tier, chaque client placé selon l'avancement de son étape, dates modifiables");
   {
     const clients = async () => (await fetch(`${BASE}/suivre`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");

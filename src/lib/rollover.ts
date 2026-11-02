@@ -4,6 +4,7 @@ import { logActivity, prisma } from "@/lib/prisma";
 import { workday } from "@/lib/dates";
 import { sweepLeaves } from "@/lib/leaves";
 import { sweepDead } from "@/lib/deadContacts";
+import { reassignIdle } from "@/lib/reassign";
 
 /**
  * Tâches en retard reprogrammées toutes seules au jour même (au premier jour ouvré le week-end), en gardant leur heure : la prochaine
@@ -29,15 +30,18 @@ export async function rollOverdue(now = new Date()): Promise<number> {
   return moved;
 }
 
+/** Réserve le passage du jour pour cette clé : vrai pour le premier appel de la journée seulement (sûr si deux pages le lancent en même temps). */
+async function onceToday(key: string, now: Date) {
+  const day = format(now, "yyyy-MM-dd");
+  const claimed = await prisma.setting.updateMany({ where: { key, value: { lt: day } }, data: { value: day } });
+  return claimed.count > 0 || (await prisma.setting.create({ data: { key, value: day } }).then(() => true).catch(() => false));
+}
+
 /** Une fois par jour (premier passage, ou la tâche du matin) : sûr si deux pages le lancent en même temps. */
 export async function rollOverdueDaily(now = new Date()): Promise<number | null> {
-  const day = format(now, "yyyy-MM-dd");
-  const key = "rollover:lastRun";
-  const claimed = await prisma.setting.updateMany({ where: { key, value: { lt: day } }, data: { value: day } });
-  if (!claimed.count) {
-    const created = await prisma.setting.create({ data: { key, value: day } }).then(() => true).catch(() => false);
-    if (!created) return null;
-  }
+  // Fiches de Vianney sans contact depuis 3 jours ouvrés : à Balthazar, avant que les journées se préparent.
+  if (await onceToday("reassign:lastRun", now)) await reassignIdle(now).catch((e) => console.error("[reassign]", (e as Error).message));
+  if (!(await onceToday("rollover:lastRun", now))) return null;
   // Même passage quotidien : adresses invalides et LinkedIn introuvables appliqués à tous les contacts (doublons, imports…).
   await sweepDead().catch((e) => console.error("[dead]", (e as Error).message));
   // Puis les tâches devenues impossibles sur leur canal (appel sans numéro, mail sans adresse) changent de canal ou sortent de la file.
