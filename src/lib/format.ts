@@ -48,9 +48,10 @@ export function errorText(e: unknown, fallback: string) {
   return !message || /Server Components|Minified React error/.test(message) ? fallback : message;
 }
 
-/** Chiffre d'affaires de la fiche, sinon son résultat net (annuaire sans CA publié) : intitulé et montant court, ou null. */
-export function revenueOrNet(c: { revenue: number | null; revenueYear?: string | null; netIncome?: number | null; netIncomeYear?: string | null }) {
-  if (c.revenue != null) return { label: "Chiffre d'affaires", value: `${shortRevenue(c.revenue)}${c.revenueYear ? ` (${c.revenueYear})` : ""}` };
-  if (c.netIncome != null) return { label: "Résultat net", value: `${shortRevenue(c.netIncome)}${c.netIncomeYear ? ` (${c.netIncomeYear})` : ""}` };
-  return null;
+/** Chiffre d'affaires et résultat net de la fiche (ceux qui sont connus) : intitulé et montant court avec l'année. */
+export function moneyFacts(c: { revenue: number | null; revenueYear?: string | null; netIncome?: number | null; netIncomeYear?: string | null }): [string, string][] {
+  const out: [string, string][] = [];
+  if (c.revenue != null) out.push(["Chiffre d'affaires", `${shortRevenue(c.revenue)}${c.revenueYear ? ` (${c.revenueYear})` : ""}`]);
+  if (c.netIncome != null) out.push(["Résultat net", `${shortRevenue(c.netIncome)}${c.netIncomeYear ? ` (${c.netIncomeYear})` : ""}`]);
+  return out;
 }

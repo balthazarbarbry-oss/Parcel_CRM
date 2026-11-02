@@ -28,7 +28,7 @@ const registry = {
         { nom: "SOCIETE HOLDING", type_dirigeant: "personne morale", denomination: "HOLDING PEEL", qualite: "Président" },
         { nom: "PEEL", prenoms: "ORIANA, MARIE", qualite: "Gérant", type_dirigeant: "personne physique" },
       ],
-      finances: { 2022: { ca: 98000 }, 2023: { ca: 152000 } },
+      finances: { 2022: { ca: 98000, resultat_net: 4000 }, 2023: { ca: 152000, resultat_net: 9000 } },
     },
   ],
 };

@@ -57,7 +57,7 @@ import { roleFamilyOf } from "@/lib/rolePitch";
 import { LinkedText } from "@/components/LinkedText";
 import { CopyButton } from "@/components/CopyButton";
 import { LinkedinIcon, MailIcon, PhoneIcon, WhatsappIcon } from "@/components/ChannelIcons";
-import { cleanHref, formatPhone, revenueOrNet, shortUrl } from "@/lib/format";
+import { cleanHref, formatPhone, moneyFacts, shortUrl } from "@/lib/format";
 import { LastCompaniesLink } from "@/components/CompaniesListMemory";
 import { RememberRecentCompany } from "@/components/CommandPalette";
 import { PainPoints } from "@/components/PainPoints";
@@ -261,7 +261,8 @@ export default async function CompanyDetailPage({
   const sirenUrl = company.siren ? `https://annuaire-entreprises.data.gouv.fr/entreprise/${company.siren.replace(/\s/g, "")}` : null;
   const mapsUrl = company.address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(company.address)}` : null;
   // Chiffre d'affaires en ordre de grandeur (« 2,1 M€ (2025) »), sinon le résultat net de l'annuaire : le détail est dans Informations.
-  const money = revenueOrNet(company);
+  // Chiffre d'affaires (case toujours là, vide s'il n'est pas connu) et résultat net quand il est publié.
+  const money = moneyFacts(company);
 
   const lastExchange = (contactId: string) => {
     const times: { at: Date; label: string }[] = [
@@ -665,11 +666,12 @@ export default async function CompanyDetailPage({
       {/* Informations : chiffres clés, qualification, identité, groupe et liens (ce qui se consulte, les actions sont au-dessus). */}
       <section id="infos" className={`${card} flex scroll-mt-32 flex-col gap-4 p-5`}>
         <h2 className={sectionTitle}>Informations</h2>
-        <dl className="-mx-5 flex gap-2 overflow-x-auto px-5 sm:mx-0 sm:grid sm:grid-cols-3 sm:overflow-visible sm:px-0 lg:grid-cols-5" data-testid="key-figures">
+        <dl className={`-mx-5 flex gap-2 overflow-x-auto px-5 sm:mx-0 sm:grid sm:grid-cols-3 sm:overflow-visible sm:px-0 ${company.netIncome != null ? "lg:grid-cols-6" : "lg:grid-cols-5"}`} data-testid="key-figures">
           <Figure label="Produits" value={company.productCount != null ? company.productCount.toLocaleString("fr-FR") : null} />
           <Figure label="Prix moyen" value={company.avgPrice != null ? `${Math.round(company.avgPrice).toLocaleString("fr-FR")} €` : null} />
           <Figure label="Visites / mois" value={company.monthlyVisits != null ? `~${company.monthlyVisits.toLocaleString("fr-FR")}` : null} />
-          <Figure label={money?.label ?? "Chiffre d'affaires"} value={money?.value ?? null} />
+          <Figure label="Chiffre d'affaires" value={money.find(([l]) => l === "Chiffre d'affaires")?.[1] ?? null} />
+          {company.netIncome != null && <Figure label="Résultat net" value={money.find(([l]) => l === "Résultat net")?.[1] ?? null} />}
           <Figure label="Pertinence" value={company.relevance ? companyRelevanceLabels[company.relevance] : null} />
         </dl>
         {company.legalFound === false && (

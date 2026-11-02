@@ -161,15 +161,20 @@ export async function completeToContact({ untilMs }: { untilMs: number }) {
   return done;
 }
 
-/** Fiches sans CA (onglets Tier et Résultat du Tri) jamais cherchées en profondeur, ou cherchées il y a plus de 6 mois (de nouveaux comptes ont pu être déposés). */
-const REVENUE_DUE = `${NO_REVENUE} AND (c."revenueCheckedAt" IS NULL OR c."revenueCheckedAt" < $1)`;
+/** Fiches avec un CA mais sans résultat net, dont le SIREN est connu : le résultat net publié est repris à côté du CA. */
+const NET_MISSING = `COALESCE(c."revenue", 0) > 0 AND c."netIncome" IS NULL AND COALESCE(c."siren", '') <> '' AND c."status" <> 'LOST' AND (c."relevance" IS NULL OR c."relevance" <> 'LOW')`;
+/**
+ * Fiches sans CA (onglets Tier et Résultat du Tri), ou avec un CA sans résultat net, jamais cherchées en profondeur, ou cherchées il y a plus de 6 mois
+ * (de nouveaux comptes ont pu être déposés).
+ */
+const REVENUE_DUE = `(${NO_REVENUE} OR (${NET_MISSING})) AND (c."revenueCheckedAt" IS NULL OR c."revenueCheckedAt" < $1)`;
 const revenueStale = () => subMonths(new Date(), 6);
 const revenuePending = async () => Number((await prisma.$queryRawUnsafe<{ n: bigint }[]>(`SELECT COUNT(*) AS n FROM "Company" c WHERE ${REVENUE_DUE}`, revenueStale()))[0]?.n ?? 0);
 
 /**
  * Fiche sans CA : recherche approfondie. SIREN de la fiche, sinon celui des mentions légales du site (jamais celui de l'hébergeur ou de l'agence),
  * sinon un nom identique et seul dans le département de la fiche (Pappers si la clé est configurée, puis l'annuaire officiel). Puis le CA publié
- * (annuaire, sinon Pappers) ; sans CA publié, le résultat net (onglet « Résultat » du Tri). Rien n'est deviné : seuls les chiffres publiés sont repris.
+ * (annuaire, sinon Pappers) et le résultat net (seul, il remplit l'onglet « Résultat » du Tri). Rien n'est deviné : seuls les chiffres publiés sont repris.
  * null : déjà prise par une autre recherche. Erreur (annuaire en panne, trop de requêtes) : la fiche repassera.
  */
 export async function searchRevenue(id: string) {

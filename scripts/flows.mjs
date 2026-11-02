@@ -1892,7 +1892,9 @@ async function main() {
       "lien Pappers : SIREN enregistré, raison sociale, ville et dirigeant remplis",
       JSON.stringify([r, after.siren, after.legalName, after.city])
     );
-    check(after.revenue === 152000 && after.netIncome === null, "CA publié : le résultat net n'est pas repris");
+    check(after.revenue === 152000 && after.netIncome === 9000 && after.netIncomeYear === "2023", "CA publié : le résultat net publié est repris à côté", JSON.stringify([after.revenue, after.netIncome, after.netIncomeYear]));
+    const fiche = (await fetch(`${BASE}/companies/${co.id}`, { headers: { cookie } }).then((x) => x.text())).replace(/<!-- -->/g, "");
+    check(fiche.includes("Chiffre d&#x27;affaires") && fiche.includes("Résultat net") && fiche.includes("(2023)"), "fiche : chiffre d'affaires et résultat net affichés côte à côte");
     const noCa = await prisma.company.create({ data: { name: `${PREFIX}Sans CA`, relevance: "VERY", status: "TO_CONTACT" } });
     const rn = await act("triSetPappers", noCa.id, "443061841");
     const net = await prisma.company.findUnique({ where: { id: noCa.id } });
@@ -3489,13 +3491,23 @@ async function main() {
     const all = [lyon, nowhere, viaPappers, netOnly, deep, platform];
     for (const c of all) await act("searchRevenue", c.id);
     const [a, b, p, n, d, l] = await Promise.all(all.map((c) => prisma.company.findUnique({ where: { id: c.id } })));
-    check(d.siren === "401000047" && d.revenue === 1_200_000 && d.revenueYear === "2024", "SIREN trouvé par le plan du site (hébergeur cité juste avant l'éditeur, numéro en entités HTML) ; CA à 0 remplacé par le CA publié", JSON.stringify([d.siren, d.revenue]));
+    check(d.siren === "401000047" && d.revenue === 1_200_000 && d.revenueYear === "2024" && d.netIncome === 40_000, "SIREN trouvé par le plan du site (hébergeur cité juste avant l'éditeur, numéro en entités HTML) ; CA à 0 remplacé par le CA publié, résultat net repris aussi", JSON.stringify([d.siren, d.revenue, d.netIncome]));
     check(!l.siren && l.revenue === null, "site d'une plateforme (place de marché) : son SIREN n'est jamais pris pour celui de la boutique", JSON.stringify([l.siren, l.revenue]));
     check(a.siren === "401000013" && a.revenue === 2_500_000 && a.revenueYear === "2023", "SIREN de l'agence écarté des mentions légales ; nom identique et seul dans le département de la fiche : SIREN et CA repris", JSON.stringify([a.siren, a.revenue]));
     check(!b.siren && b.revenue === null && !!b.revenueCheckedAt, "même nom sans lieu connu : deux homonymes, rien n'est deviné (fiche notée cherchée)", JSON.stringify([b.siren, b.revenue]));
-    check(p.revenue === 750_000 && p.revenueYear === "2024" && p.netIncome === null, "pas de CA dans l'annuaire : celui de Pappers est repris", JSON.stringify([p.revenue, p.revenueYear, p.netIncome]));
+    check(p.revenue === 750_000 && p.revenueYear === "2024" && p.netIncome === 30_000 && p.netIncomeYear === "2024", "pas de CA dans l'annuaire : celui de Pappers est repris, avec son résultat net de la même année", JSON.stringify([p.revenue, p.revenueYear, p.netIncome, p.netIncomeYear]));
     check(n.revenue === null && n.netIncome === -12000 && n.netIncomeYear === "2023", "seul le résultat net est publié : il est repris, aucun CA inventé", JSON.stringify([n.revenue, n.netIncome]));
     check((await act("searchRevenue", n.id)).result === null, "une fiche déjà cherchée ne repasse pas avant 6 mois");
+    // Fiche qui a déjà un CA, mais pas de résultat net : elle repasse une fois pour le reprendre.
+    const pending = async () => (await fetch(`${BASE}/api/enrich`, { headers: { cookie } }).then((x) => x.json())).remaining;
+    const before = await pending();
+    // Déjà complétée (annuaire, mentions légales) : seule la recherche du résultat net la compte comme fiche à compléter.
+    const withCa = await company("CA Sans Résultat", { sector, siren: "900315151", revenue: 152_000, revenueYear: "2023", enrichedAt: new Date(), legalFound: true });
+    check((await pending()) === before + 1, "fiche avec un CA sans résultat net : comptée dans les fiches à compléter", JSON.stringify([before, await pending()]));
+    await act("searchRevenue", withCa.id);
+    const wc = await prisma.company.findUnique({ where: { id: withCa.id } });
+    check(wc.revenue === 152_000 && wc.netIncome === 9000 && (await pending()) === before, "son résultat net publié est repris, le CA ne bouge pas, elle ne repasse plus", JSON.stringify([wc.revenue, wc.netIncome]));
+    await prisma.company.delete({ where: { id: withCa.id } });
     const [tierTab, resultTab] = [await tab("tier"), await tab("resultat")];
     check(
       resultTab.includes(">Résultat<") && resultTab.includes(n.name) && !resultTab.includes(b.name) && resultTab.includes("Résultat net") && ["T1", "T2", "T3"].every((t) => resultTab.includes(`data-tier="${t}"`)),

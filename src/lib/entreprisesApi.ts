@@ -27,7 +27,7 @@ async function lookupPappers(siren: string): Promise<SirenLookup | null> {
   const naf = (p.code_naf ?? "").trim();
   const years = [...(p.finances ?? [])].filter((f) => f.annee).sort((a, b) => (b.annee ?? 0) - (a.annee ?? 0));
   const ca = years.find((f) => typeof f.chiffre_affaires === "number");
-  const net = ca ? undefined : years.find((f) => typeof f.resultat === "number");
+  const net = years.find((f) => typeof f.resultat === "number");
   const fields: SirenLookup["fields"] = {
     name: tidy(p.nom_entreprise ?? p.denomination),
     legalName: tidy(p.denomination ?? p.nom_entreprise),
@@ -101,7 +101,7 @@ function tidy(s: string | null | undefined): string {
 
 export type SirenLookup = {
   siren: string;
-  /** netIncome / netIncomeYear : résultat net de la dernière année publiée, seulement quand aucun chiffre d'affaires n'est publié. */
+  /** netIncome / netIncomeYear : résultat net de la dernière année publiée (avec ou sans chiffre d'affaires publié). */
   fields: Partial<Record<"name" | "legalName" | "siren" | "naf" | "sector" | "size" | "address" | "postalCode" | "city" | "revenue" | "revenueYear" | "netIncome" | "netIncomeYear", string>>;
   /** Dirigeants (personnes physiques d'abord), pour préremplir le premier contact. */
   people: { name: string; role: string; /** Personne physique (pas une société dirigeante). */ physical: boolean }[];
@@ -141,8 +141,7 @@ export async function lookupSiren(siren: string): Promise<SirenLookup | null> {
   const naf = r.activite_principale ?? siege.activite_principale ?? "";
   const latest = (key: "ca" | "resultat_net") => Object.entries(r.finances ?? {}).filter(([, v]) => typeof v?.[key] === "number").sort(([a], [b]) => Number(b) - Number(a))[0];
   const years = latest("ca");
-  // Pas de chiffre d'affaires publié : le résultat net, sinon rien.
-  const net = years ? undefined : latest("resultat_net");
+  const net = latest("resultat_net");
   const size = SIZES[r.tranche_effectif_salarie ?? ""];
   const fields: SirenLookup["fields"] = {
     name: tidy(r.nom_complet ?? r.nom_raison_sociale),
@@ -159,10 +158,10 @@ export async function lookupSiren(siren: string): Promise<SirenLookup | null> {
     netIncome: net ? String(net[1].resultat_net) : "",
     netIncomeYear: net ? net[0] : "",
   };
-  // Pas de CA dans l'annuaire : Pappers (clé configurée) l'a parfois. Son CA prime ; sinon son résultat net, si l'annuaire n'en a pas.
+  // Pas de CA dans l'annuaire : Pappers (clé configurée) l'a parfois. Son CA prime, avec son résultat net (même année) ; sinon son résultat net, si l'annuaire n'en a pas.
   if (!years) {
     const p = (await lookupPappers(r.siren))?.fields;
-    if (p?.revenue) Object.assign(fields, { revenue: p.revenue, revenueYear: p.revenueYear, netIncome: "", netIncomeYear: "" });
+    if (p?.revenue) Object.assign(fields, { revenue: p.revenue, revenueYear: p.revenueYear, ...(p.netIncome ? { netIncome: p.netIncome, netIncomeYear: p.netIncomeYear } : {}) });
     else if (!net && p?.netIncome) Object.assign(fields, { netIncome: p.netIncome, netIncomeYear: p.netIncomeYear });
   }
   const people = (r.dirigeants ?? [])

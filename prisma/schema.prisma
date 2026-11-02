@@ -200,7 +200,7 @@ model Company {
   readyAt          DateTime?
   /// Pain points : segment de la grille (Gestion › Pain points) choisi pour la fiche, et ses problèmes (repris de la grille ou écrits à la main, avec une note).
   painSegmentId    String?
-  /// Résultat net (€) et son année, repris de l'annuaire seulement quand aucun chiffre d'affaires n'y est publié ; affiché à la place du CA.
+  /// Résultat net (€) et son année, repris de l'annuaire (ou de Pappers) ; sans CA publié, il sert de repère pour choisir le Tier.
   netIncome        Float?
   netIncomeYear    String?
   painPoints       Json?

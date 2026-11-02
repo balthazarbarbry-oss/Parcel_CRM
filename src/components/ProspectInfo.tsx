@@ -6,7 +6,7 @@ import { saveContactDetail } from "@/app/actions";
 import { CopyButton } from "@/components/CopyButton";
 import { hasRealName, isMobileNumber } from "@/lib/contactPlan";
 import { mailKindLabel, mailRank } from "@/lib/mailKind";
-import { cleanHref, euros, formatPhone, revenueOrNet, shortUrl, errorText } from "@/lib/format";
+import { cleanHref, euros, formatPhone, moneyFacts, shortUrl, errorText } from "@/lib/format";
 
 type Channel = "CALL" | "EMAIL" | "LINKEDIN";
 
@@ -362,8 +362,7 @@ export function CompanyFacts({ data, title = "L'entreprise" }: { data: CompanyFa
   if (data.companySector) facts.push(["Secteur", data.companySector]);
   if (data.companyCity) facts.push(["Ville", data.companyCity]);
   if (data.companySize) facts.push(["Effectif", data.companySize]);
-  const money = revenueOrNet({ revenue: data.companyRevenue, revenueYear: data.companyRevenueYear, netIncome: data.companyNetIncome, netIncomeYear: data.companyNetIncomeYear });
-  if (money) facts.push([money.label, money.value]);
+  facts.push(...moneyFacts({ revenue: data.companyRevenue, revenueYear: data.companyRevenueYear, netIncome: data.companyNetIncome, netIncomeYear: data.companyNetIncomeYear }));
   if (data.companyProductCount != null) facts.push(["Produits", data.companyProductCount.toLocaleString("fr-FR")]);
   if (data.companyAvgPrice != null) facts.push(["Prix moyen", euros(data.companyAvgPrice)]);
   if (data.companyMonthlyVisits != null) facts.push(["Visites / mois", `~${data.companyMonthlyVisits.toLocaleString("fr-FR")}`]);
