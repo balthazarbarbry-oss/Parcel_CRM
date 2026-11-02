@@ -44,28 +44,33 @@ function shopify(req, res) {
       return res.end(
         JSON.stringify({ results: [{ siren: "443061841", nom_complet: "SANS CA", nom_raison_sociale: "SANS CA", finances: { 2022: { ca: null, resultat_net: 5000 }, 2023: { ca: null, resultat_net: -12000 } } }] })
       );
+    // Homonymes : « Boutique Homonyme » à Paris (75) et à Lyon (69) ; seul le filtre de département (?departement=) les départage.
+    const homonym = (siren, postal, city) => ({ siren, nom_complet: "BOUTIQUE HOMONYME", nom_raison_sociale: "BOUTIQUE HOMONYME", siege: { code_postal: postal, libelle_commune: city } });
+    const dept = url.searchParams.get("departement");
+    if (q?.toLowerCase() === "boutique homonyme") return res.end(JSON.stringify({ results: [homonym("401000005", "75001", "PARIS"), homonym("401000013", "69003", "LYON")].filter((r) => !dept || r.siege.code_postal.startsWith(dept)) }));
+    if (q === "401000013") return res.end(JSON.stringify({ results: [{ ...homonym("401000013", "69003", "LYON"), finances: { 2023: { ca: 2500000, resultat_net: 80000 } } }] }));
+    // 401000021 : l'annuaire n'a que le résultat net, Pappers a le CA.
+    if (q === "401000021") return res.end(JSON.stringify({ results: [{ siren: "401000021", nom_complet: "CA CHEZ PAPPERS", nom_raison_sociale: "CA CHEZ PAPPERS", finances: { 2023: { ca: null, resultat_net: 30000 } } }] }));
     return res.end(JSON.stringify(q === "900315151" || q?.toLowerCase() === "casambu" ? registry : { results: [] }));
   }
-  // Faux Pappers (fiche par SIREN) : 812345676, absent du faux annuaire, connu de Pappers seulement.
+  // Faux Pappers (fiche par SIREN) : 812345676, absent du faux annuaire, connu de Pappers seulement ; 401000021, dont seul Pappers a le CA.
   if (url.pathname === "/v2/entreprise") {
-    const ok = url.searchParams.get("api_token") === "fake-pappers" && url.searchParams.get("siren") === "812345676";
-    res.writeHead(ok ? 200 : 404, { "content-type": "application/json" });
-    return res.end(
-      JSON.stringify(
-        ok
-          ? {
-              siren: "812345676",
-              nom_entreprise: "ATELIER VELO TEST",
-              denomination: "ATELIER VELO TEST",
-              code_naf: "47.91B",
-              tranche_effectif: "3 à 5 salariés",
-              siege: { adresse_ligne_1: "5 RUE DU TEST", code_postal: "69001", ville: "LYON" },
-              finances: [{ annee: 2024, chiffre_affaires: 420000, resultat: 12000 }],
-              representants: [{ nom: "DUPONT", prenom: "MARC", qualite: "Président", personne_morale: false }],
-            }
-          : { error: "introuvable" }
-      )
-    );
+    const pappers = {
+      812345676: {
+        siren: "812345676",
+        nom_entreprise: "ATELIER VELO TEST",
+        denomination: "ATELIER VELO TEST",
+        code_naf: "47.91B",
+        tranche_effectif: "3 à 5 salariés",
+        siege: { adresse_ligne_1: "5 RUE DU TEST", code_postal: "69001", ville: "LYON" },
+        finances: [{ annee: 2024, chiffre_affaires: 420000, resultat: 12000 }],
+        representants: [{ nom: "DUPONT", prenom: "MARC", qualite: "Président", personne_morale: false }],
+      },
+      401000021: { siren: "401000021", nom_entreprise: "CA CHEZ PAPPERS", finances: [{ annee: 2024, chiffre_affaires: 750000, resultat: 30000 }] },
+    };
+    const found = url.searchParams.get("api_token") === "fake-pappers" ? pappers[url.searchParams.get("siren")] : null;
+    res.writeHead(found ? 200 : 404, { "content-type": "application/json" });
+    return res.end(JSON.stringify(found ?? { error: "introuvable" }));
   }
   // Faux Pappers (recherche par nom) : « Ma Boutique » → un SIREN valide.
   if (url.pathname === "/v2/recherche") {
@@ -108,6 +113,13 @@ function legalOnly(req, res) {
   res.writeHead(200, { "content-type": "text/html" });
   // Comme un vrai PrestaShop : une requête qui annonce accepter du JSON reçoit une page vide.
   if (/application\/json/.test(req.headers.accept ?? "")) return res.end("");
+  // Le même serveur appelé par 127.0.0.1 : une autre boutique, dont les mentions légales ne citent que le SIREN de l'agence qui a fait le site.
+  if (req.headers.host?.startsWith("127.0.0.1"))
+    return res.end(
+      url.pathname === "/mentions-legales"
+        ? `<html><body><h1>Mentions légales</h1><p>Boutique Homonyme, 12 rue de Lyon, 69003 Lyon.</p><p>Site réalisé par l'agence Pixel, RCS Lyon 401 000 039.</p></body></html>`
+        : `<html><head><title>Boutique Homonyme</title></head><body><a href="/mentions-legales">Mentions légales</a></body></html>`
+    );
   if (url.pathname === "/content/2-mentions-legales")
     return res.end(`<html><body><h1>Mentions légales</h1><p>Atelier Vélo Test SAS. N° TVA intracommunautaire : FR 12 812 345 676.</p></body></html>`);
   return res.end(`<html><head><title>Atelier Vélo Test – vélos, VTT et cyclisme</title></head><body><nav>Vélos de route · VTT · Cyclisme</nav></body></html>`);

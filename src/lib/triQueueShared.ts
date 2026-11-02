@@ -3,10 +3,11 @@
 export type TriMode = "relevance" | "contacts" | "tier";
 /**
  * Les onglets : « shopify » et « presta » = fiches sans pertinence de cette plateforme ; « autres » = fiches sans pertinence d'une autre plateforme ou sans plateforme
- * (affiché seulement s'il y en a) ; « contacts » = fiches déjà classées auxquelles il manque des contacts (« À contacter ») ; « tier » = fiches sans CA, à classer d'après Pappers.
+ * (affiché seulement s'il y en a) ; « contacts » = fiches déjà classées auxquelles il manque des contacts (« À contacter ») ; « tier » = fiches sans CA ni résultat publié,
+ * à classer d'après Pappers ; « resultat » = fiches sans CA mais avec un résultat net publié, à classer d'après lui.
  */
-export type TriView = "shopify" | "presta" | "autres" | "contacts" | "tier";
-export const TRI_VIEWS: TriView[] = ["shopify", "presta", "autres", "contacts", "tier"];
+export type TriView = "shopify" | "presta" | "autres" | "contacts" | "tier" | "resultat";
+export const TRI_VIEWS: TriView[] = ["shopify", "presta", "autres", "contacts", "tier", "resultat"];
 export const isTriView = (v: unknown): v is TriView => TRI_VIEWS.includes(v as TriView);
 export type TriGap = "any" | "phone" | "email";
 /** Ordre des onglets classés par score de pertinence Parcel : croissant (les moins bien notés d'abord, pour écarter vite) ou décroissant. */

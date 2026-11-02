@@ -1,5 +1,5 @@
 import { safeFetchText } from "@/lib/safeFetch";
-import { legalPages, sirenInText } from "@/lib/sirenFinder";
+import { THIRD_PARTY, legalPages, sirenInText } from "@/lib/sirenFinder";
 import { isMobileNumber } from "@/lib/contactPlan";
 
 /**
@@ -11,9 +11,6 @@ export type LegalNotice = { siren: string | null; emails: string[]; phones: stri
 
 /** Domaines d'hébergeurs, de plateformes et d'organismes cités dans les mentions légales, jamais ceux de la boutique. */
 const FOREIGN = /(^|\.)(ovh\.(com|net|fr)|ovhcloud\.com|o2switch\.fr|ionos\.(fr|com)|1and1\.fr|gandi\.net|hostinger\.(fr|com)|planethoster\.(com|net)|infomaniak\.(com|ch)|lws\.fr|scaleway\.com|godaddy\.com|shopify\.com|wix\.com|wixpress\.com|squarespace\.com|amazon\.(com|fr)|amazonaws\.com|google\.com|sentry\.io|cnil\.fr|prestashop\.com|wordpress\.(com|org)|woocommerce\.com|example\.(com|fr)|domain\.com|email\.com)$/i;
-/** Texte qui annonce un tiers juste avant un email ou un numéro. */
-const THIRD_PARTY = /h[ée]berg|hosting|cnil|m[ée]diat|webmaster de l'agence|r[ée]alis[ée] par/i;
-
 const decodeCfEmail = (hex: string) => {
   const key = parseInt(hex.slice(0, 2), 16);
   let out = "";

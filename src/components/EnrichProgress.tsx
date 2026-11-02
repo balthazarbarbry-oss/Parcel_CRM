@@ -46,7 +46,7 @@ export function EnrichProgress({ initialRemaining }: { initialRemaining: number 
   return (
     <div className="flex flex-col gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-4 py-2 text-sm text-blue-900" role="status">
       <p>
-        <span className="font-semibold">Recherche des infos des fiches importées…</span> {remaining} restante(s){done ? `, ${done} complétée(s)` : ""} — SIREN (mentions
+        <span className="font-semibold">Recherche des infos des fiches…</span> {remaining} restante(s){done ? `, ${done} complétée(s)` : ""} — SIREN (mentions
         légales, Pappers ou annuaire), raison sociale, adresse, CA, dirigeant, CMS et catalogue.
       </p>
       <span className="h-1.5 w-full overflow-hidden rounded-full bg-blue-100">

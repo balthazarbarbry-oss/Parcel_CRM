@@ -1,8 +1,9 @@
+import { subMonths } from "date-fns";
 import { prisma } from "@/lib/prisma";
 import { lookupSiren, sectorOfNaf, type SirenLookup } from "@/lib/entreprisesApi";
 import { findSiren } from "@/lib/sirenFinder";
 import { readLegalNotice } from "@/lib/legalNotice";
-import { base as triBase } from "@/lib/triQueue";
+import { NO_REVENUE, base as triBase } from "@/lib/triQueue";
 import { LEGAL_ROLE } from "@/lib/triQueueShared";
 import { looksLikeUrl, nameFromDomain } from "@/lib/dedupe";
 import { analyzeSite, readSitePage } from "@/lib/siteAnalysis";
@@ -16,6 +17,8 @@ const BATCH = 8;
 const CATEGORY_BATCH = 30;
 
 const departmentOf = (postalCode: string) => (/^9[78]/.test(postalCode) ? postalCode.slice(0, 3) : postalCode.slice(0, 2));
+/** Département de la fiche (saisi, sinon tiré du code postal) : la recherche du SIREN par nom s'y limite. */
+const departmentOfCompany = (c: { department: string | null; postalCode: string | null }) => c.department || (c.postalCode ? departmentOf(c.postalCode) : null);
 const num = (v: string | undefined) => (v && Number.isFinite(Number(v)) ? Number(v) : undefined);
 
 type Fill = <K extends keyof Company>(key: K, value: Company[K] | undefined) => void;
@@ -58,7 +61,7 @@ export async function completeFromRegistry(id: string, opts: { siteRead?: boolea
   let siren = c.siren?.replace(/\s/g, "") || null;
   if (!siren) {
     // Mentions légales déjà lues (completeFromSite) : on ne relit pas le site, on cherche par le nom.
-    siren = (await findSiren(opts.siteRead ? null : c.website, [c.name, c.legalName ?? ""]))?.siren ?? null;
+    siren = (await findSiren(opts.siteRead ? null : c.website, [c.name, c.legalName ?? ""], departmentOfCompany(c)))?.siren ?? null;
     if (siren) {
       data.siren = siren;
       filled.push("siren");
@@ -158,6 +161,46 @@ export async function completeToContact({ untilMs }: { untilMs: number }) {
   return done;
 }
 
+/** Fiches sans CA (onglets Tier et Résultat du Tri) jamais cherchées en profondeur, ou cherchées il y a plus de 6 mois (de nouveaux comptes ont pu être déposés). */
+const REVENUE_DUE = `${NO_REVENUE} AND (c."revenueCheckedAt" IS NULL OR c."revenueCheckedAt" < $1)`;
+const revenueStale = () => subMonths(new Date(), 6);
+const revenuePending = async () => Number((await prisma.$queryRawUnsafe<{ n: bigint }[]>(`SELECT COUNT(*) AS n FROM "Company" c WHERE ${REVENUE_DUE}`, revenueStale()))[0]?.n ?? 0);
+
+/**
+ * Fiche sans CA : recherche approfondie. SIREN de la fiche, sinon celui des mentions légales du site (jamais celui de l'hébergeur ou de l'agence),
+ * sinon un nom identique et seul dans le département de la fiche (Pappers si la clé est configurée, puis l'annuaire officiel). Puis le CA publié
+ * (annuaire, sinon Pappers) ; sans CA publié, le résultat net (onglet « Résultat » du Tri). Rien n'est deviné : seuls les chiffres publiés sont repris.
+ * null : déjà prise par une autre recherche. Erreur (annuaire en panne, trop de requêtes) : la fiche repassera.
+ */
+export async function searchRevenue(id: string) {
+  const { count } = await prisma.company.updateMany({ where: { id, OR: [{ revenueCheckedAt: null }, { revenueCheckedAt: { lt: revenueStale() } }] }, data: { revenueCheckedAt: new Date() } });
+  if (!count) return null;
+  try {
+    return await completeFromRegistry(id);
+  } catch (e) {
+    await prisma.company.update({ where: { id }, data: { revenueCheckedAt: null } });
+    throw e;
+  }
+}
+
+/** Chaque nuit, et quand la page Tri est ouverte (bandeau) : les fiches sans CA, 4 à la fois (l'annuaire limite les recherches par seconde), jusqu'à `untilMs`. */
+export async function searchRevenuePending({ untilMs }: { untilMs: number }) {
+  let done = 0;
+  while (Date.now() < untilMs) {
+    const rows = await prisma.$queryRawUnsafe<{ id: string }[]>(
+      `SELECT c."id" FROM "Company" c WHERE ${REVENUE_DUE}
+       ORDER BY c."revenueCheckedAt" ASC NULLS FIRST, CASE c."relevance" WHEN 'EXTREMELY' THEN 0 WHEN 'VERY' THEN 1 WHEN 'MEDIUM' THEN 2 ELSE 3 END, c."createdAt" ASC LIMIT 4`,
+      revenueStale()
+    );
+    if (!rows.length) break;
+    const results = await Promise.allSettled(rows.map((r) => searchRevenue(r.id)));
+    done += results.filter((r) => r.status === "fulfilled" && r.value).length;
+    // Annuaire en panne ou trop sollicité : on s'arrête là, la suite au prochain passage.
+    if (results.some((r) => r.status === "rejected")) break;
+  }
+  return done;
+}
+
 /**
  * Complète une fiche toute seule : analyse du site (CMS, catalogue, réseaux), SIREN retrouvé s'il manque (mentions légales du site, Pappers
  * ou annuaire), puis l'annuaire des entreprises (raison sociale, NAF, adresse, CA, effectif, dirigeant).
@@ -197,7 +240,7 @@ export async function enrichCompany(id: string) {
   // Pas de SIREN : mentions légales du site, puis recherche par nom (Pappers si la clé est configurée, sinon l'annuaire officiel).
   let siren = c.siren?.replace(/\s/g, "") || null;
   if (!siren && c.website) {
-    const found = await findSiren(c.website, [siteName ?? "", provisionalName ? "" : c.name]).catch(() => null);
+    const found = await findSiren(c.website, [siteName ?? "", provisionalName ? "" : c.name], departmentOfCompany(c)).catch(() => null);
     if (found) {
       siren = found.siren;
       data.siren = siren;
@@ -300,16 +343,17 @@ export async function detectCms(id: string) {
   return cms;
 }
 
-/** Fiches qui attendent d'être complétées (plateforme, secteur, ou mentions légales d'une fiche « À contacter » encore à lire). */
+/** Fiches qui attendent d'être complétées (plateforme, secteur, mentions légales d'une fiche « À contacter » encore à lire, ou CA d'une fiche sans CA à chercher). */
 export const pendingCount = async () => {
   await repairUrlNames();
-  const [full, cms, category, toContact] = await Promise.all([
+  const [full, cms, category, toContact, revenue] = await Promise.all([
     prisma.company.count({ where: pendingWhere }),
     prisma.company.count({ where: cmsPendingWhere }),
     prisma.company.count({ where: categoryPendingWhere }),
     toContactPending(),
+    revenuePending(),
   ]);
-  return full + cms + category + toContact;
+  return full + cms + category + toContact + revenue;
 };
 
 /**

@@ -1981,7 +1981,7 @@ async function main() {
     const created = await prisma.company.findMany({ where: { website: { in: sites } }, orderBy: { website: "asc" } });
     check(imp.ok && /imported=3/.test(imp.redirect ?? "") && created.length === 3 && created.every((c) => c.enrichedAt === null), "liste de sites sans en-tête : 3 fiches créées (nom provisoire tiré du site)", JSON.stringify([imp, created.map((c) => c.name)]));
     const page = await fetch(`${BASE}/companies`, { headers: { cookie } }).then((r) => r.text());
-    check(page.includes("Recherche des infos des fiches importées"), "liste des entreprises : bandeau de progression de l'enrichissement");
+    check(page.includes("Recherche des infos des fiches…"), "liste des entreprises : bandeau de progression de l'enrichissement");
     let left = 1;
     for (let i = 0; i < 6 && left > 0; i++) {
       await fetch(`${BASE}/api/enrich`, { method: "POST", headers: { cookie } });
@@ -2411,7 +2411,7 @@ async function main() {
     const tri = await fetch(`${BASE}/tri`, { headers: { cookie } }).then((r) => r.text());
     for (let i = 0; i < 4 && (await prisma.company.count({ where: { id: old.id, enrichedAt: null } })); i++) await fetch(`${BASE}/api/enrich`, { method: "POST", headers: { cookie } });
     const fixed = await prisma.company.findUnique({ where: { id: old.id } });
-    check(tri.includes("Recherche des infos des fiches importées"), "Tri : bandeau de progression quand des fiches attendent leurs infos");
+    check(tri.includes("Recherche des infos des fiches…"), "Tri : bandeau de progression quand des fiches attendent leurs infos");
     check(fixed.website === `${sites[1]}/` && fixed.cms === "PRESTASHOP" && !/localhost/.test(fixed.name), "fiche existante réparée : site rempli, PrestaShop détecté, vrai nom", JSON.stringify([fixed.name, fixed.website, fixed.cms]));
     await prisma.company.deleteMany({ where: { id: { in: [fresh?.id, old.id].filter(Boolean) } } });
   }
@@ -3472,6 +3472,31 @@ async function main() {
     await act("triSetTier", sans.id, "");
     const undone = await prisma.company.findUnique({ where: { id: sans.id } });
     check(undone.tier === null && !undone.tierLocked && (await tri()).includes(sans.name), "Annuler : la fiche revient dans l'onglet");
+  }
+
+  console.log("Fiches sans CA : recherche approfondie (SIREN du site sauf celui de l'agence, nom croisé avec le département, CA de l'annuaire puis de Pappers), onglet « Résultat »");
+  {
+    const sector = `${PREFIX}Secteur Résultat`;
+    const tab = async (mode) => (await fetch(`${BASE}/tri?mode=${mode}&sector=${encodeURIComponent(sector)}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    const lyon = await company("Homonyme Lyon", { revenue: null, sector, legalName: "Boutique Homonyme", postalCode: "69003", website: "http://127.0.0.1:54334" });
+    const nowhere = await company("Homonyme Sans Lieu", { revenue: null, sector, legalName: "Boutique Homonyme" });
+    const viaPappers = await company("CA Pappers", { revenue: null, sector, siren: "401000021" });
+    const netOnly = await company("Résultat Seul", { revenue: null, sector, siren: "443061841" });
+    const all = [lyon, nowhere, viaPappers, netOnly];
+    for (const c of all) await act("searchRevenue", c.id);
+    const [a, b, p, n] = await Promise.all(all.map((c) => prisma.company.findUnique({ where: { id: c.id } })));
+    check(a.siren === "401000013" && a.revenue === 2_500_000 && a.revenueYear === "2023", "SIREN de l'agence écarté des mentions légales ; nom identique et seul dans le département de la fiche : SIREN et CA repris", JSON.stringify([a.siren, a.revenue]));
+    check(!b.siren && b.revenue === null && !!b.revenueCheckedAt, "même nom sans lieu connu : deux homonymes, rien n'est deviné (fiche notée cherchée)", JSON.stringify([b.siren, b.revenue]));
+    check(p.revenue === 750_000 && p.revenueYear === "2024" && p.netIncome === null, "pas de CA dans l'annuaire : celui de Pappers est repris", JSON.stringify([p.revenue, p.revenueYear, p.netIncome]));
+    check(n.revenue === null && n.netIncome === -12000 && n.netIncomeYear === "2023", "seul le résultat net est publié : il est repris, aucun CA inventé", JSON.stringify([n.revenue, n.netIncome]));
+    check((await act("searchRevenue", n.id)).result === null, "une fiche déjà cherchée ne repasse pas avant 6 mois");
+    const [tierTab, resultTab] = [await tab("tier"), await tab("resultat")];
+    check(
+      resultTab.includes(">Résultat<") && resultTab.includes(n.name) && !resultTab.includes(b.name) && resultTab.includes("Résultat net") && ["T1", "T2", "T3"].every((t) => resultTab.includes(`data-tier="${t}"`)),
+      "onglet « Résultat » : les fiches avec seulement un résultat net, résultat affiché et trois boutons de Tier"
+    );
+    check(tierTab.includes(b.name) && ![a, p, n].some((c) => tierTab.includes(c.name)), "onglet « Tier » : seulement les fiches sans CA ni résultat");
+    await prisma.company.deleteMany({ where: { id: { in: all.map((c) => c.id) } } });
   }
 
   console.log("Clients : une frise par Tier, chaque client placé selon l'avancement de son étape, dates modifiables");

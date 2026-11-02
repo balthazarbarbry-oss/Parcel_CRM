@@ -3,9 +3,10 @@ import { normalizeName } from "@/lib/dedupe";
 
 /**
  * Retrouve le SIREN d'une boutique en ligne qu'on ne connaît que par son site :
- * 1. ses mentions légales (obligatoires en France : SIREN, SIRET ou RCS), la source la plus sûre ;
- * 2. sinon une recherche par nom : Pappers si PAPPERS_API_KEY est configurée, sinon l'annuaire officiel (gratuit).
- *    Seul un nom identique (une fois normalisé) est accepté : mieux vaut pas de SIREN qu'un SIREN d'une autre entreprise.
+ * 1. ses mentions légales (obligatoires en France : SIREN, SIRET ou RCS), la source la plus sûre ; jamais celui de l'hébergeur ou de l'agence ;
+ * 2. sinon une recherche par nom : Pappers si PAPPERS_API_KEY est configurée, sinon l'annuaire officiel (gratuit), limitée au département
+ *    de la fiche quand on le connaît. Seul un nom identique (une fois normalisé) est accepté, et seulement s'il est le seul :
+ *    mieux vaut pas de SIREN qu'un SIREN d'une autre entreprise.
  */
 const ENTREPRISES_API = process.env.ENTREPRISES_API_BASE || "https://recherche-entreprises.api.gouv.fr";
 const PAPPERS_API = process.env.PAPPERS_API_BASE || "https://api.pappers.fr/v2";
@@ -22,19 +23,23 @@ export function validSiren(siren: string) {
   return sum % 10 === 0;
 }
 
+/** Texte qui annonce un tiers juste avant un email, un numéro ou un SIREN (hébergeur, agence qui a fait le site…) : ce ne sont pas ceux de la boutique. */
+export const THIRD_PARTY = /h[ée]berg|hosting|cnil|m[ée]diat|webmaster de l'agence|r[ée]alis[ée] par/i;
+
 /**
  * SIREN cité dans une page : près de « SIREN », « SIRET », « RCS » ou « immatriculée », chiffres séparés par des espaces (même insécables),
- * des points ou des tirets ; sinon dans le numéro de TVA intracommunautaire (FR + clé de 2 caractères + SIREN).
+ * des points ou des tirets ; sinon dans le numéro de TVA intracommunautaire (FR + clé de 2 caractères + SIREN). Celui d'un tiers est écarté.
  */
 export function sirenInText(html: string): string | null {
   const text = html.replace(/<[^>]+>/g, " ").replace(/&nbsp;|&#160;/g, " ");
+  const own = (index = 0) => !THIRD_PARTY.test(text.slice(Math.max(0, index - 160), index));
   for (const m of text.matchAll(/(siren|siret|r\.?\s?c\.?\s?s\.?|immatricul\w*)[^0-9]{0,80}((?:\d[\s.\u00a0-]?){9,14})/gi)) {
     const siren = m[2].replace(/\D/g, "").slice(0, 9);
-    if (validSiren(siren)) return siren;
+    if (validSiren(siren) && own(m.index)) return siren;
   }
   for (const m of text.matchAll(/\bFR\s?[0-9A-Z]{2}\s?((?:\d[\s.\u00a0]?){9})(?!\d)/g)) {
     const siren = m[1].replace(/\D/g, "");
-    if (validSiren(siren)) return siren;
+    if (validSiren(siren) && own(m.index)) return siren;
   }
   return null;
 }
@@ -61,8 +66,10 @@ export function legalPages(origin: string, homeHtml: string): string[] {
     "/content/3-conditions-utilisation",
     "/policies/terms-of-service",
     "/cgv",
+    "/pages/cgv",
+    "/conditions-generales-de-vente",
   ].map((p) => `${origin}${p}`);
-  return [...new Set([...linked, ...usual])].slice(0, 8);
+  return [...new Set([...linked, ...usual])].slice(0, 10);
 }
 
 async function fromSite(website: string): Promise<string | null> {
@@ -93,11 +100,19 @@ const exactMatch = (names: string[], candidates: { siren: string; names: (string
   return hits.length === 1 && validSiren(hits[0].siren) ? hits[0].siren : null;
 };
 
-async function fromPappers(names: string[]): Promise<string | null> {
+/** Trop de requêtes : on s'arrête (rien n'est noté « cherché »), au lieu de conclure à tort qu'il n'y a pas de SIREN. */
+const tooMany = (r: Response | null) => {
+  if (r?.status === 429) throw new Error("Trop de recherches d'entreprises d'affilée : nouvel essai plus tard");
+};
+/** Filtre de département des recherches par nom (`&departement=75`) ; vide quand on ne le connaît pas (ou « 20 », la Corse sans 2A / 2B). */
+const inDepartment = (department: string | null) => (department ? `&departement=${department}` : "");
+
+async function fromPappers(names: string[], department: string | null): Promise<string | null> {
   const key = process.env.PAPPERS_API_KEY;
   if (!key) return null;
   for (const name of names) {
-    const r = await fetch(`${PAPPERS_API}/recherche?api_token=${encodeURIComponent(key)}&q=${encodeURIComponent(name)}&par_page=5`, { signal: AbortSignal.timeout(9000) }).catch(() => null);
+    const r = await fetch(`${PAPPERS_API}/recherche?api_token=${encodeURIComponent(key)}&q=${encodeURIComponent(name)}&par_page=5${inDepartment(department)}`, { signal: AbortSignal.timeout(9000) }).catch(() => null);
+    tooMany(r);
     if (!r?.ok) continue;
     const data = (await r.json().catch(() => null)) as { resultats?: { siren: string; nom_entreprise?: string; denomination?: string; nom_commercial?: string }[] } | null;
     const found = exactMatch(names, (data?.resultats ?? []).map((x) => ({ siren: x.siren, names: [x.nom_entreprise, x.denomination, x.nom_commercial] })));
@@ -106,9 +121,10 @@ async function fromPappers(names: string[]): Promise<string | null> {
   return null;
 }
 
-async function fromDirectory(names: string[]): Promise<string | null> {
+async function fromDirectory(names: string[], department: string | null): Promise<string | null> {
   for (const name of names) {
-    const r = await fetch(`${ENTREPRISES_API}/search?q=${encodeURIComponent(name)}&per_page=10`, { signal: AbortSignal.timeout(9000), headers: { accept: "application/json" } }).catch(() => null);
+    const r = await fetch(`${ENTREPRISES_API}/search?q=${encodeURIComponent(name)}&per_page=10${inDepartment(department)}`, { signal: AbortSignal.timeout(9000), headers: { accept: "application/json" } }).catch(() => null);
+    tooMany(r);
     if (!r?.ok) continue;
     const data = (await r.json().catch(() => null)) as { results?: { siren: string; nom_complet?: string; nom_raison_sociale?: string; siege?: { liste_enseignes?: string[] | null } }[] } | null;
     const found = exactMatch(names, (data?.results ?? []).map((x) => ({ siren: x.siren, names: [x.nom_complet, x.nom_raison_sociale, ...(x.siege?.liste_enseignes ?? [])] })));
@@ -117,14 +133,18 @@ async function fromDirectory(names: string[]): Promise<string | null> {
   return null;
 }
 
-/** SIREN de la boutique et d'où il vient, ou null. `names` : nom de la fiche et nom affiché par le site. */
-export async function findSiren(website: string | null, names: string[]): Promise<{ siren: string; via: "site" | "pappers" | "annuaire" } | null> {
+/**
+ * SIREN de la boutique et d'où il vient, ou null. `names` : nom de la fiche et nom affiché par le site.
+ * `department` : département de la fiche ; la recherche par nom s'y limite (un seul nom identique dans ce département).
+ */
+export async function findSiren(website: string | null, names: string[], department?: string | null): Promise<{ siren: string; via: "site" | "pappers" | "annuaire" } | null> {
   const fromLegal = website ? await fromSite(website) : null;
   if (fromLegal) return { siren: fromLegal, via: "site" };
   const clean = [...new Set(names.map((n) => n.trim()).filter((n) => n.length >= 3))].slice(0, 2);
   if (!clean.length) return null;
-  const pappers = await fromPappers(clean);
+  const dept = department && /^(0[1-9]|[1-8]\d|9[0-5]|2[AB]|97[1-6])$/.test(department.trim()) ? department.trim() : null;
+  const pappers = await fromPappers(clean, dept);
   if (pappers) return { siren: pappers, via: "pappers" };
-  const dir = await fromDirectory(clean);
+  const dir = await fromDirectory(clean, dept);
   return dir ? { siren: dir, via: "annuaire" } : null;
 }

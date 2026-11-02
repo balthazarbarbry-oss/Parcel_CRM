@@ -1,6 +1,6 @@
 /**
  * Fiche d'une entreprise française à partir de son SIREN, via l'API publique « Recherche d'entreprises » (data.gouv.fr, gratuite, sans clé) ;
- * si elle n'a rien pour ce SIREN, via l'API Pappers quand la clé PAPPERS_API_KEY est configurée.
+ * si elle n'a rien pour ce SIREN, ou pas de CA, via l'API Pappers quand la clé PAPPERS_API_KEY est configurée.
  */
 const API_BASE = process.env.ENTREPRISES_API_BASE || "https://recherche-entreprises.api.gouv.fr";
 const PAPPERS_API = process.env.PAPPERS_API_BASE || "https://api.pappers.fr/v2";
@@ -159,6 +159,12 @@ export async function lookupSiren(siren: string): Promise<SirenLookup | null> {
     netIncome: net ? String(net[1].resultat_net) : "",
     netIncomeYear: net ? net[0] : "",
   };
+  // Pas de CA dans l'annuaire : Pappers (clé configurée) l'a parfois. Son CA prime ; sinon son résultat net, si l'annuaire n'en a pas.
+  if (!years) {
+    const p = (await lookupPappers(r.siren))?.fields;
+    if (p?.revenue) Object.assign(fields, { revenue: p.revenue, revenueYear: p.revenueYear, netIncome: "", netIncomeYear: "" });
+    else if (!net && p?.netIncome) Object.assign(fields, { netIncome: p.netIncome, netIncomeYear: p.netIncomeYear });
+  }
   const people = (r.dirigeants ?? [])
     .filter((d) => d.nom || d.denomination)
     .sort((a, b) => Number(b.type_dirigeant === "personne physique") - Number(a.type_dirigeant === "personne physique"))

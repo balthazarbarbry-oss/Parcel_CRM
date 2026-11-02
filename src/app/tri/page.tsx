@@ -24,8 +24,8 @@ const chipBase = "inline-flex items-center gap-1.5 rounded-full border px-3 py-1
 const sectionTitle = "text-[11px] font-bold uppercase tracking-wider text-slate-400";
 
 /**
- * « Tri » : parcourir les fiches une par une, au geste, pour renseigner la pertinence (onglets Shopify, PrestaShop, Autres), le Tier des fiches sans CA (onglet Tier)
- * ou compléter les contacts (onglet À contacter).
+ * « Tri » : parcourir les fiches une par une, au geste, pour renseigner la pertinence (onglets Shopify, PrestaShop, Autres), le Tier des fiches sans CA (onglet Tier ;
+ * onglet Résultat quand seul le résultat net est publié) ou compléter les contacts (onglet À contacter).
  * Ouvert à tous les profils ; les filtres (statut, plateforme, secteur) sont à gauche.
  */
 export default async function TriPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
@@ -43,7 +43,9 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
   // Sans onglet choisi (ou ancien lien), on ouvre le premier onglet qui a des fiches.
   const mode: TriView = isTriView(sp.mode) ? sp.mode : (TRI_VIEWS.find((m) => totals[m] > 0) ?? "shopify");
   // La plateforme est fixée par les onglets Shopify et PrestaShop : le filtre ne sert que pour « Autres » et « À contacter ».
-  const cmsFilterable = mode === "autres" || mode === "contacts" || mode === "tier";
+  // Onglets Tier et Résultat : même carte (choix du Tier), la seconde montre le résultat net publié.
+  const tierLike = mode === "tier" || mode === "resultat";
+  const cmsFilterable = mode === "autres" || mode === "contacts" || tierLike;
   const cms = cmsFilterable && (sp.cms === "none" || (sp.cms && Object.hasOwn(companyCmsLabels, sp.cms))) ? sp.cms : undefined;
   const rel = mode === "contacts" ? relevance : undefined;
   const [{ ids, total, sectors, statuses, all, platforms, relevances }, competitorOptions, user, sectorOptions] = await Promise.all([
@@ -74,7 +76,7 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
       legal: c.legalFound === null ? null : c.legalFound ? "found" : "none",
       siren: c.siren,
       // Fiche sans pertinence : ce que le score Parcel propose (onglet « À contacter » : déjà classée, rien à proposer).
-      suggestion: mode === "contacts" || mode === "tier" ? undefined : suggestionFor(c),
+      suggestion: mode === "contacts" || tierLike ? undefined : suggestionFor(c),
       facts: {
         companyWebsite: c.website,
         // Onglet PrestaShop : sans secteur, la catégorie lue sur la page d'accueil du site (ou déduite du nom) est proposée, « Généraliste & divers » à défaut (à confirmer sur le site).
@@ -129,6 +131,7 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
               ["shopify", "Shopify"],
               ["presta", "PrestaShop"],
               ["tier", "Tier"],
+              ["resultat", "Résultat"],
               // Fiches sans pertinence d'une autre plateforme (ou sans plateforme) : l'onglet n'apparaît que s'il y en a, pour qu'aucune fiche ne reste sans onglet.
               ...(totals.autres > 0 || mode === "autres" ? ([["autres", "Autres"]] as const) : []),
               ["contacts", "À contacter"],
@@ -150,13 +153,15 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
             : mode === "presta"
               ? "Les boutiques PrestaShop sans critère de pertinence, classées par score de pertinence Parcel."
               : mode === "tier"
-                ? "Les fiches sans chiffre d'affaires : Entrée ouvre la recherche Pappers, puis choisis le Tier."
+                ? "Les fiches sans chiffre d'affaires ni résultat publié : Entrée ouvre la recherche Pappers, puis choisis le Tier."
+              : mode === "resultat"
+                ? "Les fiches sans chiffre d'affaires publié, mais avec un résultat net : choisis le Tier d'après lui (Entrée ouvre Pappers)."
               : mode === "autres"
                 ? "Les entreprises sans critère de pertinence dont la plateforme n'est ni Shopify ni PrestaShop (ou inconnue)."
                 : `Les entreprises déjà classées en pertinence (hors « Peu », quelle que soit la plateforme), pas encore prospectées, à qui il manque des contacts : une fiche en sort toute seule avec ${TRI_EMAILS} emails et ${TRI_MOBILES} mobile 06/07, ou avec « Terminé » quand tu as fini de la compléter.`}
         </p>
 
-        {mode !== "contacts" && mode !== "tier" && (
+        {mode !== "contacts" && !tierLike && (
           <div className="flex flex-col gap-2.5">
             <span className={sectionTitle}>Ordre</span>
             <div className="flex flex-wrap gap-1.5">
@@ -275,7 +280,7 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
 
       <main className="min-w-0 flex-1 pb-10">
         {pendingEnrich > 0 && user?.role !== "RESTRICTED" && <EnrichProgress initialRemaining={pendingEnrich} />}
-        <TriSession key={`${mode}|${gap}|${sector ?? ""}|${status ?? ""}|${cms ?? ""}|${rel ?? ""}|${order}`} mode={mode === "contacts" || mode === "tier" ? mode : "relevance"} items={items} total={total} competitorOptions={competitorOptions} sectors={sectorOptions} canDelete={!!user && user.role !== "RESTRICTED"} />
+        <TriSession key={`${mode}|${gap}|${sector ?? ""}|${status ?? ""}|${cms ?? ""}|${rel ?? ""}|${order}`} mode={mode === "contacts" ? mode : tierLike ? "tier" : "relevance"} items={items} total={total} competitorOptions={competitorOptions} sectors={sectorOptions} canDelete={!!user && user.role !== "RESTRICTED"} />
       </main>
     </div>
   );

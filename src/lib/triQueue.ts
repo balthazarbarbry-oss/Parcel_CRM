@@ -35,12 +35,16 @@ const NEVER_CONTACTED = `c."status" IN ('TO_CONTACT', 'TO_CALL')
 const AWAITING_ADDRESS = `c."status" IN ('TO_CONTACT', 'TO_CALL')
   AND EXISTS (SELECT 1 FROM "Interaction" i WHERE i."companyId" = c."id" AND (i."content" LIKE 'Mail non remis à %' OR i."content" LIKE 'Adresse invalide%'))`;
 
+/** Fiches vivantes sans CA ni Tier choisi à la main : les mêmes que la liste « CA non indiqué » (onglets Tier et Résultat). */
+export const NO_REVENUE = `c."tier" IS NULL AND COALESCE(c."revenue", 0) <= 0 AND c."status" <> 'LOST' AND (c."relevance" IS NULL OR c."relevance" <> 'LOW')`;
+
 export function base(mode: TriView, gap: TriGap) {
   if (mode === "shopify") return `c."relevance" IS NULL AND c."cms" = 'SHOPIFY'`;
   if (mode === "presta") return `c."relevance" IS NULL AND c."cms" = 'PRESTASHOP'`;
   if (mode === "autres") return `c."relevance" IS NULL AND (c."cms" IS NULL OR c."cms" NOT IN ('SHOPIFY', 'PRESTASHOP'))`;
-  // Fiches vivantes sans CA ni Tier choisi à la main : les mêmes que la liste « CA non indiqué ».
-  if (mode === "tier") return `c."tier" IS NULL AND COALESCE(c."revenue", 0) <= 0 AND c."status" <> 'LOST' AND (c."relevance" IS NULL OR c."relevance" <> 'LOW')`;
+  // Sans CA : « Tier » quand rien n'est publié, « Résultat » quand seul le résultat net l'est.
+  if (mode === "tier") return `${NO_REVENUE} AND c."netIncome" IS NULL`;
+  if (mode === "resultat") return `${NO_REVENUE} AND c."netIncome" IS NOT NULL`;
   const missing = gap === "phone" ? `${MOBILES} < ${TRI_MOBILES}` : gap === "email" ? `${EMAILS} < ${TRI_EMAILS}` : `(${MOBILES} < ${TRI_MOBILES} OR ${EMAILS} < ${TRI_EMAILS})`;
   // « Terminé » : poussée dans la pipeline avec les contacts qu'elle a.
   const pushed = `NOT EXISTS (SELECT 1 FROM "Setting" s WHERE s."key" = '${CONTACTS_OK_PREFIX}' || c."id")`;
@@ -191,8 +195,8 @@ export async function triCandidates(f: TriFilters, limit = 200) {
 /** Nombre de fiches de chaque onglet, sans aucun filtre (pastilles des onglets) : c'est aussi le « Tous » de la liste quand aucun filtre n'est choisi. */
 export async function triTotals() {
   const n = (mode: TriView) => prisma.$queryRawUnsafe<{ n: number }[]>(`SELECT COUNT(*)::int AS n FROM "Company" c WHERE ${base(mode, "any")}`).then((r) => r[0]?.n ?? 0);
-  const [shopify, presta, autres, contacts, tier] = await Promise.all([n("shopify"), n("presta"), n("autres"), n("contacts"), n("tier")]);
-  return { shopify, presta, autres, contacts, tier };
+  const [shopify, presta, autres, contacts, tier, resultat] = await Promise.all([n("shopify"), n("presta"), n("autres"), n("contacts"), n("tier"), n("resultat")]);
+  return { shopify, presta, autres, contacts, tier, resultat };
 }
 
 /**
