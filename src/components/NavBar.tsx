@@ -54,7 +54,7 @@ const railFor = (isAdmin: boolean, c: { replies: number; followReplies: number; 
     title: c.relationsDue > 0 ? `${c.relationsDue} relation(s) à recontacter` : "Relations proches : une fiche par personne",
   },
   { href: "/calendar", label: "Agenda", icon: "agenda", match: ["/calendar"] },
-  { href: "/semaine", label: "Pilotage", icon: "pilotage", match: ["/semaine", "/tableau-de-bord", "/cycle", "/pnl"], title: "Pilotage : prospection, tri, cycle de vente, P&L" },
+  { href: "/semaine", label: "Pilotage", icon: "pilotage", match: ["/semaine", "/marche", "/tableau-de-bord", "/cycle", "/pnl"], title: "Pilotage : prospection, marché, tri, cycle de vente, P&L" },
   isAdmin
     ? { href: "/gestion", label: "Gestion", icon: "gestion", match: ["/gestion"] }
     : { href: "/extension", label: "Extension LinkedIn", icon: "extension", match: ["/extension"], title: "Extension LinkedIn : installation et clé" },

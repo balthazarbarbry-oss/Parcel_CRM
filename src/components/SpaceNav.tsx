@@ -6,7 +6,7 @@ import { LastCompaniesLink } from "@/components/CompaniesListMemory";
 
 /**
  * Sous-navigation d'un espace (en haut de ses pages) : Listes (À prospecter, Pipeline en colonnes, Entreprises) et Pilotage
- * (Activité : la semaine ; Qualité des fiches ; Cycle de vente ; P&L). Une seule entrée dans la barre du haut par espace, les pages de l'espace à un clic.
+ * (Activité : la semaine ; Marché : la prospection du marché par secteur ; Qualité des fiches ; Cycle de vente ; P&L). Une seule entrée dans la barre du haut par espace, les pages de l'espace à un clic.
  */
 export const PIPELINE_HREF = "/companies?view=pipeline";
 
@@ -18,6 +18,7 @@ const SPACES = {
   ],
   pilotage: (admin: boolean) => [
     { href: "/semaine", label: "Activité" },
+    { href: "/marche", label: "Marché" },
     { href: "/tableau-de-bord", label: "Qualité des fiches" },
     { href: "/cycle", label: "Cycle de vente" },
     ...(admin ? [{ href: "/pnl", label: "P&L" }] : []),

@@ -368,3 +368,43 @@ html[data-theme="dark"] :where(div, section, aside, li, a, span, p, label, butto
     backdrop-filter: none;
   }
 }
+
+/*
+ * Graphiques (Pilotage › Marché) : couleurs validées pour le daltonisme et le contraste sur les cartes, une série par rôle.
+ * Canaux : 4 teintes catégorielles fixes. Avancement : rampe ordinale d'un seul bleu (du plus clair au plus foncé le jour, l'inverse la nuit).
+ */
+.viz {
+  --viz-ch-1: #2a78d6;
+  --viz-ch-2: #eb6834;
+  --viz-ch-3: #1baf7a;
+  --viz-ch-4: #eda100;
+  --viz-st-1: #6da7ec;
+  --viz-st-2: #3987e5;
+  --viz-st-3: #256abf;
+  --viz-st-4: #184f95;
+  --viz-st-5: #0d366b;
+  --viz-untouched: #d9d7cf;
+  --viz-lost: #d03b3b;
+  --viz-seq: #1c5cab;
+  --viz-seq-low: #e3eefb;
+  --viz-grid: rgb(11 11 11 / 0.08);
+  --viz-good: #006300;
+  --viz-bad: #b42727;
+}
+html[data-theme="dark"] .viz {
+  --viz-ch-1: #3987e5;
+  --viz-ch-2: #d95926;
+  --viz-ch-3: #199e70;
+  --viz-ch-4: #c98500;
+  --viz-st-1: #256abf;
+  --viz-st-2: #3987e5;
+  --viz-st-3: #6da7ec;
+  --viz-st-4: #9ec5f4;
+  --viz-st-5: #cde2fb;
+  --viz-untouched: #4a4743;
+  --viz-seq: #9ec5f4;
+  --viz-seq-low: #22303f;
+  --viz-grid: rgb(255 255 255 / 0.09);
+  --viz-good: #3fcf5a;
+  --viz-bad: #f07272;
+}

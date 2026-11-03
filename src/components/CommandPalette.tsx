@@ -198,6 +198,7 @@ export function CommandPalette({ isAdmin }: { isAdmin: boolean }) {
       { title: "Tri — pertinence et contacts", keywords: "trier swipe pertinence contacts concurrent", href: "/tri" },
       { title: "Listes — À prospecter", keywords: "listes à prospecter secteurs tâches du jour niveau a b c", href: "/listes" },
       { title: "Pilotage › Activité — semaine, objectifs, taux, objections", keywords: "semaine prospection suivi hebdo hebdomadaire objectifs taux conversion demos refus", href: "/semaine" },
+      { title: "Pilotage › Marché — prospection par secteur, graphiques", keywords: "marche secteurs couverture graphiques statistiques analyse entonnoir creneaux appels refus tier plateforme commercial", href: "/marche" },
       { title: "Pilotage › Cycle de vente", keywords: "cycle cold call mail etapes tableau", href: "/cycle" },
       ...(isAdmin ? [{ title: "P&L", keywords: "pnl chiffre affaires simulation clients", href: "/pnl" }] : []),
       { title: "Ma journée", keywords: "aujourd'hui tâches du jour agenda", href: "/" },

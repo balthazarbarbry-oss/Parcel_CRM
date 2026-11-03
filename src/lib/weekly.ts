@@ -39,7 +39,8 @@ export type PersonWeek = {
   insights: string[];
 };
 
-const REACHED = new Set(["INTERESTED", "WANTS_MAIL", "CALLBACK", "TALKED", "NOT_INTERESTED"]);
+/** Appel où la personne a été jointe (une conversation a eu lieu). */
+export const REACHED = new Set(["INTERESTED", "WANTS_MAIL", "CALLBACK", "TALKED", "NOT_INTERESTED"]);
 /** Taux par défaut tant que l'historique est trop mince ; servent aussi de repères dans le rapport du lundi. */
 export const DEFAULTS: Rates = { reach: 0.2, callDemo: 0.1, reply: 0.04, mailDemo: 0.25, callShare: 0.6 };
 /** Volume minimum pour faire confiance à un taux réel. */

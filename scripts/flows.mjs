@@ -3657,6 +3657,23 @@ async function main() {
     check(direct.ok && (await prisma.company.findUnique({ where: { id: mid.id } })).status === "DEPLOYMENT", "Tier 3 : du test directement au déploiement", JSON.stringify(direct));
   }
 
+  console.log("Pilotage › Marché : couverture, actions et démos d'un secteur, sur la période et la précédente");
+  {
+    const sector = "Secteur Marché Test";
+    const [a, b] = await Promise.all(["Marché A", "Marché B", "Marché C"].map((n) => company(n, { sector, status: "TO_CONTACT" })));
+    const now = new Date();
+    await task(a, "CALL", { status: "DONE", completedAt: now, date: now, outcome: "INTERESTED" });
+    await task(a, "EMAIL", { status: "DONE", completedAt: now, date: now, outcome: "SENT" });
+    // Avant la période (7 jours) : compte pour la période précédente, et la fiche est déjà contactée.
+    const before = new Date(Date.now() - 10 * 86_400_000);
+    await task(b, "CALL", { status: "DONE", completedAt: before, date: before, outcome: "NO_ANSWER" });
+    await prisma.statusChange.create({ data: { companyId: a.id, status: "DEMO_SCHEDULED", userId: owner.id } });
+    const html = (await fetch(`${BASE}/marche?p=7j&secteur=${encodeURIComponent(sector)}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    check(html.includes("Couverture du marché par secteur") && html.includes("2 fiches sur 3"), "Marché : 2 fiches contactées sur 3 dans le secteur filtré", html.match(/\d+ fiches sur \d+/)?.[0]);
+    check(html.includes("2 actions faites") && html.includes("vs 1 avant"), "Marché : 2 actions sur 7 jours, 1 la période précédente");
+    check(html.includes("1 démo planifiée sur la période"), "Marché : la démo planifiée est comptée");
+  }
+
   if (savedCadence) await prisma.setting.update({ where: { key: "cadence" }, data: { value: savedCadence.value } });
   else await prisma.setting.deleteMany({ where: { key: "cadence" } });
 
