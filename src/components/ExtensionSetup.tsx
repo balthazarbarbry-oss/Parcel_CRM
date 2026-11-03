@@ -1,7 +1,10 @@
 import { ExtensionKeyPanel } from "@/components/ExtensionKeyPanel";
 
-/** Installation de l'extension LinkedIn et clé personnelle : Gestion (administrateurs) et page /extension (tout le monde). */
-export function ExtensionSetup({ crmUrl, active }: { crmUrl: string; active: { createdAt: string } | null }) {
+/**
+ * Installation de l'extension LinkedIn et clé personnelle : Gestion (administrateurs) et page /extension (tout le monde).
+ * `admin` : la même clé branche aussi un GPT personnalisé sur le CRM (routes /api/gpt/*, réservées aux administrateurs).
+ */
+export function ExtensionSetup({ crmUrl, active, admin = false }: { crmUrl: string; active: { createdAt: string } | null; admin?: boolean }) {
   return (
     <section className="rounded-xl border border-slate-200 bg-white p-5 flex flex-col gap-4 max-w-3xl">
       <div>
@@ -26,6 +29,28 @@ export function ExtensionSetup({ crmUrl, active }: { crmUrl: string; active: { c
         messages. C&apos;est ce qui limite le risque côté LinkedIn.
       </p>
       <ExtensionKeyPanel crmUrl={crmUrl} active={active} />
+      {admin && (
+        <div className="border-t border-slate-200 pt-4 flex flex-col gap-2">
+          <h3 className="font-medium">ChatGPT : interroger le CRM</h3>
+          <p className="text-sm text-slate-600">
+            La même clé branche un GPT personnalisé sur le CRM, en lecture seule : chercher des entreprises, lire une fiche, tes actions prévues, la vue
+            Marché. Les questions et les données lues passent par OpenAI.
+          </p>
+          <ol className="list-decimal pl-5 text-sm text-slate-700 flex flex-col gap-1">
+            <li>Dans ChatGPT (abonnement payant) : « GPT » › « Créer », onglet « Configurer ». Nomme-le par exemple « Parcel CRM ».</li>
+            <li>
+              « Créer une action » › « Importer depuis une URL » : colle <code className="select-all break-all">{crmUrl}/api/gpt/openapi</code>
+            </li>
+            <li>Authentification : « Clé API », type « Bearer », colle ta clé (celle ci-dessus).</li>
+            <li>
+              Instructions du GPT, par exemple : « Réponds en français à partir du CRM Parcel. Cherche l&apos;entreprise avant d&apos;ouvrir sa fiche et
+              donne le lien de la fiche. »
+            </li>
+            <li>Partage : garde-le sur « Moi uniquement ». Toute personne qui utilise le GPT lirait le CRM avec ta clé.</li>
+          </ol>
+          <p className="text-xs text-slate-500">Créer une nouvelle clé remplace l&apos;ancienne : recolle-la dans l&apos;extension et dans le GPT.</p>
+        </div>
+      )}
     </section>
   );
 }

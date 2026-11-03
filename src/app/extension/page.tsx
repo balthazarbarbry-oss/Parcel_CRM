@@ -15,7 +15,7 @@ export default async function ExtensionPage() {
   return (
     <div className="flex flex-col gap-6">
       <h1 className="text-2xl font-semibold tracking-tight">Extension LinkedIn</h1>
-      <ExtensionSetup crmUrl={crmUrl} active={active} />
+      <ExtensionSetup crmUrl={crmUrl} active={active} admin={me.role === "ADMIN"} />
     </div>
   );
 }

@@ -389,7 +389,7 @@ export default async function GestionPage({
               </form>
             </section>
           ),
-          extension: <ExtensionSetup crmUrl={crmUrl} active={extKey} />,
+          extension: <ExtensionSetup crmUrl={crmUrl} active={extKey} admin />,
           journee: (
             <section className="rounded-xl border border-slate-200 bg-white p-5 flex flex-col gap-4 max-w-3xl">
               <div>

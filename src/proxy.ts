@@ -15,9 +15,9 @@ export async function proxy(request: NextRequest) {
   return NextResponse.next();
 }
 
-// Sans session : flux d'agenda, extension, pixel de suivi, tâches planifiées et webhook Calendly (protégé par sa signature).
+// Sans session : flux d'agenda, extension et ChatGPT (clé personnelle), pixel de suivi, tâches planifiées et webhook Calendly (protégé par sa signature).
 export const config = {
   matcher: [
-    "/((?!_next/|api/calendar\\.ics|api/extension/|api/t/|api/cron/|api/calendly/webhook|login|favicon\\.ico|logo-white\\.png|next\\.svg|vercel\\.svg|globe\\.svg|window\\.svg|file\\.svg).*)",
+    "/((?!_next/|api/calendar\\.ics|api/extension/|api/gpt/|api/t/|api/cron/|api/calendly/webhook|login|favicon\\.ico|logo-white\\.png|next\\.svg|vercel\\.svg|globe\\.svg|window\\.svg|file\\.svg).*)",
   ],
 };

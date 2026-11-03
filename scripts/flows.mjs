@@ -609,6 +609,14 @@ async function main() {
     check(relDup.status === 409 && relLook.relation?.id === relRow.id && relLook.existing, "relation : pas de doublon, déjà-relation signalée à l'ouverture du profil");
     await prisma.relation.delete({ where: { id: relRow.id } });
 
+    // ChatGPT : la même clé ouvre les routes /api/gpt/* (lecture seule), décrites par un schéma public.
+    const gpt = async (path, auth = true) => fetch(`${BASE}/api/gpt/${path}`, { headers: auth ? { authorization: `Bearer ${key}` } : {}, redirect: "manual" });
+    const spec = await (await gpt("openapi", false)).json();
+    const found = await (await gpt("companies?q=ExtShop")).json();
+    const sheet = await (await gpt(`companies/${existingCo.id}`)).json();
+    check(spec.paths["/api/gpt/companies/{id}"] && found.companies?.some((c) => c.id === existingCo.id) && sheet.contacts?.some((c) => c.name === "Claire Ext"), "ChatGPT : schéma public, recherche et fiche avec la même clé", JSON.stringify(found).slice(0, 200));
+    check((await gpt("tasks", false)).status === 401, "ChatGPT : sans clé, refusé (pas de redirection vers la connexion)");
+
     const rev = await act("revokeMyExtensionToken");
     check(rev.ok && (await ext("me")).status === 401, "clé révoquée : plus utilisable");
   }

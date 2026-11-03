@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 
 /**
  * Clé personnelle de l'extension Chrome LinkedIn : une par personne, affichée une seule fois, stockée hachée (jamais en clair).
- * Elle ne sert qu'aux routes /api/extension/* ; en créer une nouvelle remplace l'ancienne, la révoquer la rend inutilisable.
+ * Elle ne sert qu'aux routes /api/extension/* et /api/gpt/* (ChatGPT) ; en créer une nouvelle remplace l'ancienne, la révoquer la rend inutilisable.
  */
 const hash = (token: string) => createHash("sha256").update(token).digest("hex");
 const byHash = (h: string) => `extToken:${h}`;
@@ -57,6 +57,13 @@ export async function userFromExtensionRequest(request: Request) {
     return null;
   }
 }
+
+/** Utilisateur d'une requête ChatGPT (routes /api/gpt/*) : même clé que l'extension, réservé aux administrateurs (un profil restreint ne voit pas tout le CRM). */
+export async function gptUser(request: Request) {
+  const user = await userFromExtensionRequest(request);
+  return user?.role === "ADMIN" ? user : null;
+}
+export const gptDenied = () => Response.json({ error: "Clé invalide, révoquée ou sans droits d'administrateur : crée une clé dans la page Extension LinkedIn du CRM." }, { status: 401 });
 
 /** En-têtes CORS des routes de l'extension : appel depuis la page LinkedIn, sans cookie (la clé suffit). */
 export const EXTENSION_CORS = {
