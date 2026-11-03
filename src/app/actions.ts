@@ -60,7 +60,7 @@ import { currentUser } from "@/lib/currentUser";
 import { addWorkdays, workday } from "@/lib/dates";
 import { restoreFromTrash, trashCompanies } from "@/lib/trash";
 import { cleanupKeep, cleanupWhere, CLEANUP_SELECT, isCleanupRule } from "@/lib/prestaCleanup";
-import { classifyReply, companyBrief, replyCategoryLabels } from "@/lib/aiAssist";
+import { classifyReply, companyBrief, replyCategoryLabels, type ReplyCategory } from "@/lib/aiAssist";
 import { NO_END, rescheduleForLeave } from "@/lib/leaves";
 import { awaitsAddress, forgetDead, markDead, sweepDead, unmarkDead } from "@/lib/deadContacts";
 import { setStatus } from "@/lib/status";
@@ -114,6 +114,7 @@ import type {
   CompanyCms,
   InteractionType,
   LeadSource,
+  Contact,
 } from "@/generated/prisma";
 
 const VOLETS: Volet[] = ["SALES", "TECH", "ADMIN"];
@@ -2784,6 +2785,13 @@ async function processOutcome(
         await prisma.calendarEntry.updateMany({ where: { id: { in: ids } }, data: { status: "PLANNED" } });
         ctx.undo.cancelAgainIds = [...(ctx.undo.cancelAgainIds ?? []), ...ids];
       }
+      // Les autres contacts mis en pause par cette « réponse » reprennent aussi.
+      // ponytail: tous les canaux de la pause sont rouverts, même un canal déjà arrêté avant (profil LinkedIn introuvable…) ; garder l'état d'avant si ça gêne.
+      const paused = await prisma.contact.findMany({
+        where: { companyId: entry.companyId!, updatedAt: { gte: new Date(entry.createdAt.getTime() - 60_000) }, stoppedChannels: { hasEvery: REPLY_PAUSE } },
+        select: { id: true, stoppedChannels: true },
+      });
+      for (const c of paused) await prisma.contact.update({ where: { id: c.id }, data: { stoppedChannels: c.stoppedChannels.filter((ch) => !REPLY_PAUSE.includes(ch)) } });
       summary.push(reopened.length ? `${reopened.length} relance(s) reprise(s)` : "aucune relance à reprendre");
       break;
     }
@@ -3416,6 +3424,43 @@ async function upcomingMeeting(companyId: string, near?: Date | null) {
 /** Nom d'un rendez-vous dans l'historique : la démo d'un prospect, le call d'avancement d'un client. */
 const meetingName = (type: CalendarEntryType, status: PipelineStatus) => (inFollowUp(status) ? "Call d'avancement" : type === "DEMO" ? "Démo" : "Rendez-vous");
 
+/** Canaux arrêtés pour les autres contacts quand un prospect répond (« reprendre » sur la fiche les relance). */
+const REPLY_PAUSE = ["EMAIL", "CALL", "LINKEDIN", "WHATSAPP"];
+/** Réponses qui ne font pas de leur auteur l'interlocuteur : absence, refus, désinscription, renvoi vers quelqu'un d'autre. */
+const NOT_ENGAGED: ReplyCategory[] = ["OUT_OF_OFFICE", "UNSUBSCRIBE", "NOT_INTERESTED", "WRONG_PERSON"];
+
+/**
+ * Prospect qui répond : la personne qui a écrit devient le contact principal (ajoutée aux contacts si son adresse était inconnue, une réponse
+ * venue du domaine de l'entreprise étant sinon attribuée au premier contact), et les relances des autres contacts sont mises en pause.
+ */
+async function takeOverReply(company: { id: string; contacts: Contact[] }, ev: Extract<MailEvent, { kind: "reply" }>, interactionId: string) {
+  const email = ev.senderEmail.trim().toLowerCase();
+  const sender =
+    company.contacts.find((c) => [c.email, c.email2].some((m) => m?.trim().toLowerCase() === email)) ??
+    (await prisma.contact.create({ data: { companyId: company.id, name: hasRealName(ev.senderName) ? ev.senderName : email, email } }));
+  const paused = company.contacts.filter((c) => c.id !== sender.id && REPLY_PAUSE.some((ch) => !c.stoppedChannels.includes(ch)));
+  await prisma.$transaction([
+    prisma.contact.updateMany({ where: { companyId: company.id, id: { not: sender.id }, isPrimary: true }, data: { isPrimary: false } }),
+    prisma.contact.update({ where: { id: sender.id }, data: { isPrimary: true } }),
+    ...paused.map((c) => prisma.contact.update({ where: { id: c.id }, data: { stoppedChannels: Array.from(new Set([...c.stoppedChannels, ...REPLY_PAUSE])) } })),
+    prisma.interaction.update({ where: { id: interactionId }, data: { contactId: sender.id, authorName: sender.name } }),
+    ...(paused.length
+      ? [
+          prisma.interaction.create({
+            data: {
+              companyId: company.id,
+              contactId: sender.id,
+              type: "NOTE",
+              subject: "Contact principal",
+              content: `${sender.name} a répondu et devient le contact principal. Relances en pause pour ${paused.map((c) => c.name).join(", ")} (« reprendre » sur leur contact pour les relancer).`,
+            },
+          }),
+        ]
+      : []),
+  ]);
+  return { id: sender.id, name: sender.name, paused: paused.length };
+}
+
 async function applyMailEvent(ev: MailEvent, me: NonNullable<Awaited<ReturnType<typeof currentUser>>>, result: MailSyncResult) {
   const company = await prisma.company.findUnique({ where: { id: ev.companyId }, include: { contacts: true } });
   if (!company) return;
@@ -3470,6 +3515,11 @@ async function applyMailEvent(ev: MailEvent, me: NonNullable<Awaited<ReturnType<
     if (!claimed) return;
     try {
       result.replies++;
+      // Prospect qui s'engage (pas une absence, un refus ni un renvoi vers quelqu'un d'autre) : il devient le contact principal et les relances
+      // des autres contacts sont mises en pause.
+      const taken = isProspectStatus(company.status) && !(verdict && NOT_ENGAGED.includes(verdict.category)) ? await takeOverReply(company, ev, claimed) : null;
+      const replierId = taken?.id ?? ev.contactId;
+      const replier = taken?.name ?? contactName;
       // Rendez-vous convenu par mail : la démo prévue est acceptée ; avec un client, le call d'avancement entre dans l'agenda à l'heure dite.
       if (verdict?.category === "MEETING") {
         const at = verdict.meetingAt ? new Date(`${verdict.meetingAt}:00`) : null;
@@ -3535,7 +3585,7 @@ async function applyMailEvent(ev: MailEvent, me: NonNullable<Awaited<ReturnType<
       if (verdict?.category === "NOT_NOW") {
         const later = verdict.returnDate ? workday(new Date(`${verdict.returnDate}T09:00`)) : dayAt(63);
         await prisma.calendarEntry.create({
-          data: { companyId: company.id, contactId: ev.contactId, ownerId: me.uid, volet: "SALES", type: "EMAIL", date: later, notes: `Recontacter (pas maintenant) : ${verdict.summary}` },
+          data: { companyId: company.id, contactId: replierId, ownerId: me.uid, volet: "SALES", type: "EMAIL", date: later, notes: `Recontacter (pas maintenant) : ${verdict.summary}` },
         });
       }
       // Mauvaise personne : la personne indiquée rejoint les contacts de l'entreprise.
@@ -3548,19 +3598,20 @@ async function applyMailEvent(ev: MailEvent, me: NonNullable<Awaited<ReturnType<
         await prisma.calendarEntry.create({
           data: {
             companyId: company.id,
-            contactId: ev.contactId,
+            contactId: replierId,
             ownerId: me.uid,
             volet: "SALES",
             type: "EMAIL",
             date: new Date(),
-            notes: `${REPLY_NOTE_PREFIX} de ${contactName} : « ${ev.subject} »${verdict ? ` — ${aiLabel}${verdict.category === "NOT_INTERESTED" ? " (confirme et classe en Perdu si besoin)" : ""}` : ""}`,
+            notes: `${REPLY_NOTE_PREFIX} de ${replier} : « ${ev.subject} »${verdict ? ` — ${aiLabel}${verdict.category === "NOT_INTERESTED" ? " (confirme et classe en Perdu si besoin)" : ""}` : ""}`,
           },
         })
       ).id;
       // La séquence de relances s'arrête : le prospect a répondu.
       const stop = planned.filter((e) => !isReplyTask(e.notes)).map((e) => e.id);
       if (stop.length) await prisma.calendarEntry.updateMany({ where: { id: { in: stop } }, data: { status: "CANCELLED" } });
-      result.details.push(`${company.name} : ${contactName} a répondu${stop.length ? ` — ${stop.length} relance(s) annulée(s)` : ""}`);
+      const pausedNote = taken?.paused ? `, relances en pause pour ${taken.paused} autre(s) contact(s)` : "";
+      result.details.push(`${company.name} : ${replier} a répondu${taken ? " et devient le contact principal" : ""}${stop.length ? ` — ${stop.length} relance(s) annulée(s)` : ""}${pausedNote}`);
       fireRules({ trigger: "REPLY_RECEIVED", value: verdict?.category ?? null, companyId: company.id, actorId: me.uid });
     } catch (e) {
       await prisma.interaction.delete({ where: { id: claimed } }).catch(() => {});

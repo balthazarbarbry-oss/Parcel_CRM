@@ -501,7 +501,7 @@ export default async function CompanyDetailPage({
                   </p>
                   {contact.stoppedChannels.length > 0 && (
                     <span className="mt-1 flex items-center gap-1.5 px-1.5 text-xs text-slate-500" title="Canaux de prospection arrêtés pour ce contact">
-                      arrêté : {contact.stoppedChannels.map((c) => ({ CALL: "appel", EMAIL: "mail", LINKEDIN: "LinkedIn" })[c] ?? c).join(", ")}
+                      arrêté : {contact.stoppedChannels.map((c) => ({ CALL: "appel", EMAIL: "mail", LINKEDIN: "LinkedIn", WHATSAPP: "WhatsApp" })[c] ?? c).join(", ")}
                       <form action={resumeContact.bind(null, contact.id)}>
                         <button className="text-blue-800 hover:underline">reprendre</button>
                       </form>

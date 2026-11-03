@@ -3657,6 +3657,20 @@ async function main() {
     check(direct.ok && (await prisma.company.findUnique({ where: { id: mid.id } })).status === "DEPLOYMENT", "Tier 3 : du test directement au déploiement", JSON.stringify(direct));
   }
 
+  console.log("Réponse « Fausse alerte » : les contacts mis en pause par la réponse reprennent");
+  {
+    const c = await company("Fausse Alerte", {
+      contacts: [
+        { name: "Rémi Repond", email: "remi@fausse-alerte.test", isPrimary: true },
+        { name: "Paula Pause", email: "paula@fausse-alerte.test", stoppedChannels: ["EMAIL", "CALL", "LINKEDIN", "WHATSAPP"] },
+      ],
+    });
+    const reply = await task(c, "EMAIL", { notes: "Réponse reçue de Rémi Repond : « Re: Votre site »" });
+    const r = await act("recordProspectOutcome", reply.id, "FALSE_ALARM", form());
+    const paula = await prisma.contact.findFirstOrThrow({ where: { companyId: c.id, name: "Paula Pause" } });
+    check(r.ok !== false && paula.stoppedChannels.length === 0, "fausse alerte : Paula de nouveau relancée", JSON.stringify([r, paula.stoppedChannels]));
+  }
+
   console.log("Pilotage › Marché : couverture, actions et démos d'un secteur, sur la période et la précédente");
   {
     const sector = "Secteur Marché Test";

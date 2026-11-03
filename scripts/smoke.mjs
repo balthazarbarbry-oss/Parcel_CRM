@@ -411,6 +411,13 @@ async function main() {
   check(e2.filter((e) => e.status === "PLANNED" && !e.notes?.startsWith("Réponse reçue")).length === 0, "séquence de relances arrêtée", "des relances sont restées actives");
   const s2b = await syncNow();
   check(s2b.changed === false, "synchronisation idempotente (rien de retraité)", `retraitement : ${JSON.stringify(s2b)}`);
+  // Léa a répondu : elle reste le contact principal, et les relances de Paul sont mises en pause (« reprendre » sur la fiche).
+  const [leaReplied, paulPaused] = await Promise.all([lea, paul].map((c) => prisma.contact.findUniqueOrThrow({ where: { id: c.id } })));
+  check(
+    leaReplied.isPrimary && !leaReplied.stoppedChannels.length && ["EMAIL", "CALL", "LINKEDIN", "WHATSAPP"].every((ch) => paulPaused.stoppedChannels.includes(ch)),
+    "réponse : Léa contact principal, relances de Paul en pause",
+    `pause : ${leaReplied.isPrimary}/${leaReplied.stoppedChannels}/${paulPaused.stoppedChannels}`
+  );
   const cockpit = await get("/prospecter?canal=EMAIL", admin);
   check(cockpit.html.includes("Réponse reçue"), "cockpit : réponse en tête avec son badge", "cockpit : badge « Réponse reçue » absent");
   check(cockpit.html.includes("J&#x27;ai répondu") || cockpit.html.includes("J'ai répondu"), "cockpit : résultats propres à une réponse", "cockpit : résultats de réponse absents");
@@ -420,6 +427,16 @@ async function main() {
   const s3 = await syncNow();
   const e3 = await entriesOf();
   check(s3.replies === 1 && e3.filter((e) => e.status === "PLANNED" && e.notes?.startsWith("Réponse reçue")).length === 1, "réponse d'un collègue (même domaine) notée, une seule tâche ouverte", `collègue : ${JSON.stringify(s3)}`);
+  const colleague = await prisma.contact.findFirst({ where: { companyId: gco.id, email: "collegue@smokegmail.test" } });
+  const leaPaused = await prisma.contact.findUniqueOrThrow({ where: { id: lea.id } });
+  const takeOvers = await prisma.interaction.count({ where: { companyId: gco.id, subject: "Contact principal" } });
+  check(
+    colleague?.isPrimary && !leaPaused.isPrimary && leaPaused.stoppedChannels.includes("EMAIL") && takeOvers === 2,
+    "réponse d'un collègue : ajouté aux contacts, devient le contact principal, relances de Léa en pause (noté dans l'historique)",
+    `collègue : ${JSON.stringify(colleague)} / ${leaPaused.isPrimary}/${leaPaused.stoppedChannels} / notes=${takeOvers}`
+  );
+  // « Reprendre » sur la fiche : Léa et Paul sont de nouveau prospectables (la suite du test les relance).
+  await prisma.contact.updateMany({ where: { id: { in: [lea.id, paul.id] } }, data: { stoppedChannels: [] } });
 
   // 5. Brouillon de réponse dans le fil du prospect, puis envoi détecté → « J'ai répondu »
   const d2 = await post("/api/mail/draft", { companyId: gco.id, contactId: lea.id, reply: true });
