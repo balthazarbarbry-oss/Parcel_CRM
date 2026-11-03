@@ -31,6 +31,8 @@ const ALIASES: Record<string, string[]> = {
   status: ["statut", "etape", "status"],
   notes: ["notes", "note", "commentaire", "commentaires", "remarques"],
   source: ["source", "origine"],
+  // Pastilles de la fiche, séparées par des virgules (ex. « Harvey » pour les boutiques trouvées par l'agent de prospection).
+  tags: ["tag", "pastille", "pastilles", "etiquette", "etiquettes"],
   contact_name: ["contact", "nom contact", "nom du contact", "interlocuteur", "contact name"],
   contact_email: ["email", "e mail", "mail", "email contact", "adresse email", "adresse mail", "contact email"],
   contact_phone: ["telephone", "tel", "phone", "telephone contact", "portable", "mobile", "contact phone"],

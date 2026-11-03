@@ -3142,11 +3142,11 @@ async function main() {
   console.log("Meilleures fiches : import ciblé (trafic, catalogue et plateforme lus, petites boutiques écartées) ");
   {
     const visible = (h) => h.replace(/<!-- -->/g, "").replace(/<script[\s\S]*?<\/script>/g, "");
-    const csv = "Boutique,Site,Plateforme,Visites par mois,Produits,Catégorie\nFlow Gros Trail,https://flow-gros-trail.test,Shopify,40000,800,Sport\nFlow Petit Trail,https://flow-petit-trail.test,Shopify,1200,40,Sport\n";
+    const csv = "Boutique,Site,Plateforme,Visites par mois,Produits,Catégorie,Pastilles\nFlow Gros Trail,https://flow-gros-trail.test,Shopify,40000,800,Sport,\"Harvey, Harvey,Salon\"\nFlow Petit Trail,https://flow-petit-trail.test,Shopify,1200,40,Sport,\n";
     const imp = await act("importCompaniesCsv", form({ skipSmall: "on", file: { __file: { name: "boutiques.csv", content: csv } } }));
     const big = await prisma.company.findFirst({ where: { website: "https://flow-gros-trail.test" } });
     const small = await prisma.company.findFirst({ where: { website: "https://flow-petit-trail.test" } });
-    check(imp.ok && /imported=1/.test(imp.redirect ?? "") && /small=1/.test(imp.redirect ?? "") && big?.cms === "SHOPIFY" && big.monthlyVisits === 40000 && big.productCount === 800 && !small, "import ciblé : plateforme, visites et produits lus ; la petite boutique est écartée", JSON.stringify([imp.redirect, big && [big.cms, big.monthlyVisits, big.productCount, big.sector], !!small]));
+    check(imp.ok && /imported=1/.test(imp.redirect ?? "") && /small=1/.test(imp.redirect ?? "") && big?.cms === "SHOPIFY" && big.monthlyVisits === 40000 && big.productCount === 800 && JSON.stringify(big.tags) === '["Harvey","Salon"]' && !small, "import ciblé : plateforme, visites, produits et pastilles (sans doublon) lus ; la petite boutique est écartée", JSON.stringify([imp.redirect, big && [big.cms, big.monthlyVisits, big.productCount, big.sector, big.tags], !!small]));
     await prisma.company.delete({ where: { id: big.id } });
   }
 

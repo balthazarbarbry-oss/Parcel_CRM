@@ -4018,6 +4018,7 @@ export async function importCompaniesCsv(formData: FormData) {
       notes: row.notes?.trim() || null,
       status: validStatuses.has(row.status) ? (row.status as PipelineStatus) : "TO_CONTACT",
       source: leadSourceOrder.includes(row.source?.trim().toUpperCase() as LeadSource) ? (row.source.trim().toUpperCase() as LeadSource) : "IMPORT",
+      tags: Array.from(new Set((row.tags ?? "").split(",").map((t) => t.trim()).filter(Boolean))),
     });
 
     // Un email ou un téléphone sans nom donne un contact « Contact », comme ailleurs dans le CRM.
