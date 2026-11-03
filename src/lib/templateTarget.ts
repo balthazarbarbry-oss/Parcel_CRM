@@ -19,7 +19,11 @@ export type Targeted = {
   body?: string;
   /** Étape du schéma (MAIL_2, LINKEDIN_1…) ; vide = d'après son nom. */
   stage?: string | null;
+  name?: string;
 };
+
+/** Variante d'un modèle (« Mail 1 Bis… ») : à choisir dans la liste, jamais proposée d'office à la place du modèle de même ciblage. */
+const BIS = /\bbis\b/i;
 
 const sameSector = (a: string, b: string | null | undefined) => normalizeText(a) === normalizeText(b ?? "");
 
@@ -36,6 +40,7 @@ export const AFTER_CALL_PATTERN = /^après appel/i;
  * Note d'un modèle pour ce contact, ou null s'il ne convient pas. Fonction visée : 4 ; modèle pour toutes les fonctions : 2 ; poste inconnu
  * et modèle e-commerce (l'interlocuteur le plus courant) : 1. Un CMS visé et confirmé ajoute 1 ; le secteur de la boutique visé ajoute 5
  * (un modèle de secteur passe avant les modèles par fonction) ; le Tier de la fiche visé ajoute 6 (le modèle de son Tier passe avant les autres).
+ * Une variante « Bis » perd un demi-point : à ciblage égal, le modèle principal reste proposé.
  */
 export function templateScore(t: Targeted, family: RoleFamily, cms: string | null | undefined, demo = false, sector?: string | null, tier?: string | null): number | null {
   const showsDemo = DEMO_TOKEN.test(t.body ?? "");
@@ -48,7 +53,7 @@ export function templateScore(t: Targeted, family: RoleFamily, cms: string | nul
   if (tiers.length && !(tier && tiers.includes(tier))) return null;
   const roles = t.roles ?? [];
   const role = !roles.length ? 2 : roles.includes(family) ? 4 : family === "AUTRE" && roles.includes("ECOMMERCE") ? 1 : null;
-  return role === null ? null : role + (cmsList.length ? 1 : 0) + (sectors.length ? 5 : 0) + (tiers.length ? 6 : 0) + (showsDemo ? 10 : 0);
+  return role === null ? null : role + (cmsList.length ? 1 : 0) + (sectors.length ? 5 : 0) + (tiers.length ? 6 : 0) + (showsDemo ? 10 : 0) - (BIS.test(t.name ?? "") ? 0.5 : 0);
 }
 
 /** Le modèle le mieux adapté (à note égale, le premier de la liste). */

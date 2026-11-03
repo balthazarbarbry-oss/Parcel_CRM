@@ -3530,8 +3530,12 @@ async function main() {
     check(b.includes(`Sur un catalogue aussi large que celui de ${big.name}`) && b.includes("Decathlon ou Weldom"), "fiche Tier 1 : le Mail 1 écrit pour les grandes enseignes", b.slice(0, 120));
     check(sm.includes(`En parcourant ${small.name}`) && !sm.includes("Weldom"), "fiche Tier 3 : le Mail 1 des petits marchands", sm.slice(0, 120));
     check(!!n && !n.includes("Sur un catalogue aussi large") && !n.includes(`En parcourant ${none.name}`), "fiche sans Tier : aucun modèle écrit pour un Tier", n.slice(0, 120));
-    const t3 = await prisma.emailTemplate.findMany({ where: { tiers: { has: "T3" } }, select: { stage: true } });
-    check(t3.length === 6 && !t3.some((t) => t.stage === "MAIL_4" || t.stage === "LINKEDIN_3"), "Tier 3 : modèles des seules étapes de son schéma (pas de Mail 4 ni de LinkedIn 3)", JSON.stringify(t3.map((t) => t.stage)));
+    const t3 = await prisma.emailTemplate.findMany({ where: { tiers: { has: "T3" } }, select: { stage: true, name: true } });
+    const bis = t3.filter((t) => / Bis /.test(t.name));
+    check(t3.length - bis.length === 6 && bis.length === 7 && !t3.some((t) => t.stage === "MAIL_4" || t.stage === "LINKEDIN_3"), "Tier 3 : modèles des seules étapes de son schéma (pas de Mail 4 ni de LinkedIn 3), chacun avec sa variante Bis", JSON.stringify(t3.map((t) => t.stage)));
+    // Variante Bis à la même étape et pour le même Tier : le modèle principal reste proposé (vérifié par les deux aperçus ci-dessus), le Bis se choisit.
+    const pick = await fetch(`${BASE}/api/mail/preview`, { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify({ companyId: big.id, templateId: "tier-t1-mail-1-bis" }) }).then((r) => r.json());
+    check(pick.subject === `Prise de contact : ${big.name} x Parcel` && pick.body?.includes(`le site de ${big.name}`), "Mail 1 Bis choisi : son objet et son texte, variables remplies", `${pick.subject} | ${pick.body?.slice(0, 80)}`);
     await prisma.company.deleteMany({ where: { id: { in: [big.id, small.id, none.id] } } });
   }
 
