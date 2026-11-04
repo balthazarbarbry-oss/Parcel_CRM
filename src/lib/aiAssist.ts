@@ -17,7 +17,18 @@ export const replyCategoryLabels: Record<ReplyCategory, string> = {
   UNSUBSCRIBE: "ne plus être contacté",
   OTHER: "autre",
 };
-export type ReplyVerdict = { category: ReplyCategory; returnDate: string | null; meetingAt: string | null; referralName: string | null; referralEmail: string | null; summary: string };
+/** Couleur d'une réponse dans les notifications : vert si elle avance, rouge si elle ferme la porte (même pour l'instant), gris sinon. */
+export const replyTone: Record<ReplyCategory, "positive" | "negative" | "unknown"> = {
+  INTERESTED: "positive",
+  MEETING: "positive",
+  NOT_NOW: "negative",
+  NOT_INTERESTED: "negative",
+  UNSUBSCRIBE: "negative",
+  WRONG_PERSON: "unknown",
+  OUT_OF_OFFICE: "unknown",
+  OTHER: "unknown",
+};
+export type ReplyVerdict ={ category: ReplyCategory; returnDate: string | null; meetingAt: string | null; referralName: string | null; referralEmail: string | null; summary: string };
 
 const VERDICT_SCHEMA = {
   type: "object",

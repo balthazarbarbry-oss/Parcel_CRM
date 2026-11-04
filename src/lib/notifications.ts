@@ -12,7 +12,7 @@ import { ENTRY_IN_PIPELINE } from "@/lib/companyFilters";
 import { dueByChannel, getCapacity, readDayPlan } from "@/lib/dayPlan";
 import { dayStats } from "@/lib/stats";
 import { unreadMessages } from "@/lib/messages";
-import { recentOpens } from "@/lib/mailTracking";
+import { REPLY_CATEGORIES, replyCategoryLabels, replyTone } from "@/lib/aiAssist";
 
 /**
  * Notifications de la personne connectée (jamais celles des autres) : ce qui demande d'agir maintenant, et de quoi garder le rythme.
@@ -22,12 +22,14 @@ import { recentOpens } from "@/lib/mailTracking";
  */
 export type Notice = {
   id: string;
-  kind: "soon" | "missed" | "reply" | "open" | "message" | "stale" | "brief" | "nudge" | "recap";
+  kind: "soon" | "missed" | "reply" | "message" | "stale" | "brief" | "nudge" | "recap";
   title: string;
   body: string;
   href: string | null;
   at: string;
   urgent: boolean;
+  /** Réponse d'un prospect selon l'IA : positive (vert), négative (rouge), ou on ne sait pas (gris). */
+  tone?: "positive" | "negative" | "unknown";
 };
 
 const SOON_MS = 15 * 60_000;
@@ -71,33 +73,21 @@ export async function buildNotifications(user: { uid: string; role?: string }, n
     }
   }
   for (const r of replies) {
-    const from = (r.notes ?? "").replace(REPLY_NOTE_PREFIX, "").replace(/^ de /, "").trim();
+    // Verdict de l'IA écrit dans la tâche (« … — IA : intéressé (…) ») ; sans verdict, gris.
+    const [head, ai] = (r.notes ?? "").split(" — IA : ");
+    const from = head.replace(REPLY_NOTE_PREFIX, "").replace(/^ de /, "").replace(/ : « .*$/, "").trim();
+    const label = ai?.replace(/ \(.*$/, "");
+    const category = REPLY_CATEGORIES.find((c) => replyCategoryLabels[c] === label);
     out.push({
       id: `reply:${r.id}`,
       kind: "reply",
       title: `${from || "Un prospect"} a répondu`,
-      body: r.company?.name ?? "",
+      body: [r.company?.name, category && replyCategoryLabels[category]].filter(Boolean).join(" · "),
       href: treatHref(r),
       at: r.createdAt.toISOString(),
       urgent: true,
+      tone: category ? replyTone[category] : "unknown",
     });
-  }
-
-  // Mails ouverts par les prospects (dernières heures) : le bon moment pour appeler.
-  try {
-    for (const o of await recentOpens(user.uid)) {
-      out.push({
-        id: `open:${o.token}:${o.at}`,
-        kind: "open",
-        title: `${o.contactName ?? "Ton prospect"} (${o.companyName}) vient d'ouvrir ton mail`,
-        body: `« ${o.subject} » — c'est le bon moment pour l'appeler`,
-        href: `/companies/${o.companyId}`,
-        at: o.at,
-        urgent: true,
-      });
-    }
-  } catch (e) {
-    console.error("Notifications : ouvertures indisponibles", e);
   }
 
   // Messages des collègues pas encore lus (les plus récents).
@@ -195,6 +185,6 @@ export async function buildNotifications(user: { uid: string; role?: string }, n
     }
   }
 
-  const rank = { soon: 0, missed: 1, reply: 2, open: 3, message: 4, stale: 5, nudge: 6, brief: 7, recap: 8 } as const;
+  const rank = { soon: 0, missed: 1, reply: 2, message: 3, stale: 4, nudge: 5, brief: 6, recap: 7 } as const;
   return out.sort((a, b) => rank[a.kind] - rank[b.kind] || a.at.localeCompare(b.at));
 }

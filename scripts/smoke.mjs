@@ -562,11 +562,9 @@ async function main() {
   await prisma.setting.update({ where: { key: `mailTrack:${trackToken}` }, data: { value: JSON.stringify({ ...tracker, sentAt: new Date(Date.now() - 5 * 60_000).toISOString() }) } });
   await pixel();
   const notif = await fetch(`${BASE}/api/notifications`, { headers: { cookie: admin } }).then((r) => r.json());
-  check((await opensOf()) === 1 && notif.some((n) => n.kind === "open" && n.title.includes("Inès Atelier") && n.title.includes("vient d'ouvrir ton mail")), "suivi : ouverture notée sur la fiche et « 👀 … vient d'ouvrir ton mail »", JSON.stringify(notif.map((n) => n.title)));
+  check((await opensOf()) === 1 && !notif.some((n) => n.title.includes("ouvrir ton mail")), "suivi : ouverture notée sur la fiche, sans notification", JSON.stringify(notif.map((n) => n.title)));
   await pixel();
   check((await opensOf()) === 1, "suivi : rechargements rapprochés comptés une seule fois");
-  const vianneyNotif = await fetch(`${BASE}/api/notifications`, { headers: { cookie: await sessionCookie("vianney") } }).then((r) => r.json()).catch(() => []);
-  check(!Array.isArray(vianneyNotif) || !vianneyNotif.some((n) => n.kind === "open"), "suivi : seul l'expéditeur est prévenu");
   const tOff = await fetch(`${BASE}/api/test/action`, { method: "POST", headers: { cookie: admin, "content-type": "application/json" }, body: JSON.stringify({ action: "setMyMailTracking", args: [false] }) }).then((r) => r.json());
   await control("reset");
   await post("/api/mail/draft", { companyId: aiCo.id, contactId: aiCo.contacts[0].id, custom: { subject: "Sans suivi", body: "Bonjour" } });

@@ -536,6 +536,14 @@ async function main() {
     const ids = list.map((n) => n.id);
     check(ids.includes(`soon:${soon.id}`) && list.find((n) => n.id === `soon:${soon.id}`).urgent, "rappel promis dans 5 min : notification urgente");
     check(ids.includes(`reply:${reply.id}`), "réponse d'un prospect notifiée");
+    // Couleur de la réponse d'après le verdict de l'IA écrit dans la tâche : vert, rouge, gris sans verdict.
+    const yes = await task(c, "EMAIL", { notes: "Réponse reçue de Ana : « Re: Parcel » — IA : intéressé" });
+    const no = await task(c, "EMAIL", { notes: "Réponse reçue de Bob : « Re: Parcel » — IA : pas intéressé (confirme et classe en Perdu si besoin)" });
+    const toned = await fetch(`${BASE}/api/notifications`, { headers: { cookie } }).then((r) => r.json());
+    const of = (e) => toned.find((n) => n.id === `reply:${e.id}`);
+    check(of(yes)?.tone === "positive" && of(yes).title === "Ana a répondu" && of(yes).body.endsWith("intéressé"), "réponse positive : en vert, verdict affiché", JSON.stringify(of(yes)));
+    check(of(no)?.tone === "negative" && of(no).body.endsWith("pas intéressé"), "réponse négative : en rouge", JSON.stringify(of(no)));
+    check(of(reply)?.tone === "unknown", "réponse sans verdict de l'IA : en gris", JSON.stringify(of(reply)));
     if (canMiss) check(ids.includes(`missed:${missed.id}`), "rappel promis passé de plus de 15 min : signalé");
     check(!ids.includes(`soon:${theirs.id}`), "la démo d'un collègue n'est pas notifiée");
     const legacy = await fetch(`${BASE}/api/reminders`, { headers: { cookie } }).then((r) => r.json());

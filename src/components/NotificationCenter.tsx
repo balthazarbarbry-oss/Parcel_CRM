@@ -25,6 +25,13 @@ function saveMemory(m: Memory) {
 
 const POLL_MS = 60_000;
 
+/** Réponses d'un prospect : vert si positive, rouge si négative, gris quand l'IA ne sait pas (ou n'a pas lu la réponse). */
+const TONE = {
+  positive: { row: "border-emerald-500 bg-emerald-50 hover:bg-emerald-100", toast: "bg-emerald-50 text-emerald-950 ring-emerald-300", body: "text-emerald-800", dot: "🟢" },
+  negative: { row: "border-red-500 bg-red-50 hover:bg-red-100", toast: "bg-red-50 text-red-950 ring-red-300", body: "text-red-800", dot: "🔴" },
+  unknown: { row: "border-slate-400 bg-slate-100 hover:bg-slate-200", toast: "bg-slate-200 text-slate-900 ring-slate-300", body: "text-slate-600", dot: "⚪" },
+} as const;
+
 /**
  * Cloche de la barre du haut : les notifications de la journée (rappel promis qui approche, démo, réponse d'un prospect, journée prête,
  * coup de pouce, bilan). Les nouvelles apparaissent aussi à l'écran, et en notification du navigateur pour les urgentes.
@@ -57,7 +64,7 @@ export function NotificationCenter() {
       mem[n.id] = { s: "shown", t: Date.now() };
       if (canNotify && (n.urgent || n.kind === "brief") && !(n.kind === "message" && window.location.pathname.startsWith("/messages") && document.hasFocus())) {
         try {
-          const notif = new Notification(n.title, { body: n.body, tag: n.id });
+          const notif = new Notification(n.tone ? `${TONE[n.tone].dot} ${n.title}` : n.title, { body: n.body, tag: n.id });
           notif.onclick = () => {
             window.focus();
             if (n.href) window.location.assign(n.href);
@@ -177,10 +184,11 @@ export function NotificationCenter() {
                   <Link
                     href={n.href ?? "/today"}
                     onClick={() => setOpen(false)}
-                    className={`flex flex-col gap-0.5 px-4 py-3 hover:bg-slate-50 ${n.urgent ? "border-l-4 border-amber-400" : "border-l-4 border-transparent"}`}
+                    data-tone={n.tone}
+                    className={`flex flex-col gap-0.5 border-l-4 px-4 py-3 ${n.tone ? TONE[n.tone].row : `hover:bg-slate-50 ${n.urgent ? "border-amber-400" : "border-transparent"}`}`}
                   >
                     <span className="text-sm font-semibold">{n.title}</span>
-                    {n.body && <span className="text-sm text-slate-600">{n.body}</span>}
+                    {n.body && <span className={`text-sm ${n.tone ? TONE[n.tone].body : "text-slate-600"}`}>{n.body}</span>}
                   </Link>
                 </li>
               ))}
@@ -191,26 +199,30 @@ export function NotificationCenter() {
 
       {toasts.length > 0 && (
         <div className="fixed bottom-[calc(var(--rail-space)+1rem)] right-4 z-40 flex w-[min(92vw,360px)] flex-col gap-2 max-md:right-[4vw]" aria-live="polite">
-          {toasts.map((n) => (
-            <div key={n.id} className={`rounded-xl px-4 py-3 text-sm shadow-xl ring-1 ${n.urgent ? "bg-brand text-on-brand ring-blue-900" : "bg-white text-slate-900 ring-black/10"}`}>
-              <div className="flex items-start justify-between gap-2">
-                <p className="font-semibold">{n.title}</p>
-                <button type="button" onClick={() => dismiss(n.id)} aria-label="Fermer" className={`-mr-1 -mt-0.5 rounded p-0.5 ${n.urgent ? "text-blue-200 hover:bg-white/10" : "text-slate-400 hover:bg-slate-100"}`}>
-                  <X aria-hidden className="h-4 w-4" />
-                </button>
+          {toasts.map((n) => {
+            // Une réponse garde sa couleur (verte, rouge ou grise) ; les autres urgentes sont sur fond sombre.
+            const dark = n.urgent && !n.tone;
+            return (
+              <div key={n.id} data-tone={n.tone} className={`rounded-xl px-4 py-3 text-sm shadow-xl ring-1 ${n.tone ? TONE[n.tone].toast : dark ? "bg-brand text-on-brand ring-blue-900" : "bg-white text-slate-900 ring-black/10"}`}>
+                <div className="flex items-start justify-between gap-2">
+                  <p className="font-semibold">{n.title}</p>
+                  <button type="button" onClick={() => dismiss(n.id)} aria-label="Fermer" className={`-mr-1 -mt-0.5 rounded p-0.5 ${dark ? "text-blue-200 hover:bg-white/10" : "text-slate-400 hover:bg-black/5"}`}>
+                    <X aria-hidden className="h-4 w-4" />
+                  </button>
+                </div>
+                {n.body && <p className={n.tone ? TONE[n.tone].body : dark ? "text-blue-100" : "text-slate-600"}>{n.body}</p>}
+                {n.href && (
+                  <Link
+                    href={n.href}
+                    onClick={() => dismiss(n.id)}
+                    className={`mt-2 inline-block rounded-lg px-3 py-1.5 text-xs font-semibold ${dark ? "bg-white text-blue-950 hover:bg-blue-50" : "bg-brand text-on-brand hover:bg-brand-strong"}`}
+                  >
+                    Y aller →
+                  </Link>
+                )}
               </div>
-              {n.body && <p className={n.urgent ? "text-blue-100" : "text-slate-600"}>{n.body}</p>}
-              {n.href && (
-                <Link
-                  href={n.href}
-                  onClick={() => dismiss(n.id)}
-                  className={`mt-2 inline-block rounded-lg px-3 py-1.5 text-xs font-semibold ${n.urgent ? "bg-white text-blue-950 hover:bg-blue-50" : "bg-brand text-on-brand hover:bg-brand-strong"}`}
-                >
-                  Y aller →
-                </Link>
-              )}
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>
