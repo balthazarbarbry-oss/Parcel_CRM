@@ -3,6 +3,7 @@
 // Prérequis : node scripts/testdb.mjs + scripts/dev-test.sh en cours d'exécution (port 3100).
 
 // Fonction pure du score de pertinence (aucune dépendance : Node la lit telle quelle).
+import { readFileSync } from "node:fs";
 import { scoreCompany } from "../src/lib/relevanceScore.ts";
 import { dayShuffle } from "../src/lib/dayShuffle.ts";
 // Jours ouvrés : les mêmes fonctions que le serveur (week-ends et jours fériés), pour des tests justes quel que soit le jour où ils tournent.
@@ -1867,6 +1868,30 @@ async function main() {
     html = await page();
     check(!html.includes("Amélioration test du compte rendu") && !html.includes("Note test du compte rendu"), "amélioration retirée, note effacée");
     await prisma.company.delete({ where: { id: co.id } });
+  }
+
+  console.log("Commissaires aux comptes : jamais ajoutés comme contacts, ceux déjà présents retirés par la migration");
+  {
+    await prisma.company.deleteMany({ where: { name: { startsWith: `${PREFIX}CAC` } } });
+    const a = await prisma.company.create({ data: { name: `${PREFIX}CAC A`, status: "TO_CONTACT" } });
+    const cac = await prisma.contact.create({ data: { companyId: a.id, name: "Paul Audit", role: "Commissaire aux comptes titulaire", isPrimary: true, createdAt: new Date(Date.now() - 60_000) } });
+    const boss = await prisma.contact.create({ data: { companyId: a.id, name: "Marie Gérante", role: "Gérante", createdAt: new Date(Date.now() - 30_000) } });
+    const accountant = await prisma.contact.create({ data: { companyId: a.id, name: "Léa Compta", role: "Comptable" } });
+    const todo = await prisma.calendarEntry.create({ data: { companyId: a.id, contactId: cac.id, type: "EMAIL", date: new Date() } });
+    const note = await prisma.interaction.create({ data: { companyId: a.id, contactId: cac.id, type: "NOTE", content: "Échange avec le CAC" } });
+    const b = await prisma.company.create({ data: { name: `${PREFIX}CAC B`, status: "TO_CONTACT", contacts: { create: [{ name: "Luc Compta", role: "COMMISSAIRE AUX COMPTES SUPPLÉANT", isPrimary: true }] } } });
+    // La migration, rejouée telle quelle (sans danger : elle ne touche que les commissaires aux comptes).
+    const sql = readFileSync(new URL("../prisma/migrations/20261104120000_remove_auditor_contacts/migration.sql", import.meta.url), "utf8").replace(/^--.*$/gm, "");
+    for (const statement of sql.split(";").map((x) => x.trim()).filter(Boolean)) await prisma.$executeRawUnsafe(statement);
+    const left = await prisma.contact.findMany({ where: { companyId: { in: [a.id, b.id] } } });
+    check(
+      left.length === 2 && left.find((c) => c.id === boss.id)?.isPrimary && left.some((c) => c.id === accountant.id) && !left.find((c) => c.id === accountant.id).isPrimary,
+      "commissaires aux comptes retirés (« titulaire », « SUPPLÉANT » en majuscules), le plus ancien autre contact devient principal, le comptable reste",
+      JSON.stringify(left.map((c) => [c.name, c.isPrimary]))
+    );
+    const [task, kept] = await Promise.all([prisma.calendarEntry.findUnique({ where: { id: todo.id } }), prisma.interaction.findUnique({ where: { id: note.id } })]);
+    check(task?.contactId === boss.id && kept && kept.contactId === null, "sa tâche prévue passe au nouveau contact principal, ses échanges restent dans l'historique", JSON.stringify([task?.contactId, kept?.contactId]));
+    await prisma.company.deleteMany({ where: { name: { startsWith: `${PREFIX}CAC` } } });
   }
 
   console.log("À contacter : recherche Pappers / annuaire sur la fiche, « rien trouvé » signalé");

@@ -5,6 +5,9 @@
 const API_BASE = process.env.ENTREPRISES_API_BASE || "https://recherche-entreprises.api.gouv.fr";
 const PAPPERS_API = process.env.PAPPERS_API_BASE || "https://api.pappers.fr/v2";
 
+/** Commissaire aux comptes (titulaire, suppléant) : l'annuaire et Pappers le listent parmi les dirigeants, mais ce n'est pas un interlocuteur. */
+const AUDITOR_ROLE = /commissaires?\s+aux?\s+comptes?/i;
+
 type PappersCompany = {
   siren?: string;
   nom_entreprise?: string;
@@ -46,7 +49,7 @@ async function lookupPappers(siren: string): Promise<SirenLookup | null> {
   const people = (p.representants ?? [])
     .sort((a, b) => Number(!b.personne_morale) - Number(!a.personne_morale))
     .map((r) => ({ name: tidy(r.personne_morale ? (r.nom_complet ?? r.nom) : `${(r.prenom ?? "").split(/[\s,]+/)[0]} ${r.nom ?? ""}`), role: (r.qualite ?? "").trim(), physical: !r.personne_morale }))
-    .filter((x) => x.name);
+    .filter((x) => x.name && !AUDITOR_ROLE.test(x.role));
   return { siren: p.siren, fields: Object.fromEntries(Object.entries(fields).filter(([, v]) => v)) as SirenLookup["fields"], people };
 }
 
@@ -172,6 +175,6 @@ export async function lookupSiren(siren: string): Promise<SirenLookup | null> {
       role: (d.qualite ?? "").trim(),
       physical: d.type_dirigeant === "personne physique",
     }))
-    .filter((p) => p.name);
+    .filter((p) => p.name && !AUDITOR_ROLE.test(p.role));
   return { siren: r.siren, fields: Object.fromEntries(Object.entries(fields).filter(([, v]) => v)) as SirenLookup["fields"], people };
 }

@@ -26,6 +26,8 @@ const registry = {
       siege: { numero_voie: "12", type_voie: "RUE", libelle_voie: "DE LA PAIX", code_postal: "75002", libelle_commune: "PARIS", activite_principale: "47.64Z" },
       dirigeants: [
         { nom: "SOCIETE HOLDING", type_dirigeant: "personne morale", denomination: "HOLDING PEEL", qualite: "Président" },
+        // Listé parmi les dirigeants par l'annuaire, jamais ajouté comme contact.
+        { nom: "AUDIT", prenoms: "PAUL", qualite: "Commissaire aux comptes titulaire", type_dirigeant: "personne physique" },
         { nom: "PEEL", prenoms: "ORIANA, MARIE", qualite: "Gérant", type_dirigeant: "personne physique" },
       ],
       finances: { 2022: { ca: 98000, resultat_net: 4000 }, 2023: { ca: 152000, resultat_net: 9000 } },
@@ -65,7 +67,10 @@ function shopify(req, res) {
         tranche_effectif: "3 à 5 salariés",
         siege: { adresse_ligne_1: "5 RUE DU TEST", code_postal: "69001", ville: "LYON" },
         finances: [{ annee: 2024, chiffre_affaires: 420000, resultat: 12000 }],
-        representants: [{ nom: "DUPONT", prenom: "MARC", qualite: "Président", personne_morale: false }],
+        representants: [
+          { nom: "COMPTA", prenom: "LUC", qualite: "Commissaire aux comptes suppléant", personne_morale: false },
+          { nom: "DUPONT", prenom: "MARC", qualite: "Président", personne_morale: false },
+        ],
       },
       401000021: { siren: "401000021", nom_entreprise: "CA CHEZ PAPPERS", finances: [{ annee: 2024, chiffre_affaires: 750000, resultat: 30000 }] },
     };
