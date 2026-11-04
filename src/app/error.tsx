@@ -40,7 +40,7 @@ export default function ErrorPage({ error, reset }: { error: Error & { digest?: 
             onClick={() => {
               navigator.clipboard?.writeText(health.sql).then(() => setCopied(true)).catch(() => {});
             }}
-            className="self-start rounded-md bg-amber-600 text-white font-semibold px-4 py-2 hover:bg-amber-700"
+            className="self-start rounded-md bg-brand text-on-brand font-semibold px-4 py-2 hover:bg-brand-strong"
           >
             {copied ? "SQL copié" : "Copier le SQL"}
           </button>

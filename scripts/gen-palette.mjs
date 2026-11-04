@@ -39,22 +39,31 @@ for (const m of theme.matchAll(/--color-([a-z]+)-(\d+):\s*oklch\(([\d.]+)%\s+([\
   const [, family, shade, l, c, h] = m;
   (palette[family] ??= {})[shade] = { l: Number(l) / 100, c: Number(c), h: h === "none" ? 0 : Number(h) };
 }
-const fmt = ({ l, c, h }) => `oklch(${(l * 100).toFixed(1)}% ${c.toFixed(4)} ${h.toFixed(2)})`;
+const fmt = ({ l, c, h }, a = 1) => `oklch(${(l * 100).toFixed(1)}% ${c.toFixed(4)} ${h.toFixed(2)}${a < 1 ? ` / ${a}` : ""})`;
 const inv = (shade) => SHADES[SHADES.length - 1 - SHADES.indexOf(shade)];
+/** Teintes pâles (50) en verre teinté : la lumière d'ambiance passe à travers les encadrés. Pleines dans les fenêtres, menus et en-têtes collants. */
+const GLASS_TINT = { light: 0.55, dark: 0.6 };
 
 const light = [];
 const dark = [];
+const solid = [];
 for (const [family, shades] of Object.entries(palette)) {
   for (const shade of SHADES) {
     const o = shades[shade];
     if (!o) continue;
     const neutral = NEUTRALS.has(family);
     const lc = { ...o, c: o.c * (neutral ? NEUTRAL_CHROMA : COLOR_CHROMA) };
-    light.push(`  --color-${family}-${shade}: ${fmt(lc)};`);
     const from = shades[inv(shade)];
     const d = neutral
       ? { l: DARK_NEUTRAL_L[shade], c: from.c * NEUTRAL_CHROMA * 0.5, h: from.h }
       : { l: DARK_L[shade], c: Math.min(from.c * (shade <= 200 ? DARK_PALE_CHROMA : DARK_CHROMA) * COLOR_CHROMA, DARK_CHROMA_MAX), h: from.h };
+    if (shade === 50) {
+      light.push(`  --color-${family}-50-solid: ${fmt(lc)};`, `  --color-${family}-50: ${fmt(lc, GLASS_TINT.light)};`);
+      dark.push(`  --color-${family}-50-solid: ${fmt(d)};`, `  --color-${family}-50: ${fmt(d, GLASS_TINT.dark)};`);
+      solid.push(`  --color-${family}-50: var(--color-${family}-50-solid);`);
+      continue;
+    }
+    light.push(`  --color-${family}-${shade}: ${fmt(lc)};`);
     dark.push(`  --color-${family}-${shade}: ${fmt(d)};`);
   }
 }
@@ -75,6 +84,19 @@ html[data-theme="dark"] {
   --color-white: ${DARK.card};
   --color-black: ${DARK.ink};
 ${dark.join("\n")}
+}
+
+/* Fenêtres, menus et en-têtes collants : teintes pâles pleines (le contenu qui passe dessous ne doit pas transparaître). */
+:where(.absolute, .fixed, .sticky) {
+${solid.join("\n")}
+}
+
+/* Réduire la transparence ou augmenter le contraste (réglages du système) : teintes pâles pleines partout. */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  :root,
+  html[data-theme="dark"] {
+${solid.map((l) => `  ${l}`).join("\n")}
+  }
 }
 `;
 writeFileSync(path.join(root, "src/app/palette.css"), css);

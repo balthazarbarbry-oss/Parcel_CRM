@@ -7,12 +7,12 @@ import { DateField, TimeField } from "@/components/DateFields";
 import { voletLabels, voletOrder } from "@/lib/labels";
 import type { Volet } from "@/generated/prisma";
 
-const darkInput = "rounded-md bg-white text-slate-900 placeholder:text-slate-400 border-0 px-3 py-2 text-sm";
+const input = "rounded-md border border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 px-3 py-2 text-sm";
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="flex flex-col gap-1 text-xs">
-      <span className="font-medium text-blue-100">{label}</span>
+      <span className="font-medium text-slate-600">{label}</span>
       {children}
     </label>
   );
@@ -34,7 +34,7 @@ export function AddActionForm({
     <form action={createCalendarEntry} className="flex flex-wrap gap-2 items-end">
       <CompanyPicker />
       <Field label="Assigné à">
-        <select name="ownerId" className={darkInput} defaultValue={defaultOwnerId}>
+        <select name="ownerId" className={input} defaultValue={defaultOwnerId}>
           {users.map((u) => (
             <option key={u.id} value={u.id}>{u.displayName}</option>
           ))}
@@ -42,10 +42,10 @@ export function AddActionForm({
       </Field>
       {users.length > 1 && (
         <fieldset className="flex flex-col gap-1 text-xs">
-          <legend className="mb-1 font-medium text-blue-100">Avec aussi</legend>
-          <div className="flex flex-wrap gap-x-3 gap-y-1 rounded-md bg-white/10 px-2 py-2">
+          <legend className="mb-1 font-medium text-slate-600">Avec aussi</legend>
+          <div className="flex flex-wrap gap-x-3 gap-y-1 rounded-md border border-slate-200 bg-white px-2 py-2">
             {users.map((u) => (
-              <label key={u.id} className="flex items-center gap-1 text-white">
+              <label key={u.id} className="flex items-center gap-1 text-slate-800">
                 <input type="checkbox" name="participantIds" value={u.id} /> {u.displayName}
               </label>
             ))}
@@ -53,13 +53,13 @@ export function AddActionForm({
         </fieldset>
       )}
       <Field label="Date">
-        <DateField name="date" required dark className={darkInput} />
+        <DateField name="date" required className={input} />
       </Field>
       <Field label="Heure">
-        <TimeField name="time" className={darkInput} />
+        <TimeField name="time" className={input} />
       </Field>
       <Field label="Pôle">
-        <select name="volet" className={darkInput} value={volet} onChange={(e) => setVolet(e.target.value as Volet)}>
+        <select name="volet" className={input} value={volet} onChange={(e) => setVolet(e.target.value as Volet)}>
           {voletOrder.map((v) => (
             <option key={v} value={v}>{voletLabels[v]}</option>
           ))}
@@ -67,7 +67,7 @@ export function AddActionForm({
       </Field>
       {showType ? (
         <Field label="Type">
-          <select name="type" className={darkInput} defaultValue="DEMO">
+          <select name="type" className={input} defaultValue="DEMO">
             {typeOptions.map(([value, l]) => (
               <option key={value} value={value}>{l}</option>
             ))}
@@ -77,9 +77,9 @@ export function AddActionForm({
         <input type="hidden" name="type" value="OTHER" />
       )}
       <Field label="Notes">
-        <input name="notes" placeholder="Optionnel" className={`${darkInput} min-w-[160px]`} />
+        <input name="notes" placeholder="Optionnel" className={`${input} min-w-[160px]`} />
       </Field>
-      <button type="submit" className="rounded-md bg-white text-blue-950 font-semibold text-sm px-4 py-2 h-[38px] hover:bg-blue-50">
+      <button type="submit" className="rounded-md bg-brand text-on-brand font-semibold text-sm px-4 py-2 h-[38px] hover:bg-brand-strong">
         Ajouter
       </button>
     </form>

@@ -111,7 +111,7 @@ export function ShareButton({
                       key={key}
                       type="button"
                       onClick={() => setTo(key)}
-                      className={`rounded-full px-3 py-1 text-xs font-semibold ring-1 transition-colors ${to === key ? "bg-brand text-on-brand ring-blue-950" : "bg-white text-slate-700 ring-slate-200 hover:bg-slate-50"}`}
+                      className={`rounded-full px-3 py-1 text-xs font-semibold ring-1 transition-colors ${to === key ? "bg-brand text-on-brand ring-slate-900" : "bg-white text-slate-700 ring-slate-200 hover:bg-slate-50"}`}
                     >
                       {c.peerId ? c.title : "Équipe"}
                     </button>
@@ -137,7 +137,7 @@ export function ShareButton({
                 type="button"
                 disabled={pending || !convs}
                 onClick={send}
-                className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-blue-950 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-900 disabled:opacity-50"
+                className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-brand px-3 py-2 text-sm font-semibold text-on-brand hover:bg-brand-strong disabled:opacity-50"
               >
                 <Send aria-hidden className="h-4 w-4" />
                 {pending ? "Envoi…" : "Envoyer"}

@@ -51,7 +51,7 @@ export type QuickContact = ProspectContact & { email: string | null; phone: stri
 const PANEL_HEAD: Record<Channel, string> = {
   CALL: "border-violet-200 bg-violet-50 text-violet-800",
   EMAIL: "border-red-200 bg-red-50 text-red-800",
-  LINKEDIN: "border-blue-200 bg-blue-50 text-blue-950",
+  LINKEDIN: "border-sky-200 bg-sky-50 text-sky-900",
 };
 
 export function QuickLaunch({
@@ -189,7 +189,7 @@ export function QuickLaunch({
   const buttons: { key: Channel; className: string; icon: React.ReactNode; tone: string; shortcut: string }[] = [
     { key: "CALL", className: "bg-violet-500 hover:bg-violet-600", icon: <PhoneIcon />, tone: "text-violet-600", shortcut: "C" },
     { key: "EMAIL", className: "bg-red-500 hover:bg-red-600", icon: <MailIcon />, tone: "text-red-600", shortcut: "M" },
-    { key: "LINKEDIN", className: "bg-blue-950 hover:bg-blue-900", icon: <LinkedinIcon />, tone: "text-blue-900", shortcut: "L" },
+    { key: "LINKEDIN", className: "bg-sky-600 hover:bg-sky-700", icon: <LinkedinIcon />, tone: "text-sky-700", shortcut: "L" },
   ];
 
   // Raccourcis de la fiche : C appel, M mail, L LinkedIn, W WhatsApp, J « J'ai fait… », Échap ferme le panneau (N : note rapide).
@@ -217,6 +217,7 @@ export function QuickLaunch({
     return () => window.removeEventListener("keydown", onKey);
   });
   const secondary = "inline-flex h-9 items-center gap-2 rounded-lg bg-white px-3 text-sm font-semibold text-slate-800 ring-1 ring-inset ring-slate-300 transition-colors hover:bg-slate-50 shrink-0";
+  const miniSecondary = "bg-white text-slate-800 ring-1 ring-inset ring-slate-300 hover:bg-slate-50";
 
   // Barre d'actions qui reste visible sous la barre du haut quand on descend dans la fiche (Appel, Mail, Message à portée de clic).
   const mainBar = useRef<HTMLDivElement>(null);
@@ -398,15 +399,15 @@ export function QuickLaunch({
                 setOpen(b.key);
                 mainBar.current?.scrollIntoView({ block: "start", behavior: "smooth" });
               }}
-              className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold text-white transition-colors ${b.className}`}
+              className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors ${b.key === primary ? `text-white ${b.className}` : miniSecondary}`}
             >
-              {b.icon}
+              <span className={b.key === primary ? "" : b.tone}>{b.icon}</span>
               {plays[b.key].pill}
             </button>
           ))}
           {waPhone && (
-            <button type="button" tabIndex={stuck ? 0 : -1} onClick={openWhatsapp} title="Écrire sur WhatsApp (message pré-rempli)" aria-label="Écrire sur WhatsApp" className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-green-500 px-3 text-xs font-semibold text-white transition-colors hover:bg-green-600">
-              <WhatsappIcon className="h-3.5 w-3.5" />
+            <button type="button" tabIndex={stuck ? 0 : -1} onClick={openWhatsapp} title="Écrire sur WhatsApp (message pré-rempli)" aria-label="Écrire sur WhatsApp" className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors ${primary === "WHATSAPP" ? "bg-green-600 text-white hover:bg-green-700" : miniSecondary}`}>
+              <WhatsappIcon className={`h-3.5 w-3.5 ${primary === "WHATSAPP" ? "" : "text-emerald-600"}`} />
               WhatsApp
             </button>
           )}
@@ -414,9 +415,9 @@ export function QuickLaunch({
             type="button"
             tabIndex={stuck ? 0 : -1}
             onClick={() => setLogging(true)}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white transition-colors hover:bg-emerald-700"
+            className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors ${miniSecondary}`}
           >
-            <CircleCheck aria-hidden className="h-3.5 w-3.5" />
+            <CircleCheck aria-hidden className="h-3.5 w-3.5 text-emerald-600" />
             J&apos;ai fait…
           </button>
         </div>

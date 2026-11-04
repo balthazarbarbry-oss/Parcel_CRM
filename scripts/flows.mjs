@@ -3445,7 +3445,7 @@ async function main() {
     );
     check(home.includes('t==="light"||(t==="auto"&&!m.matches)?"light":"dark"'), "mode nuit (verre fumé) par défaut : le jour seulement si choisi (ou « auto » avec l'ordinateur en clair)");
     const loginPage = await fetch(`${BASE}/login`).then((r) => r.text());
-    check(loginPage.includes('data-testid="login-page"') && loginPage.includes("bg-[#000]") && loginPage.includes("logo-white.png"), "page de connexion : toute noire, grand logo blanc");
+    check(loginPage.includes('data-testid="login-page"') && loginPage.includes("bg-[#050505]") && loginPage.includes("var(--ambient-dark)") && loginPage.includes("logo-white.png"), "page de connexion : sombre avec la lumière de nuit, verre fumé, grand logo blanc");
   }
 
   console.log("Relations proches : une fiche par personne, journal des échanges, prochain contact, visible de son seul propriétaire");

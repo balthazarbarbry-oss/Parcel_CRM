@@ -33,7 +33,7 @@ export function CalendlyConnect({ connected }: { connected: boolean }) {
           className="flex flex-wrap items-center gap-2"
         >
           <input name="token" type="password" autoComplete="off" required placeholder="Jeton d'accès personnel Calendly" className="min-w-[18rem] flex-1 rounded-md border border-black/15 px-3 py-2 text-sm" />
-          <button disabled={pending} className="rounded-md bg-blue-950 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-900 disabled:opacity-60">
+          <button disabled={pending} className="rounded-md bg-brand px-4 py-2 text-sm font-semibold text-on-brand hover:bg-brand-strong disabled:opacity-60">
             {pending ? "Branchement…" : "Brancher Calendly"}
           </button>
         </form>

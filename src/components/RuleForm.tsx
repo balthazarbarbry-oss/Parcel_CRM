@@ -80,7 +80,7 @@ export function RuleForm({ triggers, actions, taskTypes, statuses, users }: { tr
       )}
       {action === "NOTIFY" && <input name="text" placeholder="Message (facultatif)" className={field} />}
       <div className="flex items-center gap-3">
-        <button disabled={pending} className="rounded-md bg-blue-950 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-900 disabled:opacity-60">
+        <button disabled={pending} className="rounded-md bg-brand px-4 py-2 text-sm font-semibold text-on-brand hover:bg-brand-strong disabled:opacity-60">
           {pending ? "Enregistrement…" : "Ajouter l'automatisation"}
         </button>
         {error && <span className="text-sm text-red-700">{error}</span>}

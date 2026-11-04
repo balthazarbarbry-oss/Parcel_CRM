@@ -101,7 +101,7 @@ export function StatusChangeDialog({
                 <li key={line}>{line}</li>
               ))}
             </ul>
-            <button type="button" onClick={onClose} className="self-start rounded-lg bg-blue-950 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-900">
+            <button type="button" onClick={onClose} className="self-start rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-on-brand hover:bg-brand-strong">
               Fermer
             </button>
           </div>
@@ -227,7 +227,7 @@ export function StatusChangeDialog({
 
             {error && <p className="text-sm font-medium text-red-600">{error}</p>}
             <div className="flex items-center gap-3">
-              <button type="submit" disabled={pending} className="rounded-lg bg-blue-950 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-900 disabled:opacity-60">
+              <button type="submit" disabled={pending} className="rounded-lg bg-brand px-5 py-2 text-sm font-semibold text-on-brand hover:bg-brand-strong disabled:opacity-60">
                 {pending ? "Enregistrement…" : "Valider et changer de statut"}
               </button>
               <button type="button" onClick={onClose} className="text-sm text-slate-600 hover:underline">

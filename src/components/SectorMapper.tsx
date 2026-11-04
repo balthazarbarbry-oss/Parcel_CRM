@@ -92,7 +92,7 @@ export function SectorMapper({ rows, options, extras }: { rows: Row[]; options: 
                 return `${r.sectors} secteur(s) regroupé(s) : ${r.companies.toLocaleString("fr-FR")} fiche(s) mise(s) à jour.`;
               })
             }
-            className="rounded-md bg-blue-950 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-900 disabled:opacity-50"
+            className="rounded-md bg-brand px-5 py-2.5 text-sm font-semibold text-on-brand hover:bg-brand-strong disabled:opacity-50"
           >
             {pending ? "Application…" : `Appliquer (${changes.length} secteur${changes.length > 1 ? "s" : ""}, ${companies.toLocaleString("fr-FR")} fiche${companies > 1 ? "s" : ""})`}
           </button>

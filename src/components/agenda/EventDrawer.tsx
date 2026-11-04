@@ -248,7 +248,7 @@ export function EventDrawer({
           {crm && planned && (
             <div className="flex flex-wrap gap-2">
               {event.treat ? (
-                <Link href={event.treat} className="inline-flex items-center gap-1.5 rounded-lg bg-blue-950 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-900">
+                <Link href={event.treat} className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-on-brand hover:bg-brand-strong">
                   {event.session ? "Démarrer la session →" : "Traiter →"}
                 </Link>
               ) : (
@@ -287,7 +287,7 @@ export function EventDrawer({
                     type="button"
                     disabled={pending}
                     onClick={() => move(o.day, o.min, o.say)}
-                    className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700 transition-colors hover:bg-blue-950 hover:text-white disabled:opacity-50"
+                    className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700 transition-colors hover:bg-brand hover:text-on-brand disabled:opacity-50"
                   >
                     {o.label}
                   </button>

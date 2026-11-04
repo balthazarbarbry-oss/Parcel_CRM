@@ -70,6 +70,7 @@ export function PaletteButton() {
     >
       <Search aria-hidden className="h-4 w-4 shrink-0" />
       <span className="hidden flex-1 truncate text-left sm:inline">Rechercher une entreprise, un contact, un numéro…</span>
+      <kbd className="hidden shrink-0 rounded-md bg-white px-1.5 py-0.5 font-sans text-[11px] font-semibold text-slate-500 ring-1 ring-inset ring-black/10 sm:inline">⌘K</kbd>
     </button>
   );
 }

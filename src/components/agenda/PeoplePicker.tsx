@@ -21,7 +21,7 @@ export function PeoplePicker({
 }) {
   if (people.length < 2) return null;
   const chip = (on: boolean) =>
-    `inline-flex items-center gap-1.5 rounded-full py-0.5 pl-0.5 pr-3 text-xs font-semibold ring-1 ${on ? "bg-brand text-on-brand ring-blue-950" : "bg-white text-slate-600 ring-slate-200 hover:bg-slate-50"}`;
+    `inline-flex items-center gap-1.5 rounded-full py-0.5 pl-0.5 pr-3 text-xs font-semibold ring-1 ${on ? "bg-brand text-on-brand ring-slate-900" : "bg-white text-slate-600 ring-slate-200 hover:bg-slate-50"}`;
   const dot = (p: Person) => (
     <span className={`flex h-5 w-5 items-center justify-center rounded-full text-[10px] text-white ${p.color ?? "bg-slate-400"}`}>{p.name.charAt(0).toUpperCase()}</span>
   );

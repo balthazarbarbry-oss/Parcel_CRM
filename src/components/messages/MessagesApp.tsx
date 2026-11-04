@@ -55,7 +55,7 @@ function RichText({ text, mine, names }: { text: string; mine: boolean; names: s
 
 function Avatar({ name, color, team, size = "h-10 w-10" }: { name: string; color?: string; team?: boolean; size?: string }) {
   return (
-    <span className={`flex shrink-0 items-center justify-center rounded-full font-bold text-white ${size} ${team ? "bg-gradient-to-br from-blue-900 to-violet-600" : (color ?? "bg-slate-500")}`}>
+    <span className={`flex shrink-0 items-center justify-center rounded-full font-bold text-white ${size} ${team ? "bg-gradient-to-br from-orange-500 to-amber-500" : (color ?? "bg-slate-500")}`}>
       {team ? <Users aria-hidden className="h-[45%] w-[45%]" /> : name.charAt(0).toUpperCase()}
     </span>
   );

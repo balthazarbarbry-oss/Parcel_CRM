@@ -35,7 +35,7 @@ export function FilterToggle({ count }: { count: number }) {
     >
       <SlidersHorizontal aria-hidden className="h-4 w-4" />
       Filtres
-      {count > 0 && <span className="rounded-full bg-emerald-800 px-1.5 text-xs font-bold text-white">{count}</span>}
+      {count > 0 && <span className="rounded-full bg-brand px-1.5 text-xs font-bold text-on-brand">{count}</span>}
     </button>
   );
 }

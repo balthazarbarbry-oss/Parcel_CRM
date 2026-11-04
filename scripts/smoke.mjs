@@ -176,14 +176,15 @@ async function main() {
     else ok(`${q} : « Perdu » en fin de liste (${statuses.length} lignes)`);
   }
 
-  console.log("Filtres actifs en vert foncé");
+  console.log("Filtres actifs dans la couleur d'accent (comme toute sélection)");
+  const ACTIVE = "bg-brand text-on-brand border-brand";
   const noFilter = await get("/companies", admin);
-  if (noFilter.html.includes("bg-emerald-800")) fail("un filtre est en vert alors qu'aucun n'est activé");
-  else ok("aucun filtre actif : rien en vert");
+  if (noFilter.html.includes(ACTIVE)) fail("un filtre est marqué actif alors qu'aucun n'est activé");
+  else ok("aucun filtre actif : aucun marqué");
   for (const q of ["status=TO_CALL", "relevance=EXTREMELY", "phonePrefix=06", "email=no"]) {
     const { html } = await get(`/companies?${q}`, admin);
-    if (html.includes("bg-emerald-800")) ok(`${q} : filtre en vert foncé`);
-    else fail(`${q} : filtre activé mais pas en vert foncé`);
+    if (html.includes(ACTIVE)) ok(`${q} : filtre marqué actif`);
+    else fail(`${q} : filtre activé mais pas marqué`);
   }
 
   console.log("Résultats LinkedIn (ordre et couleurs)");

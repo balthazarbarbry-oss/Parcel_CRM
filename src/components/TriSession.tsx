@@ -47,11 +47,12 @@ const field = "rounded-md border border-black/15 bg-white px-3 py-2 text-sm w-fu
 
 /** Geste → critère de pertinence : ↑ Extrêmement, → Très, ↓ Moyennement, ← Peu. */
 const DIR_RELEVANCE: Record<Dir, CompanyRelevance> = { up: "EXTREMELY", right: "VERY", down: "MEDIUM", left: "LOW" };
-const RELEVANCE_ACTIONS: { relevance: CompanyRelevance; dir: Dir; arrow: string; key: string; className: string }[] = [
-  { relevance: "EXTREMELY", dir: "up", arrow: "↑", key: "1", className: "bg-emerald-500 text-white hover:bg-emerald-600" },
-  { relevance: "VERY", dir: "right", arrow: "→", key: "2", className: "bg-lime-400 text-slate-900 hover:bg-lime-500" },
-  { relevance: "MEDIUM", dir: "down", arrow: "↓", key: "3", className: "bg-amber-400 text-slate-900 hover:bg-amber-500" },
-  { relevance: "LOW", dir: "left", arrow: "←", key: "4", className: "bg-red-500 text-white hover:bg-red-600" },
+// Verre teinté de la couleur du critère ; la suggestion de Parcel en plein (style, pas taille, pour le choix conseillé).
+const RELEVANCE_ACTIONS: { relevance: CompanyRelevance; dir: Dir; arrow: string; key: string; tint: string; solid: string }[] = [
+  { relevance: "EXTREMELY", dir: "up", arrow: "↑", key: "1", tint: "border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100", solid: "border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700" },
+  { relevance: "VERY", dir: "right", arrow: "→", key: "2", tint: "border-lime-300 bg-lime-50 text-lime-900 hover:bg-lime-100", solid: "border-lime-500 bg-lime-400 text-slate-900 hover:bg-lime-500" },
+  { relevance: "MEDIUM", dir: "down", arrow: "↓", key: "3", tint: "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100", solid: "border-amber-500 bg-amber-400 text-slate-900 hover:bg-amber-500" },
+  { relevance: "LOW", dir: "left", arrow: "←", key: "4", tint: "border-red-300 bg-red-50 text-red-800 hover:bg-red-100", solid: "border-red-600 bg-red-600 text-white hover:bg-red-700" },
 ];
 
 function direction(dx: number, dy: number): Dir | null {
@@ -135,7 +136,7 @@ function QuickField({ onSave, placeholder, label }: { onSave: (value: string) =>
       }}
     >
       <input autoFocus value={value} onChange={(e) => setValue(e.target.value)} placeholder={placeholder} aria-label={label} className="w-48 rounded-md border border-black/15 px-2 py-1 text-xs" />
-      <button disabled={pending || !value.trim()} className="rounded-md bg-blue-950 px-2.5 py-1 text-xs font-semibold text-white disabled:opacity-50">
+      <button disabled={pending || !value.trim()} className="rounded-md bg-brand px-2.5 py-1 text-xs font-semibold text-on-brand disabled:opacity-50">
         {pending ? "…" : "OK"}
       </button>
       <button type="button" onClick={() => setOpen(false)} className="text-xs text-slate-500 hover:underline">
@@ -179,7 +180,7 @@ function PappersForm({ onSubmit }: { onSubmit: (input: string) => Promise<string
       }}
     >
       <input value={value} onChange={(e) => setValue(e.target.value)} placeholder="Coller le lien Pappers (ou le SIREN)" aria-label="Lien Pappers ou SIREN" className={`${field} min-w-0 flex-1 py-1.5`} />
-      <button disabled={pending || !value.trim()} className="rounded-md bg-amber-900 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-800 disabled:opacity-50">
+      <button disabled={pending || !value.trim()} className="rounded-md bg-brand px-3 py-1.5 text-xs font-bold text-on-brand hover:bg-brand-strong disabled:opacity-50">
         {pending ? "Remplissage…" : "Remplir la fiche"}
       </button>
       {msg && <span className={`w-full text-xs ${msg.ok ? "text-emerald-700" : "text-red-700"}`}>{msg.text}</span>}
@@ -515,11 +516,11 @@ export function TriSession({ mode, items, total, competitorOptions, sectors = []
               ↶ Annuler la dernière
             </button>
           )}
-          <Link href={mode === "contacts" ? "/tri" : "/tri?mode=contacts"} className="rounded-md bg-amber-800 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-700">
+          <Link href={mode === "contacts" ? "/tri" : "/tri?mode=contacts"} className="rounded-md bg-brand px-4 py-2 text-sm font-semibold text-on-brand hover:bg-brand-strong">
             {mode === "contacts" ? "Passer au tri de pertinence" : "Passer à « À contacter »"}
           </Link>
           {total > initial && (
-            <button type="button" onClick={() => window.location.reload()} className="rounded-md bg-blue-950 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-900">
+            <button type="button" onClick={() => window.location.reload()} className="rounded-md bg-brand px-4 py-2 text-sm font-semibold text-on-brand hover:bg-brand-strong">
               Charger la suite
             </button>
           )}
@@ -556,7 +557,7 @@ export function TriSession({ mode, items, total, competitorOptions, sectors = []
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
       <div className="flex items-center gap-3">
         <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-200">
-          <div className="h-full rounded-full bg-amber-700 transition-all" style={{ width: `${initial ? (done / initial) * 100 : 0}%` }} />
+          <div className="h-full rounded-full bg-gradient-to-r from-orange-500 to-amber-400 transition-all" style={{ width: `${initial ? (done / initial) * 100 : 0}%` }} />
         </div>
         <span className="text-sm font-medium tabular-nums text-slate-600">
           {queue.length} restante{queue.length > 1 ? "s" : ""}
@@ -630,7 +631,7 @@ export function TriSession({ mode, items, total, competitorOptions, sectors = []
                     target="_blank"
                     rel="noopener noreferrer"
                     title="Ouvrir le site"
-                    className="inline-flex w-fit items-center gap-2 rounded-lg bg-blue-800 px-3.5 py-2 text-sm font-bold text-white shadow-sm hover:bg-blue-900"
+                    className="inline-flex w-fit items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-bold text-slate-900 shadow-sm hover:bg-slate-50"
                   >
                     {shortUrl(current.facts.companyWebsite)} ↗<span className="text-xs font-medium opacity-70">O</span>
                   </a>
@@ -642,7 +643,7 @@ export function TriSession({ mode, items, total, competitorOptions, sectors = []
                     rel="noopener noreferrer"
                     data-testid="tri-company-linkedin"
                     title={linkedinKnown ? "Ouvrir la page LinkedIn de l'entreprise" : "Pas de page LinkedIn enregistrée : chercher l'entreprise sur LinkedIn"}
-                    className={`inline-flex w-fit items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-bold shadow-sm ${linkedinKnown ? "bg-[#0a66c2] text-white hover:bg-[#004182]" : "border-2 border-[#0a66c2] bg-white text-[#0a66c2] hover:bg-blue-50"}`}
+                    className={`inline-flex w-fit items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-bold shadow-sm ${linkedinKnown ? "border border-sky-300 bg-sky-50 text-sky-900 hover:bg-sky-100" : "border border-dashed border-sky-400 bg-white text-sky-800 hover:bg-sky-50"}`}
                   >
                     in {linkedinKnown ? "LinkedIn" : "Chercher sur LinkedIn"} ↗<span className="text-xs font-medium opacity-70">L</span>
                   </a>
@@ -667,11 +668,11 @@ export function TriSession({ mode, items, total, competitorOptions, sectors = []
                   aria-pressed={current.competitors.length > 0}
                   className={`inline-flex items-center gap-2 rounded-lg border-2 px-3.5 py-2 text-sm font-bold transition-colors ${
                     current.competitors.length > 0
-                      ? "border-amber-900 bg-amber-900 text-white hover:bg-amber-800"
-                      : "border-amber-900 bg-amber-50 text-amber-950 hover:bg-amber-100"
+                      ? "border-brand bg-brand text-on-brand hover:bg-brand-strong"
+                      : "border-slate-300 bg-white text-slate-900 hover:bg-slate-50"
                   }`}
                 >
-                  <span className={`flex h-5 w-5 items-center justify-center rounded border-2 text-xs ${current.competitors.length > 0 ? "border-white bg-white text-amber-900" : "border-amber-900 bg-white"}`}>
+                  <span className={`flex h-5 w-5 items-center justify-center rounded border-2 text-xs ${current.competitors.length > 0 ? "border-on-brand bg-on-brand text-brand" : "border-slate-400 bg-white"}`}>
                     {current.competitors.length > 0 ? "✓" : ""}
                   </span>
                   {current.competitors.length > 0 ? `Concurrent : ${current.competitors.join(", ")}` : "Utilise un concurrent"}
@@ -688,7 +689,7 @@ export function TriSession({ mode, items, total, competitorOptions, sectors = []
                     type="button"
                     onClick={removeCompany}
                     title="Le site n'existe pas : supprimer cette fiche (annulable)"
-                    className="ml-auto inline-flex items-center gap-1.5 rounded-md bg-red-600 px-3 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-red-700"
+                    className="ml-auto inline-flex items-center gap-1.5 rounded-md border border-red-300 bg-red-50 px-3 py-1.5 text-xs font-bold text-red-700 hover:bg-red-100"
                   >
                     Supprimer (site inexistant)
                   </button>
@@ -836,7 +837,7 @@ export function TriSession({ mode, items, total, competitorOptions, sectors = []
                 }}
                 className="grid grid-cols-1 gap-2 rounded-xl border-2 border-blue-200 bg-blue-50 p-4 sm:grid-cols-2"
               >
-                <p className="font-semibold text-blue-950 sm:col-span-2">Ajouter un contact</p>
+                <p className="font-semibold text-slate-900 sm:col-span-2">Ajouter un contact</p>
                 <input name="name" placeholder="Nom" className={field} />
                 <input name="role" placeholder="Fonction" className={field} />
                 <input name="phone" placeholder="Téléphone" inputMode="tel" className={field} />
@@ -846,7 +847,7 @@ export function TriSession({ mode, items, total, competitorOptions, sectors = []
                   <input type="checkbox" name="isDecisionMaker" /> Décideur
                 </label>
                 {addError && <p className="text-sm font-medium text-red-600 sm:col-span-2">{addError}</p>}
-                <button disabled={adding} className="rounded-md bg-blue-950 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-900 disabled:opacity-60 sm:col-span-2">
+                <button disabled={adding} className="rounded-md bg-brand px-4 py-2 text-sm font-semibold text-on-brand hover:bg-brand-strong disabled:opacity-60 sm:col-span-2">
                   {adding ? "Ajout…" : "Ajouter le contact"}
                 </button>
               </form>
@@ -876,7 +877,7 @@ export function TriSession({ mode, items, total, competitorOptions, sectors = []
           {current.suggestion && <SuggestionBanner s={current.suggestion} />}
         <div className="sticky bottom-[var(--rail-space)] z-20 grid grid-cols-4 gap-1.5 sm:gap-2 md:static">
           {RELEVANCE_ACTIONS.map((a) => (
-            <button key={a.relevance} type="button" onClick={() => decide(a.relevance)} className={`flex flex-col items-center gap-0.5 rounded-xl px-0.5 py-2.5 text-[11px] font-bold shadow-sm transition-colors sm:px-3 sm:py-3 sm:text-base ${a.className} ${a.relevance === suggested ? "ring-4 ring-amber-700/50 ring-offset-2" : ""}`}>
+            <button key={a.relevance} type="button" onClick={() => decide(a.relevance)} className={`flex flex-col items-center gap-0.5 rounded-xl border px-0.5 py-2.5 text-[11px] font-bold shadow-sm transition-colors sm:px-3 sm:py-3 sm:text-base ${a.relevance === suggested ? `${a.solid} ring-4 ring-orange-400/40` : a.tint}`}>
               <span className="text-lg leading-none">{a.arrow}</span>
               <span>{companyRelevanceLabels[a.relevance]}</span>
             </button>

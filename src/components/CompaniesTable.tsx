@@ -364,9 +364,9 @@ export function CompaniesTable({
               <span className="font-semibold text-slate-900">Démarrer une session</span>
               {(
                 [
-                  ["EMAIL", "Mails", "bg-red-600 hover:bg-red-700", <Mail key="i" aria-hidden className="h-4 w-4" />],
-                  ["LINKEDIN", "LinkedIn", "bg-blue-950 hover:bg-blue-900", <LinkedinIcon key="i" className="h-4 w-4" />],
-                  ["CALL", "Cold calls", "bg-violet-600 hover:bg-violet-700", <Phone key="i" aria-hidden className="h-4 w-4" />],
+                  ["EMAIL", "Mails", "text-red-600", <Mail key="i" aria-hidden className="h-4 w-4" />],
+                  ["LINKEDIN", "LinkedIn", "text-sky-700", <LinkedinIcon key="i" className="h-4 w-4" />],
+                  ["CALL", "Cold calls", "text-violet-600", <Phone key="i" aria-hidden className="h-4 w-4" />],
                 ] as const
               ).map(([channel, label, color, icon]) => (
                 <button
@@ -374,9 +374,9 @@ export function CompaniesTable({
                   type="button"
                   disabled={pending}
                   onClick={() => launch(channel)}
-                  className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold text-white disabled:opacity-60 ${color}`}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-white px-3 text-sm font-semibold text-slate-800 ring-1 ring-inset ring-slate-300 hover:bg-slate-50 disabled:opacity-60"
                 >
-                  {icon}
+                  <span className={color}>{icon}</span>
                   {pending ? "…" : label}
                 </button>
               ))}
@@ -409,7 +409,7 @@ export function CompaniesTable({
                       colle-la dans le Terminal (ou ouvre le CRM dans Chrome).
                     </p>
                     <div className="flex flex-wrap gap-2">
-                      <button type="button" onClick={() => copyChromeCommand(job.all)} className="rounded-md bg-emerald-700 px-3.5 py-1.5 font-semibold text-white hover:bg-emerald-800">
+                      <button type="button" onClick={() => copyChromeCommand(job.all)} className="rounded-md bg-brand px-3.5 py-1.5 font-semibold text-on-brand hover:bg-brand-strong">
                         {copied ? "Commande copiée ✓" : "Copier la commande pour Chrome"}
                       </button>
                       <button type="button" onClick={() => openBatch({ ...job, nonChrome: false }, job.all)} className="rounded-md border border-black/15 bg-white px-3.5 py-1.5 font-medium hover:bg-slate-50">
@@ -463,7 +463,7 @@ export function CompaniesTable({
                       </div>
                     )}
                     {job.blocked.length === 0 && job.rest.length > 0 && (
-                      <button type="button" onClick={() => openBatch(job, job.rest)} className="self-start rounded-md bg-emerald-700 px-3.5 py-1.5 font-semibold text-white hover:bg-emerald-800">
+                      <button type="button" onClick={() => openBatch(job, job.rest)} className="self-start rounded-md bg-brand px-3.5 py-1.5 font-semibold text-on-brand hover:bg-brand-strong">
                         {job.rest.length === 1 ? "Ouvrir le dernier onglet" : `Ouvrir les ${Math.min(job.rest.length, MAX_TABS)} suivants (${job.rest.length} restants)`}
                       </button>
                     )}

@@ -10,7 +10,7 @@ const isTyping = (el: EventTarget | null) => {
 };
 
 /** Navigation au clavier : G puis une lettre, depuis n'importe quelle page. */
-const GO: { key: string; href: string; label: string }[] = [
+export const GO: { key: string; href: string; label: string }[] = [
   { key: "J", href: "/", label: "Ma journée" },
   { key: "L", href: "/listes", label: "À prospecter" },
   { key: "E", href: "/companies", label: "Entreprises" },

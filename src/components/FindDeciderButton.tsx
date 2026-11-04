@@ -22,7 +22,7 @@ export function FindDeciderButton({ companyId }: { companyId: string }) {
             router.refresh();
           })
         }
-        className="rounded-md bg-amber-600 px-3 py-1 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-60"
+        className="rounded-md bg-brand px-3 py-1 text-xs font-semibold text-on-brand hover:bg-brand-strong disabled:opacity-60"
       >
         {pending ? "Recherche…" : "Trouver le dirigeant"}
       </button>

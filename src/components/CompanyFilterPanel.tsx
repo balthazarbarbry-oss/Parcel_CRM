@@ -130,7 +130,7 @@ export function CompanyFilterPanel({
           </svg>
         </span>
         <h2 className="font-semibold text-slate-800">Filtres</h2>
-        {activeCount > 0 && <span className="rounded-full bg-emerald-800 px-2 py-0.5 text-xs font-bold text-white">{activeCount}</span>}
+        {activeCount > 0 && <span className="rounded-full bg-brand px-2 py-0.5 text-xs font-bold text-on-brand">{activeCount}</span>}
         {activeCount > 0 && (
           <Link href={resetHref} className="ml-auto text-xs font-medium text-slate-500 hover:text-red-600 transition-colors">
             Tout effacer

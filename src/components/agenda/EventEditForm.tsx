@@ -157,7 +157,7 @@ export function EventEditForm({
         <button type="button" onClick={onCancel} className="rounded-lg px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100">
           Annuler
         </button>
-        <button type="submit" disabled={pending} className="rounded-lg bg-blue-950 px-5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-900 disabled:opacity-50">
+        <button type="submit" disabled={pending} className="rounded-lg bg-brand px-5 py-2 text-sm font-semibold text-on-brand shadow-sm hover:bg-brand-strong disabled:opacity-50">
           {pending ? "Enregistrement…" : "Enregistrer"}
         </button>
       </div>

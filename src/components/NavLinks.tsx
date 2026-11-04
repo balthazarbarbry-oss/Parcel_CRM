@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { CalendarDays, ChartLine, ClipboardList, HeartHandshake, Layers, ListChecks, PhoneCall, Puzzle, Settings, Sun, Users } from "lucide-react";
+import { GO } from "@/components/ShortcutsHelp";
 
 const isActive = (pathname: string, href: string) => (href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`));
 
@@ -24,8 +25,8 @@ const ICONS = {
 export type RailItem = { href: string; label: string; icon: keyof typeof ICONS; match?: string[]; badge?: number; title?: string };
 
 /**
- * Barre d'icônes flottante (à gauche, en bas sur téléphone) : un rond par espace, l'espace en cours dans un rond bleu Parcel,
- * son nom en bulle au survol, une pastille quand il y a des réponses ou des relations à traiter.
+ * Barre d'icônes flottante (à gauche, en bas sur téléphone) : un rond par espace, l'espace en cours dans un rond plein (couleur d'accent),
+ * son nom en bulle au survol ou au clavier (avec son raccourci « G » puis une lettre), une pastille quand il y a des réponses ou des relations à traiter.
  */
 export function RailLinks({ items }: { items: RailItem[] }) {
   const pathname = usePathname();
@@ -34,6 +35,7 @@ export function RailLinks({ items }: { items: RailItem[] }) {
       {items.map((item) => {
         const active = (item.match ?? [item.href.split("?")[0]]).some((m) => isActive(pathname, m));
         const Icon = ICONS[item.icon];
+        const go = GO.find((g) => g.href === item.href)?.key;
         return (
           <Link
             key={item.label}
@@ -52,8 +54,9 @@ export function RailLinks({ items }: { items: RailItem[] }) {
               </span>
             )}
             {/* Nom de l'espace en bulle, qui glisse au survol (ordinateur seulement). */}
-            <span className="pointer-events-none absolute left-full ml-3 hidden -translate-x-1 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-semibold text-white opacity-0 shadow-lg transition-all duration-200 group-hover:translate-x-0 group-hover:opacity-100 md:block">
+            <span className="pointer-events-none absolute left-full ml-3 hidden -translate-x-1 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-semibold text-white opacity-0 shadow-lg transition-all duration-200 group-hover:translate-x-0 group-hover:opacity-100 group-focus-visible:translate-x-0 group-focus-visible:opacity-100 md:block">
               {item.label}
+              {go && <kbd className="ml-2 rounded bg-white/15 px-1 font-sans text-[10px] font-semibold text-white/70">G {go}</kbd>}
             </span>
           </Link>
         );

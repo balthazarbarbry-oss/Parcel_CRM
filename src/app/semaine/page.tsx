@@ -112,7 +112,7 @@ function PersonCard({ p, isAdmin, current }: { p: PersonWeek; isAdmin: boolean; 
       </div>
 
       {current && p.today.calls + p.today.mails > 0 && (
-        <p className="rounded-lg bg-blue-50 px-3 py-2 text-sm text-blue-950" data-testid="week-today">
+        <p className="rounded-lg bg-blue-50 px-3 py-2 text-sm text-slate-900" data-testid="week-today">
           <strong>Aujourd&apos;hui :</strong> {p.today.callsDone} / {p.today.calls} appels · {p.today.mailsDone} / {p.today.mails} mails
         </p>
       )}

@@ -14,13 +14,13 @@ export type Lane = "fixed" | "reply" | "hot" | "retry" | "relance" | "new";
 
 export const LANE_ORDER: Lane[] = ["fixed", "reply", "hot", "retry", "relance", "new"];
 
-export const LANES: Record<Lane, { label: string; hint: string; header: string; dot: string }> = {
-  fixed: { label: "À heure fixe", hint: "Rappels promis et rendez-vous : à l'heure dite", header: "bg-blue-950", dot: "bg-blue-950" },
-  reply: { label: "Réponses à traiter", hint: "Ils t'ont répondu : à traiter à chaud", header: "bg-emerald-600", dot: "bg-emerald-500" },
-  hot: { label: "Échanges en cours", hint: "Suites d'un vrai échange : doc, mail promis, point à faire", header: "bg-amber-500", dot: "bg-amber-500" },
-  retry: { label: "Appels à retenter", hint: "Pas de réponse la dernière fois : nouvel essai", header: "bg-violet-600", dot: "bg-violet-500" },
-  relance: { label: "Relances", hint: "Mails et messages de relance de la séquence", header: "bg-sky-600", dot: "bg-sky-500" },
-  new: { label: "Nouveaux prospects", hint: "Premier contact", header: "bg-slate-700", dot: "bg-slate-400" },
+export const LANES: Record<Lane, { label: string; hint: string; dot: string }> = {
+  fixed: { label: "À heure fixe", hint: "Rappels promis et rendez-vous : à l'heure dite", dot: "bg-orange-500" },
+  reply: { label: "Réponses à traiter", hint: "Ils t'ont répondu : à traiter à chaud", dot: "bg-emerald-500" },
+  hot: { label: "Échanges en cours", hint: "Suites d'un vrai échange : doc, mail promis, point à faire", dot: "bg-amber-400" },
+  retry: { label: "Appels à retenter", hint: "Pas de réponse la dernière fois : nouvel essai", dot: "bg-violet-500" },
+  relance: { label: "Relances", hint: "Mails et messages de relance de la séquence", dot: "bg-sky-500" },
+  new: { label: "Nouveaux prospects", hint: "Premier contact", dot: "bg-slate-400" },
 };
 
 /** Consignes qui signalent la suite d'un vrai échange (et non une relance automatique). */

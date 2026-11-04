@@ -313,7 +313,7 @@ export default async function GestionPage({
                     <input type="time" name={`end${i}`} defaultValue={slots[i]?.end ?? ""} className="rounded-md border border-black/15 px-2 py-1" aria-label={`Fin du créneau ${i + 1}`} />
                   </div>
                 ))}
-                <button className="self-start rounded-md bg-blue-950 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-900">Enregistrer les créneaux</button>
+                <button className="self-start rounded-md bg-brand px-4 py-2 text-sm font-semibold text-on-brand hover:bg-brand-strong">Enregistrer les créneaux</button>
               </form>
 
               <CalendlyConnect connected={calendlyOn} />
@@ -344,7 +344,7 @@ export default async function GestionPage({
                   {autoOn ? "Activée" : "Désactivée"} · {autoStats.eligible.toLocaleString("fr-FR")} fiche(s) à démarrer · {autoStats.running} en cours · {autoStats.done} terminée(s) · cette semaine :{" "}
                   {autoStats.sent} mail(s) envoyé(s), {autoStats.replies} réponse(s)
                 </p>
-                <button className="self-start rounded-md bg-blue-950 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-900">Enregistrer</button>
+                <button className="self-start rounded-md bg-brand px-4 py-2 text-sm font-semibold text-on-brand hover:bg-brand-strong">Enregistrer</button>
               </form>
 
               <form action={saveMondayReport} className="flex flex-col gap-2 border-t border-slate-200 pt-4" data-testid="monday-report-form">
@@ -378,7 +378,7 @@ export default async function GestionPage({
                 {!report.sender && <p className="text-xs text-amber-700">Aucun Gmail connecté avec les droits d&apos;envoi : le rapport partira par le SMTP du CRM.</p>}
                 {sp.rapport && <p className="text-sm font-medium text-slate-800" role="status">{sp.rapport}</p>}
                 <div className="flex flex-wrap items-center gap-2">
-                  <button className="rounded-md bg-blue-950 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-900">Enregistrer</button>
+                  <button className="rounded-md bg-brand px-4 py-2 text-sm font-semibold text-on-brand hover:bg-brand-strong">Enregistrer</button>
                   <button formAction={sendMondayReportNow} className="rounded-md border border-black/15 bg-white px-4 py-2 text-sm font-semibold hover:bg-slate-50">
                     Envoyer maintenant
                   </button>
@@ -487,7 +487,7 @@ export default async function GestionPage({
                     <input type="checkbox" name="weekly" /> Chaque semaine
                   </label>
                   <input name="note" placeholder="Note (facultatif)" className={`${input} min-w-[160px]`} />
-                  <button className="rounded-md bg-blue-950 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-900">Ajouter</button>
+                  <button className="rounded-md bg-brand px-4 py-2 text-sm font-semibold text-on-brand hover:bg-brand-strong">Ajouter</button>
                 </form>
               </div>
             </section>
@@ -503,8 +503,11 @@ export default async function GestionPage({
                             const items = assignedTasks.filter((t) => t.ownerId === ru.id && t.volet === v);
                             const colors = voletColors[v];
                             return (
-                              <div key={v} className={`rounded-lg border-2 ${colors.border} ${colors.bg} p-3 flex flex-col gap-2 min-h-[380px]`}>
-                                <h3 className="font-bold px-1">{voletLabels[v]}</h3>
+                              <div key={v} className="rounded-xl border border-slate-200 bg-slate-50 p-3 flex flex-col gap-2 min-h-[380px]">
+                                <h3 className="flex items-center gap-2 font-bold px-1">
+                                  <span aria-hidden className={`h-2.5 w-2.5 rounded-full ${colors.dot}`} />
+                                  {voletLabels[v]}
+                                </h3>
                                 {items.map((t) => (
                                   <div key={t.id} className="rounded-md border border-black/10 bg-white p-3 text-sm flex flex-col gap-1">
                                     <div className="flex items-start justify-between gap-2">
@@ -523,25 +526,25 @@ export default async function GestionPage({
                           })}
                         </div>
 
-                        <form action={createAssignedTask} className="rounded-lg bg-blue-950 p-4 flex flex-col gap-2">
+                        <form action={createAssignedTask} className="rounded-xl border border-slate-200 bg-slate-50 p-4 flex flex-col gap-2">
                           <input type="hidden" name="ownerId" value={ru.id} />
-                          <h3 className="text-white font-semibold mb-1">Ajouter une tâche pour {ru.displayName}</h3>
-                          <input name="title" required placeholder="Titre" className="rounded-md bg-white text-slate-900 placeholder:text-slate-400 border-0 px-3 py-2 text-sm" />
-                          <textarea name="description" rows={2} placeholder="Description (optionnel)" className="rounded-md bg-white text-slate-900 placeholder:text-slate-400 border-0 px-3 py-2 text-sm" />
+                          <h3 className="text-slate-900 font-semibold mb-1">Ajouter une tâche pour {ru.displayName}</h3>
+                          <input name="title" required placeholder="Titre" className="rounded-md border border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 px-3 py-2 text-sm" />
+                          <textarea name="description" rows={2} placeholder="Description (optionnel)" className="rounded-md border border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 px-3 py-2 text-sm" />
                           <div className="flex flex-wrap gap-2 items-end">
-                            <select name="volet" defaultValue="SALES" className="rounded-md bg-white text-slate-900 border-0 px-3 py-2 text-sm">
+                            <select name="volet" defaultValue="SALES" className="rounded-md border border-slate-300 bg-white text-slate-900 px-3 py-2 text-sm">
                               {voletOrder.map((v) => (
                                 <option key={v} value={v}>{voletLabels[v]}</option>
                               ))}
                             </select>
-                            <label className="flex flex-col gap-1 text-xs text-blue-100">
+                            <label className="flex flex-col gap-1 text-xs text-slate-600">
                               <span>Ajouter aussi à son agenda (optionnel)</span>
                               <span className="flex gap-2">
-                                <DateField name="date" offsetDays={null} dark className="rounded-md bg-white text-slate-900 border-0 px-3 py-2 text-sm" />
-                                <TimeInput name="time" defaultValue="09:00" dark className="rounded-md bg-white text-slate-900 border-0 px-3 py-2 text-sm" />
+                                <DateField name="date" offsetDays={null} className="rounded-md border border-slate-300 bg-white text-slate-900 px-3 py-2 text-sm" />
+                                <TimeInput name="time" defaultValue="09:00" className="rounded-md border border-slate-300 bg-white text-slate-900 px-3 py-2 text-sm" />
                               </span>
                             </label>
-                            <button className="rounded-md bg-white text-blue-950 font-semibold text-sm px-4 py-2 hover:bg-blue-50">Ajouter</button>
+                            <button className="rounded-md bg-brand text-on-brand font-semibold text-sm px-4 py-2 hover:bg-brand-strong">Ajouter</button>
                           </div>
                         </form>
                       </section>
@@ -575,7 +578,7 @@ export default async function GestionPage({
                           href={`/gestion?gv=${goalVolet}&gp=${t.key}#objectifs`}
                           className={`px-4 py-2 -mb-px border-b-2 transition-colors ${
                             (t.key === "month") === isMonth
-                              ? "border-blue-950 font-medium text-blue-950"
+                              ? "border-slate-900 font-medium text-slate-900"
                               : "border-transparent text-slate-500 hover:text-slate-900"
                           }`}
                         >
@@ -595,7 +598,7 @@ export default async function GestionPage({
 
                     {goalVolet === "SALES" ? (
                       <>
-                        <div className={`rounded-lg border p-4 ${voletColors[goalVolet].bg} ${voletColors[goalVolet].border}`}>
+                        <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
                           {goals.length === 0 ? (
                             <p className="text-sm text-slate-600">
                               Aucun objectif {isMonth ? "mensuel" : "hebdomadaire"} pour {voletLabels[goalVolet]}.
@@ -633,7 +636,7 @@ export default async function GestionPage({
                       </>
                     ) : (
                       <>
-                        <div className={`rounded-lg border p-4 ${voletColors[goalVolet].bg} ${voletColors[goalVolet].border}`}>
+                        <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
                           {freeObjectives.length === 0 ? (
                             <p className="text-sm text-slate-600">Aucun objectif pour {voletLabels[goalVolet]}.</p>
                           ) : (
@@ -792,7 +795,7 @@ export default async function GestionPage({
                             href={templateHref(templateVolet, c.key)}
                             className={`px-4 py-2 -mb-px border-b-2 transition-colors ${
                               c.key === activeChannel.key
-                                ? "border-blue-950 font-medium text-blue-950"
+                                ? "border-slate-900 font-medium text-slate-900"
                                 : "border-transparent text-slate-500 hover:text-slate-900"
                             }`}
                           >
@@ -830,7 +833,7 @@ export default async function GestionPage({
                     </p>
 
                     <details open={!!newStage || undefined} className="rounded-lg border border-dashed border-slate-300 p-3">
-                      <summary className="cursor-pointer text-sm font-semibold text-blue-950">
+                      <summary className="cursor-pointer text-sm font-semibold text-slate-900">
                         + Nouveau modèle {templateTier === "ALL" ? "commun" : TIER_NAMES[templateTier]}
                         {newStage ? ` · ${stageTitle(newStage)}` : ""}
                       </summary>
@@ -985,7 +988,7 @@ export default async function GestionPage({
                             <input name="subject1" required placeholder="Objet A — ex. [Entreprise] × Parcel" className="rounded-md bg-white text-slate-900 placeholder:text-slate-400 border border-black/10 px-3 py-2 text-sm" />
                             <input name="subject2" required placeholder="Objet B" className="rounded-md bg-white text-slate-900 placeholder:text-slate-400 border border-black/10 px-3 py-2 text-sm" />
                             <input name="subject3" placeholder="Objet C (facultatif)" className="rounded-md bg-white text-slate-900 placeholder:text-slate-400 border border-black/10 px-3 py-2 text-sm" />
-                            <button className="self-start rounded-md bg-blue-950 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-900">Lancer le test</button>
+                            <button className="self-start rounded-md bg-brand px-4 py-2 text-sm font-semibold text-on-brand hover:bg-brand-strong">Lancer le test</button>
                           </form>
                         ) : (
                           <p className="text-sm text-slate-500">Crée d’abord un modèle de mail.</p>

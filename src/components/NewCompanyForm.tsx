@@ -170,7 +170,7 @@ export function NewCompanyForm({ users, meId, sectors }: { users: { id: string; 
                   placeholder="https://www.pappers.fr/entreprise/nom-123456789"
                   className={input}
                 />
-                <button type="button" onClick={() => void runPappers()} className="shrink-0 rounded-lg bg-violet-600 text-white text-sm font-semibold px-4 hover:bg-violet-700">
+                <button type="button" onClick={() => void runPappers()} className="shrink-0 rounded-lg bg-brand text-on-brand text-sm font-semibold px-4 hover:bg-brand-strong">
                   Remplir
                 </button>
               </span>
@@ -208,7 +208,7 @@ export function NewCompanyForm({ users, meId, sectors }: { users: { id: string; 
                   placeholder="https://www.mon-client.fr"
                   className={`${input} ${auto.has("website") && values.website ? "border-violet-300 bg-violet-50/50" : ""}`}
                 />
-                <button type="button" onClick={() => void runSite()} className="shrink-0 rounded-lg bg-violet-600 text-white text-sm font-semibold px-4 hover:bg-violet-700">
+                <button type="button" onClick={() => void runSite()} className="shrink-0 rounded-lg bg-brand text-on-brand text-sm font-semibold px-4 hover:bg-brand-strong">
                   Analyser
                 </button>
               </span>

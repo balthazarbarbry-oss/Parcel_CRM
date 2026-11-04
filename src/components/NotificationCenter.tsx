@@ -203,19 +203,19 @@ export function NotificationCenter() {
             // Une réponse garde sa couleur (verte, rouge ou grise) ; les autres urgentes sont sur fond sombre.
             const dark = n.urgent && !n.tone;
             return (
-              <div key={n.id} data-tone={n.tone} className={`rounded-xl px-4 py-3 text-sm shadow-xl ring-1 ${n.tone ? TONE[n.tone].toast : dark ? "bg-brand text-on-brand ring-blue-900" : "bg-white text-slate-900 ring-black/10"}`}>
+              <div key={n.id} data-tone={n.tone} className={`rounded-xl px-4 py-3 text-sm shadow-xl ring-1 ${n.tone ? TONE[n.tone].toast : dark ? "bg-brand text-on-brand ring-black/20" : "bg-white text-slate-900 ring-black/10"}`}>
                 <div className="flex items-start justify-between gap-2">
                   <p className="font-semibold">{n.title}</p>
-                  <button type="button" onClick={() => dismiss(n.id)} aria-label="Fermer" className={`-mr-1 -mt-0.5 rounded p-0.5 ${dark ? "text-blue-200 hover:bg-white/10" : "text-slate-400 hover:bg-black/5"}`}>
+                  <button type="button" onClick={() => dismiss(n.id)} aria-label="Fermer" className={`-mr-1 -mt-0.5 rounded p-0.5 ${dark ? "text-on-brand/70 hover:bg-white/10" : "text-slate-400 hover:bg-black/5"}`}>
                     <X aria-hidden className="h-4 w-4" />
                   </button>
                 </div>
-                {n.body && <p className={n.tone ? TONE[n.tone].body : dark ? "text-blue-100" : "text-slate-600"}>{n.body}</p>}
+                {n.body && <p className={n.tone ? TONE[n.tone].body : dark ? "text-on-brand/75" : "text-slate-600"}>{n.body}</p>}
                 {n.href && (
                   <Link
                     href={n.href}
                     onClick={() => dismiss(n.id)}
-                    className={`mt-2 inline-block rounded-lg px-3 py-1.5 text-xs font-semibold ${dark ? "bg-white text-blue-950 hover:bg-blue-50" : "bg-brand text-on-brand hover:bg-brand-strong"}`}
+                    className={`mt-2 inline-block rounded-lg px-3 py-1.5 text-xs font-semibold ${dark ? "bg-white text-slate-900 hover:bg-slate-100" : "bg-brand text-on-brand hover:bg-brand-strong"}`}
                   >
                     Y aller →
                   </Link>

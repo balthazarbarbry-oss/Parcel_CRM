@@ -426,7 +426,7 @@ export function AgendaView(p: Props) {
             </p>
             <span className="text-slate-400">≈ {formatDuration(s.ids.length * s.minutesPerTask)}</span>
           </div>
-          <Link href={`/prospecter?canal=${tone.canal}&jour=${day.key}`} className="mb-2 flex items-center justify-center rounded-lg bg-blue-950 px-3 py-1.5 font-semibold text-white hover:bg-blue-900">
+          <Link href={`/prospecter?canal=${tone.canal}&jour=${day.key}`} className="mb-2 flex items-center justify-center rounded-lg bg-brand px-3 py-1.5 font-semibold text-on-brand hover:bg-brand-strong">
             Démarrer →
           </Link>
           <ul className="flex max-h-64 flex-col gap-1 overflow-y-auto">
@@ -674,9 +674,9 @@ export function AgendaView(p: Props) {
                 const dayEvents = events.filter((e) => e.dayKey === d.key && e.status !== "CANCELLED");
                 const empty = !dayEvents.length;
                 return (
-                  <section key={d.key} className={`rounded-xl border bg-white p-3 ${d.isToday ? "border-blue-950/40 ring-1 ring-blue-950/10" : "border-slate-200"}`}>
+                  <section key={d.key} className={`rounded-xl border bg-white p-3 ${d.isToday ? "border-slate-900/40 ring-1 ring-slate-900/10" : "border-slate-200"}`}>
                     <Link href={`${p.nav.dayBase}&date=${d.key}`} className="mb-1.5 flex items-baseline gap-2">
-                      <span className={`text-lg font-bold ${d.isToday ? "text-blue-950" : "text-slate-800"}`}>{d.dayNum}</span>
+                      <span className={`text-lg font-bold ${d.isToday ? "text-slate-900" : "text-slate-800"}`}>{d.dayNum}</span>
                       <span className="text-sm capitalize text-slate-500">{d.weekday}</span>
                     </Link>
                     {empty ? (

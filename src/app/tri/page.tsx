@@ -140,7 +140,7 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
             <Link
               key={m}
               href={href({ mode: m, sector: undefined, status: undefined, gap: undefined, cms: undefined, relevance: undefined })}
-              className={`flex min-w-0 flex-col items-center whitespace-nowrap rounded-lg px-1 py-1.5 text-center text-xs font-semibold transition-all ${mode === m ? "bg-amber-800 text-white shadow-sm" : "text-slate-600 hover:text-slate-900"}`}
+              className={`flex min-w-0 flex-col items-center whitespace-nowrap rounded-lg px-1 py-1.5 text-center text-xs font-semibold transition-all ${mode === m ? "bg-brand text-on-brand shadow-sm" : "text-slate-600 hover:text-slate-900"}`}
             >
               {text}
               <span className="text-xs font-medium tabular-nums opacity-70">{totals[m].toLocaleString("fr-FR")}</span>

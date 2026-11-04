@@ -180,8 +180,8 @@ export const relevanceGauge: Record<CompanyRelevance, { bars: number; fill: stri
   LOW: { bars: 1, fill: "bg-red-500", text: "text-red-700" },
 };
 
-/** Un filtre activé est toujours en vert foncé, pour voir d'un coup d'œil ce qui restreint la liste. */
-export const FILTER_ACTIVE = "bg-emerald-800 text-white border-emerald-800 hover:bg-emerald-900";
+/** Un filtre activé prend la couleur d'accent (noir le jour, blanc la nuit), comme toute sélection : on voit d'un coup d'œil ce qui restreint la liste. */
+export const FILTER_ACTIVE = "bg-brand text-on-brand border-brand hover:bg-brand-strong";
 
 export const interactionTypeLabels: Record<InteractionType, string> = {
   NOTE: "Note",
@@ -213,17 +213,6 @@ export const entrySummary = (e: { type: CalendarEntryType; company: { name: stri
 // Seuls ces types ont un horaire précis ; les autres sont des tâches de la journée.
 export const timedEntryTypes: CalendarEntryType[] = ["DEMO", "VISIT", "OTHER"];
 export const hasTime = (type: CalendarEntryType) => timedEntryTypes.includes(type);
-
-export const calendarEntryTypeColors: Record<CalendarEntryType, { bg: string; text: string }> = {
-  DEMO: { bg: "bg-blue-950", text: "text-white" },
-  CALL: { bg: "bg-violet-600", text: "text-white" },
-  EMAIL: { bg: "bg-red-600", text: "text-white" },
-  LINKEDIN: { bg: "bg-sky-600", text: "text-white" },
-  VISIT: { bg: "bg-fuchsia-600", text: "text-white" },
-  FOLLOW_UP: { bg: "bg-amber-500", text: "text-slate-900" },
-  OTHER: { bg: "bg-slate-600", text: "text-white" },
-  WHATSAPP: { bg: "bg-green-600", text: "text-white" },
-};
 
 export const calendarEntryStatusLabels: Record<CalendarEntryStatus, string> = {
   PLANNED: "Prévu",

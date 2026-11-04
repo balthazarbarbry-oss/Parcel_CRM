@@ -30,7 +30,7 @@ export function AutoMergePanel({ groups, daily }: { groups: { keeper: string; ot
                 setResult(`${r.removed} fiche${r.removed > 1 ? "s" : ""} fusionnée${r.removed > 1 ? "s" : ""} dans ${r.groups} groupe${r.groups > 1 ? "s" : ""}.`);
               })
             }
-            className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+            className="rounded-md bg-brand px-4 py-2 text-sm font-semibold text-on-brand hover:bg-brand-strong disabled:opacity-50"
           >
             {pending ? "Fusion…" : "Fusionner maintenant"}
           </button>

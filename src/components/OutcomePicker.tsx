@@ -384,11 +384,11 @@ function InterestedDialog({
 
           {choice === "demo" && (
             <div className="flex flex-col gap-3 rounded-xl border-2 border-blue-200 bg-blue-50 p-4">
-              <p className="font-semibold text-blue-950">Planifier la démo</p>
+              <p className="font-semibold text-slate-900">Planifier la démo</p>
               <DemoFields email={email} googleReady={googleReady} onMeetNow={onMeetNow} />
               <textarea value={note} onChange={(e) => onNoteChange(e.target.value)} rows={2} placeholder="Note (optionnelle)" className={field} />
               <div className="flex items-center gap-3">
-                <button type="submit" className="rounded-lg bg-blue-950 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-900">
+                <button type="submit" className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-on-brand hover:bg-brand-strong">
                   Valider la démo
                 </button>
               </div>
@@ -488,7 +488,7 @@ function FollowDialog({
         className="w-full max-w-xl rounded-xl bg-white shadow-2xl"
       >
         <div className="rounded-t-xl border-b border-blue-200 bg-blue-50 px-6 py-4">
-          <h2 className="text-lg font-bold text-blue-950">{def.label} : quelle suite ?</h2>
+          <h2 className="text-lg font-bold text-slate-900">{def.label} : quelle suite ?</h2>
           <p className="text-sm text-blue-900/80">Les relances automatiques s&apos;arrêtent : c&apos;est toi qui donnes la suite.</p>
         </div>
         <div className="flex flex-col gap-4 px-6 py-5">
@@ -521,7 +521,7 @@ function FollowDialog({
           />
           <textarea value={note} onChange={(e) => onNoteChange(e.target.value)} rows={2} placeholder="Ce qu'il a dit (ajouté à l'historique)" className={field} />
           <div className="flex items-center gap-3">
-            <button type="submit" className="rounded-lg bg-blue-950 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-900">
+            <button type="submit" className="rounded-lg bg-brand px-5 py-2 text-sm font-semibold text-on-brand hover:bg-brand-strong">
               {steps.length ? "Valider la suite" : "Valider (point dans 3 jours)"}
             </button>
             <button type="button" onClick={onCancel} className="text-sm text-slate-600 hover:underline">
@@ -595,7 +595,7 @@ export function OutcomeForm({
       }}
       className="rounded-xl border-2 border-blue-200 bg-blue-50 p-4 flex flex-col gap-3"
     >
-      <p className="font-semibold text-blue-950">
+      <p className="font-semibold text-slate-900">
         {def.input === "demo" ? "Planifier la démo" : def.key.startsWith("ST_") ? "Pourquoi ?" : "Pourquoi pas intéressé ?"}
       </p>
       {def.input === "demo" && <DemoFields email={email} googleReady={googleReady} onMeetNow={onMeetNow} />}

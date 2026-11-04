@@ -233,7 +233,7 @@ export function QuickCreate({
           <span className="mb-1 block text-xs font-semibold text-slate-500">{needsCompany ? "Entreprise" : "Entreprise liée (facultatif)"}</span>
           {company ? (
             <div className="flex items-center justify-between rounded-lg bg-blue-50 px-3 py-2 text-sm ring-1 ring-blue-200">
-              <span className="font-semibold text-blue-950">
+              <span className="font-semibold text-slate-900">
                 {company.name}
                 {company.city && <span className="font-normal text-blue-900/60"> · {company.city}</span>}
               </span>
@@ -328,11 +328,11 @@ export function QuickCreate({
             Annuler
           </button>
           {createdOnly ? (
-            <button type="button" onClick={onClose} className="rounded-lg bg-blue-950 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-900">
+            <button type="button" onClick={onClose} className="rounded-lg bg-brand px-5 py-2 text-sm font-semibold text-on-brand hover:bg-brand-strong">
               Fermer
             </button>
           ) : (
-            <button type="submit" disabled={pending} className="rounded-lg bg-blue-950 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-900 disabled:opacity-50">
+            <button type="submit" disabled={pending} className="rounded-lg bg-brand px-5 py-2 text-sm font-semibold text-on-brand hover:bg-brand-strong disabled:opacity-50">
               {pending ? "Création…" : "Créer"}
             </button>
           )}

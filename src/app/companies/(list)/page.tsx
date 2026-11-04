@@ -475,7 +475,7 @@ export default async function CompaniesPage({
               key={f.key}
               href={hrefFor({ [f.key]: undefined })}
               title="Retirer ce filtre"
-              className="group inline-flex h-7 items-center gap-1.5 rounded-full bg-emerald-800 pl-3 pr-2 text-xs font-semibold text-white transition-colors hover:bg-emerald-900"
+              className="group inline-flex h-7 items-center gap-1.5 rounded-full bg-brand pl-3 pr-2 text-xs font-semibold text-on-brand transition-colors hover:bg-brand-strong"
             >
               {f.label}
               <X aria-hidden className="h-3.5 w-3.5 opacity-70 group-hover:opacity-100" />

@@ -137,7 +137,7 @@ export function TemplateEditDialog({
           )}
           {error && <p className="text-sm font-medium text-red-600">{error}</p>}
           <div className="flex items-center gap-3">
-            <button disabled={pending} className="rounded-lg bg-blue-950 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-900 disabled:opacity-60">
+            <button disabled={pending} className="rounded-lg bg-brand px-5 py-2 text-sm font-semibold text-on-brand hover:bg-brand-strong disabled:opacity-60">
               {pending ? "Enregistrement…" : builtin ? "Enregistrer ma version" : "Enregistrer"}
             </button>
             <button type="button" onClick={onClose} className="text-sm text-slate-600 hover:underline">

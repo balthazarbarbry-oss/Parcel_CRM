@@ -137,7 +137,7 @@ export async function NowPanel({ userId, restricted = false }: { userId: string;
             {demos.map((d) => (
               <li key={d.id} className="rounded-lg border border-blue-200 bg-white px-4 py-2.5 flex items-center justify-between gap-3 flex-wrap">
                 <div className="flex items-center gap-3 flex-wrap">
-                  <span className="font-mono text-sm font-bold text-blue-950">{format(d.date, "HH:mm")}</span>
+                  <span className="font-mono text-sm font-bold text-slate-900">{format(d.date, "HH:mm")}</span>
                   <Link href={`/companies/${d.company.id}`} className="font-semibold hover:underline">
                     {d.company.name}
                   </Link>
@@ -164,7 +164,7 @@ export async function NowPanel({ userId, restricted = false }: { userId: string;
               return (
                 <li key={p.id} className={`rounded-lg border px-4 py-2.5 flex items-center justify-between gap-3 flex-wrap ${soon ? "border-amber-300 bg-amber-50" : "border-blue-200 bg-white"}`}>
                   <div className="flex items-center gap-3 flex-wrap min-w-0">
-                    <span className="font-mono text-sm font-bold text-blue-950">{format(p.date, "HH:mm")}</span>
+                    <span className="font-mono text-sm font-bold text-slate-900">{format(p.date, "HH:mm")}</span>
                     <Link href={`/companies/${p.company!.id}`} className="font-semibold hover:underline">
                       {p.company!.name}
                     </Link>

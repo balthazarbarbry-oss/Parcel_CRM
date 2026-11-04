@@ -28,7 +28,7 @@ const isStopped = (c: ProspectContact, channel: Channel) => !!c.stopped?.include
 const THEME: Record<Channel, { title: string; bar: string; avatar: string }> = {
   CALL: { title: "Contact à appeler", bar: "bg-violet-50 text-violet-700 border-violet-200", avatar: "bg-violet-600" },
   EMAIL: { title: "Destinataire", bar: "bg-red-50 text-red-700 border-red-200", avatar: "bg-red-500" },
-  LINKEDIN: { title: "Profil LinkedIn", bar: "bg-blue-50 text-blue-900 border-blue-200", avatar: "bg-blue-950" },
+  LINKEDIN: { title: "Profil LinkedIn", bar: "bg-sky-50 text-sky-900 border-sky-200", avatar: "bg-sky-600" },
 };
 
 const initials = (name: string) =>
@@ -82,7 +82,7 @@ function InlineAdd({ contactId, field, label, placeholder }: { contactId: string
         <button
           type="submit"
           disabled={pending || !value.trim()}
-          className="shrink-0 rounded-lg bg-blue-950 px-3.5 py-2 text-sm font-semibold text-white hover:bg-blue-900 disabled:opacity-50"
+          className="shrink-0 rounded-lg bg-brand px-3.5 py-2 text-sm font-semibold text-on-brand hover:bg-brand-strong disabled:opacity-50"
         >
           {pending ? "…" : "Ajouter"}
         </button>

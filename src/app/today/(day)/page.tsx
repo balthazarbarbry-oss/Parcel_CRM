@@ -297,12 +297,13 @@ export default async function TodayPage({
       </nav>
 
       {fixed.length > 0 && (
-        <section className="overflow-hidden rounded-xl border border-blue-200 bg-white">
-          <h2 className="flex items-baseline justify-between gap-3 bg-blue-950 px-5 py-3 font-semibold text-white">
-            <span>
-              À heure fixe <span className="font-normal text-blue-200">· {fixed.length}</span>
+        <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+          <h2 className="flex flex-wrap items-baseline justify-between gap-x-3 border-b border-black/5 bg-slate-50 px-5 py-3 font-semibold text-slate-900">
+            <span className="flex items-center gap-2">
+              <span aria-hidden className={`h-2.5 w-2.5 self-center rounded-full ${LANES.fixed.dot}`} />
+              À heure fixe <span className="font-normal text-slate-500">· {fixed.length}</span>
             </span>
-            <span className="text-xs font-normal text-blue-200">Démos, rappels promis et rendez-vous</span>
+            <span className="text-xs font-normal text-slate-500">Démos, rappels promis et rendez-vous</span>
           </h2>
           <ul className="divide-y divide-slate-100">
             {fixed.map((e) => {
@@ -331,11 +332,12 @@ export default async function TodayPage({
           .filter((l) => l.entries.length > 0)
           .map(({ lane, entries }) => (
             <section key={lane} className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-              <div className={`flex flex-wrap items-center justify-between gap-3 px-5 py-2.5 text-white ${LANES[lane].header}`}>
-                <h2 className="font-semibold">
-                  {LANES[lane].label} <span className="font-normal opacity-80">· {entries.length}</span>
+              <div className="flex flex-wrap items-center justify-between gap-x-3 border-b border-black/5 bg-slate-50 px-5 py-2.5">
+                <h2 className="flex items-center gap-2 font-semibold text-slate-900">
+                  <span aria-hidden className={`h-2.5 w-2.5 rounded-full ${LANES[lane].dot}`} />
+                  {LANES[lane].label} <span className="font-normal text-slate-500">· {entries.length}</span>
                 </h2>
-                <span className="text-xs opacity-90">{LANES[lane].hint}</span>
+                <span className="text-xs text-slate-500">{LANES[lane].hint}</span>
               </div>
               <ul className="divide-y divide-slate-100">
                 {entries.slice(0, laneRows).map((e) => (
@@ -603,7 +605,7 @@ function TaskRow({
       {showOwner && e.owner && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">{e.owner.displayName}</span>}
       <span className="ml-auto flex items-center gap-2">
         {meet && (
-          <a href={meet} target="_blank" rel="noopener noreferrer" className="rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700">
+          <a href={meet} target="_blank" rel="noopener noreferrer" className="rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-on-brand hover:bg-brand-strong">
             Rejoindre le Meet
           </a>
         )}
@@ -613,7 +615,7 @@ function TaskRow({
           </a>
         )}
         {href ? (
-          <Link href={href} className="rounded-lg bg-blue-950 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-900" title="Ouvrir dans le cockpit : résultat, suite et relances automatiques">
+          <Link href={href} className="rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-on-brand hover:bg-brand-strong" title="Ouvrir dans le cockpit : résultat, suite et relances automatiques">
             Traiter →
           </Link>
         ) : (

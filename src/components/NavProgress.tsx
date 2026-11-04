@@ -36,7 +36,7 @@ export function NavProgress() {
   if (from === null || from !== here) return null;
   return (
     <div role="progressbar" aria-label="Chargement de la page" className="pointer-events-none fixed inset-x-0 top-0 z-[60] h-[3px]">
-      <div className="nav-progress h-full rounded-r-full bg-gradient-to-r from-blue-500 to-violet-500" />
+      <div className="nav-progress h-full rounded-r-full bg-gradient-to-r from-orange-500 to-amber-400" />
     </div>
   );
 }

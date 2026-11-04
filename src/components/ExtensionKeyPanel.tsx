@@ -34,7 +34,7 @@ export function ExtensionKeyPanel({ crmUrl, active }: { crmUrl: string; active: 
           <div className="flex flex-col gap-2 rounded-lg border-2 border-emerald-300 bg-emerald-50 p-3">
             <div className="flex flex-wrap items-center gap-2">
               <code className="break-all rounded-md bg-white px-3 py-1.5 text-sm">{token}</code>
-              <button type="button" onClick={() => copy("token", token)} className="rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-emerald-700">
+              <button type="button" onClick={() => copy("token", token)} className="rounded-md bg-brand px-3 py-1.5 text-sm font-semibold text-on-brand hover:bg-brand-strong">
                 {copied === "token" ? "Copiée" : "Copier la clé"}
               </button>
             </div>
@@ -55,7 +55,7 @@ export function ExtensionKeyPanel({ crmUrl, active }: { crmUrl: string; active: 
                 setHasKey(true);
               })
             }
-            className="rounded-md bg-blue-950 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-900 disabled:opacity-60"
+            className="rounded-md bg-brand px-4 py-2 text-sm font-semibold text-on-brand hover:bg-brand-strong disabled:opacity-60"
           >
             {hasKey ? "Créer une nouvelle clé (remplace l'ancienne)" : "Créer ma clé"}
           </button>

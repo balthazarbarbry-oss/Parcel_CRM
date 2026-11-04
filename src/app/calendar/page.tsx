@@ -368,8 +368,8 @@ export default async function CalendarPage({
         </summary>
         <div className="flex flex-col gap-4 border-t border-slate-100 p-5">
       {!restricted && (
-        <section className="rounded-lg bg-blue-950 p-5">
-          <h2 className="font-semibold text-white mb-3">Ajout détaillé</h2>
+        <section className="rounded-xl border border-slate-200 bg-white p-5">
+          <h2 className="font-semibold text-slate-900 mb-3">Ajout détaillé</h2>
           <AddActionForm
             users={users.map((u) => ({ id: u.id, displayName: u.displayName }))}
             defaultOwnerId={user?.uid}
@@ -659,7 +659,7 @@ function MiniMonth({ anchor, rangeStart, rangeEnd, hrefOf }: { anchor: Date; ran
               key={key}
               href={hrefOf(d)}
               className={`mx-auto flex h-7 w-7 items-center justify-center rounded-full tabular-nums transition-colors ${
-                isToday ? "bg-blue-950 font-bold text-white" : inRange ? "bg-blue-100 font-semibold text-blue-950" : inMonth ? "text-slate-700 hover:bg-slate-100" : "text-slate-300 hover:bg-slate-50"
+                isToday ? "bg-brand font-bold text-on-brand" : inRange ? "bg-slate-200 font-semibold text-slate-900" : inMonth ? "text-slate-700 hover:bg-slate-100" : "text-slate-300 hover:bg-slate-50"
               }`}
             >
               {d.getDate()}

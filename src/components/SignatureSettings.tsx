@@ -186,7 +186,7 @@ export function SignatureSettings({
           <p className="text-sm text-slate-400">…fin du message</p>
           <div className="mt-2 [&_a]:text-blue-700 [&_a]:underline" dangerouslySetInnerHTML={{ __html: preview || '<p style="color:#94a3b8;font-style:italic">Signature vide</p>' }} />
         </div>
-        <button type="button" disabled={pending} onClick={save} className="self-start rounded-md bg-blue-950 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-900 disabled:opacity-60">
+        <button type="button" disabled={pending} onClick={save} className="self-start rounded-md bg-brand px-4 py-2 text-sm font-semibold text-on-brand hover:bg-brand-strong disabled:opacity-60">
           Enregistrer la signature
         </button>
       </section>
