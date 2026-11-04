@@ -11,6 +11,9 @@ export function MoreMenu({ label = "Plus d'actions", children }: { label?: strin
   useEffect(() => {
     if (!open) return;
     const away = (e: MouseEvent) => {
+      // Un clic dans la fenêtre de confirmation ouverte depuis le menu (« Supprimer le contact ? ») n'est pas un clic à côté : fermer le menu
+      // retirerait de la page le formulaire qui attend la réponse, et la suppression ne partirait jamais.
+      if ((e.target as Element).closest?.('[aria-modal="true"]')) return;
       if (!root.current?.contains(e.target as Node)) setOpen(false);
     };
     const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
