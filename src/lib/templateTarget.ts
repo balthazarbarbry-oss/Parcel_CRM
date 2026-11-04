@@ -56,6 +56,12 @@ export function templateScore(t: Targeted, family: RoleFamily, cms: string | nul
   return role === null ? null : role + (cmsList.length ? 1 : 0) + (sectors.length ? 5 : 0) + (tiers.length ? 6 : 0) + (showsDemo ? 10 : 0) - (BIS.test(t.name ?? "") ? 0.5 : 0);
 }
 
+/**
+ * Modèles à proposer pour une fiche (menu déroulant et choix par défaut) : ceux de son Tier et ceux qui valent pour tous, jamais ceux écrits
+ * pour un autre Tier. Fiche sans Tier : seulement ceux qui valent pour tous.
+ */
+export const forTier = <T extends Targeted>(templates: T[], tier: string | null | undefined): T[] => templates.filter((t) => !t.tiers?.length || (!!tier && t.tiers.includes(tier)));
+
 /** Le modèle le mieux adapté (à note égale, le premier de la liste). */
 export function bestTemplate<T extends Targeted>(templates: T[], family: RoleFamily, cms: string | null | undefined, demo = false, sector?: string | null, tier?: string | null): T | undefined {
   let best: T | undefined;

@@ -12,7 +12,7 @@ import { fillTemplate, templateVarsFrom, unresolvedTokens } from "@/lib/template
 import { getMyVars } from "@/lib/myVars";
 import { companyCmsLabels } from "@/lib/labels";
 import { DOCS_TEMPLATE_ID, builtinTemplate } from "@/lib/stageTemplates";
-import { bestTemplate } from "@/lib/templateTarget";
+import { bestTemplate, forTier } from "@/lib/templateTarget";
 import { getPainGrid } from "@/lib/painGrid";
 import { mailPain } from "@/lib/painPoints";
 import { sentMailCounts } from "@/lib/cycleEngine";
@@ -91,11 +91,12 @@ async function prepareMail(input: MailInput) {
     builtinTemplate(input.templateId) ??
     forSector ??
     // Modèle favori (★) : proposé par défaut pour un nouveau mail ; une relance garde le modèle de relance.
-    (favorite ? templates.find((t) => t.id === favorite) : undefined) ??
+    (favorite ? forTier(templates, company.tier).find((t) => t.id === favorite) : undefined) ??
     bestTemplate(templates.filter((t) => pattern.test(t.name)), family, company.cms, !!company.demoUrl, company.sector, company.tier) ??
     bestTemplate(templates.filter((t) => /premier|contact/i.test(t.name)), family, company.cms, !!company.demoUrl, company.sector, company.tier) ??
     bestTemplate(templates, family, company.cms, !!company.demoUrl, company.sector, company.tier) ??
-    templates[0];
+    // Jamais un modèle écrit pour un autre Tier, même en dernier recours.
+    forTier(templates, company.tier)[0];
   const custom = input.custom && input.custom.subject.trim() && input.custom.body.trim()
     ? { subject: input.custom.subject.trim().slice(0, 300), body: input.custom.body.trim().slice(0, 8000) }
     : null;

@@ -747,6 +747,11 @@ async function main() {
   const star = await job("toggleFavoriteTemplate", fav.id);
   const pvFav = await post("/api/mail/preview", { companyId: favCo.id, contactId: favCo.contacts[0].id });
   check(star.ok && star.result.favorite === fav.id && pvFav.subject === "Favori pour SmokeGmail Favori", "modèle favori : proposé par défaut pour un nouveau mail", JSON.stringify([star, pvFav.subject]));
+  // Le favori écrit pour un autre Tier n'est jamais proposé (pas plus que dans les menus déroulants de la fiche et du cockpit).
+  await prisma.emailTemplate.update({ where: { id: fav.id }, data: { tiers: ["T1"] } });
+  await prisma.company.update({ where: { id: favCo.id }, data: { tier: "T3", revenue: 500_000 } });
+  const pvOther = await post("/api/mail/preview", { companyId: favCo.id, contactId: favCo.contacts[0].id });
+  check(pvOther.subject !== "Favori pour SmokeGmail Favori", "modèle favori écrit pour le Tier 1 : pas proposé à une fiche Tier 3", pvOther.subject);
   const unstar = await job("toggleFavoriteTemplate", fav.id);
   check(unstar.ok && unstar.result.favorite === null, "modèle favori : re-cliquer le retire");
   await prisma.emailTemplate.delete({ where: { id: fav.id } });

@@ -9,7 +9,7 @@ import { mailPain } from "@/lib/painPoints";
 import { sentMailCounts } from "@/lib/cycleEngine";
 import { MAIL_STEPS } from "@/lib/salesCycle";
 import { ROLE_LABELS, roleFamilyOf, rolePitch } from "@/lib/rolePitch";
-import { bestTemplate } from "@/lib/templateTarget";
+import { bestTemplate, forTier } from "@/lib/templateTarget";
 
 /**
  * Rédaction assistée d'un mail de prospection : Claude écrit un premier mail ou une relance personnalisés d'après la fiche (secteur, CMS,
@@ -86,9 +86,11 @@ export async function draftWithAi(input: { companyId: string; contactId?: string
   const kind: AiMail["kind"] = sentBefore > 0 ? "relance" : "first";
   // Mêmes critères que les modèles : l'étape (premier mail ou relance), le Tier et le secteur de la boutique, la fonction du contact.
   const family = roleFamilyOf(contact.role);
-  const ofKind = templates.filter((t) => (kind === "relance" ? /relance/i : /premier|contact/i).test(t.name));
+  // Jamais un modèle d'un autre Tier comme référence.
+  const ofTier = forTier(templates, company.tier);
+  const ofKind = ofTier.filter((t) => (kind === "relance" ? /relance/i : /premier|contact/i).test(t.name));
   const best = bestTemplate(ofKind, family, company.cms, !!company.demoUrl, company.sector, company.tier);
-  const reference = [...(best ? [best] : []), ...ofKind, ...templates].filter((t, i, all) => all.indexOf(t) === i).slice(0, 2);
+  const reference = [...(best ? [best] : []), ...ofKind, ...ofTier].filter((t, i, all) => all.indexOf(t) === i).slice(0, 2);
   const pain = mailPain(grid, company, family, Math.min(sent.get(contact.id) ?? 0, MAIL_STEPS.length - 1));
 
   const system = [

@@ -17,7 +17,7 @@ import { TemplateEditDialog } from "@/components/TemplateEditDialog";
 import { MailComposer, type MailRequest } from "@/components/MailComposer";
 import { FavoriteStar } from "@/components/FavoriteStar";
 import type { CompanyCms, PipelineStatus } from "@/generated/prisma";
-import { bestTemplate } from "@/lib/templateTarget";
+import { bestTemplate, forTier } from "@/lib/templateTarget";
 import { mailPain, type CompanyPain, type PainNode } from "@/lib/painPoints";
 import { MAIL_STEPS } from "@/lib/salesCycle";
 import { roleFamilyOf, type RoleFamily } from "@/lib/rolePitch";
@@ -32,8 +32,7 @@ type Channel = "CALL" | "EMAIL" | "LINKEDIN";
  * de la boutique, sinon le premier contact.
  */
 function pickDefault(all: TemplateData[], family: keyof typeof FAMILY_PATTERN, favorite: string | null, role: RoleFamily, cms: CompanyCms | null, demo: boolean, sector: string | null, tier: string | null) {
-  // Jamais un modèle écrit pour un autre Tier.
-  const templates = all.filter((t) => !t.tiers?.length || t.tiers.includes(tier ?? ""));
+  const templates = forTier(all, tier);
   const own = bestTemplate(templates.filter((t) => FAMILY_PATTERN[family].test(t.name)), role, cms, demo, sector, tier);
   // Un modèle écrit pour le secteur ou le Tier de la boutique passe avant tout, même le favori.
   if (own?.sectors?.length || own?.tiers?.length) return own.id;
@@ -247,8 +246,8 @@ export function QuickLaunch({
   const chosenContact = open ? contacts.find((c) => c.id === targeted[open]) : undefined;
   const contact = chosenContact ?? (open && contactsByChannel?.[open]) ?? defaultContact;
   const others = contacts.filter((c) => c.id !== contact?.id);
-  // Ses modèles, plus les modèles par défaut de l'action en cours (jamais ceux des autres étapes).
-  const list = open && play ? templates[open].filter((t) => !t.id.startsWith("builtin:") || [play.family, ...(play.also ?? [])].some((f) => t.id.startsWith(`builtin:${f}:`))) : [];
+  // Ses modèles du Tier de la fiche (et ceux pour tous), plus les modèles par défaut de l'action en cours (jamais ceux des autres étapes).
+  const list = open && play ? forTier(templates[open], tier).filter((t) => !t.id.startsWith("builtin:") || [play.family, ...(play.also ?? [])].some((f) => t.id.startsWith(`builtin:${f}:`))) : [];
   const pickKey = open && play ? `${open}:${play.family}` : "";
   const templateId = open && play ? (picked[pickKey] && list.some((t) => t.id === picked[pickKey]) ? picked[pickKey] : pickDefault(list, play.family, open === "EMAIL" ? favoriteTemplateId : null, roleFamilyOf(contact?.role), companyCms, !!demoUrl, company.companySector ?? null, tier ?? null)) : "";
   const template = list.find((t) => t.id === templateId);

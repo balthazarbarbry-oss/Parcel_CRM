@@ -55,7 +55,7 @@ import { TemplateEditDialog } from "@/components/TemplateEditDialog";
 import { localDay } from "@/lib/dates";
 import { mailKindLabel, mailRank } from "@/lib/mailKind";
 import { ROLE_LABELS, roleFamilyOf } from "@/lib/rolePitch";
-import { AFTER_CALL_PATTERN, bestTemplate, targetLabel } from "@/lib/templateTarget";
+import { AFTER_CALL_PATTERN, bestTemplate, forTier, targetLabel } from "@/lib/templateTarget";
 import { TierPill } from "@/components/TierPill";
 import { isTier } from "@/lib/tierRules";
 import type { PitchVars } from "@/lib/pitchTypes";
@@ -341,7 +341,8 @@ export function Cockpit({
   const stageFamilies = stagePlay ? [stagePlay.family, ...(stagePlay.also ?? [])] : [];
   // Tâche « envoyer la documentation » (appel intéressé sans démo) : le modèle de documentation (le tien, sinon celui du CRM) est proposé.
   const docsTask = channel === "EMAIL" && current?.notes === DOCS_NOTE;
-  const channelTemplates = templates[channel].filter(
+  // Seulement les modèles du Tier de la fiche (et ceux pour tous) : un mail Tier 1 n'est jamais proposé à un Tier 3.
+  const channelTemplates = forTier(templates[channel], current?.company.tier).filter(
     (t) =>
       !t.id.startsWith("builtin:") || stageFamilies.some((f) => t.id.startsWith(`builtin:${f}:`)) || (docsTask && t.id === DOCS_TEMPLATE_ID) || t.id === WHATSAPP_TEMPLATE_ID
   );
@@ -360,8 +361,7 @@ export function Cockpit({
         // Modèle de l'étape du schéma (choisie dans l'éditeur, sinon d'après son nom), puis celui du poste du contact parmi eux.
         (current.stage && !replyTask && best(channelTemplates, (t) => (isCycleStage(t.stage) ? stageLabel(t.stage) === current.stage : stageNamePattern(current.stage!).test(t.name)))) ||
         ((stageFamily && best(channelTemplates, (t) => FAMILY_PATTERN[stageFamily].test(t.name))) ||
-          // Jamais celui écrit pour un autre Tier.
-          defaultTemplateId(channelTemplates.filter((t) => !t.tiers?.length || t.tiers.includes(current.company.tier ?? "")), current.followUpNumber, current.notes === LINKEDIN_REQUEST_NOTE, channel === "EMAIL" ? favoriteTemplateId : null))
+          defaultTemplateId(channelTemplates, current.followUpNumber, current.notes === LINKEDIN_REQUEST_NOTE, channel === "EMAIL" ? favoriteTemplateId : null))
       : "");
   const template = channelTemplates.find((t) => t.id === templateId);
   const templateTarget = template?.roles?.includes(roleFamily) ? targetLabel(template) : null;
@@ -379,8 +379,8 @@ export function Cockpit({
   const pickTemplate = (c: Channel) =>
     c === channel
       ? template
-      : templates[c].find(
-          (t) => t.id === ((c === "EMAIL" && best(templates[c], (t) => AFTER_CALL_PATTERN.test(t.name))) || best(templates[c], (t) => /premier|contact/i.test(t.name)) || defaultTemplateId(templates[c], 0))
+      : forTier(templates[c], current?.company.tier).find(
+          (t) => t.id === ((c === "EMAIL" && best(templates[c], (t) => AFTER_CALL_PATTERN.test(t.name))) || best(templates[c], (t) => /premier|contact/i.test(t.name)) || defaultTemplateId(forTier(templates[c], current?.company.tier), 0))
         );
   const mailTemplate = pickTemplate("EMAIL");
   const mailSubject = mailTemplate ? fillTemplate(mailTemplate.subject, vars) : "";
