@@ -215,7 +215,7 @@ export function NotificationCenter() {
                   <Link
                     href={n.href}
                     onClick={() => dismiss(n.id)}
-                    className={`mt-2 inline-block rounded-lg px-3 py-1.5 text-xs font-semibold ${dark ? "bg-white text-slate-900 hover:bg-slate-100" : "bg-brand text-on-brand hover:bg-brand-strong"}`}
+                    className={`mt-2 inline-block rounded-lg px-3 py-1.5 text-xs font-semibold ${dark ? "bg-on-brand text-brand hover:opacity-90" : "bg-brand text-on-brand hover:bg-brand-strong"}`}
                   >
                     Y aller →
                   </Link>
