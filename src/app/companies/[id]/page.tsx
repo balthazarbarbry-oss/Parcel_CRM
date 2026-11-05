@@ -49,6 +49,7 @@ import { ShareButton } from "@/components/ShareButton";
 import { hasRealName, isMobileNumber, phonesOf, pickForChannel, sortContacts, whatsappUrl } from "@/lib/contactPlan";
 import { CHANNEL_ENTRY_TYPES, type Channel } from "@/lib/outcomes";
 import { channelPipeline } from "@/lib/channelPipeline";
+import { loadCycleDays } from "@/lib/cycleDays";
 import { ChannelPipelineCard, CycleStrip } from "@/components/ChannelPipelineCard";
 import { awaitsAddress } from "@/lib/deadContacts";
 import { WHATSAPP_TEMPLATE, withBuiltinTemplates } from "@/lib/stageTemplates";
@@ -216,6 +217,8 @@ export default async function CompanyDetailPage({
   const planned = company.calendarEntries.filter((e) => e.status === "PLANNED");
   const next = planned[0];
 
+  // Jours des étapes réglés dans Gestion (frise du cycle, « Prochaine étape »).
+  await loadCycleDays();
   const pipeline = channelPipeline({
     status: company.status,
     relevance: company.relevance,

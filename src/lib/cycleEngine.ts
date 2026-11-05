@@ -7,6 +7,7 @@ import { lastContactByContact } from "@/lib/contactHistory";
 import { personalMail, tierFor, type Tier, type TierInput } from "@/lib/tierRules";
 import { CHANNEL_ENTRY_TYPES, LINKEDIN_MESSAGE_NOTE, LINKEDIN_REQUEST_NOTE, type UndoToken } from "@/lib/outcomes";
 import { LANES, SNOOZE_DAYS, isCycleStage, isSnoozed, laneStages, mailFollowUp, nextInLane, stageDay, stageDef, stageIndex, stageLabel, stageOfEntry, startStages, type CycleChannel, type CycleStage, type Reach } from "@/lib/salesCycle";
+import { loadCycleDays } from "@/lib/cycleDays";
 import { awaitsAddress } from "@/lib/deadContacts";
 
 /**
@@ -142,6 +143,7 @@ export async function startSchema(
   at: Date,
   opts: { notes?: string | null; undo?: UndoToken } = {}
 ): Promise<CycleStage[]> {
+  await loadCycleDays();
   const stages = startStages(cycleReach(company, company.contacts));
   if (!stages.length) return [];
   if (opts.undo && opts.undo.cycleStartedAtBefore === undefined) opts.undo.cycleStartedAtBefore = company.cycleStartedAt?.toISOString() ?? null;
@@ -166,6 +168,7 @@ export async function advanceLane(
   stage: CycleStage,
   opts: { taskDate: Date; justContacted?: string | null; exclude?: string[]; undo?: UndoToken }
 ): Promise<{ stage: CycleStage; date: Date } | null> {
+  await loadCycleDays();
   const tier = tierFor(company);
   const next = nextInLane(stage, tier);
   const channel = stageDef(stage).channel;
@@ -202,6 +205,7 @@ export function j0For(date: Date, stage: CycleStage, tier?: Tier | null) {
  * l'étape qui suit la dernière faite, à sa date depuis J0 (jamais avant demain). Renvoie les étapes posées.
  */
 export async function resumeLanes(company: CycleCompany & { contacts: PlanContact[] }, base: CycleBase, undo?: UndoToken): Promise<{ stage: CycleStage; date: Date }[]> {
+  await loadCycleDays();
   const can = cycleReach(company, company.contacts);
   const tier = tierFor(company);
   const done = await prisma.calendarEntry.findMany({

@@ -66,7 +66,8 @@ import { awaitsAddress, forgetDead, markDead, sweepDead, unmarkDead } from "@/li
 import { setStatus } from "@/lib/status";
 import { RULE_STATUSES, RULE_TASKS, TRIGGER_OPTIONS, fireRules, isRuleAction, isTrigger, type RuleParams } from "@/lib/rules";
 import { REPORT_SENDER_KEY, REPORT_TO_KEY, dailyDigestKey, sendMondayReport } from "@/lib/reports";
-import { LANE_LABELS, STAND_BY_DAYS, isCycleStage, stageDef, stageLabel, stageOfEntry, type CycleStage } from "@/lib/salesCycle";
+import { LANE_LABELS, MAX_STAGE_DAY, STAND_BY_DAYS, TIER_DAYS, isCycleStage, stageDef, stageLabel, stageOfEntry, type CycleStage, type TierDays } from "@/lib/salesCycle";
+import { daysProblem, loadCycleDays, mergeDays, saveCycleDays } from "@/lib/cycleDays";
 import { PROSPECTING_TYPES, SEQUENCE_STATUSES, addCycleTask, advanceLane, cycleContact, cyclePool, cycleReach, j0For, settleSchema, startSchema } from "@/lib/cycleEngine";
 import { markTrackerSent, setTrackingEnabled } from "@/lib/mailTracking";
 import { autoMergeAll, mergeInto } from "@/lib/autoMerge";
@@ -2639,6 +2640,7 @@ export async function planCycleTask(companyId: string, stage: string, day: strin
   const me = await currentUser();
   if (!me) throw new Error("Non connecté");
   if (!isCycleStage(stage)) throw new Error("Étape invalide");
+  await loadCycleDays();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new Error("Date invalide");
   const company = await prisma.company.findUnique({ where: { id: companyId }, include: { contacts: true } });
   if (!company) throw new Error("Entreprise introuvable");
@@ -2652,6 +2654,32 @@ export async function planCycleTask(companyId: string, stage: string, day: strin
   else await addCycleTask(base, stage, date, { contactId: await cycleContact(company, company.contacts, stageDef(stage).channel), notes: note.trim().slice(0, 300) || null });
   await settle();
   return { text: `${stageLabel(stage)} prévu le ${dayLabel(date)}` };
+}
+
+/**
+ * Gestion › Cycle de vente : jours des étapes de chaque Tier (champs « T1:MAIL_2 »…). « Rétablir » remet les jours par défaut.
+ * Valable pour les étapes posées ensuite ; les tâches déjà prévues gardent leur date.
+ */
+export async function updateCycleDays(_prev: { ok: boolean; message: string } | null, formData: FormData): Promise<{ ok: boolean; message: string }> {
+  await requireAdmin();
+  if (formData.get("reset")) {
+    await saveCycleDays(null);
+    refreshAll();
+    return { ok: true, message: "Jours par défaut rétablis." };
+  }
+  const raw: Record<string, Record<string, number>> = {};
+  for (const [t, stages] of Object.entries(TIER_DAYS))
+    for (const stage of Object.keys(stages)) {
+      const v = Number(String(formData.get(`${t}:${stage}`) ?? "").trim());
+      if (!Number.isInteger(v) || v < 0 || v > MAX_STAGE_DAY) return { ok: false, message: `${t.replace("T", "Tier ")} : ${stageLabel(stage as CycleStage)}, un nombre de jours entre 0 et ${MAX_STAGE_DAY}.` };
+      (raw[t] ??= {})[stage] = v;
+    }
+  const days: TierDays = mergeDays(raw);
+  const problem = daysProblem(days);
+  if (problem) return { ok: false, message: problem };
+  await saveCycleDays(days);
+  refreshAll();
+  return { ok: true, message: "Enregistré : les prochaines étapes suivront ces jours." };
 }
 
 /** Cœur de l'enregistrement d'un résultat (cockpit, fiche, ou détection automatique d'un mail envoyé dans Gmail). */

@@ -827,6 +827,35 @@ async function main() {
     await Promise.all([prisma.message.deleteMany({}), prisma.messageRead.deleteMany({})]);
   }
 
+  console.log("Gestion › Cycle de vente : jours des étapes réglables par Tier");
+  {
+    const days = (over = {}) => {
+      const f = {};
+      const base = {
+        T1: { COLD_CALL: 0, COLD_CALL_2: 3, COLD_CALL_3: 7, WHATSAPP_1: 2, LINKEDIN_1: 0, LINKEDIN_2: 5, LINKEDIN_3: 10, MAIL_1: 0, MAIL_2: 4, MAIL_3: 9, MAIL_4: 14 },
+        T2: { COLD_CALL: 0, COLD_CALL_2: 1, COLD_CALL_3: 3, WHATSAPP_1: 1, LINKEDIN_1: 0, LINKEDIN_2: 3, LINKEDIN_3: 7, MAIL_1: 0, MAIL_2: 2, MAIL_3: 5, MAIL_4: 7 },
+        T3: { COLD_CALL: 0, COLD_CALL_2: 2, WHATSAPP_1: 1, LINKEDIN_1: 0, LINKEDIN_2: 3, MAIL_1: 0, MAIL_2: 2, MAIL_3: 5 },
+      };
+      for (const [t, stages] of Object.entries(base)) for (const [st, d] of Object.entries(stages)) f[`${t}:${st}`] = over[`${t}:${st}`] ?? d;
+      return form(f);
+    };
+    const bad = await act("updateCycleDays", null, days({ "T2:MAIL_2": 6 }));
+    check(bad.ok && bad.result.ok === false && /Mail 3 \(J\+5\) doit venir après Mail 2 \(J\+6\)/.test(bad.result.message), "jours dans le désordre sur un canal : refusé, avec l'étape en cause", JSON.stringify(bad.result));
+    const saved = await act("updateCycleDays", null, days({ "T2:MAIL_2": 4 }));
+    check(saved.ok && saved.result.ok && JSON.parse((await prisma.setting.findUnique({ where: { key: "cycle:days" } })).value).T2.MAIL_2 === 4, "jours enregistrés (Tier 2 : Mail 2 à J+4)", JSON.stringify(saved.result));
+    // Ils pilotent le cycle : une fiche Tier 2 dont le Mail 1 part a son Mail 2 à J+4 au lieu de J+2.
+    const c = await company("Cycle Jours Regles", { status: "TO_CONTACT", tier: "T2", revenue: 5_000_000, contacts: [{ name: "Zoé Reglage", email: "zoe@reglage.test", phone: "01 22 33 44 55", isDecisionMaker: true, isPrimary: true }] });
+    await act("recordCycleOutcome", c.id, "NO_ANSWER");
+    const m1 = (await planned(c.id)).find((e) => e.cycleStage === "MAIL_1");
+    await act("recordProspectOutcome", m1.id, "SENT", form());
+    const m2 = (await planned(c.id)).find((e) => e.cycleStage === "MAIL_2");
+    check(m2 && sameDay(m2.date, workday(4)), "fiche Tier 2 : Mail 1 envoyé → Mail 2 à J+4, le jour réglé", JSON.stringify(m2?.date));
+    const gestion = (await fetch(`${BASE}/gestion`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    check(gestion.includes('data-testid="cycle-days"') && /name="T2:MAIL_2"[^>]*value="4"|value="4"[^>]*name="T2:MAIL_2"/.test(gestion) && gestion.includes("défaut J+2"), "Gestion : le tableau montre J+4 et rappelle le jour par défaut", "");
+    const reset = await act("updateCycleDays", null, form({ reset: "1" }));
+    check(reset.ok && reset.result.ok && !(await prisma.setting.findUnique({ where: { key: "cycle:days" } })), "« Rétablir les jours par défaut » efface le réglage", JSON.stringify(reset.result));
+  }
+
   console.log("Schéma : trois canaux en parallèle dès J0, chacun à sa date ; un appel décroché arrête les autres ; fin = pause puis nouveau J0");
   {
     const c = await company("Cycle Complet", {

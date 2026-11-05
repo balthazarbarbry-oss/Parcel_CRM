@@ -1,6 +1,6 @@
 /**
  * Règles visuelles communes du CRM : une seule source pour que toutes les pages se ressemblent.
- * - le bleu Parcel pour l'action principale et l'élément actif, du gris pour la structure, la couleur seulement quand elle a un sens ;
+ * - la couleur d'accent (noir le jour, blanc la nuit) pour l'action principale et l'élément actif, du gris pour la structure, la couleur seulement quand elle a un sens ;
  * - trois arrondis : 8 px (boutons, champs), 12 px (cartes), cercle (pastilles) ;
  * - cinq tailles de texte : 12, 14, 16, 20, 24 px, rien en dessous de 12 px.
  */

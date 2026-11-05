@@ -6,9 +6,9 @@ import type { Tier } from "@/lib/tierRules";
  *   LinkedIn  : message 1 (J0, demande de connexion) → message 2 (J+3) → message 3 (J+7)
  *   Mailing   : mail 1 (J0) → mail 2 (J+2) → mail 3 (J+5) → mail 4 (J+7)
  *   WhatsApp  : un message (J+1, vers un 06/07), sans relance
- * Chaque Tier a le sien (TIER_DAYS) ; une fiche sans Tier suit le schéma complet.
+ * Chaque Tier a le sien (TIER_DAYS : les jours par défaut, réglables dans Gestion › Cycle de vente) ; une fiche sans Tier suit le Tier 2.
  * Les canaux dépendent les uns des autres : une personne jointe ou une réponse arrête les autres canaux. Sans aucune réponse, à la fin
- * des canaux : pause de 3 semaines, puis un nouveau J0. Chaque tâche porte son étape (cycleStage). Le schéma se change ici.
+ * des canaux : pause de 3 semaines, puis un nouveau J0. Chaque tâche porte son étape (cycleStage). Les étapes se changent ici, leurs jours dans Gestion.
  */
 export type CycleChannel = "CALL" | "LINKEDIN" | "EMAIL" | "WHATSAPP";
 export type CycleStage = "COLD_CALL" | "COLD_CALL_2" | "COLD_CALL_3" | "WHATSAPP_1" | "LINKEDIN_1" | "LINKEDIN_2" | "LINKEDIN_3" | "MAIL_1" | "MAIL_2" | "MAIL_3" | "MAIL_4";
@@ -26,8 +26,9 @@ export const CYCLE: { key: CycleStage; label: string; channel: CycleChannel; day
   { key: "MAIL_3", label: "Mail 3", channel: "EMAIL", day: 5 },
   { key: "MAIL_4", label: "Mail 4", channel: "EMAIL", day: 7 },
 ];
-/** Schéma de chaque Tier : le jour de chacune de ses étapes ; une étape absente n'existe pas pour ce Tier (son canal s'arrête avant). */
-export const TIER_DAYS: Record<Tier, Partial<Record<CycleStage, number>>> = {
+export type TierDays = Record<Tier, Partial<Record<CycleStage, number>>>;
+/** Schéma par défaut de chaque Tier : le jour de chacune de ses étapes ; une étape absente n'existe pas pour ce Tier (son canal s'arrête avant). */
+export const TIER_DAYS: TierDays = {
   // Grandes enseignes : cycle long et plusieurs décideurs, les relances sont plus espacées.
   T1: { COLD_CALL: 0, COLD_CALL_2: 3, COLD_CALL_3: 7, WHATSAPP_1: 2, LINKEDIN_1: 0, LINKEDIN_2: 5, LINKEDIN_3: 10, MAIL_1: 0, MAIL_2: 4, MAIL_3: 9, MAIL_4: 14 },
   // Spécialistes : le schéma complet.
@@ -50,8 +51,16 @@ export const isCycleStage = (v: unknown): v is CycleStage => typeof v === "strin
 export const stageDef = (stage: CycleStage) => CYCLE.find((s) => s.key === stage)!;
 export const stageLabel = (stage: CycleStage | null | undefined) => (stage ? stageDef(stage).label : null);
 export const stageIndex = (stage: CycleStage) => CYCLE.findIndex((s) => s.key === stage);
-/** Jour d'une étape pour ce Tier (une fiche sans Tier suit le schéma complet). */
-export const stageDay = (stage: CycleStage, tier?: Tier | null) => (tier ? TIER_DAYS[tier][stage] : undefined) ?? stageDef(stage).day;
+/** Jours en vigueur : ceux réglés dans Gestion (chargés côté serveur par cycleDays.ts), sinon ceux par défaut. */
+let tierDays: TierDays = TIER_DAYS;
+export const setTierDays = (days: TierDays) => {
+  tierDays = days;
+};
+export const currentTierDays = () => tierDays;
+/** Jour le plus lointain qu'on peut régler pour une étape. */
+export const MAX_STAGE_DAY = 90;
+/** Jour d'une étape pour ce Tier (une fiche sans Tier suit le Tier 2, le schéma complet). */
+export const stageDay = (stage: CycleStage, tier?: Tier | null) => tierDays[tier ?? "T2"][stage] ?? stageDef(stage).day;
 /** Étapes d'un canal pour ce Tier, à ses jours. */
 export const laneStages = (channel: CycleChannel, tier?: Tier | null) =>
   CYCLE.filter((s) => s.channel === channel && (!tier || s.key in TIER_DAYS[tier])).map((s) => ({ ...s, day: stageDay(s.key, tier) }));

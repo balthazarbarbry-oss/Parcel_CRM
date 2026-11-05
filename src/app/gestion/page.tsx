@@ -48,7 +48,9 @@ import { dailyDigestEnabled } from "@/lib/reports";
 import { RuleForm } from "@/components/RuleForm";
 import { ACTION_LABELS, RULE_STATUSES, RULE_TASKS, TRIGGER_OPTIONS, actionLabel, triggerLabel, type RuleParams } from "@/lib/rules";
 import { trackingEnabled } from "@/lib/mailTracking";
-import { CYCLE, LANES, LANE_LABELS, MAIL_STEP_LABELS, MEETING_LABEL, SNOOZE_DAYS, STAND_BY_DAYS, isCycleStage, laneStages, stageNamePattern } from "@/lib/salesCycle";
+import { CYCLE, MAIL_STEP_LABELS, MEETING_LABEL, SNOOZE_DAYS, STAND_BY_DAYS, currentTierDays, isCycleStage, laneStages, stageNamePattern } from "@/lib/salesCycle";
+import { loadCycleDays } from "@/lib/cycleDays";
+import { CycleDaysForm } from "@/components/CycleDaysForm";
 import { getMyVars } from "@/lib/myVars";
 import { currentUser } from "@/lib/currentUser";
 import { TEMPLATE_HELP, sampleTemplateVars } from "@/lib/templateVars";
@@ -133,6 +135,7 @@ export default async function GestionPage({
 }) {
   const me = await currentUser();
   if (!me || me.role === "RESTRICTED") redirect("/");
+  await loadCycleDays();
 
   const sp = await searchParams;
 
@@ -268,16 +271,15 @@ export default async function GestionPage({
                         </div>
                       ))}
                     </dl>
-                    <div className="flex flex-col gap-0.5 border-t border-slate-100 pt-2 text-xs">
-                      {LANES.map((lane) => (
-                        <p key={lane}>
-                          <span className="font-semibold text-slate-700">{LANE_LABELS[lane]} : </span>
-                          {laneStages(lane, t).map((st) => (st.day ? `J+${st.day}` : "J0")).join(", ")}
-                        </p>
-                      ))}
-                    </div>
                   </div>
                 ))}
+              </div>
+              <div className="flex flex-col gap-2">
+                <h3 className="font-semibold text-slate-900">Jours des étapes, par canal et par Tier</h3>
+                <p className="text-sm text-slate-600">
+                  En jours ouvrés depuis J0 (une fiche sans Tier suit le Tier 2). Un changement vaut pour les étapes posées ensuite : les tâches déjà prévues gardent leur date.
+                </p>
+                <CycleDaysForm days={currentTierDays()} />
               </div>
               <ul className="list-disc pl-5 text-sm text-slate-700 flex flex-col gap-1">
                 <li>Pas de réponse, mail ou message envoyé : l&apos;étape suivante du même canal, à sa date. Les contacts d&apos;une entreprise alternent d&apos;une étape à l&apos;autre.</li>
