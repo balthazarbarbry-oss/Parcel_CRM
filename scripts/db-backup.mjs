@@ -19,25 +19,38 @@ export async function dumpDatabase(prisma) {
   return gzipSync(Buffer.from(JSON.stringify(data, (_k, v) => (typeof v === "bigint" ? Number(v) : v))));
 }
 
+/**
+ * Restaure une sauvegarde dans une base neuve, tout ou rien (une seule transaction). Une base déjà utilisée (comptes ou fiches) est refusée.
+ * Une base neuve n'est pas tout à fait vide : les migrations y posent les modèles de mails par défaut ; ils sont remplacés par ceux de
+ * la sauvegarde.
+ */
 export async function restoreDatabase(prisma, gz) {
   const data = JSON.parse(gunzipSync(gz).toString("utf8"));
   const names = Object.keys(data.tables);
   const order = [...ORDER.filter((t) => names.includes(t)), ...names.filter((t) => !ORDER.includes(t))];
   const counts = {};
-  for (const t of order) {
-    const rows = data.tables[t];
-    counts[t] = rows.length;
-    if (!rows.length) continue;
-    const self = SELF[t];
-    const json = JSON.stringify(self ? rows.map((r) => ({ ...r, [self]: null })) : rows);
-    await prisma.$executeRawUnsafe(`INSERT INTO "${t}" SELECT * FROM json_populate_recordset(NULL::"${t}", $1::json)`, json);
-    if (self) {
-      await prisma.$executeRawUnsafe(
-        `UPDATE "${t}" t SET "${self}" = x."${self}" FROM json_populate_recordset(NULL::"${t}", $1::json) x WHERE t.id = x.id AND x."${self}" IS NOT NULL`,
-        JSON.stringify(rows)
-      );
-    }
-  }
+  await prisma.$transaction(
+    async (tx) => {
+      const [{ n }] = await tx.$queryRawUnsafe(`SELECT (SELECT count(*) FROM "User") + (SELECT count(*) FROM "Company") AS n`);
+      if (Number(n) > 0) throw new Error("Cette base contient déjà des données : restauration refusée (elle doit être vide).");
+      for (const t of [...order].reverse()) await tx.$executeRawUnsafe(`DELETE FROM "${t}"`);
+      for (const t of order) {
+        const rows = data.tables[t];
+        counts[t] = rows.length;
+        if (!rows.length) continue;
+        const self = SELF[t];
+        const json = JSON.stringify(self ? rows.map((r) => ({ ...r, [self]: null })) : rows);
+        await tx.$executeRawUnsafe(`INSERT INTO "${t}" SELECT * FROM json_populate_recordset(NULL::"${t}", $1::json)`, json);
+        if (self) {
+          await tx.$executeRawUnsafe(
+            `UPDATE "${t}" t SET "${self}" = x."${self}" FROM json_populate_recordset(NULL::"${t}", $1::json) x WHERE t.id = x.id AND x."${self}" IS NOT NULL`,
+            JSON.stringify(rows)
+          );
+        }
+      }
+    },
+    { maxWait: 60_000, timeout: 30 * 60_000 }
+  );
   return counts;
 }
 

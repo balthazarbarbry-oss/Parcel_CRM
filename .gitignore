@@ -34,6 +34,9 @@ yarn-error.log*
 # env files (can opt-in for committing if needed)
 .env*
 
+# Sauvegardes complètes de la base (scripts/db-backup.mjs, scripts/move-db.sh) : toutes les données du CRM, jamais sur GitHub.
+*.json.gz
+
 # vercel
 .vercel
 
