@@ -168,7 +168,7 @@ export default async function CompanyDetailPage({
     prisma.emailTemplate.findMany({ where: { channel: "EMAIL" }, orderBy: { createdAt: "desc" } }),
     prisma.emailTemplate.findMany({ where: { channel: "LINKEDIN" }, orderBy: { name: "asc" } }),
     prisma.emailTemplate.findMany({ where: { channel: "CALL" }, orderBy: { name: "asc" } }),
-    prisma.user.findMany({ orderBy: { createdAt: "asc" } }),
+    prisma.user.findMany({ where: { prospects: true }, orderBy: { createdAt: "asc" } }),
     currentUser(),
     prisma.emailTemplate.findMany({ where: { channel: "WHATSAPP", stage: "WHATSAPP_1" }, orderBy: { createdAt: "desc" } }),
   ]);

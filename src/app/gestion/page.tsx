@@ -191,7 +191,8 @@ export default async function GestionPage({
   // par une connexion Vercel et refuse les appels de l'extension.
   const crmUrl = await crmPublicUrl();
 
-  const restrictedUsers = users.filter((u) => u.role === "RESTRICTED");
+  // Management (tâches assignées) : profils restreints et comptes qui ne prospectent pas.
+  const managedUsers = users.filter((u) => u.role === "RESTRICTED" || !u.prospects);
   const sampleVars = sampleTemplateVars(me.displayName, myVars);
 
   const goalHref = (v: Volet, month: boolean, d?: Date) =>
@@ -220,7 +221,7 @@ export default async function GestionPage({
   // Rangées par rubrique dans le menu de gauche ; chaque section garde son adresse (#modeles, #objectifs…).
   const tabs = [
     { id: "objectifs", label: "Objectifs", group: "Équipe" },
-    ...(restrictedUsers.length > 0 ? [{ id: "equipe", label: "Management", group: "Équipe", count: assignedTasks.filter((t) => restrictedUsers.some((u) => u.id === t.ownerId)).length }] : []),
+    ...(managedUsers.length > 0 ? [{ id: "equipe", label: "Management", group: "Équipe", count: assignedTasks.filter((t) => managedUsers.some((u) => u.id === t.ownerId)).length }] : []),
     { id: "repartition", label: "Répartition", group: "Équipe" },
     { id: "cadence", label: "Cycle de vente", group: "Prospection" },
     { id: "automatisations", label: "Automatisations", group: "Prospection", count: rules.length },
@@ -496,7 +497,7 @@ export default async function GestionPage({
           ),
           equipe: (
             <div className="flex flex-col gap-8">
-                    {restrictedUsers.map((ru) => (
+                    {managedUsers.map((ru) => (
                       <section key={ru.id} className="rounded-xl border border-slate-200 bg-white p-5 flex flex-col gap-4">
                         <h2 className="font-medium text-lg">Management {ru.displayName}</h2>
 
@@ -1053,6 +1054,9 @@ export default async function GestionPage({
                             {u.displayName}
                             {u.role === "RESTRICTED" && (
                               <span className="ml-2 rounded-full bg-slate-100 text-slate-600 text-[11px] px-2 py-0.5 align-middle">Accès restreint</span>
+                            )}
+                            {!u.prospects && (
+                              <span className="ml-2 rounded-full bg-slate-100 text-slate-600 text-[11px] px-2 py-0.5 align-middle">Ne prospecte pas</span>
                             )}
                           </span>
                           <div className="flex items-center gap-2 flex-wrap">

@@ -25,17 +25,22 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 // Relations, Agenda, Pilotage, Gestion. Chaque espace a sa sous-navigation (SpaceNav). L'Historique est dans la barre du haut, à côté de la sonnette.
 // L'Admin est un onglet de Gestion : seul un profil restreint (sans Gestion) garde son lien direct.
 // Les Sales (profils restreints) arrivent sur les Listes (« / » les y envoie) : leur journée est sur /mon-suivi.
-const railFor = (isAdmin: boolean, c: { replies: number; followReplies: number; relationsDue: number }): RailItem[] => [
+// Un compte qui ne prospecte pas n'a pas « Prospecter ».
+const railFor = (isAdmin: boolean, c: { replies: number; followReplies: number; relationsDue: number }, prospects = true): RailItem[] => [
   { href: isAdmin ? "/" : "/mon-suivi", label: "Ma journée", icon: "journee", match: isAdmin ? ["/", "/today"] : ["/mon-suivi", "/today"] },
   { href: "/listes", label: "Listes", icon: "listes", match: ["/listes", "/companies"] },
-  {
-    href: c.replies > 0 ? "/prospecter?canal=EMAIL" : "/prospecter",
-    label: "Prospecter",
-    icon: "prospecter",
-    match: ["/prospecter"],
-    badge: c.replies,
-    title: c.replies > 0 ? `${c.replies} réponse(s) de prospects à traiter` : "Prospecter",
-  },
+  ...(prospects
+    ? [
+        {
+          href: c.replies > 0 ? "/prospecter?canal=EMAIL" : "/prospecter",
+          label: "Prospecter",
+          icon: "prospecter" as const,
+          match: ["/prospecter"],
+          badge: c.replies,
+          title: c.replies > 0 ? `${c.replies} réponse(s) de prospects à traiter` : "Prospecter",
+        },
+      ]
+    : []),
   { href: "/tri", label: "Tri", icon: "tri", match: ["/tri"], title: "Trier les fiches : pertinence et contacts, une par une" },
   {
     href: c.followReplies > 0 ? "/suivre?canal=EMAIL" : "/suivre",
@@ -124,7 +129,7 @@ export async function NavBar() {
           <img src="/logo-white.png" alt="" className="logo-adaptive h-6 w-auto" />
         </Link>
         <span aria-hidden className="mx-auto hidden h-px w-6 bg-slate-500/30 md:block" />
-        <RailLinks items={railFor(isAdmin, { replies: replyCount, followReplies: followReplyCount, relationsDue })} />
+        <RailLinks items={railFor(isAdmin, { replies: replyCount, followReplies: followReplyCount, relationsDue }, session.prospects !== false)} />
         <span aria-hidden className="mx-auto hidden h-px w-6 bg-slate-500/30 md:block" />
         <form action={logout}>
           <button title="Déconnexion" aria-label="Déconnexion" className="flex h-10 w-10 items-center justify-center rounded-full text-slate-500 hover:bg-slate-500/15 hover:text-slate-900 max-md:w-9">

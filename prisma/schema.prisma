@@ -558,6 +558,9 @@ model User {
   email        String?
   volet        Volet?
   role         UserRole @default(ADMIN)
+  /// false : compte qui ne prospecte pas (ni page Prospecter, ni file du jour). Aucune fiche ne peut lui être attribuée : un déclencheur
+  /// en base remet alors le responsable à vide (migration 20261108120000_non_prospecting_users).
+  prospects    Boolean  @default(true)
   /// Échecs de connexion consécutifs, et blocage temporaire après trop d'échecs.
   failedLogins Int       @default(0)
   lockedUntil  DateTime?

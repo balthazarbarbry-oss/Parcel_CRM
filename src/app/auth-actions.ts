@@ -74,6 +74,7 @@ export async function login(formData: FormData) {
     name: user.name,
     displayName: user.displayName,
     role: user.role,
+    prospects: user.prospects,
   });
   (await cookies()).set(SESSION_COOKIE, token, {
     httpOnly: true,

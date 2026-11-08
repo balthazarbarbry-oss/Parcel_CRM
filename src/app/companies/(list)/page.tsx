@@ -80,7 +80,7 @@ export default async function CompaniesPage({
     prisma.company.count({ where }),
     prisma.company.groupBy({ by: ["sector"], _count: true, where: { sector: { not: null } }, orderBy: { sector: "asc" } }),
     prisma.savedView.findMany({ orderBy: { createdAt: "asc" } }),
-    prisma.user.findMany({ orderBy: { createdAt: "asc" } }),
+    prisma.user.findMany({ where: { prospects: true }, orderBy: { createdAt: "asc" } }),
     prisma.company.groupBy({ by: ["assignedToId"], where: POOLS.TO_CONTACT, _count: true }),
     // Liste des tags existants : la base les dédoublonne (au lieu de rapatrier les tags de toutes les entreprises à chaque chargement).
     prisma.$queryRawUnsafe<{ tag: string }[]>(`SELECT DISTINCT unnest("tags") AS tag FROM "Company"`),

@@ -57,6 +57,7 @@ import { RATED, buildWhere, pickFilters, statusWhere, type BulkTarget } from "@/
 import { FOLLOW_STATUSES } from "@/lib/followUp";
 import { cleanEmail, cleanPhone, parseEmail, parsePhone } from "@/lib/contactInput";
 import { currentUser } from "@/lib/currentUser";
+import { hasQueue } from "@/lib/session";
 import { addWorkdays, workday } from "@/lib/dates";
 import { restoreFromTrash, trashCompanies } from "@/lib/trash";
 import { cleanupKeep, cleanupWhere, CLEANUP_SELECT, isCleanupRule } from "@/lib/prestaCleanup";
@@ -3952,7 +3953,7 @@ export async function saveDayCapacity(formData: FormData): Promise<{ text: strin
 export async function fillProspectQueue(channel: string, count: number, filters: { cms?: string; rel?: string; tier?: string } = {}) {
   const user = await currentUser();
   if (!user) throw new Error("Connecte-toi pour remplir ta file");
-  if (user.role === "RESTRICTED") throw new Error("Action non autorisée pour ce compte");
+  if (!hasQueue(user)) throw new Error("Action non autorisée pour ce compte");
   if (channel !== "CALL" && channel !== "EMAIL" && channel !== "LINKEDIN") throw new Error("Canal invalide");
   const date = new Date();
   date.setHours(9, 0, 0, 0);
@@ -3966,7 +3967,7 @@ export async function fillProspectQueue(channel: string, count: number, filters:
 export async function generateDailyQueue(formData: FormData) {
   const user = await currentUser();
   if (!user) throw new Error("Connecte-toi pour générer ta journée");
-  if (user.role === "RESTRICTED") throw new Error("Action non autorisée pour ce compte");
+  if (!hasQueue(user)) throw new Error("Action non autorisée pour ce compte");
 
   const emailCount = Math.max(0, Math.min(200, Math.floor(Number(formData.get("emailCount") ?? 20))));
   const linkedinCount = Math.max(0, Math.min(200, Math.floor(Number(formData.get("linkedinCount") ?? 20))));
@@ -4536,6 +4537,7 @@ export async function startProspectSession(target: BulkTarget, channelRaw: strin
   if (!user) return { ok: false, error: "Non connecté" };
   // Profil restreint (Sales) : seulement depuis les Listes (`claim`), sur ses entreprises et celles sans responsable.
   if (user.role === "RESTRICTED" && (!opts.claim || !("ids" in target))) return { ok: false, error: "Action non autorisée pour ce compte" };
+  if (user.prospects === false) return { ok: false, error: "Ce compte ne prospecte pas" };
   if (!isChannel(channelRaw)) return { ok: false, error: "Canal invalide" };
   const channel: Channel = channelRaw;
 
@@ -4792,15 +4794,15 @@ export async function setCompanyAssignee(companyId: string, userId: string | nul
   refreshAll();
 }
 
-/** Répartit au hasard, le plus équitablement possible, les fiches "À contacter" entre tous les comptes. */
+/** Répartit au hasard, le plus équitablement possible, les fiches "À contacter" entre tous les comptes qui prospectent. */
 export async function splitToContact(formData: FormData) {
   await requireAdmin();
   const resetAll = formData.get("resetAll") === "on";
   const status = String(formData.get("status") ?? "TO_CONTACT");
   if (!isFilterStatus(status) || status === ARCHIVED) throw new Error("Statut invalide");
 
-  const users = await prisma.user.findMany({ orderBy: { createdAt: "asc" } });
-  if (users.length < 2) throw new Error("Il faut au moins deux comptes pour répartir");
+  const users = await prisma.user.findMany({ where: { prospects: true }, orderBy: { createdAt: "asc" } });
+  if (users.length < 2) throw new Error("Il faut au moins deux comptes qui prospectent pour répartir");
 
   const companies = await prisma.company.findMany({
     where: { AND: [statusWhere(status)], ...(resetAll ? {} : { assignedToId: null }) },

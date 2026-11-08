@@ -182,6 +182,8 @@ export default async function Home() {
         </div>
       </div>
 
+      {user && <ManagementTasks userId={user.uid} />}
+
       <section className="rounded-xl border border-slate-200 bg-white p-5">
         <h2 className="mb-4 font-medium">Parcours de prospection</h2>
         <div className="flex flex-col gap-6">
@@ -334,7 +336,7 @@ async function TodayKpis({ userId }: { userId: string }) {
  */
 async function HomeAside({ userId }: { userId: string }) {
   const [me, inProgress, pilots, demos, recent] = await Promise.all([
-    prisma.user.findUnique({ where: { id: userId }, select: { displayName: true, role: true } }),
+    prisma.user.findUnique({ where: { id: userId }, select: { displayName: true, role: true, prospects: true } }),
     prisma.company.count({ where: { status: { in: ["DEMO_SCHEDULED", "AWAITING_TEST", "TESTING", "PILOT_1", "PILOT_2", "DEPLOYMENT"] } } }),
     prisma.company.count({ where: { status: { in: ["PILOT_1", "PILOT_2"] } } }),
     prisma.statusChange.count({ where: { status: "DEMO_SCHEDULED", createdAt: { gte: startOfWeek(new Date(), { weekStartsOn: 1 }) } } }),
@@ -345,7 +347,7 @@ async function HomeAside({ userId }: { userId: string }) {
     { href: "/prospecter?canal=CALL", label: "Appeler", icon: <PhoneCall aria-hidden className="h-4 w-4" /> },
     { href: "/prospecter?canal=EMAIL", label: "Mails", icon: <Mail aria-hidden className="h-4 w-4" /> },
     { href: "/calendar", label: "Agenda", icon: <CalendarDays aria-hidden className="h-4 w-4" /> },
-  ];
+  ].filter((a) => me?.prospects !== false || !a.href.startsWith("/prospecter"));
   return (
     <aside className="flex flex-col gap-6 xl:border-l xl:border-black/10 xl:pl-6" data-testid="home-aside">
       <div className="flex flex-col items-center gap-2 pt-2 text-center">
@@ -421,6 +423,46 @@ function startOfToday() {
   return d;
 }
 
+const openAssignedTasks = (userId: string) =>
+  prisma.assignedTask.findMany({
+    where: { ownerId: userId, done: false },
+    orderBy: { createdAt: "asc" },
+    include: { calendarEntries: { where: { status: "PLANNED" }, orderBy: { date: "asc" }, take: 1, select: { date: true } } },
+  });
+
+function AssignedTaskItem({ task }: { task: Awaited<ReturnType<typeof openAssignedTasks>>[number] }) {
+  return (
+    <li className="flex flex-col gap-0.5 text-sm">
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-medium">{task.title}</span>
+        <form action={completeAssignedTask.bind(null, task.id)}>
+          <button className="text-xs text-emerald-700 hover:underline shrink-0">Fait</button>
+        </form>
+      </div>
+      {task.calendarEntries[0] && (
+        <span className="text-xs font-medium text-blue-900"><span className="inline-block first-letter:uppercase">{format(task.calendarEntries[0].date, "EEE d MMM 'à' HH:mm", { locale: fr })}</span></span>
+      )}
+      {task.description && <span className="text-xs text-slate-500">{task.description}</span>}
+    </li>
+  );
+}
+
+/** Tâches de Management assignées depuis Gestion à un administrateur (compte qui ne prospecte pas) : rien s'il n'en a pas. */
+async function ManagementTasks({ userId }: { userId: string }) {
+  const tasks = await openAssignedTasks(userId);
+  if (!tasks.length) return null;
+  return (
+    <section className="rounded-xl border border-slate-200 bg-white p-5">
+      <h2 className="mb-3 font-medium">Tâches de Management</h2>
+      <ul className="flex flex-col gap-2.5">
+        {tasks.map((task) => (
+          <AssignedTaskItem key={task.id} task={task} />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 async function RestrictedDashboard({ userId, now }: { userId: string; now: Date }) {
   const [entries, tasks, weekly, freeObjectives] = await Promise.all([
     // Les dates de ses tâches de Management s'affichent sur la tâche elle-même (pas en double dans cette liste).
@@ -430,11 +472,7 @@ async function RestrictedDashboard({ userId, now }: { userId: string; now: Date 
       take: 30,
       include: { company: true, contact: true },
     }),
-    prisma.assignedTask.findMany({
-      where: { ownerId: userId, done: false },
-      orderBy: { createdAt: "asc" },
-      include: { calendarEntries: { where: { status: "PLANNED" }, orderBy: { date: "asc" }, take: 1, select: { date: true } } },
-    }),
+    openAssignedTasks(userId),
     goalsWithProgress("WEEK", now),
     prisma.productObjective.findMany({ where: { volet: { in: ["TECH", "ADMIN"] } }, orderBy: { createdAt: "desc" } }),
   ]);
@@ -479,18 +517,7 @@ async function RestrictedDashboard({ userId, now }: { userId: string; now: Date 
                       </li>
                     ))}
                     {voletTasks.map((task) => (
-                      <li key={task.id} className="flex flex-col gap-0.5 text-sm">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-medium">{task.title}</span>
-                          <form action={completeAssignedTask.bind(null, task.id)}>
-                            <button className="text-xs text-emerald-700 hover:underline shrink-0">Fait</button>
-                          </form>
-                        </div>
-                        {task.calendarEntries[0] && (
-                          <span className="text-xs font-medium text-blue-900"><span className="inline-block first-letter:uppercase">{format(task.calendarEntries[0].date, "EEE d MMM 'à' HH:mm", { locale: fr })}</span></span>
-                        )}
-                        {task.description && <span className="text-xs text-slate-500">{task.description}</span>}
-                      </li>
+                      <AssignedTaskItem key={task.id} task={task} />
                     ))}
                   </ul>
                 )}

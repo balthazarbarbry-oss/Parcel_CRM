@@ -12,6 +12,8 @@ export async function proxy(request: NextRequest) {
   }
   // Les Sales (profils restreints) arrivent sur leurs listes à prospecter, pas sur « Suivi ».
   if (session.role === "RESTRICTED" && request.nextUrl.pathname === "/") return NextResponse.redirect(new URL("/listes", request.url));
+  // Un compte qui ne prospecte pas n'a pas de page Prospecter : retour à sa journée.
+  if (session.prospects === false && request.nextUrl.pathname.startsWith("/prospecter")) return NextResponse.redirect(new URL("/", request.url));
   return NextResponse.next();
 }
 

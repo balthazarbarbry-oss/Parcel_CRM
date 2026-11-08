@@ -1,7 +1,11 @@
 export const SESSION_COOKIE = "crm_session";
 const MAX_AGE_SECONDS = 60 * 60 * 24 * 30; // 30 jours
 
-export type SessionPayload = { uid: string; name: string; displayName: string; role: "ADMIN" | "RESTRICTED"; exp: number };
+/** `prospects: false` : compte qui ne prospecte pas (User.prospects) ; absent des sessions plus anciennes, qui prospectent. */
+export type SessionPayload = { uid: string; name: string; displayName: string; role: "ADMIN" | "RESTRICTED"; prospects?: boolean; exp: number };
+
+/** File de prospection du jour et page Prospecter : ni pour un profil restreint (Sales, sur ses Listes), ni pour un compte qui ne prospecte pas. */
+export const hasQueue = (u: { role?: SessionPayload["role"]; prospects?: boolean }) => u.role !== "RESTRICTED" && u.prospects !== false;
 
 function toBase64Url(bytes: Uint8Array): string {
   let str = "";

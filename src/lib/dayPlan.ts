@@ -7,6 +7,7 @@ import { priorityRank, skippedRecently } from "@/lib/priority";
 import { companyRelevanceOrder } from "@/lib/labels";
 import type { Prisma } from "@/generated/prisma";
 import { prisma } from "@/lib/prisma";
+import { hasQueue } from "@/lib/session";
 import { busySlots } from "@/lib/google";
 import { freeSlots, MINUTES_PER_TASK, type Busy } from "@/lib/agendaPlan";
 import { CHANNELS, channelMinutes, DEFAULT_MIX, LATEST_END, LUNCH, MAX_PROSPECT_HOURS, MIX_CHANNELS, normalizeMix, sessionCapacity, toAdd, type Mix } from "@/lib/dayRules";
@@ -254,12 +255,12 @@ export async function balanceDay(userId: string, now = new Date(), capIn?: Capac
 /**
  * Prépare la journée si ce n'est pas déjà fait (idempotent, sûr en cas de deux pages ouvertes en même temps : la première pose un verrou).
  * D'abord le plafond (balanceDay), puis les nouveaux prospects dans le temps qui reste.
- * Rien le week-end, rien pour un profil restreint ; préparation automatique désactivée : le plafond s'applique quand même, sans nouveaux prospects.
+ * Rien le week-end, rien pour un profil restreint ni pour un compte qui ne prospecte pas ; préparation automatique désactivée : le plafond s'applique quand même, sans nouveaux prospects.
  */
-export async function ensureDayPlan(user: { uid: string; role?: string } | null, now = new Date()): Promise<DayPlan | null> {
+export async function ensureDayPlan(user: { uid: string; role?: "ADMIN" | "RESTRICTED"; prospects?: boolean } | null, now = new Date()): Promise<DayPlan | null> {
   // Tâches en retard ramenées à aujourd'hui avant de calculer la journée (une fois par jour, pour tout le monde).
   await rollOverdueDaily(now);
-  if (!user || user.role === "RESTRICTED") return null;
+  if (!user || !hasQueue(user)) return null;
   if (isOffDay(now) || (await leaveOn(user.uid, now))) return null;
   const day = format(now, "yyyy-MM-dd");
   const existing = await readDayPlan(user.uid, day);

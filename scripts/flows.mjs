@@ -21,7 +21,7 @@ const prisma = new PrismaClient();
 const b64url = (bytes) => Buffer.from(bytes).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 async function sessionCookie(name) {
   const user = await prisma.user.findUniqueOrThrow({ where: { name } });
-  const payload = { uid: user.id, name: user.name, displayName: user.displayName, role: user.role, exp: Date.now() + 3600_000 };
+  const payload = { uid: user.id, name: user.name, displayName: user.displayName, role: user.role, prospects: user.prospects, exp: Date.now() + 3600_000 };
   const body = b64url(new TextEncoder().encode(JSON.stringify(payload)));
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body));
@@ -3756,6 +3756,26 @@ async function main() {
     check(html.includes("Couverture du marché par secteur") && html.includes("2 fiches sur 3"), "Marché : 2 fiches contactées sur 3 dans le secteur filtré", html.match(/\d+ fiches sur \d+/)?.[0]);
     check(html.includes("2 actions faites") && html.includes("vs 1 avant"), "Marché : 2 actions sur 7 jours, 1 la période précédente");
     check(html.includes("1 démo planifiée sur la période"), "Marché : la démo planifiée est comptée");
+  }
+
+  console.log("Compte qui ne prospecte pas (ex. Alexis) : administrateur sans fiche attribuée, sans file du jour, sans page Prospecter");
+  {
+    await prisma.user.deleteMany({ where: { name: "flownoprospect" } });
+    const np = await prisma.user.create({ data: { name: "flownoprospect", displayName: "Flow Sans Prospection", passwordHash: "x", role: "ADMIN", prospects: false } });
+    const c = await company("SansProspection");
+    const r = await act("setCompanyAssignee", c.id, np.id);
+    check(r.ok && (await prisma.company.findUnique({ where: { id: c.id } })).assignedToId === null, "fiche qu'on lui attribue : reste sans responsable", r.error);
+    const created = await prisma.company.create({ data: { name: `${PREFIX}SansProspection bis`, assignedToId: np.id } });
+    check(created.assignedToId === null, "fiche créée à son nom (extension, Calendly…) : sans responsable");
+    const saved = cookie;
+    cookie = await sessionCookie("flownoprospect");
+    check(!(await act("generateDailyQueue", form({}))).ok, "pas de file de prospection du jour");
+    const page = await fetch(`${BASE}/prospecter`, { headers: { cookie }, redirect: "manual" });
+    check(page.status >= 300 && page.status < 400 && new URL(page.headers.get("location"), BASE).pathname === "/", "page Prospecter : renvoyé à sa journée", String(page.status));
+    const home = await fetch(`${BASE}/`, { headers: { cookie } }).then((res) => res.text());
+    check(home.includes('aria-label="Gestion"') && !home.includes('aria-label="Prospecter"'), "barre : Gestion comme un administrateur, sans Prospecter");
+    cookie = saved;
+    await prisma.user.delete({ where: { id: np.id } });
   }
 
   if (savedCadence) await prisma.setting.update({ where: { key: "cadence" }, data: { value: savedCadence.value } });

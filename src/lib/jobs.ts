@@ -61,7 +61,7 @@ export async function morningRoutine() {
   const personalized = await personalizeDueMails().catch((e) => ({ error: (e as Error).message }));
   // Petits Shopify (niveau C) : séquence automatique de mails depuis le Gmail du responsable, si elle est activée (Gestion › Cycle de vente).
   const autoSequence = isOffDay(new Date()) ? "week-end" : await runAutoSequence().catch((e) => ({ error: (e as Error).message }));
-  const users = await prisma.user.findMany({ where: { role: "ADMIN" }, select: { id: true, name: true, displayName: true, role: true } });
+  const users = await prisma.user.findMany({ where: { role: "ADMIN", prospects: true }, select: { id: true, name: true, displayName: true, role: true } });
   const plans = await forEachUser(users, "Préparation de la journée", async (u) => {
     const plan = await ensureDayPlan({ uid: u.id, role: u.role });
     return plan ? plan.added : "rien à préparer";
