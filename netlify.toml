@@ -1,8 +1,0 @@
-# Hébergement sur Netlify : même construction que sur Vercel (migrations de la base de production, puis Next.js).
-# L'adaptateur Next.js de Netlify s'ajoute tout seul. Les variables d'environnement se règlent dans Netlify (Project configuration ›
-# Environment variables), jamais ici. Les tâches planifiées sont dans netlify/functions (elles remplacent les « crons » de vercel.json).
-[build]
-  command = "npm run vercel-build"
-
-[build.environment]
-  NODE_VERSION = "24"

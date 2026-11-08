@@ -1,5 +1,5 @@
 #!/bin/sh
-# Déménagement de la base de production vers une nouvelle base vide (ex. un projet Supabase en us-east-2, près des serveurs Netlify).
+# Déménagement de la base de production vers une nouvelle base vide (ex. un projet Supabase dans une autre région).
 # L'ancienne base n'est jamais modifiée : elle est seulement lue (sauvegarde), puis la nouvelle est créée par les migrations et remplie.
 # Prérequis : .env.new-db avec DATABASE_URL et DIRECT_URL de la nouvelle base (Supabase › Connect › ORMs › Prisma). Ce fichier, comme
 # .env.production-db, ne part jamais sur GitHub (.env* est ignoré).
