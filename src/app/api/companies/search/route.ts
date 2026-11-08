@@ -1,9 +1,11 @@
 import { prisma } from "@/lib/prisma";
+import { currentUser } from "@/lib/currentUser";
 import { reachOf, statusKey } from "@/lib/labels";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
+  if (!(await currentUser())) return new Response("Non connecté", { status: 401 });
   const q = new URL(request.url).searchParams.get("q")?.trim() ?? "";
   if (q.length < 2) return Response.json([]);
 

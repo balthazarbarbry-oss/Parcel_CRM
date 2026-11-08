@@ -74,8 +74,8 @@ const STATUS_WORD: Record<string, string> = { PLANNED: "prévue", DONE: "faite",
 
 async function actor(): Promise<string | null> {
   try {
-    const { currentUser } = await import("@/lib/currentUser");
-    return (await currentUser())?.uid ?? null;
+    const { currentUid } = await import("@/lib/currentUser");
+    return await currentUid();
   } catch {
     return null; // hors requête (script, tâche sans session) : le CRM tout seul
   }

@@ -1,5 +1,6 @@
 import ExcelJS from "exceljs";
 import { prisma } from "@/lib/prisma";
+import { currentUser } from "@/lib/currentUser";
 import { reachOf, statusKey, statusLabel } from "@/lib/labels";
 
 export const dynamic = "force-dynamic";
@@ -29,6 +30,7 @@ const columns = [
 ];
 
 export async function GET() {
+  if (!(await currentUser())) return new Response("Non connecté", { status: 401 });
   const companies = await prisma.company.findMany({
     orderBy: { name: "asc" },
     include: { contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }] } },

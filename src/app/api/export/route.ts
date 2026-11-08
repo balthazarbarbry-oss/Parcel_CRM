@@ -1,9 +1,11 @@
 import { prisma } from "@/lib/prisma";
+import { currentUser } from "@/lib/currentUser";
 import { toCsv } from "@/lib/csv";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
+  if (!(await currentUser())) return new Response("Non connecté", { status: 401 });
   const companies = await prisma.company.findMany({
     orderBy: { name: "asc" },
     include: { contacts: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }], take: 1 } },

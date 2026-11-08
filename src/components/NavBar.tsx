@@ -1,9 +1,8 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { HeaderHeight } from "@/components/HeaderHeight";
-import { cookies } from "next/headers";
 import { logout } from "@/app/auth-actions";
-import { SESSION_COOKIE, verifySessionToken } from "@/lib/session";
+import { currentUser } from "@/lib/currentUser";
 import { History, LogOut } from "lucide-react";
 import { RailLinks, type RailItem } from "@/components/NavLinks";
 import { MailboxSyncer } from "@/components/MailboxSyncer";
@@ -80,8 +79,7 @@ function Brand() {
 }
 
 export async function NavBar() {
-  const token = (await cookies()).get(SESSION_COOKIE)?.value;
-  const session = await verifySessionToken(token);
+  const session = await currentUser();
 
   if (!session) {
     return (

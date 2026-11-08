@@ -3778,6 +3778,25 @@ async function main() {
     await prisma.user.delete({ where: { id: np.id } });
   }
 
+  console.log("Compte supprimé : sa session, encore signée, est refusée tout de suite");
+  {
+    await prisma.user.deleteMany({ where: { name: "flowgone" } });
+    const gone = await prisma.user.create({ data: { name: "flowgone", displayName: "Flow Gone", passwordHash: "x", role: "ADMIN" } });
+    const goneCookie = await sessionCookie("flowgone");
+    await prisma.user.delete({ where: { id: gone.id } });
+    const visit = async (path) => {
+      const res = await fetch(`${BASE}${path}`, { headers: { cookie: goneCookie }, redirect: "manual" });
+      const cleared = /crm_session=;/.test(res.headers.get("set-cookie") ?? "") ? " cookie effacé" : "";
+      return `${path} → ${res.status} ${res.headers.get("location") ? new URL(res.headers.get("location"), BASE).pathname : ""}${cleared}`;
+    };
+    const seen = (await Promise.all(["/companies", "/api/export", "/deconnexion"].map(visit))).join(" | ");
+    check(
+      seen === "/companies → 307 /deconnexion | /api/export → 307 /login cookie effacé | /deconnexion → 307 /login cookie effacé",
+      "pages et export refusés, cookie effacé, retour à /login",
+      seen,
+    );
+  }
+
   if (savedCadence) await prisma.setting.update({ where: { key: "cadence" }, data: { value: savedCadence.value } });
   else await prisma.setting.deleteMany({ where: { key: "cadence" } });
 
