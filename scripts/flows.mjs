@@ -3515,6 +3515,13 @@ async function main() {
     const nav = await get("/listes");
     const relationsLink = nav.html.match(/<a[^>]*href="\/relations"[\s\S]*?<\/a>/)?.[0] ?? "";
     check(/>1<\/span>/.test(relationsLink), "barre d'icônes : Relations avec le nombre à recontacter", relationsLink.slice(0, 300));
+    const circled = await act("createRelation", form({ name: `${PREFIX}Marc Incubé`, circle: "incubateur" }));
+    const columns = (await get("/relations")).html;
+    check(
+      circled.ok && /aria-label="Incubateur"[\s\S]*?Flow Marc Incubé/.test(columns) && !/aria-label="Etienne"(?:(?!aria-label="Incubateur")[\s\S])*Flow Marc Incubé/.test(columns) && /aria-label="Autres"[\s\S]*?Flow Julie Réseau/.test(columns),
+      "colonnes ESSEC / Etienne / Incubateur : chaque relation dans son cercle, les autres dans « Autres »",
+      circled.error
+    );
     await act("logRelationExchange", id, form({ text: "Café : intéressée par un pilote", nextIn: "30" }));
     const r = await prisma.relation.findUnique({ where: { id } });
     const inDays = Math.round((new Date(r.nextContactAt) - day(0)) / 86_400_000);
@@ -3524,6 +3531,7 @@ async function main() {
     const other = await get(`/relations/${id}`, await sessionCookie("alexis"));
     check(other.status === 404 && !(await get("/relations", await sessionCookie("alexis"))).html.includes(`${PREFIX}Julie`), "un autre utilisateur ne voit pas la relation");
     await act("deleteRelation", id);
+    if (circled.redirect) await act("deleteRelation", circled.redirect.split("/").pop());
     check(!(await prisma.relation.findUnique({ where: { id } })), "relation supprimée");
   }
 

@@ -14,6 +14,13 @@ import type {
   LeadSource,
 } from "@/generated/prisma";
 
+/** Cercles de la page Relations : une colonne chacun, avec sa pastille (couleurs libres de tout autre sens). */
+export const RELATION_CIRCLES = [
+  { id: "essec", label: "ESSEC", dot: "bg-indigo-500" },
+  { id: "etienne", label: "Etienne", dot: "bg-teal-500" },
+  { id: "incubateur", label: "Incubateur", dot: "bg-fuchsia-500" },
+] as const;
+
 export const pipelineStatusLabels: Record<PipelineStatus, string> = {
   TO_CONTACT: "À contacter",
   TO_CALL: "À appeler",

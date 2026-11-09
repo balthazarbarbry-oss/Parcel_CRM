@@ -714,6 +714,8 @@ model Relation {
   name          String
   /// Lien avec la personne : ami, ancien collègue, investisseur…
   kind          String?
+  /// Cercle, une colonne de la page Relations (RELATION_CIRCLES : essec, etienne, incubateur) ; vide : colonne « Autres ».
+  circle        String?
   /// Entreprise et poste, en texte libre (l'entreprise n'a pas à être dans le CRM).
   company       String?
   role          String?

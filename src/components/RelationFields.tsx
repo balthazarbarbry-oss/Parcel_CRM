@@ -1,5 +1,6 @@
 import { format } from "date-fns";
 import type { Relation } from "@/generated/prisma";
+import { RELATION_CIRCLES } from "@/lib/labels";
 import { field, fieldLabel, textarea } from "@/lib/ui";
 
 const KINDS = ["Ami", "Famille", "Ancien collègue", "Investisseur", "Mentor", "Partenaire", "Apporteur d'affaires"];
@@ -29,6 +30,17 @@ export function RelationFields({ relation }: { relation?: Relation }) {
           <option key={k} value={k} />
         ))}
       </datalist>
+      <label className="flex flex-col gap-1">
+        <span className={fieldLabel}>Cercle</span>
+        <select name="circle" defaultValue={relation?.circle ?? ""} className={field}>
+          <option value="">Autres</option>
+          {RELATION_CIRCLES.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.label}
+            </option>
+          ))}
+        </select>
+      </label>
       {input("company", "Entreprise")}
       {input("role", "Poste")}
       {input("phone", "Téléphone", "tel")}

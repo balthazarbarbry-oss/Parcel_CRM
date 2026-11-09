@@ -47,7 +47,7 @@ import { isSmtpConfigured, sendMail } from "@/lib/mail";
 import { CALL_SLOTS_KEY, formatSlots, parseSlots } from "@/lib/callSlots";
 import { AUTO_SENDER_KEY, AUTO_SEQUENCE_KEY } from "@/lib/autoSequence";
 import { connectCalendly, disconnectCalendly } from "@/lib/calendly";
-import { ARCHIVED, calendarEntryTypeLabels, companyCmsLabels, hasTime, isFilterStatus, isProspectStatus, leadSourceOrder, pipelineStatusLabels, reachOf, statusName } from "@/lib/labels";
+import { ARCHIVED, calendarEntryTypeLabels, companyCmsLabels, hasTime, isFilterStatus, isProspectStatus, leadSourceOrder, pipelineStatusLabels, reachOf, RELATION_CIRCLES, statusName } from "@/lib/labels";
 import { TEAM, deleteMessage, dmConv, markRead, sendMessage, type MessageRef } from "@/lib/messages";
 import { addMeetToEvent, createMeetEvent, createMeetInvite, disconnectGoogleAccount, ensureEntryMeet, getGoogleAccount, hasGmailAccess, isGoogleConfigured, listCalendars, pushEntry, removeEvent, saveReadCalendars } from "@/lib/google";
 import { GmailAuthError, getMessages, listMessageIds, sendMessage as sendGmail } from "@/lib/gmail";
@@ -5027,6 +5027,7 @@ function relationFields(formData: FormData) {
   return {
     name,
     kind: emptyToNull(formData.get("kind")),
+    circle: RELATION_CIRCLES.find((c) => c.id === formData.get("circle"))?.id ?? null,
     company: emptyToNull(formData.get("company")),
     role: emptyToNull(formData.get("role")),
     email: emptyToNull(formData.get("email")),
