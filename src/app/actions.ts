@@ -282,6 +282,17 @@ export async function createCompany(formData: FormData) {
     },
   });
 
+  // Groupe choisi à la création : la fiche du même nom (hors marque d'un autre groupe), sinon un nouveau groupe à ce nom.
+  const groupName = String(formData.get("groupName") ?? "").trim();
+  if (groupName) {
+    const group = await prisma.company.findFirst({
+      where: { id: { not: company.id }, name: { equals: groupName, mode: "insensitive" }, groupId: null },
+      orderBy: { members: { _count: "desc" } },
+      select: { id: true },
+    });
+    await (group ? setCompanyGroup(company.id, group.id) : createCompanyGroup(company.id, groupName));
+  }
+
   const creator = (await currentUser())?.uid ?? null;
   await prisma.statusChange.create({ data: { companyId: company.id, status: company.status, userId: creator } });
   fireRules({ trigger: "COMPANY_CREATED", companyId: company.id, actorId: creator });

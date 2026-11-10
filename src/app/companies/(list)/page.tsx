@@ -76,7 +76,7 @@ export default async function CompaniesPage({
   // Effectifs affichés sur les pastilles : chaque groupe est compté avec les autres filtres appliqués (sauf le sien).
   // Un prospect est à contacter (email) et/ou à appeler (numéro) : il peut donc figurer sous deux pastilles. Les entreprises de pertinence « Peu » sont « Archivées ».
   const withoutStatus = buildWhere({ ...filters, status: undefined });
-  const [total, sectors, views, users, toContactStats, tagRows, stageGroups, everyone, prospectCounts, archivedTotal, relevanceGroups, cmsGroups] = await Promise.all([
+  const [total, sectors, views, users, toContactStats, tagRows, stageGroups, everyone, prospectCounts, archivedTotal, relevanceGroups, cmsGroups, groups] = await Promise.all([
     prisma.company.count({ where }),
     prisma.company.groupBy({ by: ["sector"], _count: true, where: { sector: { not: null } }, orderBy: { sector: "asc" } }),
     prisma.savedView.findMany({ orderBy: { createdAt: "asc" } }),
@@ -90,6 +90,8 @@ export default async function CompaniesPage({
     prisma.company.count({ where: { AND: [withoutStatus, ARCHIVED_WHERE] } }),
     prisma.company.groupBy({ by: ["relevance"], _count: true, where: buildWhere({ ...filters, relevance: undefined }) }),
     prisma.company.groupBy({ by: ["cms"], _count: true, where: buildWhere({ ...filters, cms: undefined }) }),
+    // Groupes (fiches qui ont des marques), pour le filtre.
+    prisma.company.findMany({ where: { members: { some: {} } }, select: { id: true, name: true, _count: { select: { members: true } } }, orderBy: { name: "asc" } }),
   ]);
   const statusCounts: Record<string, number> = {
     ...Object.fromEntries(stageGroups.map((g) => [g.status, g._count])),
@@ -320,6 +322,7 @@ export default async function CompaniesPage({
     email: (v) => `Email : ${v === "yes" ? "renseigné" : "absent"}`,
     dirigeant: (v) => `Dirigeant : ${v === "yes" ? "renseigné" : "absent"}`,
     assignedTo: (v) => `Assigné : ${v === "unassigned" ? "personne" : (users.find((u) => u.id === v)?.displayName ?? v)}`,
+    group: (v) => (v === "any" ? "Dans un groupe" : v === "none" ? "Hors groupe" : `Groupe : ${groups.find((g) => g.id === v)?.name ?? "introuvable"}`),
   };
   const activeFilters = FILTER_KEYS.filter((k) => filters[k]).map((k) => ({ key: k, label: (filterLabels[k] ?? ((v: string) => `${k} : ${v}`))(filters[k]!) }));
 
@@ -500,6 +503,7 @@ export default async function CompaniesPage({
           sectors={sectors}
           tags={allTags}
           users={users.map((u) => ({ id: u.id, displayName: u.displayName }))}
+          groups={groups.map((g) => ({ id: g.id, name: g.name, count: g._count.members }))}
         />
 
         <div className="flex-1 min-w-0 flex flex-col gap-5">

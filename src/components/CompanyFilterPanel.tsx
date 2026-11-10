@@ -104,6 +104,7 @@ export function CompanyFilterPanel({
   sectors,
   tags,
   users,
+  groups,
 }: {
   filters: Filters;
   hrefFor: Href;
@@ -116,6 +117,8 @@ export function CompanyFilterPanel({
   sectors: { sector: string | null; _count: number }[];
   tags: string[];
   users: { id: string; displayName: string }[];
+  /** Groupes et leur nombre de marques. */
+  groups: { id: string; name: string; count: number }[];
 }) {
   const phone = filters.phonePrefix === "06" || filters.phonePrefix === "07" ? PHONE_MOBILE : filters.phonePrefix;
   const hrefs = (key: string, values: string[]) => Object.fromEntries([["", hrefFor({ [key]: undefined })], ...values.map((v) => [v, hrefFor({ [key]: v })])]);
@@ -285,6 +288,22 @@ export function CompanyFilterPanel({
           <Segmented name="dirigeant" label="Dirigeant renseigné" filters={filters} hrefFor={hrefFor} />
         </div>
       </FilterSection>
+
+      {(groups.length > 0 || filters.group) && (
+        <FilterSection id="groupe" title="Groupe" defaultOpen={false} forceOpen={!!filters.group}>
+          <FilterSelect
+            label="Groupe"
+            current={filters.group ?? ""}
+            allLabel="Toutes les fiches"
+            hrefs={hrefs("group", ["any", "none", ...groups.map((g) => g.id)])}
+            options={[
+              { value: "any", label: "Dans un groupe (groupes et marques)" },
+              { value: "none", label: "Hors groupe" },
+              ...groups.map((g) => ({ value: g.id, label: `${g.name} (${g.count} marque${g.count > 1 ? "s" : ""})` })),
+            ]}
+          />
+        </FilterSection>
+      )}
 
       {tags.length > 0 && (
         <FilterSection id="tag" title="Tag" defaultOpen={false} forceOpen={!!filters.tag}>

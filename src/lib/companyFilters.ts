@@ -23,6 +23,7 @@ export const FILTER_KEYS = [
   "source",
   "cms",
   "tier",
+  "group",
 ] as const;
 
 export type FilterKey = (typeof FILTER_KEYS)[number];
@@ -232,6 +233,10 @@ export function buildWhere(f: Filters): Prisma.CompanyWhereInput {
   else if (isTier(f.tier)) and.push({ tier: f.tier });
   if (f.source === "none") and.push({ source: null });
   else if (f.source && leadSourceOrder.includes(f.source as LeadSource)) and.push({ source: f.source as LeadSource });
+  // Groupe : « any » = les groupes et leurs marques, « none » = les fiches sans groupe, sinon un groupe précis (sa fiche et ses marques).
+  if (f.group === "any") and.push({ OR: [{ groupId: { not: null } }, { members: { some: {} } }] });
+  else if (f.group === "none") and.push({ groupId: null, members: { none: {} } });
+  else if (f.group) and.push({ OR: [{ id: f.group }, { groupId: f.group }] });
 
   return and.length ? { AND: and } : {};
 }

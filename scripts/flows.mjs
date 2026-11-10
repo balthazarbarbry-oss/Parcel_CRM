@@ -3766,6 +3766,26 @@ async function main() {
     check(html.includes("1 démo planifiée sur la période"), "Marché : la démo planifiée est comptée");
   }
 
+  console.log("Groupes : choisis à la création (existant ou nouveau), filtre « Groupe » dans les listes");
+  {
+    const mk = (name, groupName) => act("createCompany", form({ name: `${PREFIX}${name}`, groupName }));
+    const first = await mk("Créa Alpha", `${PREFIX}Groupe Créa`);
+    const one = await prisma.company.findFirst({ where: { name: `${PREFIX}Créa Alpha` }, include: { group: true } });
+    check(one?.group?.name === `${PREFIX}Groupe Créa`, "nouveau groupe à la création : sa fiche est créée et la marque y est rattachée", first.error);
+    await mk("Créa Beta", `${PREFIX}GROUPE créa`);
+    const two = await prisma.company.findFirst({ where: { name: `${PREFIX}Créa Beta` } });
+    const groupCopies = await prisma.company.count({ where: { name: { equals: `${PREFIX}Groupe Créa`, mode: "insensitive" } } });
+    check(!!one?.groupId && two?.groupId === one.groupId && groupCopies === 1, "groupe existant (majuscules ou non) : même groupe, pas de doublon", `${groupCopies} fiche(s) de groupe`);
+    await company("Créa Seule");
+    const list = async (group, q) => (await fetch(`${BASE}/companies?q=${encodeURIComponent(q)}&group=${group}&size=200`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    const byGroup = await list(one?.groupId, "Flow");
+    check(byGroup.includes(">Flow Créa Alpha<") && byGroup.includes(">Flow Créa Beta<") && !byGroup.includes(">Flow Créa Seule<"), "filtre sur un groupe : sa fiche et ses marques, rien d'autre");
+    const outside = await list("none", "Flow Créa Seule");
+    const outsideBrand = await list("none", "Flow Créa Alpha");
+    check(outside.includes(">Flow Créa Seule<") && !outsideBrand.includes(">Flow Créa Alpha<"), "filtre « Hors groupe » : les fiches sans groupe");
+    check(byGroup.includes("Groupe : Flow Groupe Créa"), "filtre actif affiché : « Groupe : <nom> »");
+  }
+
   console.log("Compte qui ne prospecte pas (ex. Alexis) : administrateur sans fiche attribuée, sans file du jour, sans page Prospecter");
   {
     await prisma.user.deleteMany({ where: { name: "flownoprospect" } });

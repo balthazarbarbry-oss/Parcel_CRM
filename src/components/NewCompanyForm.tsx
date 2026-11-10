@@ -18,7 +18,7 @@ const card = "rounded-xl border border-black/10 bg-white p-5 sm:p-6 flex flex-co
 const euros = (n: number) => `${n.toLocaleString("fr-FR", { maximumFractionDigits: 2 })} €`;
 
 /** Création d'une fiche : remplissage automatique (lien Pappers, site web) puis tous les champs modifiables à la main. */
-export function NewCompanyForm({ users, meId, sectors }: { users: { id: string; displayName: string }[]; meId: string | null; sectors: string[] }) {
+export function NewCompanyForm({ users, meId, sectors, groups }: { users: { id: string; displayName: string }[]; meId: string | null; sectors: string[]; groups: string[] }) {
   const [values, setValues] = useState<CompanyValues>(emptyCompanyValues());
   const [auto, setAuto] = useState<Set<string>>(new Set());
   const valuesRef = useRef(values);
@@ -343,6 +343,15 @@ export function NewCompanyForm({ users, meId, sectors }: { users: { id: string; 
                 <option key={u.id} value={u.id}>{u.displayName}</option>
               ))}
             </select>
+          </label>
+          <label className={`${label} sm:col-span-2`}>
+            <span className={labelText}>Groupe (facultatif)</span>
+            <input name="groupName" list="company-groups" autoComplete="off" placeholder="Groupe existant, ou nom d'un nouveau groupe" className={input} />
+            <datalist id="company-groups">
+              {groups.map((g) => (
+                <option key={g} value={g} />
+              ))}
+            </datalist>
           </label>
           <label className={`${label} sm:col-span-2`}>
             <span className={labelText}>Tags (séparés par des virgules)</span>
