@@ -19,22 +19,23 @@ import { errorText } from "@/lib/format";
  * Boutons de résultat : fond teinté, texte et contour de la couleur de la famille (sobre, et lisible en mode nuit), geste en haut,
  * libellé en gras centré, petite indication dessous. Chaque famille garde sa couleur et son geste :
  * jaune ↓ (à refaire plus tard), vert → (ça avance), rouge ✕ (refus), gris ↷ (en attente / à la date choisie), bleu → (envoyé),
- * gris foncé ⊘ (numéro, adresse ou profil inutilisable).
+ * gris foncé ⊘ (numéro, adresse ou profil inutilisable), orange ‖ (discussion en cours : prospection en pause).
  */
-type ToneStyle = { box: string; icon: "down" | "right" | "cross" | "curve" | "ban" };
+type ToneStyle = { box: string; icon: "down" | "right" | "cross" | "curve" | "ban" | "pause" };
 const TONE: Record<OutcomeDef["tone"], ToneStyle> = {
   warning: { box: "bg-amber-50 text-amber-900 ring-1 ring-inset ring-amber-300 hover:bg-amber-100", icon: "down" },
   positive: { box: "bg-emerald-50 text-emerald-900 ring-1 ring-inset ring-emerald-300 hover:bg-emerald-100", icon: "right" },
   negative: { box: "bg-red-50 text-red-900 ring-1 ring-inset ring-red-300 hover:bg-red-100", icon: "cross" },
   waiting: { box: "bg-slate-50 text-slate-800 ring-1 ring-inset ring-slate-300 hover:bg-slate-100", icon: "curve" },
   neutral: { box: "bg-slate-50 text-slate-800 ring-1 ring-inset ring-slate-300 hover:bg-slate-100", icon: "curve" },
+  progress: { box: "bg-orange-100 text-orange-900 ring-1 ring-inset ring-orange-400 hover:bg-orange-200", icon: "pause" },
   info: { box: "bg-blue-50 text-blue-900 ring-1 ring-inset ring-blue-300 hover:bg-blue-100", icon: "right" },
   dark: { box: "bg-slate-100 text-slate-900 ring-1 ring-inset ring-slate-400 hover:bg-slate-200", icon: "ban" },
 };
 
 function ToneIcon({ kind }: { kind: ToneStyle["icon"] }) {
   const path =
-    kind === "down" ? "M12 4v15m0 0-6-6m6 6 6-6" : kind === "right" ? "M4 12h15m0 0-6-6m6 6-6 6" : kind === "cross" ? "M6 6l12 12M18 6 6 18" : kind === "ban" ? "M5.6 5.6l12.8 12.8" : "M4 18c0-7 4-10 10-10h5m0 0-4-4m4 4-4 4";
+    kind === "down" ? "M12 4v15m0 0-6-6m6 6 6-6" : kind === "right" ? "M4 12h15m0 0-6-6m6 6-6 6" : kind === "cross" ? "M6 6l12 12M18 6 6 18" : kind === "ban" ? "M5.6 5.6l12.8 12.8" : kind === "pause" ? "M9 5v14M15 5v14" : "M4 18c0-7 4-10 10-10h5m0 0-4-4m4 4-4 4";
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" className="h-[18px] w-[18px]" aria-hidden>
       {kind === "ban" && <circle cx="12" cy="12" r="9" />}

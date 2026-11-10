@@ -20,7 +20,8 @@ export type OutcomeKey =
   | "LATER"
   | "FALSE_ALARM"
   | "TALKED"
-  | "WANTS_MAIL";
+  | "WANTS_MAIL"
+  | "IN_TALKS";
 
 /** Ce que l'écran doit demander avant d'enregistrer le résultat. */
 export type OutcomeInput = "demo" | "callback" | "reason" | "next";
@@ -29,8 +30,8 @@ export type OutcomeDef = {
   /** Résultats de prospection, ou résultats propres à une étape de la pipeline (« ST_… », voir stagePlaybook). */
   key: OutcomeKey | `ST_${string}`;
   label: string;
-  /** Couleur du bouton : vert = réponse positive, bleu = message envoyé, gris = en attente ou rappel, jaune = à refaire, rouge = refus, noir = coordonnée inutilisable (numéro, adresse, profil). */
-  tone: "positive" | "neutral" | "info" | "waiting" | "warning" | "negative" | "dark";
+  /** Couleur du bouton : vert = réponse positive, bleu = message envoyé, gris = en attente ou rappel, jaune = à refaire, orange = discussion en cours (pause), rouge = refus, noir = coordonnée inutilisable (numéro, adresse, profil). */
+  tone: "positive" | "neutral" | "info" | "waiting" | "warning" | "progress" | "negative" | "dark";
   input?: OutcomeInput;
   /** Ce que l'automatisation fera, affiché sous le bouton. */
   hint: string;
@@ -40,6 +41,10 @@ export type OutcomeDef = {
  * Résultats de prospection, dans l'ordre d'affichage (et des touches 1, 2, 3…) : le meilleur d'abord, puis du plus fréquent au plus définitif.
  * Tout tient sur une seule ligne dans le cockpit.
  */
+/** « En cours » : on discute déjà avec quelqu'un de la boîte, la prospection s'arrête ce nombre de jours puis reprend où elle en était. */
+export const IN_TALKS_DAYS = 14;
+const IN_TALKS: OutcomeDef = { key: "IN_TALKS", label: "En cours", tone: "progress", hint: "Discussion avec quelqu'un de la boîte : prospection en pause 2 semaines, puis le schéma reprend" };
+
 export const OUTCOMES: Record<Channel, OutcomeDef[]> = {
   CALL: [
     { key: "INTERESTED", label: "Intéressé", tone: "positive", input: "demo", hint: "Démo planifiée, ou « En attente » 4 jours sans date" },
@@ -55,6 +60,7 @@ export const OUTCOMES: Record<Channel, OutcomeDef[]> = {
     { key: "BOUNCED", label: "Adresse invalide", tone: "dark", hint: "2e email ou contact suivant" },
     { key: "SENT", label: "Mail envoyé", tone: "info", hint: "Mail suivant du schéma (J+2, J+5, J+7)" },
     { key: "TALKED", label: "Répondu, à suivre", tone: "neutral", input: "next", hint: "Tu choisis la suite : rappel, mail, doc…" },
+    IN_TALKS,
     { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Passe en « Perdu » (motif en un clic)" },
   ],
   LINKEDIN: [
@@ -63,6 +69,7 @@ export const OUTCOMES: Record<Channel, OutcomeDef[]> = {
     { key: "SENT", label: "Message envoyé", tone: "info", hint: "Message suivant du schéma (J+3, J+7)" },
     { key: "PENDING_ACCEPT", label: "En attente d'acceptation", tone: "waiting", hint: "Revérifier dans quelques jours, arrêt après 2 semaines" },
     { key: "TALKED", label: "Répondu, à suivre", tone: "neutral", input: "next", hint: "Tu choisis la suite : rappel, mail, doc…" },
+    IN_TALKS,
     { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Passe en « Perdu » (motif en un clic)" },
   ],
   // Un seul message, sans relance : la réponse (intéressé, pas intéressé, à suivre) se note ici ou plus tard sur la fiche.
@@ -251,6 +258,8 @@ export type UndoToken = {
   deadKeys?: string[];
   /** Pause du cycle de vente avant l'action (« pas intéressé », fin de cycle) : remise telle quelle par l'annulation ; absent = pas touchée. */
   snoozedUntilBefore?: string | null;
+  /** Tâches décalées par l'action (« En cours ») : remises à leur date d'avant. */
+  movedEntries?: { id: string; date: string }[];
   /** J0 du schéma avant l'action (un nouveau départ du schéma le change). */
   cycleStartedAtBefore?: string | null;
 };

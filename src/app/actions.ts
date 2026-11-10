@@ -3,7 +3,7 @@
 import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { addDays, endOfDay, format, isToday, startOfDay } from "date-fns";
+import { addDays, differenceInCalendarDays, endOfDay, format, isToday, startOfDay } from "date-fns";
 import { fr } from "date-fns/locale";
 import { logActivity, prisma } from "@/lib/prisma";
 import { CONTACTS_OK_PREFIX } from "@/lib/triQueueShared";
@@ -17,6 +17,7 @@ import {
   LINKEDIN_MESSAGE_NOTE,
   LINKEDIN_REQUEST_NOTE,
   OUTCOMES,
+  IN_TALKS_DAYS,
   REPLY_NOTE_PREFIX,
   isChannel,
   isReplyTask,
@@ -2726,10 +2727,11 @@ async function processOutcome(
   // « Pas intéressé » : le motif choisi en un clic (déjà équipé, pas de budget…), noté avec le résultat.
   const reason = def.key === "NOT_INTERESTED" ? refusalReason(formData.get("reason")) : null;
 
-  await completeEntry(ctx, entry.id, def.key, reason?.key ?? null);
+  // « En cours » ne fait pas l'étape : elle est décalée avec le reste du schéma (plus bas).
+  if (def.key !== "IN_TALKS") await completeEntry(ctx, entry.id, def.key, reason?.key ?? null);
   // Seul un mail réellement envoyé compte dans « Emails envoyés » : les autres résultats d'une réponse à traiter sont de simples notes.
   const interactionType: InteractionType =
-    channel === "CALL" ? "CALL" : channel === "EMAIL" ? (isReplyTask(entry.notes) && def.key !== "REPLIED" ? "NOTE" : "EMAIL") : "NOTE";
+    channel === "CALL" ? "CALL" : channel === "EMAIL" ? ((isReplyTask(entry.notes) && def.key !== "REPLIED") || def.key === "IN_TALKS" ? "NOTE" : "EMAIL") : "NOTE";
   const label = reason ? `${def.label} · ${reason.label}` : def.label;
   await logInteraction(
     ctx,
@@ -2923,6 +2925,29 @@ async function processOutcome(
       const cancelled = await cancelProspecting(ctx);
       if (await trackStatus(ctx, "LOST")) summary.push(`passe en « Perdu »${reason && reason.key !== "OTHER" ? ` (${reason.label.toLowerCase()})` : ""}`);
       if (cancelled) summary.push(`${cancelled} étape(s) du schéma arrêtée(s)`);
+      break;
+    }
+    case "IN_TALKS": {
+      // On discute déjà avec quelqu'un de la boîte : plus de prospection pendant 2 semaines (« en pause » dans les Listes), puis le schéma
+      // reprend où il en était. Cette étape et les suivantes sont décalées d'autant (J0 aussi) ; rappels promis et réponses à faire restent.
+      const days = Math.max(0, differenceInCalendarDays(new Date(), entry.date)) + IN_TALKS_DAYS;
+      const steps = await prisma.calendarEntry.findMany({
+        where: { companyId: entry.companyId, status: "PLANNED", OR: [{ id: entry.id }, { cycleStage: { not: null } }] },
+        select: { id: true, date: true },
+      });
+      for (const e of steps) {
+        await prisma.calendarEntry.update({ where: { id: e.id }, data: { date: workday(addDays(e.date, days)) } });
+        (ctx.undo.movedEntries ??= []).push({ id: e.id, date: e.date.toISOString() });
+      }
+      const until = workday(addDays(new Date(), IN_TALKS_DAYS));
+      until.setHours(9, 0, 0, 0);
+      ctx.undo.snoozedUntilBefore = entry.company.snoozedUntil?.toISOString() ?? null;
+      ctx.undo.cycleStartedAtBefore = entry.company.cycleStartedAt?.toISOString() ?? null;
+      await prisma.company.update({
+        where: { id: entry.companyId },
+        data: { snoozedUntil: until, ...(entry.company.cycleStartedAt ? { cycleStartedAt: addDays(entry.company.cycleStartedAt, days) } : {}) },
+      });
+      summary.push(`prospection en pause jusqu'au ${dayLabel(until)}, puis le schéma reprend où il en était`);
       break;
     }
     case "WRONG_NUMBER":
@@ -3808,6 +3833,7 @@ export async function undoProspectAction(token: UndoToken) {
     where: { id: { in: [...token.reopenIds, ...token.cancelledIds] }, companyId },
     data: { status: "PLANNED", completedAt: null, outcome: null, reason: null },
   });
+  for (const m of token.movedEntries ?? []) await prisma.calendarEntry.updateMany({ where: { id: m.id, companyId }, data: { date: new Date(m.date) } });
   if (token.cancelAgainIds?.length) {
     await prisma.calendarEntry.updateMany({ where: { id: { in: token.cancelAgainIds }, companyId }, data: { status: "CANCELLED" } });
   }

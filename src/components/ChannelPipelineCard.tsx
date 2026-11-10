@@ -88,7 +88,7 @@ export function CycleStrip({ cycle, companyId }: { cycle: NonNullable<ChannelPip
       {(cycle.snoozedUntil || !cycle.at) && (
         <p className="text-xs text-slate-600">
           {cycle.snoozedUntil
-            ? `En pause (fin du schéma sans réponse) : cachée des listes jusqu'au ${day(cycle.snoozedUntil)}, puis le schéma repart`
+            ? `En pause (fin du schéma sans réponse, ou discussion « En cours ») : cachée des listes jusqu'au ${day(cycle.snoozedUntil)}, puis le schéma reprend`
             : "Pas encore prospectée : elle attend dans les Listes de son secteur."}
         </p>
       )}

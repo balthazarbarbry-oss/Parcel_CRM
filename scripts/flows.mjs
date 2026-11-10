@@ -3071,6 +3071,41 @@ async function main() {
     await prisma.company.deleteMany({ where: { id: { in: [p1.id, p2.id] } } });
   }
 
+  console.log("« En cours » (Mail, LinkedIn) : discussion avec quelqu'un de la boîte, prospection en pause 2 semaines puis reprise ; annulable");
+  {
+    const p = await company("En discussion", { relevance: "VERY", contacts: [{ name: "Ana Talks", email: "ana@en-discussion.test", phone: "06 33 33 33 33", isPrimary: true }] });
+    const j0 = day(-2);
+    await prisma.company.update({ where: { id: p.id }, data: { cycleStartedAt: j0 } });
+    const mail = await task(p, "EMAIL", { cycleStage: "MAIL_2" });
+    const link = await task(p, "LINKEDIN", { cycleStage: "LINKEDIN_3", date: day(3) });
+    const promised = await task(p, "CALL", { date: day(1, 15), notes: "Rappel demandé" });
+    const r = await act("recordProspectOutcome", mail.id, "IN_TALKS", form());
+    const get = (id) => prisma.calendarEntry.findUnique({ where: { id } });
+    const [m, l, pr, c, note] = await Promise.all([
+      get(mail.id),
+      get(link.id),
+      get(promised.id),
+      prisma.company.findUnique({ where: { id: p.id } }),
+      prisma.interaction.findFirst({ where: { companyId: p.id }, orderBy: { createdAt: "desc" } }),
+    ]);
+    const gap = (a, b) => Math.round((new Date(a) - new Date(b)) / 86_400_000);
+    check(
+      r.ok && m.status === "PLANNED" && gap(m.date, mail.date) >= 14 && gap(l.date, link.date) >= 14 && sameDay(pr.date, promised.date) && gap(c.cycleStartedAt, j0) >= 14 && c.snoozedUntil && sameDay(c.snoozedUntil, m.date),
+      "« En cours » : l'étape et les suivantes décalées de 2 semaines (J0 aussi), fiche en pause jusque-là, le rappel promis reste",
+      JSON.stringify([r.error, m.status, m.date, l.date, pr.date, c.snoozedUntil])
+    );
+    check(note?.type === "NOTE" && note.content === "En cours" && r.result.summary.includes("en pause jusqu'au"), "« En cours » noté dans l'historique (pas compté comme mail envoyé)", JSON.stringify([note?.type, note?.content, r.result?.summary]));
+    const u = await act("undoProspectAction", r.result.undo);
+    const [m2, l2, c2] = await Promise.all([get(mail.id), get(link.id), prisma.company.findUnique({ where: { id: p.id } })]);
+    check(u.ok && sameDay(m2.date, mail.date) && sameDay(l2.date, link.date) && c2.snoozedUntil === null && sameDay(c2.cycleStartedAt, j0), "annuler « En cours » : dates et pause remises comme avant", JSON.stringify([m2.date, l2.date, c2.snoozedUntil]));
+    await prisma.calendarEntry.update({ where: { id: link.id }, data: { date: day(0) } });
+    for (const [canal, t] of [["EMAIL", mail], ["LINKEDIN", link]]) {
+      const page = (await fetch(`${BASE}/prospecter?canal=${canal}&who=all&focus=${t.id}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+      check(page.includes("prospection en pause 2 semaines"), `cockpit ${canal} : bouton « En cours »`);
+    }
+    await prisma.company.deleteMany({ where: { id: p.id } });
+  }
+
   console.log("Mails : lien démo, personnalisation par l'IA, « Bonjour, » sans prénom");
   {
     const visible = (h) => h.replace(/<!-- -->/g, "").replace(/<script[\s\S]*?<\/script>/g, "");
