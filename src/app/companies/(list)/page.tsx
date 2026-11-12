@@ -392,9 +392,16 @@ export default async function CompaniesPage({
               Exporter
               <ChevronDown aria-hidden className="h-4 w-4 text-slate-400" />
             </summary>
-            <div className="absolute z-20 mt-1 flex min-w-[11rem] flex-col rounded-lg border border-slate-200 bg-white p-1.5 text-sm shadow-lg max-sm:left-0 sm:right-0">
+            <div className="absolute z-20 mt-1 flex min-w-[14rem] flex-col rounded-lg border border-slate-200 bg-white p-1.5 text-sm shadow-lg max-sm:left-0 sm:right-0">
               <a href="/api/export" className="rounded-md px-3 py-2 text-slate-700 hover:bg-slate-50">Fichier CSV</a>
               <a href="/api/export/xlsx" className="rounded-md px-3 py-2 text-slate-700 hover:bg-slate-50">Fichier Excel</a>
+              <a
+                href="/api/export/a-completer"
+                title="Excel des fiches avec moins de 3 mails et moins de 3 numéros (sans les fiches archivées ni perdues)"
+                className="rounded-md px-3 py-2 text-slate-700 hover:bg-slate-50"
+              >
+                Fiches à compléter (Excel)
+              </a>
             </div>
           </details>
           <Link href="/companies/new" aria-label="Nouvelle entreprise" className={btn("primary")}>

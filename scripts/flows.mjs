@@ -4,6 +4,7 @@
 
 // Fonction pure du score de pertinence (aucune dépendance : Node la lit telle quelle).
 import { readFileSync } from "node:fs";
+import ExcelJS from "exceljs";
 import { scoreCompany } from "../src/lib/relevanceScore.ts";
 import { dayShuffle } from "../src/lib/dayShuffle.ts";
 // Jours ouvrés : les mêmes fonctions que le serveur (week-ends et jours fériés), pour des tests justes quel que soit le jour où ils tournent.
@@ -3104,6 +3105,30 @@ async function main() {
       check(page.includes("prospection en pause 2 semaines"), `cockpit ${canal} : bouton « En cours »`);
     }
     await prisma.company.deleteMany({ where: { id: p.id } });
+  }
+
+  console.log("Export « Fiches à compléter » : moins de 3 mails et moins de 3 numéros, dans un Excel");
+  {
+    const empty = await company("Export Vide", { tier: "T1", contacts: [{ name: "Léa Seule", email: "lea@vide.test", role: "CMO" }] });
+    const full = await company("Export Complète", {
+      contacts: [1, 2, 3].map((i) => ({ name: `Contact ${i}`, email: `c${i}@complete.test`, phone: `06 4${i} 00 00 0${i}` })),
+    });
+    const lost = await company("Export Perdue", { status: "LOST", contacts: [] });
+    const res = await fetch(`${BASE}/api/export/a-completer`, { headers: { cookie } });
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(Buffer.from(await res.arrayBuffer()));
+    const sheet = wb.worksheets[0];
+    const head = sheet.getRow(1).values.slice(1);
+    const rows = [];
+    sheet.eachRow((r, i) => i > 1 && rows.push(Object.fromEntries(head.map((h, j) => [h, r.getCell(j + 1).value]))));
+    const mine = rows.find((r) => r.Entreprise === empty.name);
+    check(
+      res.ok && mine?.Mails === 1 && mine?.Numéros === 0 && mine?.["Il manque"] === "2 mails, 3 numéros" && mine?.Tier === "Tier 1" && String(mine?.["Contacts déjà sur la fiche"]).includes("Léa Seule (CMO)") && mine?.["Fiche CRM"]?.hyperlink?.endsWith(`/companies/${empty.id}`),
+      "fiche avec 1 mail et 0 numéro : dans l'export, avec ce qui manque, ses contacts et le lien vers la fiche",
+      JSON.stringify(mine)
+    );
+    check(!rows.some((r) => r.Entreprise === full.name || r.Entreprise === lost.name), "fiche complète (3 mails, 3 numéros) et fiche perdue : absentes");
+    await prisma.company.deleteMany({ where: { id: { in: [empty.id, full.id, lost.id] } } });
   }
 
   console.log("Mails : lien démo, personnalisation par l'IA, « Bonjour, » sans prénom");
