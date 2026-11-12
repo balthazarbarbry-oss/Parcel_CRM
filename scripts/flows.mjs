@@ -3131,6 +3131,27 @@ async function main() {
     await prisma.company.deleteMany({ where: { id: { in: [empty.id, full.id, lost.id] } } });
   }
 
+  console.log("Gestion › Modèles : export PDF par Tier et par étape");
+  {
+    const tpl = await prisma.emailTemplate.create({
+      data: { name: "Flow PDF Relance", channel: "EMAIL", volet: "SALES", stage: "MAIL_2", tiers: ["T3"], subject: "Objet **test**", body: "Bonjour [Prénom],\n\nVoici [notre agenda](https://exemple.test/rdv).\n\nÀ bientôt 🙂" },
+    });
+    const res = await fetch(`${BASE}/gestion/modeles/pdf?tc=EMAIL&tv=SALES&download=1`, { headers: { cookie } });
+    const bytes = Buffer.from(await res.arrayBuffer());
+    const { PDFDocument } = await import("pdf-lib");
+    const doc = res.ok ? await PDFDocument.load(bytes) : null;
+    check(
+      res.ok && res.headers.get("content-type") === "application/pdf" && /attachment; filename="modeles-mails-sales-/.test(res.headers.get("content-disposition")) && doc.getPageCount() >= 4 && doc.getTitle() === "Modèles mails · Sales",
+      "PDF des modèles mails : téléchargé, une page par Tier et « Communs » au moins (emoji et mise en forme sans erreur)",
+      JSON.stringify([res.status, res.headers.get("content-disposition"), doc?.getPageCount()])
+    );
+    const gestion = await fetch(`${BASE}/gestion?tc=EMAIL#modeles`, { headers: { cookie } }).then((r) => r.text());
+    check(gestion.includes('data-testid="templates-pdf"') && gestion.includes("/gestion/modeles/pdf?tc=EMAIL&amp;tv=SALES&amp;download=1"), "Gestion › Modèles : bouton « Exporter en PDF »");
+    const alexis = await fetch(`${BASE}/gestion/modeles/pdf`, { headers: { cookie: await sessionCookie("alexis") } });
+    check(alexis.status === 403 || (await prisma.user.findUnique({ where: { name: "alexis" } })).role !== "RESTRICTED", "profil restreint : pas d'export des modèles");
+    await prisma.emailTemplate.delete({ where: { id: tpl.id } });
+  }
+
   console.log("Mails : lien démo, personnalisation par l'IA, « Bonjour, » sans prénom");
   {
     const visible = (h) => h.replace(/<!-- -->/g, "").replace(/<script[\s\S]*?<\/script>/g, "");

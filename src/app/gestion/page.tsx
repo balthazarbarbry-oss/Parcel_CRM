@@ -48,8 +48,10 @@ import { dailyDigestEnabled } from "@/lib/reports";
 import { RuleForm } from "@/components/RuleForm";
 import { ACTION_LABELS, RULE_STATUSES, RULE_TASKS, TRIGGER_OPTIONS, actionLabel, triggerLabel, type RuleParams } from "@/lib/rules";
 import { trackingEnabled } from "@/lib/mailTracking";
-import { CYCLE, MAIL_STEP_LABELS, MEETING_LABEL, SNOOZE_DAYS, STAND_BY_DAYS, currentTierDays, isCycleStage, laneStages, stageNamePattern } from "@/lib/salesCycle";
+import { MAIL_STEP_LABELS, MEETING_LABEL, SNOOZE_DAYS, STAND_BY_DAYS, currentTierDays, laneStages, templateStage } from "@/lib/salesCycle";
 import { loadCycleDays } from "@/lib/cycleDays";
+import { btn } from "@/lib/ui";
+import { FileDown } from "lucide-react";
 import { CycleDaysForm } from "@/components/CycleDaysForm";
 import { getMyVars } from "@/lib/myVars";
 import { currentUser } from "@/lib/currentUser";
@@ -207,9 +209,7 @@ export default async function GestionPage({
   // Modèles : un onglet par Tier, plus « Communs » (les modèles sans Tier), rangés par étape du schéma de ce Tier.
   const templateTier: Tier | "ALL" = sp.tt === "ALL" || isTier(sp.tt) ? sp.tt : templates.some((t) => t.tiers.length) ? "T1" : "ALL";
   const tabTemplates = templates.filter((t) => (templateTier === "ALL" ? !t.tiers.length : t.tiers.includes(templateTier))).sort((a, b) => a.name.localeCompare(b.name, "fr"));
-  // Étape d'un modèle comme dans le cockpit : celle qu'il porte, sinon celle que donne son nom (« Mail 2 », « LinkedIn 1 »…).
-  const stageOfTemplate = (t: { stage: string | null; name: string }) =>
-    isCycleStage(t.stage) ? t.stage : (CYCLE.find((s) => s.channel === activeChannel.key && stageNamePattern(s.label).test(t.name))?.key ?? null);
+  const stageOfTemplate = (t: { stage: string | null; name: string }) => templateStage(t, activeChannel.key);
   const tierStages = laneStages(activeChannel.key, templateTier === "ALL" ? null : templateTier);
   const stageTitle = (s: { key: string; label: string }) => MAIL_STEP_LABELS[s.key as keyof typeof MAIL_STEP_LABELS] ?? s.label;
   const templateGroups = [
@@ -829,11 +829,22 @@ export default async function GestionPage({
                         );
                       })}
                     </nav>
-                    <p className="text-xs text-slate-500">
-                      {templateTier === "ALL"
-                        ? "Modèles sans Tier : proposés aux fiches sans Tier, et à toute fiche dont le Tier n'a pas de modèle à l'étape."
-                        : `Proposés d'office aux fiches ${TIER_NAMES[templateTier]}, avant les modèles communs. Les étapes sont celles du schéma ${TIER_NAMES[templateTier]}, dans l'ordre.`}
-                    </p>
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <p className="text-xs text-slate-500">
+                        {templateTier === "ALL"
+                          ? "Modèles sans Tier : proposés aux fiches sans Tier, et à toute fiche dont le Tier n'a pas de modèle à l'étape."
+                          : `Proposés d'office aux fiches ${TIER_NAMES[templateTier]}, avant les modèles communs. Les étapes sont celles du schéma ${TIER_NAMES[templateTier]}, dans l'ordre.`}
+                      </p>
+                      <a
+                        href={`/gestion/modeles/pdf?tc=${activeChannel.key}&tv=${templateVolet}&download=1`}
+                        className={btn("secondary", "sm")}
+                        title={`Tous les modèles ${activeChannel.label} ${voletLabels[templateVolet]}, une page par Tier, rangés par étape`}
+                        data-testid="templates-pdf"
+                      >
+                        <FileDown aria-hidden className="h-4 w-4" />
+                        Exporter en PDF
+                      </a>
+                    </div>
 
                     <details open={!!newStage || undefined} className="rounded-lg border border-dashed border-slate-300 p-3">
                       <summary className="cursor-pointer text-sm font-semibold text-slate-900">

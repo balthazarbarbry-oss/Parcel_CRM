@@ -68,6 +68,10 @@ export const laneStages = (channel: CycleChannel, tier?: Tier | null) =>
 export const nextInLane = (stage: CycleStage, tier?: Tier | null): CycleStage | null =>
   laneStages(stageDef(stage).channel, tier).find((s) => stageIndex(s.key) > stageIndex(stage))?.key ?? null;
 
+/** Étape d'un modèle comme dans le cockpit : celle qu'il porte, sinon celle que donne son nom (« Mail 2 », « LinkedIn 1 »…). */
+export const templateStage = (t: { stage: string | null; name: string }, channel: string): CycleStage | null =>
+  isCycleStage(t.stage) ? t.stage : (CYCLE.find((s) => s.channel === channel && stageNamePattern(s.label).test(t.name))?.key ?? null);
+
 /** Les mails du schéma comme on les envoie : le premier mail, puis les relances. */
 export const MAIL_STEP_LABELS: Record<"MAIL_1" | "MAIL_2" | "MAIL_3" | "MAIL_4", string> = { MAIL_1: "Mail 1", MAIL_2: "Relance 1", MAIL_3: "Relance 2", MAIL_4: "Relance 3" };
 export const MAIL_STEPS = Object.keys(MAIL_STEP_LABELS) as (keyof typeof MAIL_STEP_LABELS)[];
