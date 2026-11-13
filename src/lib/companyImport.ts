@@ -102,10 +102,15 @@ async function readXlsx(file: File) {
 
 const looksLikeSite = (v: string) => /^(https?:\/\/)?(www\.)?([a-z0-9-]+(\.[a-z0-9-]+)+|localhost)(:\d+)?(\/\S*)?$/i.test(v.trim());
 
-export async function readCompanyFile(file: File) {
+/** Lignes d'un fichier Excel (.xlsx) ou CSV, en-tête → valeur. */
+export async function readTable(file: File) {
   const name = file.name.toLowerCase();
   if (name.endsWith(".xls")) throw new Error("Ancien format Excel (.xls) non pris en charge : enregistre le fichier en .xlsx ou en CSV.");
-  let raw = name.endsWith(".xlsx") ? await readXlsx(file) : parseCsv(await file.text());
+  return name.endsWith(".xlsx") ? readXlsx(file) : parseCsv(await file.text());
+}
+
+export async function readCompanyFile(file: File) {
+  let raw = await readTable(file);
   // Simple liste de sites sans en-tête : la première ligne est déjà un site.
   const firstHeader = Object.keys(raw[0] ?? {})[0] ?? "";
   if (raw.length && Object.keys(raw[0]).length === 1 && looksLikeSite(firstHeader)) {

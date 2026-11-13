@@ -32,7 +32,8 @@ import {
   type ExpressKind,
   type UndoToken,
 } from "@/lib/outcomes";
-import { readCompanyFile, toNumber } from "@/lib/companyImport";
+import { readCompanyFile, readTable, toNumber } from "@/lib/companyImport";
+import { contactsByCompany, planContactImport } from "@/lib/contactImport";
 import { parseTargets } from "@/lib/templateTarget";
 import { isSmallShop, isTier, tierFor } from "@/lib/tierRules";
 import { STAGE_INFO, TEST_END_NOTE, TIMED_STAGES, clientCycle, clientTaskLabel, planFields, planOf, ymdOf, type ClientPlan } from "@/lib/clientCycle";
@@ -4037,6 +4038,71 @@ const IMPORT_BATCH = 500;
  * Import d'entreprises depuis un fichier Excel ou CSV. Écrit par lots (un gros fichier tient dans le temps d'exécution) et renvoie
  * toute erreur dans l'adresse de la page : en production, le message d'une erreur levée n'arriverait pas jusqu'à l'écran.
  */
+export type ContactImportResult =
+  | { ok: false; error: string }
+  | { ok: true; applied: boolean; companies: number; added: number; completed: number; known: number; unmatched: string[]; ambiguous: string[]; sample: string[] };
+
+/**
+ * Listes › Entreprises › « Ajouter des contacts aux fiches » : sans `apply`, l'aperçu (rien n'est écrit) ; avec, les contacts sont ajoutés
+ * ou complétés, et chaque fiche touchée le note dans son historique.
+ */
+export async function importContactsFile(formData: FormData): Promise<ContactImportResult> {
+  const me = await requireAdmin();
+  const file = formData.get("file");
+  if (!(file instanceof File) || file.size === 0) return { ok: false, error: "Choisis un fichier Excel ou CSV." };
+  let rows;
+  try {
+    rows = contactsByCompany(await readTable(file));
+  } catch (e) {
+    return { ok: false, error: e instanceof Error && !/^[A-Z_]+$/.test(e.message) ? e.message : "Fichier illisible : vérifie qu'il s'agit bien d'un fichier Excel (.xlsx) ou CSV." };
+  }
+  const companies = await prisma.company.findMany({
+    select: { id: true, name: true, contacts: { select: { id: true, name: true, email: true, email2: true, phone: true, phone2: true, role: true, linkedin: true } } },
+  });
+  const plan = planContactImport(rows, companies);
+  const touched = new Set([...plan.creates.map((c) => c.company), ...plan.updates.map((u) => u.company)]);
+  const describe = (name: string, role: string | null | undefined) => (role ? `${name} (${role})` : name);
+  const result = {
+    ok: true as const,
+    applied: false,
+    companies: touched.size,
+    added: plan.creates.length,
+    completed: plan.updates.length,
+    known: plan.known,
+    unmatched: plan.unmatched,
+    ambiguous: plan.ambiguous,
+    sample: [
+      ...plan.creates.slice(0, 6).map((c) => `${c.company} : + ${describe(c.contact.name, c.contact.role)}`),
+      ...plan.updates.slice(0, 3).map((u) => `${u.company} : ${u.name} complété (${Object.keys(u.data).map((k) => ({ role: "poste", email: "mail", email2: "2e mail", phone: "numéro", phone2: "2e numéro", linkedin: "LinkedIn" })[k]).join(", ")})`),
+    ],
+  };
+  if (formData.get("apply") !== "1" || !touched.size) return result;
+
+  await prisma.contact.createMany({ data: plan.creates.map((c) => ({ ...c.contact, companyId: c.companyId, isPrimary: c.primary })) });
+  for (const u of plan.updates) await prisma.contact.update({ where: { id: u.id }, data: u.data });
+  // Historique de chaque fiche : qui a été ajouté ou complété, depuis quel fichier.
+  const notes = new Map<string, { added: string[]; completed: string[] }>();
+  const idOf = new Map(companies.map((c) => [c.name, c.id]));
+  for (const c of plan.creates) (notes.get(c.companyId) ?? notes.set(c.companyId, { added: [], completed: [] }).get(c.companyId)!).added.push(describe(c.contact.name, c.contact.role));
+  for (const u of plan.updates) {
+    const id = idOf.get(u.company)!;
+    (notes.get(id) ?? notes.set(id, { added: [], completed: [] }).get(id)!).completed.push(u.name);
+  }
+  await prisma.interaction.createMany({
+    data: [...notes].map(([companyId, n]) => ({
+      companyId,
+      type: "NOTE" as const,
+      content: [`Contacts importés depuis « ${file.name} »`, n.added.length ? `ajoutés : ${n.added.join(", ")}` : null, n.completed.length ? `complétés : ${n.completed.join(", ")}` : null]
+        .filter(Boolean)
+        .join(" — "),
+      authorName: me.displayName,
+      authorId: me.uid,
+    })),
+  });
+  await settle();
+  return { ...result, applied: true };
+}
+
 export async function importCompaniesCsv(formData: FormData) {
   const me = await requireAdmin();
   const fail = (message: string) => redirect(`/companies?importError=${encodeURIComponent(message)}`);

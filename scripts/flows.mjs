@@ -3152,6 +3152,47 @@ async function main() {
     await prisma.emailTemplate.delete({ where: { id: tpl.id } });
   }
 
+  console.log("Ajouter des contacts aux fiches depuis un Excel (format « Nom prénom 1, Poste 1, Mail 1, Numéro 1… »)");
+  {
+    const co = await company("Import Contacts Été", { contacts: [{ name: "Léa Existante", email: "lea@import.test", isPrimary: true }] });
+    const empty = await company("Import Vide", { contacts: [] });
+    const wb = new ExcelJS.Workbook();
+    const sh = wb.addWorksheet("Entreprises et contacts");
+    const head = ["Entreprise", "Nb mails", "Nb numéros"];
+    for (let i = 1; i <= 3; i++) head.push(`Nom prénom ${i}`, `Poste ${i}`, `Mail ${i}`, `Numéro ${i}`);
+    sh.addRow(head);
+    // Nom écrit autrement (sans accent, majuscules) : même fiche.
+    sh.addRow(["FLOW IMPORT CONTACTS ETE", 2, 3, "Léa Existante", "CMO", null, "+33 6 12 34 56 78", "Paul Nouveau", "Directeur e-commerce", "paul@import.test", "+33 6 11 11 11 11 | +33 7 22 22 22 22", "Léa Existante", null, "lea@import.test", null]);
+    sh.addRow([empty.name, 1, 1, "Zoé Première", "Gérante", "zoe@vide.test", "+33 6 33 33 33 33"]);
+    sh.addRow(["Flow Société Inconnue", 1, 0, "Max Perdu", "CEO", "max@inconnu.test", null]);
+    sh.addRow(["Flow Sans Contact", 0, 0]);
+    const file = { __file: { name: "contacts.xlsx", base64: Buffer.from(await wb.xlsx.writeBuffer()).toString("base64") } };
+    const preview = await act("importContactsFile", { __form: { file } });
+    const p = preview.result;
+    const untouched = (await prisma.contact.count({ where: { companyId: { in: [co.id, empty.id] } } })) === 1;
+    check(
+      preview.ok && p.ok && !p.applied && p.added === 2 && p.completed === 1 && p.known === 1 && p.unmatched.join() === "Flow Société Inconnue" && untouched,
+      "aperçu : 2 contacts à ajouter, Léa à compléter, son doublon ignoré, l'entreprise inconnue signalée ; rien d'écrit",
+      JSON.stringify(p)
+    );
+    const done = await act("importContactsFile", { __form: { file, apply: "1" } });
+    const [lea, paul, zoe, note] = await Promise.all([
+      prisma.contact.findFirst({ where: { companyId: co.id, name: "Léa Existante" } }),
+      prisma.contact.findFirst({ where: { companyId: co.id, name: "Paul Nouveau" } }),
+      prisma.contact.findFirst({ where: { companyId: empty.id } }),
+      prisma.interaction.findFirst({ where: { companyId: co.id }, orderBy: { createdAt: "desc" } }),
+    ]);
+    check(
+      done.ok && done.result.applied && lea?.phone === "06 12 34 56 78" && lea.role === "CMO" && lea.email === "lea@import.test" && paul?.role === "Directeur e-commerce" && paul.email === "paul@import.test" && paul.phone === "06 11 11 11 11" && paul.phone2 === "07 22 22 22 22" && !paul.isPrimary && zoe?.isPrimary && zoe.phone === "06 33 33 33 33",
+      "ajout : Léa complétée (numéro, poste) sans rien remplacer, Paul ajouté avec ses 2 numéros, Zoé contact principal de sa fiche vide",
+      JSON.stringify([done.error, lea, paul, zoe])
+    );
+    check(note?.type === "NOTE" && note.content.includes("contacts.xlsx") && note.content.includes("Paul Nouveau (Directeur e-commerce)") && note.content.includes("complétés : Léa Existante"), "historique de la fiche : contacts importés, depuis quel fichier", note?.content);
+    const again = await act("importContactsFile", { __form: { file } });
+    check(again.ok && again.result.added === 0 && again.result.completed === 0, "même fichier une 2e fois : plus rien à ajouter (pas de doublon)", JSON.stringify(again.result));
+    await prisma.company.deleteMany({ where: { id: { in: [co.id, empty.id] } } });
+  }
+
   console.log("Mails : lien démo, personnalisation par l'IA, « Bonjour, » sans prénom");
   {
     const visible = (h) => h.replace(/<!-- -->/g, "").replace(/<script[\s\S]*?<\/script>/g, "");

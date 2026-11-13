@@ -17,10 +17,10 @@ function revive(arg: Arg): Arg {
   if (arg && typeof arg === "object" && "__form" in arg) {
     const fd = new FormData();
     for (const [k, v] of Object.entries((arg as { __form: Record<string, unknown> }).__form)) {
-      // Fichier : { __file: { name, content } } (texte, ex. un CSV).
+      // Fichier : { __file: { name, content } } (texte, ex. un CSV), ou { __file: { name, base64 } } (ex. un Excel).
       if (v && typeof v === "object" && "__file" in v) {
-        const f = (v as { __file: { name: string; content: string } }).__file;
-        fd.set(k, new File([f.content], f.name, { type: "text/csv" }));
+        const f = (v as { __file: { name: string; content?: string; base64?: string } }).__file;
+        fd.set(k, new File([f.base64 ? Buffer.from(f.base64, "base64") : (f.content ?? "")], f.name, { type: f.base64 ? "application/octet-stream" : "text/csv" }));
       } else if (Array.isArray(v)) for (const x of v) fd.append(k, String(x));
       else if (v !== undefined && v !== null) fd.set(k, typeof v === "string" ? v : JSON.stringify(v));
     }

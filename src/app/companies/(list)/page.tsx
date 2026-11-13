@@ -10,13 +10,14 @@ import { rollOverdueDaily } from "@/lib/rollover";
 import { pendingCount } from "@/lib/enrich";
 import { EnrichProgress } from "@/components/EnrichProgress";
 import { currentUser } from "@/lib/currentUser";
-import { deleteView, importCompaniesCsv, quickAddFromLinkedin, restoreDeletedCompany, saveView, splitToContact } from "@/app/actions";
+import { deleteView, importCompaniesCsv, importContactsFile, quickAddFromLinkedin, restoreDeletedCompany, saveView, splitToContact } from "@/app/actions";
 import { CompaniesTable, type Column } from "@/components/CompaniesTable";
 import { isMobileNumber, phonesOf } from "@/lib/contactPlan";
 import { callTone, recentCalls } from "@/lib/callMarks";
 import { isTier, skippedStage } from "@/lib/tierRules";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { ImportCompaniesForm } from "@/components/ImportCompaniesForm";
+import { ImportContactsForm } from "@/components/ImportContactsForm";
 import { KanbanBoard } from "@/components/KanbanBoard";
 import { CompanyFilterPanel } from "@/components/CompanyFilterPanel";
 import { CompanySearchBar } from "@/components/CompanySearchBar";
@@ -600,6 +601,19 @@ export default async function CompaniesPage({
             Les entreprises déjà présentes (même SIREN, site web ou nom) sont ignorées. 4 Mo maximum par fichier.
           </p>
           <ImportCompaniesForm action={importCompaniesCsv} buttonClass={btn("primary")} />
+        </details>
+      )}
+
+      {view === "liste" && (
+        <details id="importer-contacts" className={`${card} scroll-mt-24 p-5`}>
+          <summary className="cursor-pointer font-semibold text-slate-900">Ajouter des contacts aux fiches (Excel ou CSV)</summary>
+          <p className="text-sm text-slate-500 mt-3">
+            Une ligne par entreprise : « Entreprise », puis pour chaque personne « Nom prénom 1 », « Poste 1 », « Mail 1 », « Numéro 1 », « Nom
+            prénom 2 »… (le fichier « Fiches à compléter » une fois rempli), ou une personne par ligne (« Contact », « Fonction », « Email »,
+            « Téléphone »). L&apos;entreprise est retrouvée par son nom exact. Une personne déjà sur la fiche (même nom, mail ou numéro) est
+            seulement complétée : rien n&apos;est remplacé. Tu vois d&apos;abord ce qui sera fait, puis tu confirmes.
+          </p>
+          <ImportContactsForm action={importContactsFile} buttonClass={btn("primary")} secondaryClass={btn("secondary")} />
         </details>
       )}
 
