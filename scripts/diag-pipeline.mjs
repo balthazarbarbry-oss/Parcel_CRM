@@ -1,0 +1,48 @@
+// Diagnostic EN LECTURE SEULE : fiches qui ont assez de contacts (2 emails et 1 mobile, la règle de Tri) et pourquoi elles sont, ou non,
+// dans la prospection du jour. Rien n'est écrit.
+// Base de test : node scripts/diag-pipeline.mjs
+// Production : sh scripts/with-prod-db.sh node scripts/diag-pipeline.mjs
+import { PrismaClient } from "../src/generated/prisma/index.js";
+
+const prisma = new PrismaClient();
+const NOT_LEGAL = `COALESCE(k."role", '') <> 'Mentions légales'`;
+const EMAILS = `(SELECT COUNT(DISTINCT LOWER(BTRIM(v.e))) FROM "Contact" k, LATERAL (VALUES (k."email"), (k."email2")) v(e) WHERE k."companyId" = c."id" AND ${NOT_LEGAL} AND COALESCE(BTRIM(v.e), '') <> '')`;
+const MOBILES = `(SELECT COUNT(*) FROM "Contact" k, LATERAL (VALUES (k."phone"), (k."phone2")) v(p) WHERE k."companyId" = c."id" AND ${NOT_LEGAL} AND regexp_replace(COALESCE(v.p, ''), '[^0-9+]', '', 'g') ~ '^(\\+33|0033|33|0)[67][0-9]{7,}')`;
+const PROSPECTING = `('CALL', 'EMAIL', 'FOLLOW_UP', 'LINKEDIN', 'WHATSAPP')`;
+
+const rows = await prisma.$queryRawUnsafe(`
+  SELECT c."id", c."name", c."status"::text AS status, c."relevance"::text AS relevance, c."tier", COALESCE(c."revenue", 0) > 0 AS "hasRevenue",
+         c."snoozedUntil", c."readyAt", u."displayName" AS owner,
+         (SELECT MIN(e."date") FROM "CalendarEntry" e WHERE e."companyId" = c."id" AND e."status" = 'PLANNED' AND e."type" IN ${PROSPECTING}) AS "nextTask",
+         EXISTS (SELECT 1 FROM "CalendarEntry" e WHERE e."companyId" = c."id" AND e."status" = 'DONE' AND e."type" IN ${PROSPECTING})
+           OR EXISTS (SELECT 1 FROM "Interaction" i WHERE i."companyId" = c."id" AND (i."type" IN ('CALL', 'EMAIL', 'MEETING') OR i."subject" IN ('LinkedIn', 'WhatsApp'))) AS contacted
+  FROM "Company" c LEFT JOIN "User" u ON u."id" = c."assignedToId"
+  WHERE ${EMAILS} >= 2 AND ${MOBILES} >= 1 AND c."status" <> 'LOST' AND COALESCE(c."relevance"::text, '') <> 'LOW'
+  ORDER BY c."name"`);
+
+const endOfToday = new Date();
+endOfToday.setHours(23, 59, 59, 999);
+const reason = (c) => {
+  if (c.nextTask && c.nextTask <= endOfToday) return "OK : tâche de prospection aujourd'hui ou en retard";
+  if (c.snoozedUntil && c.snoozedUntil > new Date()) return "En pause (fin de schéma, « En cours »…) : reprend à sa date";
+  if (c.nextTask) return "Dans la pipeline, prochaine tâche plus tard (étape suivante, ou reportée par la capacité du jour)";
+  if (!c.relevance) return "Non classée (pas de pertinence) : à classer dans Tri";
+  if (!["TO_CONTACT", "TO_CALL"].includes(c.status)) return `Statut ${c.status} (client ou en attente) : hors prospection`;
+  if (c.contacted) return "Déjà contactée, schéma arrêté, plus rien de prévu : rien ne la relance";
+  if (!c.tier && !c.hasRevenue) return "Sans Tier, jamais contactée : devrait démarrer à l'ouverture des Listes";
+  return "Avec Tier, jamais contactée : attend la file du jour (capacité)";
+};
+
+const groups = new Map();
+for (const c of rows) {
+  const r = reason(c);
+  groups.set(r, [...(groups.get(r) ?? []), c]);
+}
+console.log(`${rows.length} fiche(s) avec au moins 2 emails et 1 mobile (hors perdues et « Peu »)\n`);
+for (const [r, list] of [...groups].sort((a, b) => b[1].length - a[1].length)) {
+  console.log(`${String(list.length).padStart(4)}  ${r}`);
+  const owners = [...new Set(list.map((c) => c.owner ?? "personne"))].map((o) => `${o} : ${list.filter((c) => (c.owner ?? "personne") === o).length}`).join(", ");
+  console.log(`        responsables : ${owners}`);
+  console.log(`        ex. ${list.slice(0, 8).map((c) => c.name).join(" · ")}${list.length > 8 ? " …" : ""}\n`);
+}
+await prisma.$disconnect();
