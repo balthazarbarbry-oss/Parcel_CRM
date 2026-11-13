@@ -3193,6 +3193,21 @@ async function main() {
     await prisma.company.deleteMany({ where: { id: { in: [co.id, empty.id] } } });
   }
 
+  console.log("Tri : supprimer une fiche (une simple note ne bloque pas ; un échange demande « Supprimer quand même »)");
+  {
+    const noted = await company("Tri Supprimer Note", { relevance: null, status: "TO_CONTACT" });
+    await prisma.interaction.create({ data: { companyId: noted.id, type: "NOTE", content: "Contact ajouté depuis LinkedIn : Jean Test" } });
+    const called = await company("Tri Supprimer Appel", { relevance: null, status: "TO_CONTACT" });
+    await prisma.interaction.create({ data: { companyId: called.id, type: "CALL", content: "Pas de réponse" } });
+    const r1 = await act("triDeleteCompany", noted.id);
+    const r2 = await act("triDeleteCompany", called.id);
+    const r3 = await act("triDeleteCompany", called.id, true);
+    const left = await prisma.company.count({ where: { id: { in: [noted.id, called.id] } } });
+    check(r1.result?.ok && r2.result?.ok === false && r2.result.confirm && r3.result?.ok && left === 0, "note seule : supprimée ; appel noté : confirmation demandée, puis supprimée avec « Supprimer quand même »", JSON.stringify([r1.result, r2.result, r3.result, left]));
+    for (const r of [r1, r3]) if (r.result?.snapshot) await act("triRestoreCompany", r.result.snapshot);
+    await prisma.company.deleteMany({ where: { id: { in: [noted.id, called.id] } } });
+  }
+
   console.log("Mails : lien démo, personnalisation par l'IA, « Bonjour, » sans prénom");
   {
     const visible = (h) => h.replace(/<!-- -->/g, "").replace(/<script[\s\S]*?<\/script>/g, "");

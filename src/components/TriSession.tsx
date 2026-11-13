@@ -247,6 +247,8 @@ export function TriSession({ mode, items, total, competitorOptions, sectors = []
   const [queue, setQueue] = useState<TriItem[]>(items);
   const [history, setHistory] = useState<Entry[]>([]);
   const [error, setError] = useState<string | null>(null);
+  /** Fiche dont la suppression attend « Supprimer quand même » (elle a déjà eu un échange). */
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [drag, setDrag] = useState({ x: 0, y: 0, active: false });
   const [addError, setAddError] = useState<string | null>(null);
   const [adding, startAdding] = useTransition();
@@ -355,17 +357,24 @@ export function TriSession({ mode, items, total, competitorOptions, sectors = []
     });
   }
 
-  /** « Site inexistant » : la fiche est supprimée tout de suite (et se remet en place avec « Annuler »). */
-  function removeCompany() {
+  /**
+   * « Site inexistant » : la fiche est supprimée tout de suite (et se remet en place avec « Annuler »). Une fiche qui a déjà eu un échange
+   * revient avec « Supprimer quand même ».
+   */
+  function removeCompany(force = false) {
     if (!current || !canDelete) return;
     const item = current;
     setError(null);
+    setConfirmDelete(null);
     setQueue((q) => q.filter((c) => c.id !== item.id));
     setHistory((h) => [{ item, kind: "deleted" as const }, ...h]);
-    triDeleteCompany(item.id)
+    triDeleteCompany(item.id, force)
       .then((r) => {
         if (r.ok) setHistory((h) => h.map((x) => (x.item.id === item.id && x.kind === "deleted" ? { ...x, snapshot: r.snapshot } : x)));
-        else throw new Error(r.error);
+        else {
+          if (r.confirm) setConfirmDelete(item.id);
+          throw new Error(r.error);
+        }
       })
       .catch((e) => {
         setError(errorText(e, "Suppression impossible"));
@@ -687,7 +696,7 @@ export function TriSession({ mode, items, total, competitorOptions, sectors = []
                 {canDelete && (
                   <button
                     type="button"
-                    onClick={removeCompany}
+                    onClick={() => removeCompany()}
                     title="Le site n'existe pas : supprimer cette fiche (annulable)"
                     className="ml-auto inline-flex items-center gap-1.5 rounded-md border border-red-300 bg-red-50 px-3 py-1.5 text-xs font-bold text-red-700 hover:bg-red-100"
                   >
@@ -870,7 +879,16 @@ export function TriSession({ mode, items, total, competitorOptions, sectors = []
           }}
         />
       )}
-      {error && <p className="rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">{error}</p>}
+      {error && (
+        <p className="flex flex-wrap items-center gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">
+          {error}
+          {confirmDelete === current.id && (
+            <button type="button" onClick={() => removeCompany(true)} className="rounded-md bg-red-600 px-3 py-1 text-xs font-bold text-white hover:bg-red-700">
+              Supprimer quand même
+            </button>
+          )}
+        </p>
+      )}
 
       {mode === "relevance" ? (
         <>

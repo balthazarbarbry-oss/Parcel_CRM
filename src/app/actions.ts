@@ -517,18 +517,21 @@ export async function triNoMoreContacts(companyId: string, on = true) {
  * « Site inexistant » depuis Tri : supprime la fiche (et ses contacts, tâches prévues…). Réservé aux profils complets, et seulement pour une fiche vierge :
  * un prospect sans historique, sans tâche faite, sans démo ni agenda. Renvoie de quoi la remettre en place (« Annuler »).
  */
-export async function triDeleteCompany(companyId: string): Promise<{ ok: true; snapshot: string } | { ok: false; error: string }> {
+export async function triDeleteCompany(companyId: string, force = false): Promise<{ ok: true; snapshot: string } | { ok: false; error: string; confirm?: boolean }> {
   const user = await currentUser();
   if (!user) return { ok: false, error: "Non connecté" };
   if (user.role === "RESTRICTED") return { ok: false, error: "Action non autorisée pour ce compte" };
   const company = await prisma.company.findUnique({
     where: { id: companyId },
-    include: { contacts: true, interactions: { select: { id: true } }, calendarEntries: true, statusChanges: true },
+    include: { interactions: { select: { type: true } }, calendarEntries: { select: { status: true, type: true, googleEventId: true } } },
   });
   if (!company) return { ok: false, error: "Entreprise introuvable (déjà supprimée ?)" };
   if (!isProspectStatus(company.status)) return { ok: false, error: "Cette fiche est un client : supprime-la depuis sa fiche." };
-  if (company.interactions.length > 0 || company.calendarEntries.some((e) => e.status === "DONE" || e.type === "DEMO" || e.googleEventId)) {
-    return { ok: false, error: "Cette fiche a déjà un historique (échange, tâche faite ou démo) : supprime-la depuis sa fiche si tu en es sûr." };
+  // Un vrai échange (appel, mail, tâche faite, démo) demande une confirmation. Les simples notes (doublon fusionné, contact ajouté depuis
+  // LinkedIn ou un fichier, adresse invalide retirée, note de Tri) ne bloquent pas : la fiche part de toute façon dans la Corbeille.
+  const exchanged = company.interactions.some((i) => i.type !== "NOTE") || company.calendarEntries.some((e) => e.status === "DONE" || e.type === "DEMO" || e.googleEventId);
+  if (exchanged && !force) {
+    return { ok: false, confirm: true, error: "Cette fiche a déjà eu un échange (appel, mail, tâche faite ou démo). Supprimer quand même ? Elle reste récupérable dans la Corbeille." };
   }
   const [trashId] = await trashCompanies([companyId], user.uid);
   return { ok: true, snapshot: trashId };
