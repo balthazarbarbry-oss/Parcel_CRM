@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { runAs } from "@/lib/currentUser";
 import { syncMailbox } from "@/app/actions";
 import { ensureDayPlan } from "@/lib/dayPlan";
+import { markNoTierReady, startReady } from "@/lib/triExit";
 import { dailyAutoMerge } from "@/lib/autoMerge";
 import { alertAdmins } from "@/lib/alerts";
 import { completeToContact, enrichPending, searchRevenuePending } from "@/lib/enrich";
@@ -63,6 +64,9 @@ export async function morningRoutine() {
   const autoSequence = isOffDay(new Date()) ? "week-end" : await runAutoSequence().catch((e) => ({ error: (e as Error).message }));
   const users = await prisma.user.findMany({ where: { role: "ADMIN", prospects: true }, select: { id: true, name: true, displayName: true, role: true } });
   const plans = await forEachUser(users, "Préparation de la journée", async (u) => {
+    // Ses fiches sans Tier qui ont assez de contacts entrent dans la pipeline (J0 aujourd'hui), avant le plan de la journée.
+    await markNoTierReady({ assignedToId: u.id });
+    await startReady({ assignedToId: u.id }, u.id);
     const plan = await ensureDayPlan({ uid: u.id, role: u.role });
     return plan ? plan.added : "rien à préparer";
   });

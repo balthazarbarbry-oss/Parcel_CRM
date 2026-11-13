@@ -27,13 +27,16 @@ const MOBILES = `(SELECT COUNT(*) FROM "Contact" k, LATERAL (VALUES (k."phone"),
 
 // Jamais contactée, sur aucun canal : mêmes règles que NEVER_CONTACTED (companyFilters.ts) — prospect « À contacter / À appeler », aucune tâche de prospection
 // prévue ou faite, aucun appel / mail / rendez-vous / message LinkedIn ou WhatsApp noté. Exclut donc « Perdu », « En attente » et les clients en suivi.
-const NEVER_CONTACTED = `c."status" IN ('TO_CONTACT', 'TO_CALL')
+export const NEVER_CONTACTED = `c."status" IN ('TO_CONTACT', 'TO_CALL')
   AND NOT EXISTS (SELECT 1 FROM "CalendarEntry" e WHERE e."companyId" = c."id" AND e."type" IN ('CALL', 'EMAIL', 'FOLLOW_UP', 'LINKEDIN') AND e."status" IN ('PLANNED', 'DONE'))
   AND NOT EXISTS (SELECT 1 FROM "Interaction" i WHERE i."companyId" = c."id" AND (i."type" IN ('CALL', 'EMAIL', 'MEETING') OR i."subject" IN ('LinkedIn', 'WhatsApp')))`;
 
 // Fiche qui attend une nouvelle adresse mail : un mail non remis ou une adresse qualifiée invalide (retirée de la fiche) dans son historique, encore prospect (voir awaitsAddress, deadContacts.ts).
 const AWAITING_ADDRESS = `c."status" IN ('TO_CONTACT', 'TO_CALL')
   AND EXISTS (SELECT 1 FROM "Interaction" i WHERE i."companyId" = c."id" AND (i."content" LIKE 'Mail non remis à %' OR i."content" LIKE 'Adresse invalide%'))`;
+
+/** Assez de contacts pour sortir de Tri › À contacter : 2 adresses email et 1 mobile (hors contact « Mentions légales »). */
+export const ENOUGH_CONTACTS = `${EMAILS} >= ${TRI_EMAILS} AND ${MOBILES} >= ${TRI_MOBILES}`;
 
 /** Fiches vivantes sans CA ni Tier choisi à la main : les mêmes que la liste « CA non indiqué » (onglets Tier et Résultat). */
 export const NO_REVENUE = `c."tier" IS NULL AND COALESCE(c."revenue", 0) <= 0 AND c."status" <> 'LOST' AND (c."relevance" IS NULL OR c."relevance" <> 'LOW')`;

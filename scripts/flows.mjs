@@ -3187,6 +3187,8 @@ async function main() {
       "ajout : Léa complétée (numéro, poste) sans rien remplacer, Paul ajouté avec ses 2 numéros, Zoé contact principal de sa fiche vide",
       JSON.stringify([done.error, lea, paul, zoe])
     );
+    const started = await prisma.calendarEntry.count({ where: { companyId: co.id, status: "PLANNED", cycleStage: "MAIL_1" } });
+    check(started === 1, "après l'import, la fiche qui a 2 mails et 1 mobile démarre son cycle (Mail 1 aujourd'hui), comme depuis Tri", String(started));
     check(note?.type === "NOTE" && note.content.includes("contacts.xlsx") && note.content.includes("Paul Nouveau (Directeur e-commerce)") && note.content.includes("complétés : Léa Existante"), "historique de la fiche : contacts importés, depuis quel fichier", note?.content);
     const again = await act("importContactsFile", { __form: { file } });
     check(again.ok && again.result.added === 0 && again.result.completed === 0, "même fichier une 2e fois : plus rien à ajouter (pas de doublon)", JSON.stringify(again.result));
@@ -3206,6 +3208,25 @@ async function main() {
     check(r1.result?.ok && r2.result?.ok === false && r2.result.confirm && r3.result?.ok && left === 0, "note seule : supprimée ; appel noté : confirmation demandée, puis supprimée avec « Supprimer quand même »", JSON.stringify([r1.result, r2.result, r3.result, left]));
     for (const r of [r1, r3]) if (r.result?.snapshot) await act("triRestoreCompany", r.result.snapshot);
     await prisma.company.deleteMany({ where: { id: { in: [noted.id, called.id] } } });
+  }
+
+  console.log("Fiches sans Tier avec assez de contacts (2 mails, 1 mobile) : elles entrent dans la pipeline à l'ouverture des Listes");
+  {
+    const mk = (name, contacts) => company(name, { revenue: null, tier: null, status: "TO_CONTACT", contacts });
+    const enough = await mk("Sans Tier Complète", [
+      { name: "Ana Sans Tier", email: "ana@sanstier.test", phone: "06 51 51 51 51" },
+      { name: "Bob Sans Tier", email: "bob@sanstier.test" },
+    ]);
+    const short = await mk("Sans Tier Courte", [{ name: "Cléo Sans Tier", email: "cleo@sanstier.test", phone: "06 52 52 52 52" }]);
+    await fetch(`${BASE}/listes`, { headers: { cookie } }).then((r) => r.text());
+    const [a, b] = await Promise.all([enough, short].map((c) => prisma.calendarEntry.findMany({ where: { companyId: c.id, status: "PLANNED" }, select: { cycleStage: true } })));
+    const fresh = await prisma.company.findUnique({ where: { id: enough.id }, select: { readyAt: true, tier: true } });
+    check(
+      a.some((e) => e.cycleStage === "MAIL_1") && a.some((e) => e.cycleStage === "COLD_CALL") && fresh.readyAt && !fresh.tier && b.length === 0,
+      "sans Tier, 2 mails et 1 mobile : cycle démarré (Cold call et Mail 1 aujourd'hui) ; 1 seul mail : attend encore",
+      JSON.stringify([a, b, fresh])
+    );
+    await prisma.company.deleteMany({ where: { id: { in: [enough.id, short.id] } } });
   }
 
   console.log("Mails : lien démo, personnalisation par l'IA, « Bonjour, » sans prénom");

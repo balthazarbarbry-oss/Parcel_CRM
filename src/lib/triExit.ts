@@ -1,6 +1,6 @@
 import { prisma, logActivity } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma";
-import { base } from "@/lib/triQueue";
+import { ENOUGH_CONTACTS, NEVER_CONTACTED, base } from "@/lib/triQueue";
 import { PROSPECTING_TYPES, startSchema } from "@/lib/cycleEngine";
 
 /** Prospect classé (hors « Peu ») jamais prospecté : aucune tâche de prospection prévue ni faite. */
@@ -35,6 +35,21 @@ export async function startReady(where: Prisma.CompanyWhereInput, ownerId: strin
     await logActivity({ kind: "company", action: "update", companyId: c.id, summary: "Sortie du Tri : cycle de prospection démarré (J0 aujourd'hui)" });
   }
   return started;
+}
+
+/**
+ * Fiches sans Tier (CA non indiqué) qui ont assez de contacts (2 emails et 1 mobile, comme pour sortir de Tri › À contacter), classées et
+ * jamais prospectées : notées arrivées (readyAt) pour que startReady démarre leur cycle, sans attendre qu'on leur trouve un CA.
+ * Leurs contacts sont souvent arrivés hors Tri (import, extension LinkedIn). Renvoie le nombre de fiches notées.
+ */
+export async function markNoTierReady(where: Prisma.CompanyWhereInput) {
+  const rows = await prisma.$queryRawUnsafe<{ id: string }[]>(
+    `SELECT c."id" FROM "Company" c WHERE c."tier" IS NULL AND COALESCE(c."revenue", 0) <= 0 AND c."readyAt" IS NULL
+       AND c."relevance" IN ('EXTREMELY', 'VERY', 'MEDIUM') AND ${NEVER_CONTACTED} AND ${ENOUGH_CONTACTS}`
+  );
+  if (!rows.length) return 0;
+  const { count } = await prisma.company.updateMany({ where: { AND: [{ id: { in: rows.map((r) => r.id) } }, where, NEVER_STARTED] }, data: { readyAt: new Date() } });
+  return count;
 }
 
 /** « Annuler » juste après « Terminé » : la fiche revient dans « À contacter », sans les étapes posées à sa sortie (rien n'a encore été fait). */

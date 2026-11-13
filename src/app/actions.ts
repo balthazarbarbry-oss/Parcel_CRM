@@ -4102,6 +4102,8 @@ export async function importContactsFile(formData: FormData): Promise<ContactImp
       authorId: me.uid,
     })),
   });
+  // Comme des contacts ajoutés dans Tri : une fiche qui a maintenant 2 emails et 1 mobile entre dans la pipeline (J0 aujourd'hui), avec ou sans Tier.
+  for (const companyId of notes.keys()) await leaveTri(companyId, me.uid);
   await settle();
   return { ...result, applied: true };
 }

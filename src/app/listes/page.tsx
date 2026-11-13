@@ -13,7 +13,7 @@ import { stageDef } from "@/lib/salesCycle";
 import { rerouteDueFor } from "@/lib/reroute";
 import { refreshTiers } from "@/lib/tier";
 import { todayObjective } from "@/lib/weekly";
-import { startReady } from "@/lib/triExit";
+import { markNoTierReady, startReady } from "@/lib/triExit";
 import { NO_TIER_LABEL, TIER_LABELS, TIER_NAMES, TIERS, isTier } from "@/lib/tierRules";
 import type { Channel } from "@/lib/outcomes";
 import { isProspectStatus } from "@/lib/labels";
@@ -84,8 +84,11 @@ export default async function ListesPage({ searchParams }: { searchParams: Promi
   await refreshTiers();
   // Tâches devenues impossibles sur leur canal (appel sans numéro, mail sans adresse) : elles changent de canal avant d'être comptées.
   await rerouteDueFor(scope === "all" ? {} : { OR: [{ ownerId: user.uid }, { ownerId: null }] });
-  // Fiches sorties du Tri dont le cycle n'a pas encore démarré (« Terminé » d'avant cette version, contact ajouté hors Tri) : J0 aujourd'hui.
-  await startReady(scope === "all" ? {} : { OR: [{ assignedToId: user.uid }, { assignedToId: null }] }, user.uid);
+  // Fiches sorties du Tri dont le cycle n'a pas encore démarré (« Terminé » d'avant cette version, contact ajouté hors Tri), et fiches sans
+  // Tier qui ont assez de contacts : J0 aujourd'hui.
+  const readyScope = scope === "all" ? {} : { OR: [{ assignedToId: user.uid }, { assignedToId: null }] };
+  if (!restricted) await markNoTierReady(readyScope);
+  await startReady(readyScope, user.uid);
   const [rows, noTier, goal] = await Promise.all([
     loadCycleRows({ userId: user.uid, scope }),
     loadCycleRows({ userId: user.uid, scope, noTier: true }),
