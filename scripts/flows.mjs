@@ -2768,7 +2768,7 @@ async function main() {
     const after = await prisma.company.findUnique({ where: { id: c.id } });
     const tasks = await prospecting();
     check(
-      added.ok && after.readyAt && after.cycleStartedAt && tasks.some((t) => t.type === "CALL" && t.date <= day(0, 23)) && tasks.some((t) => t.type === "EMAIL"),
+      added.ok && after.readyAt && after.cycleStartedAt && tasks.some((t) => t.type === "CALL" && t.date <= day(0, 23, 59)) && tasks.some((t) => t.type === "EMAIL"),
       "2 emails et 1 mobile : sortie du Tri, cycle démarré (appel 1 et mail 1 aujourd'hui)",
       JSON.stringify([added.error, tasks.map((t) => [t.type, t.cycleStage])])
     );
@@ -3320,6 +3320,33 @@ async function main() {
     );
     check(!html.includes("Profil LinkedIn :") && html.includes("Profil LinkedIn de Adeline Epure"), "contact : logo LinkedIn suivi du nom (plus l'adresse du profil)");
     check(/data-testid="cockpit-stage"[^>]*>WhatsApp</.test(html) && html.includes("Pertinence : Très") && html.includes("CMS : Shopify") && !html.includes(">Animaux</span>"), "fiche : seulement la pertinence et le CMS en pastilles, l'étape avec le message");
+    await prisma.company.delete({ where: { id: co.id } });
+  }
+
+  console.log("Agenda : 5 catégories en couleur (Call de démo, Événement, Suivi de client, Perso, Sport), couleur choisie par événement et par type");
+  {
+    const d = ymd(day(1));
+    const sport = await act("quickAddEntry", form({ type: "OTHER", category: "SPORT", color: "rose", title: "Footing Flow", date: d, time: "07:30" }));
+    const perso = await act("quickAddEntry", form({ type: "OTHER", category: "PERSO", title: "Médecin Flow", date: d, time: "12:00" }));
+    const co = await company("Couleur Demo");
+    const demo = await act("quickAddEntry", form({ type: "DEMO", category: "SPORT", color: "pas-une-couleur", companyId: co.id, date: d, time: "15:00" }));
+    const [es, ep, ed] = await Promise.all([sport, perso, demo].map((r) => prisma.calendarEntry.findUnique({ where: { id: r.result.id } })));
+    check(
+      es.category === "SPORT" && es.color === "rose" && ep.category === "PERSO" && !ep.color && ed.type === "DEMO" && !ed.category && !ed.color,
+      "création : catégorie et couleur enregistrées (une démo reste une démo, couleur inconnue ignorée)",
+      JSON.stringify([es, ep, ed].map((e) => [e.type, e.category, e.color]))
+    );
+    await act("updateAgendaEntry", ep.id, form({ date: d, time: "12:00", type: "OTHER", title: "Médecin Flow", category: "CLIENT", color: "" }));
+    const moved = await prisma.calendarEntry.findUnique({ where: { id: ep.id } });
+    check(moved.category === "CLIENT" && !moved.color, "modification : catégorie changée (Suivi de client), couleur du type", JSON.stringify([moved.category, moved.color]));
+    const saved = await act("saveAgendaColor", "CLIENT", "violet");
+    const bad = await act("saveAgendaColor", "CLIENT", "noir");
+    const page = (await fetch(`${BASE}/calendar?view=day&date=${d}&who=me`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    const block = (title) => page.match(new RegExp(`<button[^>]*class="([^"]*)"[^>]*>(?:(?!</button>).)*?${title}`, "s"))?.[1] ?? "";
+    check(saved.ok && !bad.ok && block("Médecin Flow").includes("bg-violet-50") && block("Footing Flow").includes("bg-rose-50"), "légende : couleur d'un type changée pour tous ; un événement coloré à la main garde la sienne", block("Médecin Flow").slice(0, 120));
+    check(page.includes('data-testid="category-legend"') && page.includes("Suivi de client") && page.includes("Sport"), "légende : les 5 catégories, modifiables");
+    await prisma.setting.deleteMany({ where: { key: "agenda-colors" } });
+    await prisma.calendarEntry.deleteMany({ where: { id: { in: [es.id, ep.id, ed.id] } } });
     await prisma.company.delete({ where: { id: co.id } });
   }
 

@@ -12,6 +12,7 @@ import { BLOCK_TONE, googleTone, hhmm, toneOf } from "./agendaStyle";
 import { EventDrawer } from "./EventDrawer";
 import { QuickCreate } from "./QuickCreate";
 import { errorText } from "@/lib/format";
+import type { AgendaCategory, Hue } from "@/lib/agendaColors";
 
 export type AgendaDay = { key: string; weekday: string; short: string; dayNum: number; isToday: boolean; inMonth: boolean };
 export type AgendaBlock = { channel: "CALL" | "EMAIL" | "LINKEDIN" | "WHATSAPP"; dayKey: string; startMin: number; endMin: number; count: number };
@@ -27,6 +28,8 @@ type Props = {
   fromHour: number;
   toHour: number;
   people: AgendaPerson[];
+  /** Couleur de chaque catégorie (Call de démo, Événement, Suivi de client, Perso, Sport). */
+  colors: Record<AgendaCategory, Hue>;
   showOwners: boolean;
   canEdit: boolean;
   showWeekends: boolean;
@@ -793,8 +796,8 @@ export function AgendaView(p: Props) {
         </div>
       )}
 
-      {opened && <EventDrawer key={`${opened.id}:${openEdit}`} event={opened} canEdit={p.canEdit} meId={p.meId ?? null} people={p.people} startEditing={openEdit} onClose={closeDrawer} onToast={toast} onMoved={(id, dayKey, startMin) => moveEvent(id, dayKey, startMin)} />}
-      {create && <QuickCreate key={`${create.dayKey}${create.time}${create.duration ?? ""}`} dayKey={create.dayKey} time={create.time} duration={create.duration} users={p.people} defaultOwnerId={p.defaultOwnerId} onClose={closeCreate} onCreated={(t) => toast(`✓ ${t}`)} />}
+      {opened && <EventDrawer key={`${opened.id}:${openEdit}`} event={opened} canEdit={p.canEdit} meId={p.meId ?? null} people={p.people} colors={p.colors} startEditing={openEdit} onClose={closeDrawer} onToast={toast} onMoved={(id, dayKey, startMin) => moveEvent(id, dayKey, startMin)} />}
+      {create && <QuickCreate key={`${create.dayKey}${create.time}${create.duration ?? ""}`} dayKey={create.dayKey} time={create.time} duration={create.duration} users={p.people} defaultOwnerId={p.defaultOwnerId} colors={p.colors} onClose={closeCreate} onCreated={(t) => toast(`✓ ${t}`)} />}
 
       {toasts.length > 0 && (
         // Confirmations discrètes en haut à gauche, sous la barre du haut.

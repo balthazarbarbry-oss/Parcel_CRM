@@ -30,7 +30,9 @@ import { agendaEvents } from "@/lib/agendaData";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { canListCalendars, getGoogleAccount, googleConfig, hasGmailAccess, isGoogleConfigured, listCalendars, listConnectedAccounts, readCalendars, syncGoogle } from "@/lib/google";
 import { currentUser } from "@/lib/currentUser";
-import { getIcsToken } from "@/lib/settings";
+import { getAgendaColors, getIcsToken } from "@/lib/settings";
+import { AGENDA_CATEGORY_LABELS, categoryOf, hueOf } from "@/lib/agendaColors";
+import { CategoryLegend } from "@/components/agenda/ColorPicker";
 import { calendarEntryTypeLabels, STAGE_STATUSES, pipelineStatusLabels } from "@/lib/labels";
 import { suggestBlocks, type Busy } from "@/lib/agendaPlan";
 import { holidayName, isOffDay } from "@/lib/dates";
@@ -79,7 +81,7 @@ export default async function CalendarPage({
   const ownerIds: string[] | undefined = who === "all" ? undefined : who === "me" ? [user?.uid ?? ""] : who.split(",").filter(Boolean);
   const ownerId = ownerIds?.length === 1 ? ownerIds[0] : undefined;
 
-  const [sync, entries, users] = await Promise.all([
+  const [sync, entries, users, colors] = await Promise.all([
     syncGoogle(startOfDay(rangeStart), endOfDay(rangeEnd), ownerId ? { onlyUserId: ownerId } : {}),
     prisma.calendarEntry.findMany({
       // Une tâche s'affiche dans l'agenda de son responsable et dans celui des personnes « avec aussi ».
@@ -96,6 +98,7 @@ export default async function CalendarPage({
       },
     }),
     prisma.user.findMany({ orderBy: { createdAt: "asc" } }),
+    getAgendaColors(),
   ]);
   const shownNames = ownerIds ? new Set(users.filter((u) => ownerIds.includes(u.id)).map((u) => u.displayName)) : null;
   const externalFiltered = shownNames ? sync.external.filter((x) => shownNames.has(x.ownerName)) : sync.external;
@@ -110,7 +113,7 @@ export default async function CalendarPage({
   const days = allDays.filter((d) =>
     view === "day" || view === "agenda" ? true : view === "month" ? monthWeekends || !isWeekend(d) : showWeekends || !isWeekend(d) || busyWeekend(d)
   );
-  const { events, allDay } = agendaEvents(entries, externalFiltered, users.map((u) => u.id));
+  const { events, allDay } = agendaEvents(entries, externalFiltered, users.map((u) => u.id), colors);
   // Bandeau « toute la journée » : jours fériés et congés des personnes affichées.
   const dayKeys = days.map((d) => format(d, "yyyy-MM-dd"));
   for (const d of days) {
@@ -262,6 +265,7 @@ export default async function CalendarPage({
         fromHour={fromHour}
         toHour={toHour}
         people={people}
+        colors={colors}
         showOwners={shownIds.length > 1}
         canEdit={!restricted}
         showWeekends={showWeekends}
@@ -295,7 +299,7 @@ export default async function CalendarPage({
               ) : (
                 <ul className="mt-2 flex flex-col gap-2">
                   {upcoming.map((u) => {
-                    const tone = toneOf({ kind: "meeting", type: u.type });
+                    const tone = toneOf({ kind: "meeting", type: u.type, hue: hueOf(u, colors) });
                     return (
                       <li key={u.id}>
                         <Link href={`/calendar?view=day&date=${format(u.date, "yyyy-MM-dd")}&focus=${u.id}${whoParam}`} className="flex items-start gap-2.5 rounded-lg p-1.5 -m-1.5 hover:bg-slate-50">
@@ -303,7 +307,7 @@ export default async function CalendarPage({
                           <span className="min-w-0 text-sm">
                             <span className="block truncate font-medium text-slate-900">{u.company?.name ?? u.title ?? calendarEntryTypeLabels[u.type]}</span>
                             <span className="block text-xs text-slate-500 first-letter:uppercase">
-                              {format(u.date, "EEE d MMM · HH:mm", { locale: fr })} · {calendarEntryTypeLabels[u.type]}
+                              {format(u.date, "EEE d MMM · HH:mm", { locale: fr })} · {categoryOf(u) ? AGENDA_CATEGORY_LABELS[categoryOf(u)!] : calendarEntryTypeLabels[u.type]}
                               {shownIds.length > 1 && u.owner ? ` · ${u.owner.displayName}` : ""}
                             </span>
                           </span>
@@ -339,7 +343,9 @@ export default async function CalendarPage({
 
             <section className="rounded-2xl border border-slate-200 bg-white p-4 text-xs text-slate-600 shadow-sm">
               <p className="mb-2 text-sm font-semibold text-slate-900">Légende</p>
-              <ul className="flex flex-col gap-1.5">
+              <CategoryLegend colors={colors} canEdit={!restricted} />
+              {!restricted && <p className="mb-2 mt-1 text-[11px] text-slate-400">Clique sur une couleur pour la changer.</p>}
+              <ul className="mt-1.5 flex flex-col gap-1.5">
                 {LEGEND.map((t) => (
                   <li key={t.label} className="flex items-center gap-2">
                     <span className={`h-2.5 w-2.5 rounded-full ${t.dot}`} />

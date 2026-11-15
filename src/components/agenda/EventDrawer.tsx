@@ -13,6 +13,7 @@ import { cleanHref, formatPhone, shortUrl, errorText } from "@/lib/format";
 import { workday } from "@/lib/dates";
 import { hhmm, toneOf } from "./agendaStyle";
 import { EventEditForm } from "./EventEditForm";
+import type { AgendaCategory, Hue } from "@/lib/agendaColors";
 import type { AgendaPerson } from "./AgendaView";
 
 const dayOf = (key: string) => new Date(`${key}T12:00`);
@@ -34,6 +35,7 @@ export function EventDrawer({
   canEdit,
   meId = null,
   people,
+  colors,
   startEditing = false,
   onClose,
   onMoved,
@@ -43,6 +45,7 @@ export function EventDrawer({
   canEdit: boolean;
   meId?: string | null;
   people: AgendaPerson[];
+  colors: Record<AgendaCategory, Hue>;
   startEditing?: boolean;
   onClose: () => void;
   onMoved: (id: string, dayKey: string, startMin: number, undo: { dayKey: string; startMin: number }) => void;
@@ -170,6 +173,7 @@ export function EventDrawer({
             <EventEditForm
               event={event}
               people={people}
+              colors={colors}
               onCancel={() => setEditing(false)}
               onSaved={(t) => {
                 onToast(t);

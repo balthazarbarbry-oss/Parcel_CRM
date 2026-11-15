@@ -328,6 +328,10 @@ model CalendarEntry {
   ownerId        String?
   createdAt      DateTime            @default(now())
   updatedAt      DateTime            @updatedAt
+  /// Catégorie d'agenda d'un rendez-vous « autre » : CLIENT (suivi de client), PERSO ou SPORT (lib/agendaColors) ; démo et Event : d'après leur type.
+  category       String?
+  /// Couleur choisie pour cet événement (teinte, ex. « emerald ») ; vide : la couleur de sa catégorie.
+  color          String?
   /// Autres personnes sur la tâche (en plus du responsable) : elle apparaît aussi dans leur agenda et leur journée, et bloque leur temps.
   participants   User[]              @relation("EntryParticipants")
 

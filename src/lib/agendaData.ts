@@ -8,6 +8,7 @@ import { durationText, isSessionChannel, SESSION_LABELS, sessionCountLabel } fro
 import type { Channel } from "@/lib/outcomes";
 import type { ExternalEvent } from "@/lib/google";
 import type { CalendarEntryStatus, CalendarEntryType, PipelineStatus, Volet } from "@/generated/prisma";
+import { AGENDA_CATEGORY_LABELS, DEFAULT_AGENDA_COLORS, categoryOf, hueOf, isHue, type AgendaCategory, type Hue } from "@/lib/agendaColors";
 
 /**
  * Événements de la grille horaire de l'agenda (vues Jour et Semaine) : rendez-vous du CRM, rappels promis à heure fixe et événements
@@ -51,6 +52,11 @@ export type AgendaEvent = {
   siteUrl: string | null;
   /** Événement Google : n° de sa personne dans l'ordre des comptes (sa couleur d'agenda) ; vide pour un événement du CRM. */
   slot: number | null;
+  /** Catégorie d'agenda (Call de démo, Événement, Suivi de client, Perso, Sport) ; vide : « Autre ». */
+  category: AgendaCategory | null;
+  /** Couleur choisie pour cet événement (vide : celle de sa catégorie) et couleur affichée. */
+  color: Hue | null;
+  hue: Hue | null;
 };
 
 /** Bandeau « toute la journée » : événement Google sans heure, jour férié ou congé d'une personne. */
@@ -77,6 +83,8 @@ type EntryInput = {
   answer?: string | null;
   location?: string | null;
   siteUrl?: string | null;
+  category?: string | null;
+  color?: string | null;
 };
 
 /** Lien Meet noté sur un événement du CRM (« Lien Meet : … » dans ses notes). */
@@ -92,7 +100,7 @@ const minutesOf = (d: Date) => d.getHours() * 60 + d.getMinutes();
 const hhmm = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 
 /** `people` : identifiants des comptes dans leur ordre (createdAt), pour donner à chaque événement Google la couleur de l'agenda de sa personne. */
-export function agendaEvents(entries: EntryInput[], external: ExternalEvent[], people: string[] = []): { events: AgendaEvent[]; allDay: AgendaAllDay[] } {
+export function agendaEvents(entries: EntryInput[], external: ExternalEvent[], people: string[] = [], colors: Record<AgendaCategory, Hue> = DEFAULT_AGENDA_COLORS): { events: AgendaEvent[]; allDay: AgendaAllDay[] } {
   const events: AgendaEvent[] = [];
   for (const e of entries) {
     if (e.status === "CANCELLED") continue;
@@ -101,6 +109,7 @@ export function agendaEvents(entries: EntryInput[], external: ExternalEvent[], p
     const startMin = minutesOf(e.date);
     const endMin = Math.min(24 * 60, startMin + (e.durationMin ?? entryMinutes(e.type, fixed)));
     const session = isSessionChannel(e.session) ? e.session : null;
+    const category = fixed || session ? null : categoryOf(e);
     const answer = e.answer === "accepted" ? " · ✓ acceptée" : e.answer === "declined" ? " · ✗ refusée" : e.answer === "tentative" ? " · acceptée provisoirement" : "";
     events.push({
       id: e.id,
@@ -113,7 +122,7 @@ export function agendaEvents(entries: EntryInput[], external: ExternalEvent[], p
           ? e.type === "CALL"
             ? "Appel de Suivi"
             : `${calendarEntryTypeLabels[e.type]} à heure fixe`
-          : `${e.company && e.title ? e.title : calendarEntryTypeLabels[e.type]}${answer}`,
+          : `${e.company && e.title ? e.title : category && e.type === "OTHER" ? AGENDA_CATEGORY_LABELS[category] : calendarEntryTypeLabels[e.type]}${answer}`,
       dayKey: format(e.date, "yyyy-MM-dd"),
       startMin,
       endMin,
@@ -139,6 +148,9 @@ export function agendaEvents(entries: EntryInput[], external: ExternalEvent[], p
       location: e.location ?? null,
       siteUrl: e.siteUrl ?? null,
       slot: null,
+      category,
+      color: isHue(e.color) ? e.color : null,
+      hue: fixed || session ? null : hueOf(e, colors),
     });
   }
   const allDay: AgendaAllDay[] = [];
@@ -184,6 +196,9 @@ export function agendaEvents(entries: EntryInput[], external: ExternalEvent[], p
       location: null,
       siteUrl: null,
       slot,
+      category: null,
+      color: null,
+      hue: null,
     });
   }
   events.sort((a, b) => a.dayKey.localeCompare(b.dayKey) || a.startMin - b.startMin);

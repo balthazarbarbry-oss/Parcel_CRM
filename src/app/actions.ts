@@ -93,6 +93,8 @@ import { enqueueCandidates } from "@/lib/queue";
 import { ensureDayPlan, fillSessions, LATEST_END, MAX_PROSPECT_HOURS, readDayPlan, saveCapacity } from "@/lib/dayPlan";
 import { isSessionChannel, SESSION_DEFAULT_MIN, SESSION_LABELS } from "@/lib/dayRules";
 import { formatDuration } from "@/lib/sessions";
+import { getAgendaColors } from "@/lib/settings";
+import { OTHER_CATEGORIES, isAgendaCategory, isHue } from "@/lib/agendaColors";
 import { cockpitCompanyWhere, parseCockpitFilters } from "@/lib/cockpitFilters";
 import { DECIDER_RE, createExtensionToken, extensionUserFromHeaders, normalizeLinkedinCompany, revokeExtensionToken } from "@/lib/extensionAuth";
 import { MAX_STAGE_RELANCES, stageOutcomesFor } from "@/lib/stagePlaybook";
@@ -1967,7 +1969,7 @@ export async function updateAgendaEntry(entryId: string, formData: FormData) {
   let date = combineDateTime(dateStr, timeStr);
   if (PROSPECT_ENTRY_TYPES.includes(entry.type)) date = withFixedTime(date);
 
-  const data: Prisma.CalendarEntryUncheckedUpdateInput = { date, type };
+  const data: Prisma.CalendarEntryUncheckedUpdateInput = { date, type, ...(timed && !entry.session && (formData.has("category") || formData.has("color")) ? agendaLook(formData, type, null) : {}) };
   if (!entry.companyId) {
     const title = String(formData.get("title") ?? "").trim().slice(0, 200);
     if (!title) throw new Error("Donne un titre");
@@ -2130,6 +2132,30 @@ export async function saveEntryNotes(entryId: string, notes: string) {
 }
 
 /**
+ * Agenda : catégorie (Suivi de client, Perso, Sport : rendez-vous « autre ») et couleur choisie pour l'événement, lues dans le formulaire.
+ * Une démo et un Event ont leur catégorie par leur type ; une session de prospection garde la couleur de son canal.
+ */
+function agendaLook(formData: FormData, type: CalendarEntryType, session: string | null) {
+  if (session) return { category: null, color: null };
+  const category = String(formData.get("category") ?? "");
+  const color = String(formData.get("color") ?? "");
+  return {
+    category: type === "OTHER" && (OTHER_CATEGORIES as readonly string[]).includes(category) ? category : null,
+    color: isHue(color) ? color : null,
+  };
+}
+
+/** Légende de l'agenda : la couleur d'une catégorie, pour toute l'équipe. */
+export async function saveAgendaColor(category: string, hue: string) {
+  await blockIfRestricted();
+  if (!isAgendaCategory(category) || !isHue(hue)) throw new Error("Couleur inconnue");
+  const colors = { ...(await getAgendaColors()), [category]: hue };
+  const value = JSON.stringify(colors);
+  await prisma.setting.upsert({ where: { key: "agenda-colors" }, create: { key: "agenda-colors", value }, update: { value } });
+  refreshAll();
+}
+
+/**
  * Agenda : création rapide depuis un créneau (clic sur la grille). Une entreprise ou un titre (rendez-vous interne, tâche perso) suffit.
  * Une tâche de prospection avec une heure devient un rappel à heure fixe ; un rendez-vous part dans Google Agenda.
  */
@@ -2157,6 +2183,7 @@ export async function quickAddEntry(formData: FormData) {
   const created = await prisma.calendarEntry.create({
     data: {
       ...(duration >= 15 && duration <= 720 ? { durationMin: duration } : {}),
+      ...agendaLook(formData, type, session),
       session,
       companyId,
       title: companyId ? null : title,

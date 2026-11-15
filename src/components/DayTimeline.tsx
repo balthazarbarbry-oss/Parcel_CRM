@@ -4,6 +4,7 @@ import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
 import { syncGoogle } from "@/lib/google";
 import { agendaEvents, layoutColumns, type AgendaEvent } from "@/lib/agendaData";
+import { getAgendaColors } from "@/lib/settings";
 import { googleTone, toneOf } from "@/components/agenda/agendaStyle";
 
 /** Durée minimale affichée d'un événement (un rappel de 15 min reste lisible). */
@@ -19,7 +20,7 @@ const hrefOf = (e: AgendaEvent) => e.treat ?? (e.companyId ? `/companies/${e.com
  */
 export async function DayTimeline({ userId }: { userId: string }) {
   const now = new Date();
-  const [sync, entries, people] = await Promise.all([
+  const [sync, entries, people, colors] = await Promise.all([
     // Google ne doit jamais empêcher la page de s'afficher : sans réponse, l'agenda montre les seuls événements du CRM.
     syncGoogle(startOfDay(now), endOfDay(now), { onlyUserId: userId }).catch(() => ({ external: [] })),
     prisma.calendarEntry.findMany({
@@ -29,8 +30,9 @@ export async function DayTimeline({ userId }: { userId: string }) {
     }),
     // Ordre des comptes : les événements Google prennent la couleur de l'agenda de la personne, comme dans l'Agenda.
     prisma.user.findMany({ orderBy: { createdAt: "asc" }, select: { id: true } }),
+    getAgendaColors(),
   ]);
-  const { events, allDay } = agendaEvents(entries, sync.external, people.map((u) => u.id));
+  const { events, allDay } = agendaEvents(entries, sync.external, people.map((u) => u.id), colors);
   // 8 h – 20 h, élargi si un événement tombe en dehors.
   const from = Math.min(8, ...events.map((e) => Math.floor(e.startMin / 60)));
   const to = Math.max(20, ...events.map((e) => Math.ceil(e.endMin / 60)));

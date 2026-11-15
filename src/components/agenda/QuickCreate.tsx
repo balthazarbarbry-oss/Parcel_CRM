@@ -10,17 +10,22 @@ import { MINUTES_PER_TASK } from "@/lib/agendaPlan";
 import { CHANNELS, durationText, SESSION_DEFAULT_MIN, SESSION_LABELS, sessionCountLabel } from "@/lib/dayRules";
 import type { Channel } from "@/lib/outcomes";
 import { errorText } from "@/lib/format";
+import { AGENDA_CATEGORY_LABELS, type AgendaCategory, type Hue } from "@/lib/agendaColors";
+import { HUE_SOLID, HUE_TONES } from "./agendaStyle";
+import { ColorSwatches } from "./ColorPicker";
 
 type Company = { id: string; name: string; city: string | null; contacts: { id: string; name: string }[] };
-type Kind = "DEMO" | "VISIT" | "CALL" | "OTHER" | "SESSION";
+type Kind = "DEMO" | "VISIT" | "CLIENT" | "PERSO" | "SPORT" | "CALL" | "OTHER" | "SESSION";
 
-const KINDS: { key: Kind; label: string; on: string }[] = [
-  { key: "DEMO", label: "Démo", on: "bg-emerald-600 text-white ring-emerald-600" },
+/** Les cinq catégories de l'agenda (chacune à sa couleur, réglable dans la légende), puis les tâches et « Autre ». */
+const CATEGORY_OF: Partial<Record<Kind, AgendaCategory>> = { DEMO: "DEMO", VISIT: "EVENT", CLIENT: "CLIENT", PERSO: "PERSO", SPORT: "SPORT" };
+const CATEGORY_KINDS: Kind[] = ["DEMO", "VISIT", "CLIENT", "PERSO", "SPORT"];
+const OTHER_KINDS: { key: Kind; label: string; on: string }[] = [
   { key: "CALL", label: "Appel de Suivi", on: "bg-amber-500 text-white ring-amber-500" },
-  { key: "VISIT", label: "Event", on: "bg-fuchsia-600 text-white ring-fuchsia-600" },
-  { key: "OTHER", label: "Partenaire / autre", on: "bg-indigo-600 text-white ring-indigo-600" },
   { key: "SESSION", label: "Prospection", on: "bg-violet-600 text-white ring-violet-600" },
+  { key: "OTHER", label: "Autre", on: "bg-slate-600 text-white ring-slate-600" },
 ];
+const kindLabel = (k: Kind) => (CATEGORY_OF[k] ? AGENDA_CATEGORY_LABELS[CATEGORY_OF[k]!] : OTHER_KINDS.find((x) => x.key === k)!.label);
 const CHANNEL_ON: Record<Channel, string> = {
   CALL: "bg-violet-600 text-white ring-violet-600",
   EMAIL: "bg-rose-600 text-white ring-rose-600",
@@ -42,6 +47,7 @@ export function QuickCreate({
   duration,
   users,
   defaultOwnerId,
+  colors,
   onClose,
   onCreated,
 }: {
@@ -51,6 +57,8 @@ export function QuickCreate({
   duration?: number;
   users: { id: string; name: string }[];
   defaultOwnerId: string | null;
+  /** Couleur de chaque catégorie (réglage d'équipe). */
+  colors: Record<AgendaCategory, Hue>;
   onClose: () => void;
   onCreated: (text: string) => void;
 }) {
@@ -71,6 +79,8 @@ export function QuickCreate({
   const [site, setSite] = useState("");
   // Visio Google Meet créée avec l'événement (lien noté dessus et copié).
   const [meet, setMeet] = useState(false);
+  // Couleur choisie pour cet événement (vide : celle de sa catégorie).
+  const [color, setColor] = useState<Hue | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Événement créé mais sans lien Meet : la fenêtre reste ouverte pour dire pourquoi (au lieu d'une confirmation qui s'efface).
   const [createdOnly, setCreatedOnly] = useState(false);
@@ -103,12 +113,16 @@ export function QuickCreate({
 
   const isSession = kind === "SESSION";
   const isEvent = kind === "VISIT";
-  const needsCompany = kind !== "OTHER" && !isEvent && !isSession;
+  // Rendez-vous sans entreprise obligatoire (titre d'abord) ; Perso et Sport n'en ont jamais.
+  const free = kind === "OTHER" || kind === "CLIENT" || kind === "PERSO" || kind === "SPORT";
+  const personal = kind === "PERSO" || kind === "SPORT";
+  const needsCompany = kind === "DEMO" || kind === "CALL";
+  const category = CATEGORY_OF[kind] ?? null;
   const sessionMin = Number(dur) || SESSION_DEFAULT_MIN;
 
   // Un partenaire ou un Event n'ont pas d'entreprise à chercher : on écrit directement avec qui, ou le titre.
   useEffect(() => {
-    if (kind === "OTHER" || kind === "VISIT") titleRef.current?.focus();
+    if (kind === "OTHER" || kind === "CLIENT" || kind === "PERSO" || kind === "SPORT" || kind === "VISIT") titleRef.current?.focus();
     else if (kind !== "SESSION") search.current?.focus();
   }, [kind]);
 
@@ -118,15 +132,17 @@ export function QuickCreate({
     setError(null);
     if (needsCompany && !company) return setError("Choisis l'entreprise concernée.");
     if (isEvent && !title.trim()) return setError("Donne un titre à l'Event.");
-    if (!isSession && !company && !title.trim()) return setError(kind === "OTHER" ? "Indique avec qui (un nom suffit)." : "Donne un titre, ou choisis une entreprise.");
+    if (!isSession && !company && !title.trim()) return setError(personal ? "Donne un titre." : free ? "Indique avec qui (un nom suffit)." : "Donne un titre, ou choisis une entreprise.");
     const fd = new FormData();
-    fd.set("type", isSession ? "OTHER" : kind);
+    fd.set("type", isSession || free ? "OTHER" : kind);
+    if (kind === "CLIENT" || personal) fd.set("category", kind);
+    if (color && kind !== "CALL" && !isSession) fd.set("color", color);
     if (isSession) fd.set("session", channel);
     fd.set("date", day);
     fd.set("time", at);
     if (dur) fd.set("duration", dur);
-    if (company && !isEvent) fd.set("companyId", company.id);
-    if (contactId && !isEvent) fd.set("contactId", contactId);
+    if (company && !isEvent && !personal) fd.set("companyId", company.id);
+    if (contactId && !isEvent && !personal) fd.set("contactId", contactId);
     if (title.trim()) fd.set("title", title.trim());
     if (isEvent) {
       fd.set("location", place);
@@ -143,9 +159,9 @@ export function QuickCreate({
         if (isSession)
           onCreated(`${SESSION_LABELS[channel].label} ajoutée · ${when} · ${sessionCountLabel(channel, sessionMin)}${res.added ? ` (${res.added} nouveaux prospects ajoutés)` : ""}`);
         else {
-          const what = kind === "OTHER" ? "Rendez-vous" : KINDS.find((k) => k.key === kind)!.label;
+          const what = kind === "OTHER" ? "Rendez-vous" : kindLabel(kind);
           if (res.meetLink) navigator.clipboard?.writeText(res.meetLink).catch(() => {});
-          onCreated(`${what} ajouté${kind === "DEMO" ? "e" : ""} · ${when}${res.meetLink ? " · lien Meet créé et copié" : ""}`);
+          onCreated(`${what} ajouté · ${when}${res.meetLink ? " · lien Meet créé et copié" : ""}`);
           if (res.meetError) {
             setCreatedOnly(true);
             setError(`L'événement est créé, mais pas le lien Meet : ${res.meetError}. Tu peux réessayer depuis la fiche de l'événement.`);
@@ -161,8 +177,28 @@ export function QuickCreate({
 
   const titleField = (
         <label className="block">
-          <span className="mb-1 block text-xs font-semibold text-slate-500">{kind === "OTHER" ? "Avec qui ?" : isEvent ? "Titre" : company ? "Objet (facultatif)" : "Titre"}</span>
-          <input ref={titleRef} value={title} onChange={(e) => setTitle(e.target.value)} placeholder={kind === "OTHER" ? "Ex. Call avec Marie, agence partenaire" : isEvent ? "Ex. salon e-commerce, dîner de la French Tech…" : company ? "Ex. présentation du module IA" : "Ex. point d'équipe, déjeuner client…"} className={field} />
+          <span className="mb-1 block text-xs font-semibold text-slate-500">{kind === "OTHER" || kind === "CLIENT" ? "Avec qui ?" : isEvent || personal ? "Titre" : company ? "Objet (facultatif)" : "Titre"}</span>
+          <input
+            ref={titleRef}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder={
+              kind === "OTHER"
+                ? "Ex. Call avec Marie, agence partenaire"
+                : kind === "CLIENT"
+                  ? "Ex. point mensuel avec Marie (Maison Lumière)"
+                  : kind === "PERSO"
+                    ? "Ex. rendez-vous médecin, déjeuner"
+                    : kind === "SPORT"
+                      ? "Ex. footing, salle de sport, padel"
+                      : isEvent
+                        ? "Ex. salon e-commerce, dîner de la French Tech…"
+                        : company
+                          ? "Ex. présentation du module IA"
+                          : "Ex. point d'équipe, déjeuner client…"
+            }
+            className={field}
+          />
         </label>
   );
 
@@ -176,23 +212,47 @@ export function QuickCreate({
           </button>
         </div>
 
-        <div className="grid grid-cols-5 gap-1.5">
-          {KINDS.map((k) => (
-            <button
-              key={k.key}
-              type="button"
-              onClick={() => {
-                setKind(k.key);
-                if (k.key === "SESSION" && !dur) setDur(String(SESSION_DEFAULT_MIN));
-              }}
-              className={`flex flex-col items-center gap-0.5 rounded-xl px-2 py-2 text-xs font-semibold ring-1 transition-all ${kind === k.key ? `${k.on} scale-[1.03] shadow` : "bg-white text-slate-600 ring-slate-200 hover:bg-slate-50"}`}
-            >
-              {k.label}
-            </button>
-          ))}
+        <div className="flex flex-col gap-1.5">
+          <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-5" role="group" aria-label="Catégorie">
+            {CATEGORY_KINDS.map((k) => {
+              const hue = colors[CATEGORY_OF[k]!];
+              return (
+                <button
+                  key={k}
+                  type="button"
+                  aria-pressed={kind === k}
+                  onClick={() => {
+                    setKind(k);
+                    setColor(null);
+                  }}
+                  className={`flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs font-semibold ring-1 transition-all ${kind === k ? `${HUE_SOLID[color ?? hue]} scale-[1.03] shadow` : "bg-white text-slate-600 ring-slate-200 hover:bg-slate-50"}`}
+                >
+                  {kind !== k && <span className={`h-2 w-2 shrink-0 rounded-full ${HUE_TONES[hue].dot}`} />}
+                  {kindLabel(k)}
+                </button>
+              );
+            })}
+          </div>
+          <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Tâche ou autre">
+            {OTHER_KINDS.map((k) => (
+              <button
+                key={k.key}
+                type="button"
+                aria-pressed={kind === k.key}
+                onClick={() => {
+                  setKind(k.key);
+                  setColor(null);
+                  if (k.key === "SESSION" && !dur) setDur(String(SESSION_DEFAULT_MIN));
+                }}
+                className={`rounded-lg px-2 py-1.5 text-xs font-medium ring-1 transition-all ${kind === k.key ? `${k.key === "OTHER" && color ? HUE_SOLID[color] : k.on} shadow` : "bg-white text-slate-500 ring-slate-200 hover:bg-slate-50"}`}
+              >
+                {k.label}
+              </button>
+            ))}
+          </div>
         </div>
 
-        {(kind === "OTHER" || isEvent) && titleField}
+        {(free || isEvent) && titleField}
 
         {isEvent && (
           <div className="grid grid-cols-2 gap-2">
@@ -228,7 +288,7 @@ export function QuickCreate({
           </div>
         )}
 
-        {!isSession && !isEvent && (
+        {!isSession && !isEvent && !personal && (
         <div className="relative">
           <span className="mb-1 block text-xs font-semibold text-slate-500">{needsCompany ? "Entreprise" : "Entreprise liée (facultatif)"}</span>
           {company ? (
@@ -269,7 +329,7 @@ export function QuickCreate({
         </div>
         )}
 
-        {!isSession && !isEvent && company && company.contacts.length > 0 && (
+        {!isSession && !isEvent && !personal && company && company.contacts.length > 0 && (
           <label className="block">
             <span className="mb-1 block text-xs font-semibold text-slate-500">Contact</span>
             <select value={contactId} onChange={(e) => setContactId(e.target.value)} className={field}>
@@ -281,7 +341,7 @@ export function QuickCreate({
           </label>
         )}
 
-        {kind !== "OTHER" && !isEvent && !isSession && titleField}
+        {!free && !isEvent && !isSession && titleField}
 
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           <label className="col-span-2 block sm:col-span-1">
@@ -303,6 +363,13 @@ export function QuickCreate({
           </label>
         </div>
 
+        {kind !== "CALL" && !isSession && (
+          <div>
+            <span className="mb-1.5 block text-xs font-semibold text-slate-500">Couleur{category ? ` (par défaut : celle de « ${AGENDA_CATEGORY_LABELS[category]} »)` : ""}</span>
+            <ColorSwatches value={color} fallback={category ? colors[category] : null} onChange={setColor} />
+          </div>
+        )}
+
         {!isSession && !isEvent && (
           <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
             <input type="checkbox" checked={meet} onChange={(e) => setMeet(e.target.checked)} />
@@ -321,7 +388,11 @@ export function QuickCreate({
         <p className="-mt-1 text-xs text-slate-400">
           {isSession
             ? "Envoyée dans Google Agenda s'il est connecté. Ce jour-là, la session fixe le volume du canal : le CRM y met les tâches dues, puis de nouveaux prospects jusqu'à la remplir."
-            : kind === "OTHER" ? "Pas besoin d'entreprise : partenaire, professionnel du métier, point d'équipe… Envoyé dans Google Agenda s'il est connecté." : kind === "DEMO" || kind === "VISIT" ? "Envoyé dans Google Agenda s'il est connecté." : "L'appel de suivi passera en tête de la journée à cette heure-là."}
+            : kind === "OTHER"
+              ? "Pas besoin d'entreprise : partenaire, professionnel du métier, point d'équipe… Envoyé dans Google Agenda s'il est connecté."
+              : kind === "CALL"
+                ? "L'appel de suivi passera en tête de la journée à cette heure-là."
+                : "Envoyé dans Google Agenda s'il est connecté."}
         </p>
         <div className="flex justify-end gap-2">
           <button type="button" onClick={onClose} className="rounded-lg px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100">
