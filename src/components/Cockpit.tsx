@@ -38,7 +38,6 @@ import {
   type UndoToken,
 } from "@/lib/outcomes";
 import { NextStepsBar, serializeSteps } from "@/components/NextSteps";
-import { LANES, laneOf, reasonOf } from "@/lib/priority";
 import { AiMailButton } from "@/components/AiMailButton";
 import { isMobileNumber, phonesOf, whatsappUrl } from "@/lib/contactPlan";
 import { LinkedText } from "@/components/LinkedText";
@@ -56,21 +55,20 @@ import { localDay } from "@/lib/dates";
 import { mailKindLabel, mailRank } from "@/lib/mailKind";
 import { ROLE_LABELS, roleFamilyOf } from "@/lib/rolePitch";
 import { AFTER_CALL_PATTERN, bestTemplate, forTier, targetLabel } from "@/lib/templateTarget";
-import { TierPill } from "@/components/TierPill";
-import { isTier } from "@/lib/tierRules";
+import { TIERS, TIER_LABELS, TIER_NAMES } from "@/lib/tierRules";
+import { ChevronDown } from "lucide-react";
 import type { PitchVars } from "@/lib/pitchTypes";
 import { PersonalizeButton } from "@/components/PersonalizeButton";
 import { isCycleStage, stageLabel, stageNamePattern } from "@/lib/salesCycle";
 import { DOCS_TEMPLATE_ID, WHATSAPP_TEMPLATE_ID } from "@/lib/stageTemplates";
 import { LinkedinIcon, MailIcon, PhoneIcon, SmsIcon, VideoIcon, WhatsappIcon } from "@/components/ChannelIcons";
-import { COCKPIT_CMS, COCKPIT_RELEVANCE, cockpitFilterQuery, type CockpitFilters } from "@/lib/cockpitFilters";
+import { COCKPIT_CMS, COCKPIT_RELEVANCE, cockpitFilterQuery, type CockpitFilters, type CockpitRelevance } from "@/lib/cockpitFilters";
 import {
   companyCmsLabels,
   companyRelevanceLabels,
   interactionTypeLabels,
   type StatusKey,
 } from "@/lib/labels";
-import { StatusPill } from "@/components/StatusPill";
 import type { CalendarEntryType, CompanyCms, CompanyRelevance, InteractionType, PipelineStatus } from "@/generated/prisma";
 
 export type CockpitContact = {
@@ -135,7 +133,7 @@ export type CockpitItem = {
   };
   contact: CockpitContact | null;
   others: (CockpitContact & { stopped: boolean; /** Arrêté sur le canal de la file (pas de « Cibler »). */ stoppedHere: boolean })[];
-  history: { id: string; date: string; type: InteractionType; content: string; authorName: string | null }[];
+  history: { id: string; date: string; type: InteractionType; subject: string | null; content: string; authorName: string | null }[];
 };
 
 type Template = { id: string; name: string; subject: string; body: string; roles?: string[]; cms?: string[]; sectors?: string[]; tiers?: string[]; stage?: string | null };
@@ -150,6 +148,9 @@ const expressBtn = "inline-flex items-center gap-1.5 rounded-lg px-3 py-2.5 text
 const field = "rounded-md border border-black/15 bg-white px-3 py-2 text-sm";
 
 const cleanUrl = shortUrl;
+/** Libellé d'un échange de l'historique : « Réponse », le canal (LinkedIn, WhatsApp, SMS), sinon le type (Appel, Email…). */
+const exchangeLabel = (h: { type: InteractionType; subject: string | null }) =>
+  h.subject === "Réponse reçue" ? "Réponse" : h.subject && ["LinkedIn", "WhatsApp", "SMS"].includes(h.subject) ? h.subject : interactionTypeLabels[h.type];
 const euros = (n: number) => `${Math.round(n).toLocaleString("fr-FR")} €`;
 
 function defaultTemplateId(templates: Template[], followUp: number, linkedinRequest = false, favorite: string | null = null) {
@@ -774,6 +775,21 @@ export function Cockpit({
   const filtered = filters.cms !== null || filters.rel.length > 0;
 
   const channelFirst = channel === "EMAIL" ? "M" : channel === "LINKEDIN" ? "L" : channel === "WHATSAPP" ? "W" : "C";
+  // Étape du schéma (Mail 1, Relance 2, Cold call · essai 2…) : affichée avec le message, là où elle sert.
+  const stageText = !current
+    ? null
+    : replyTask
+      ? "Réponse reçue"
+      : current.stage
+        ? `${current.stage}${current.type === "CALL" && current.followUpNumber > 0 ? ` · essai ${current.followUpNumber + 1}` : ""}`
+        : current.followUpNumber > 0
+          ? `Relance n°${current.followUpNumber}`
+          : null;
+  const stageChip = stageText && (
+    <span className={pill} data-testid="cockpit-stage">
+      {stageText}
+    </span>
+  );
   const express = (
     current
       ? [
@@ -796,10 +812,17 @@ export function Cockpit({
           <div className="flex items-center gap-4 flex-wrap">
             <h1 className="text-2xl font-semibold tracking-tight">{mode === "follow" ? "Clients" : "Prospecter"}</h1>
             {mode !== "follow" && (
-              <Link href="/prospecter" className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900" title="Choisir un autre Tier" data-testid="cockpit-tier-switch">
-                {isTier(filters.tier) ? <TierPill tier={filters.tier} mono /> : "Tous les Tiers"}
-                <span className="underline">Changer</span>
-              </Link>
+              <FilterMenu
+                testId="cockpit-tier-switch"
+                label="Tier"
+                value={filters.tier ?? "all"}
+                options={[...TIERS.map((t) => ({ value: t, label: TIER_NAMES[t], hint: TIER_LABELS[t] })), { value: "all", label: "Tous les Tiers", hint: "" }].map((o) => ({
+                  value: o.value,
+                  label: o.label,
+                  option: o.hint ? `${o.label} · ${o.hint}` : o.label,
+                  href: tabHref(channel, who, { ...filters, tier: o.value as CockpitFilters["tier"] }),
+                }))}
+              />
             )}
             {mode === "follow" && (
               <Link href="/suivre" className="rounded-md border border-black/15 bg-white px-3 py-1.5 text-sm font-semibold text-slate-800 hover:bg-slate-50">
@@ -862,50 +885,27 @@ export function Cockpit({
         </header>
         {subNav}
 
-        <nav className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm" aria-label="Filtres de la session" data-testid="cockpit-filters">
+        <nav className="flex flex-wrap items-center gap-2 text-sm" aria-label="Filtres de la session" data-testid="cockpit-filters">
           {!hideCmsFilter && (
-          <span className="flex flex-wrap items-center gap-1.5">
-            <span className="font-semibold text-slate-600">Plateforme</span>
-            {([[null, "Toutes"], ...COCKPIT_CMS] as const).map(([v, label]) => (
-              <Link
-                key={v ?? "all"}
-                href={tabHref(channel, who, { ...filters, cms: v })}
-                data-filter={`cms:${v ?? "all"}`}
-                aria-current={filters.cms === v ? "true" : undefined}
-                className={`rounded-full border px-3 py-1 font-medium ${filters.cms === v ? "border-brand bg-brand text-on-brand" : "border-black/10 bg-white text-slate-600 hover:bg-slate-100"}`}
-              >
-                {label}
-              </Link>
-            ))}
-          </span>
+            <FilterMenu
+              label="Plateforme"
+              value={filters.cms ?? "all"}
+              options={([["all", "Toutes"], ...COCKPIT_CMS] as const).map(([v, label]) => ({
+                value: v,
+                label,
+                option: label,
+                href: tabHref(channel, who, { ...filters, cms: v === "all" ? null : v }),
+              }))}
+            />
           )}
-          <span className="flex flex-wrap items-center gap-1.5">
-            <span className="font-semibold text-slate-600">Pertinence</span>
-            <Link
-              href={tabHref(channel, who, { ...filters, rel: [] })}
-              data-filter="rel:all"
-              aria-current={filters.rel.length === 0 ? "true" : undefined}
-              className={`rounded-full border px-3 py-1 font-medium ${filters.rel.length === 0 ? "border-brand bg-brand text-on-brand" : "border-black/10 bg-white text-slate-600 hover:bg-slate-100"}`}
-            >
-              Toutes
-            </Link>
-            {COCKPIT_RELEVANCE.map((r) => {
-              const on = filters.rel.includes(r);
-              const next = on ? filters.rel.filter((x) => x !== r) : COCKPIT_RELEVANCE.filter((x) => x === r || filters.rel.includes(x));
-              return (
-                <Link
-                  key={r}
-                  href={tabHref(channel, who, { ...filters, rel: next })}
-                  data-filter={`rel:${r}`}
-                  aria-current={on ? "true" : undefined}
-                  title="Plusieurs pertinences possibles"
-                  className={`rounded-full border px-3 py-1 font-medium ${on ? "border-brand bg-brand text-on-brand" : "border-black/10 bg-white text-slate-600 hover:bg-slate-100"}`}
-                >
-                  {companyRelevanceLabels[r]}
-                </Link>
-              );
+          <FilterMenu
+            label="Pertinence"
+            value={filters.rel.join(",") || "all"}
+            options={[[], ...COCKPIT_RELEVANCE.map((r) => [r]), ["EXTREMELY", "VERY"], ...(filters.rel.length > 1 && filters.rel.join(",") !== "EXTREMELY,VERY" ? [filters.rel] : [])].map((rel) => {
+              const label = rel.length ? rel.map((r) => companyRelevanceLabels[r as CockpitRelevance]).join(" + ") : "Toutes";
+              return { value: rel.join(",") || "all", label, option: label, href: tabHref(channel, who, { ...filters, rel: rel as CockpitFilters["rel"] }) };
             })}
-          </span>
+          />
           {filtered && <span className="text-slate-500">Seules les entreprises filtrées sont dans la file et les compteurs.</span>}
         </nav>
 
@@ -1102,59 +1102,30 @@ export function Cockpit({
             </div>
           </section>
         ) : (
-          <div className="grid grid-cols-1 items-start gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:grid-rows-[minmax(0,1fr)_auto] lg:items-stretch lg:gap-x-4 lg:gap-y-3">
-            <section className="flex flex-col gap-5 rounded-2xl border border-black/10 bg-white p-5 sm:p-6 lg:row-span-2 lg:min-h-0 lg:overflow-y-auto">
-              {/* Titre (lien vers la fiche complète) et pertinence à sa droite ; puis l'état, le secteur et le CMS ; puis le site ; puis le contact. */}
-              <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
-                <div className="flex min-w-48 flex-1 items-center gap-2">
-                  {mode === "prospect" && <TierPill tier={current.company.tier} className="self-center" mono />}
-                  <Link
-                    href={`/companies/${current.company.id}`}
-                    target="_blank"
-                    title="Ouvrir la fiche complète (nouvel onglet)"
-                    className="min-w-0 text-2xl font-bold tracking-tight text-slate-900 hover:underline"
-                    data-testid="cockpit-company-title"
-                  >
-                    {/* Le nom passe à la ligne plutôt que d'être coupé par la pertinence. */}
-                    <h2 className="break-words">{current.company.name}</h2>
-                  </Link>
-                </div>
-                <span className="shrink-0">
-                  <RelevanceSelect key={`rel-${current.company.id}`} companyId={current.company.id} relevance={current.company.relevance} large />
-                </span>
+          <div className="grid grid-cols-1 items-start gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:grid-rows-[minmax(0,1fr)] lg:items-stretch lg:gap-x-4 lg:gap-y-3">
+            <section className="flex flex-col gap-5 rounded-2xl border border-black/10 bg-white p-5 sm:p-6 lg:min-h-0 lg:overflow-y-auto">
+              {/* Titre (lien vers la fiche complète), le site juste dessous ; puis la pertinence et le CMS, modifiables, à la même taille. */}
+              <div className="flex flex-col gap-1">
+                <Link
+                  href={`/companies/${current.company.id}`}
+                  target="_blank"
+                  title="Ouvrir la fiche complète (nouvel onglet)"
+                  className="min-w-0 self-start text-2xl font-bold tracking-tight text-slate-900 hover:underline"
+                  data-testid="cockpit-company-title"
+                >
+                  <h2 className="break-words">{current.company.name}</h2>
+                </Link>
+                {current.company.website && (
+                  <a href={current.company.website} target="_blank" rel="noopener noreferrer" className="self-start text-sm text-slate-600 underline hover:text-slate-900">
+                    {cleanUrl(current.company.website)} ↗
+                  </a>
+                )}
               </div>
 
-              <div className="-mt-2 flex flex-wrap items-center gap-1.5">
-                <StatusPill k={current.company.statusKey} compact mono />
-                {replyTask && <span className={pill}>Réponse reçue</span>}
-                {current.overdue && <span className={pill}>En retard</span>}
-                {current.stage ? (
-                  <span className={pill} data-testid="cockpit-stage">
-                    {current.stage}
-                    {current.type === "CALL" && current.followUpNumber > 0 ? ` · essai ${current.followUpNumber + 1}` : ""}
-                  </span>
-                ) : (
-                  current.followUpNumber > 0 && <span className={pill}>Relance n°{current.followUpNumber}</span>
-                )}
-                {mode === "prospect" && !replyTask && (
-                  <span className={pill} title={LANES[laneOf(current)].hint}>
-                    {reasonOf(current)}
-                  </span>
-                )}
-                {current.company.sector && <span className={pill}>{current.company.sector}</span>}
-                <CmsSelect key={`cms-${current.company.id}`} companyId={current.company.id} cms={current.company.cms} compact mono />
-                {current.company.competitors.map((c) => (
-                  <span key={c} className={pill} title="Concurrent déjà en place chez cette entreprise">
-                    Concurrent : {c}
-                  </span>
-                ))}
+              <div className="-mt-1 flex flex-wrap items-center gap-2">
+                <RelevanceSelect key={`rel-${current.company.id}`} companyId={current.company.id} relevance={current.company.relevance} large />
+                <CmsSelect key={`cms-${current.company.id}`} companyId={current.company.id} cms={current.company.cms} mono />
               </div>
-
-              {current.company.website && (
-                <a href={current.company.website} target="_blank" rel="noopener noreferrer" className="-mt-2 self-start text-sm text-slate-700 underline hover:text-slate-900">
-                  {cleanUrl(current.company.website)} ↗
-                </a>
-              )}
 
               {current.notes && !replyTask && (
                 <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-medium text-slate-800">
@@ -1173,7 +1144,7 @@ export function Cockpit({
                       {current.history.slice(0, 5).map((h) => (
                         <li key={h.id} className="flex items-baseline gap-2 text-sm">
                           <span className="w-14 shrink-0 text-xs tabular-nums text-slate-500">{format(new Date(h.date), "d MMM", { locale: fr })}</span>
-                          <span className="w-16 shrink-0 text-xs font-semibold text-slate-600">{interactionTypeLabels[h.type]}</span>
+                          <span className="w-16 shrink-0 text-xs font-semibold text-slate-600">{exchangeLabel(h)}</span>
                           <span className="min-w-0 truncate text-slate-800" title={h.content}>
                             {h.content}
                           </span>
@@ -1312,8 +1283,15 @@ export function Cockpit({
                       )}
                       {otherEmail && <span className="text-sm font-medium text-slate-800 wrap-anywhere">{otherEmail}</span>}
                       {current.contact?.linkedin && (
-                        <a href={current.contact.linkedin} target="_blank" rel="noopener noreferrer" className="text-sm text-slate-700 underline hover:text-slate-900 wrap-anywhere">
-                          Profil LinkedIn : {cleanUrl(current.contact.linkedin)}
+                        <a
+                          href={current.contact.linkedin}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title={`Profil LinkedIn de ${current.contact.name} : ${cleanUrl(current.contact.linkedin)}`}
+                          className="inline-flex items-center gap-1.5 self-start text-sm font-medium text-slate-800 hover:underline"
+                        >
+                          <LinkedinIcon className="h-4 w-4 text-sky-700" />
+                          {current.contact.name}
                         </a>
                       )}
                     </div>
@@ -1441,7 +1419,9 @@ export function Cockpit({
               </dl>
             </section>
 
-            <aside className="flex flex-col gap-4 lg:min-h-0 lg:overflow-y-auto lg:pr-1">
+            {/* Colonne de droite : le message, les résultats juste dessous, puis l'historique (téléphone : tout à la suite). */}
+            <div className="contents lg:flex lg:min-h-0 lg:flex-col lg:gap-3">
+            <div className="flex flex-col gap-4 lg:min-h-0 lg:overflow-y-auto lg:pr-1">
               {channel === "EMAIL" && (
                 <section className="rounded-2xl border border-black/10 bg-white p-5 flex flex-col gap-3">
                   {/* Une réponse s'affiche à la place du modèle : on la lit au même endroit, juste au-dessus du bouton pour y répondre. */}
@@ -1458,6 +1438,7 @@ export function Cockpit({
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <span className="flex flex-wrap items-center gap-2">
                           <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wide whitespace-nowrap">Mail qui sera dans le brouillon</span>
+                          {stageChip}
                           {roleBadge}
                           {canSeeAll && (
                             <button
@@ -1551,6 +1532,7 @@ export function Cockpit({
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <span className="flex flex-wrap items-center gap-2">
                     <h3 className="text-lg font-bold">{channel === "CALL" ? "Script d'appel" : "Message"}</h3>
+                    {stageChip}
                     {roleBadge}
                     {canSeeAll && template && (
                       <button
@@ -1607,54 +1589,12 @@ export function Cockpit({
               </section>
               )}
 
-              <section className="rounded-2xl border border-black/10 bg-white p-5 flex flex-col gap-3">
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="font-semibold">Historique</h3>
-                  <a href={`/companies/${current.company.id}#historique`} target="_blank" rel="noopener noreferrer" className="text-xs font-semibold text-slate-700 underline hover:text-slate-900">
-                    Tout l&apos;historique (statuts, tâches, modifications) ↗
-                  </a>
-                </div>
-                {current.company.notes && <p className="text-sm text-slate-600 italic">{current.company.notes}</p>}
-                {current.history.length === 0 ? (
-                  <p className="text-sm text-slate-500">Premier contact avec cette entreprise.</p>
-                ) : (
-                  <ol className="flex max-h-[28rem] flex-col gap-2.5 overflow-y-auto pr-1">
-                    {current.history.map((h) => (
-                      <li key={h.id} className="text-sm border-l-2 border-slate-200 pl-3">
-                        <p className="text-xs text-slate-500">
-                          {format(new Date(h.date), "d MMM yyyy", { locale: fr })} · {interactionTypeLabels[h.type]}
-                          {h.authorName ? ` · ${h.authorName}` : ""}
-                        </p>
-                        <p className="text-slate-800 whitespace-pre-wrap">{h.content}</p>
-                      </li>
-                    ))}
-                  </ol>
-                )}
-              </section>
+            </div>
 
-              {queue.length > 1 && (
-                <section className="rounded-2xl border border-black/10 bg-white p-5 flex flex-col gap-2">
-                  <h3 className="font-semibold">Ensuite</h3>
-                  <ol className="flex flex-col gap-1 text-sm">
-                    {queue.slice(1, 6).map((q) => (
-                      <li key={q.id} className="flex items-center justify-between gap-2">
-                        <span className="truncate">
-                          {q.company.name}
-                          {q.contact && <span className="text-slate-400"> · {q.contact.name}</span>}
-                        </span>
-                        {q.overdue && <span className="text-xs text-red-600 shrink-0">en retard</span>}
-                      </li>
-                    ))}
-                    {queue.length > 6 && <li className="text-slate-400">+ {queue.length - 6} autre(s)</li>}
-                  </ol>
-                </section>
-              )}
-            </aside>
-
-            {/* Résultats : toujours à l'écran. Ordinateur : sous la colonne de droite ; téléphone et tablette : barre collée en bas. */}
-            <section className="sticky bottom-[var(--rail-space)] z-20 -mx-3 flex max-h-[78dvh] flex-col gap-2 overflow-y-auto rounded-t-2xl border border-black/10 bg-white p-3 sm:p-4 shadow-[0_-10px_30px_rgba(15,23,42,0.12)] sm:-mx-6 lg:static lg:z-auto lg:col-start-2 lg:row-start-2 lg:mx-0 lg:max-h-[26rem] lg:rounded-2xl lg:p-4 lg:shadow-none">
+            {/* Résultats : juste sous le message. Ordinateur : toujours à l'écran (le message défile s'il est long) ; téléphone et tablette : barre collée en bas. */}
+            <section className="sticky bottom-[var(--rail-space)] z-20 -mx-3 flex max-h-[78dvh] flex-col gap-2 overflow-y-auto rounded-t-2xl border border-black/10 bg-white p-3 sm:p-4 shadow-[0_-10px_30px_rgba(15,23,42,0.12)] sm:-mx-6 lg:static lg:z-auto lg:mx-0 lg:max-h-[26rem] lg:shrink-0 lg:rounded-2xl lg:p-4 lg:shadow-none">
               <h3 className="sr-only">Résultat</h3>
-              <OutcomeGrid outcomes={outcomes} active={active} googleReady={googleReady} columns={3} singleRow={mode === "prospect" && outcomes.length <= 7} compact onChoose={choose} />
+              <OutcomeGrid outcomes={outcomes} active={active} googleReady={googleReady} columns={3} singleRow={mode === "prospect" && outcomes.length <= 7} compact soft onChoose={choose} />
 
               {active && (
                 <OutcomeForm
@@ -1703,10 +1643,90 @@ export function Cockpit({
               </div>
               </div>
             </section>
+
+            <aside className="flex flex-col gap-4 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-1">
+              <section className="rounded-2xl border border-black/10 bg-white p-5 flex flex-col gap-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-semibold">Historique</h3>
+                  <a href={`/companies/${current.company.id}#historique`} target="_blank" rel="noopener noreferrer" className="text-xs font-semibold text-slate-700 underline hover:text-slate-900">
+                    Tout l&apos;historique (statuts, tâches, modifications) ↗
+                  </a>
+                </div>
+                {current.company.notes && <p className="text-sm text-slate-600 italic">{current.company.notes}</p>}
+                {current.history.length === 0 ? (
+                  <p className="text-sm text-slate-500">Premier contact avec cette entreprise.</p>
+                ) : (
+                  <ol className="flex max-h-[28rem] flex-col gap-2.5 overflow-y-auto pr-1">
+                    {current.history.map((h) => (
+                      <li key={h.id} className="text-sm border-l-2 border-slate-200 pl-3">
+                        <p className="text-xs text-slate-500">
+                          {format(new Date(h.date), "d MMM yyyy", { locale: fr })} · {exchangeLabel(h)}
+                          {h.authorName ? ` · ${h.authorName}` : ""}
+                        </p>
+                        <p className="text-slate-800 whitespace-pre-wrap">{h.content}</p>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </section>
+
+              {queue.length > 1 && (
+                <section className="rounded-2xl border border-black/10 bg-white p-5 flex flex-col gap-2">
+                  <h3 className="font-semibold">Ensuite</h3>
+                  <ol className="flex flex-col gap-1 text-sm">
+                    {queue.slice(1, 6).map((q) => (
+                      <li key={q.id} className="flex items-center justify-between gap-2">
+                        <span className="truncate">
+                          {q.company.name}
+                          {q.contact && <span className="text-slate-400"> · {q.contact.name}</span>}
+                        </span>
+                        {q.overdue && <span className="text-xs text-red-600 shrink-0">en retard</span>}
+                      </li>
+                    ))}
+                    {queue.length > 6 && <li className="text-slate-400">+ {queue.length - 6} autre(s)</li>}
+                  </ol>
+                </section>
+              )}
+            </aside>
+            </div>
           </div>
         )}
       </div>
     </div>
+  );
+}
+
+/**
+ * Filtre de la session en menu déroulant (Tier, plateforme, pertinence) : la pastille montre le choix, le petit triangle ouvre la liste ;
+ * choisir recharge la file avec ce filtre (les autres filtres restent).
+ */
+function FilterMenu({ label, value, options, testId }: { label: string; value: string; options: { value: string; label: string; option: string; href: string }[]; testId?: string }) {
+  const router = useRouter();
+  const current = options.find((o) => o.value === value) ?? options[0];
+  return (
+    <span
+      data-testid={testId}
+      className="relative inline-flex h-9 items-center gap-1.5 rounded-full bg-white px-3.5 text-sm font-semibold text-slate-800 ring-1 ring-inset ring-slate-300 hover:bg-slate-50 focus-within:ring-2 focus-within:ring-blue-600"
+    >
+      {label !== "Tier" && <span className="font-medium text-slate-500">{label} :</span>}
+      {current.label}
+      <ChevronDown aria-hidden className="h-4 w-4 text-slate-500" />
+      <select
+        value={current.value}
+        onChange={(e) => {
+          const next = options.find((o) => o.value === e.target.value);
+          if (next) router.push(next.href);
+        }}
+        aria-label={label}
+        className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+      >
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.option}
+          </option>
+        ))}
+      </select>
+    </span>
   );
 }
 

@@ -2600,7 +2600,10 @@ async function main() {
     const chips = await page("&cms=PRESTASHOP&rel=EXTREMELY");
     // Mails : la plateforme se choisit dans la colonne de gauche (comme les secteurs).
     check(/aria-current="page"[^>]*data-cms="PRESTASHOP"|data-cms="PRESTASHOP"[^>]*aria-current="page"/.test(chips), "la plateforme choisie est mise en avant (colonne de gauche)");
-    check(chips.includes("cms=PRESTASHOP&amp;rel=EXTREMELY,VERY") && chips.includes("canal=LINKEDIN&amp;who=all&amp;cms=PRESTASHOP&amp;rel=EXTREMELY"), "ajouter une pertinence et changer de canal gardent les filtres");
+    check(
+      /<option value="EXTREMELY,VERY">Extrêmement \+ Très<\/option>/.test(chips) && chips.includes('aria-label="Pertinence"') && chips.includes("canal=LINKEDIN&amp;who=all&amp;cms=PRESTASHOP&amp;rel=EXTREMELY"),
+      "pertinence en menu déroulant (dont « Extrêmement + Très ») ; changer de canal garde les filtres"
+    );
     // La mise en file des meilleurs prospects respecte les filtres.
     const before = await prisma.calendarEntry.count({ where: { companyId: fx.wixTop.id } });
     await prisma.calendarEntry.deleteMany({ where: { companyId: { in: [fx.wixTop.id, fx.prestaTop.id, fx.shopifyTop.id] } } });
@@ -3284,6 +3287,39 @@ async function main() {
     await act("updateCalendarEntryStatus", demo.id, "PLANNED");
     const back = await prisma.calendarEntry.findUnique({ where: { id: demo.id } });
     check(done.status === "DONE" && done.completedAt && back.status === "PLANNED" && !back.completedAt, "démo notée « Fait » puis annulée : de nouveau à faire, sans date de fin", JSON.stringify(back));
+    await prisma.company.delete({ where: { id: co.id } });
+  }
+
+  console.log("Prospecter : filtres en menus déroulants, fiche épurée (pertinence et CMS), historique des seuls échanges, LinkedIn en logo + nom");
+  {
+    const co = await company("Cockpit Epure", {
+      website: "https://cockpit-epure.test",
+      cms: "SHOPIFY",
+      sector: "Animaux",
+      tier: "T1",
+      contacts: [{ name: "Adeline Epure", phone: "06 13 24 05 37", linkedin: "https://www.linkedin.com/in/adeline-epure", isDecisionMaker: true, isPrimary: true }],
+    });
+    const k = co.contacts[0];
+    await prisma.interaction.createMany({
+      data: [
+        { companyId: co.id, contactId: k.id, type: "NOTE", subject: "Mail ouvert", content: "Mail ouvert par Adeline Epure — « Bonjour »" },
+        { companyId: co.id, contactId: k.id, type: "EMAIL", content: "Mail envoyé Epure" },
+        { companyId: co.id, contactId: k.id, type: "NOTE", subject: "Réponse reçue", content: "Réponse reçue de Adeline Epure — « Re: Parcel »" },
+        { companyId: co.id, type: "NOTE", content: "Contacts importés Epure" },
+      ],
+    });
+    const wa = await task(co, "WHATSAPP", { cycleStage: "WHATSAPP_1" });
+    const html = (await fetch(`${BASE}/prospecter?canal=WHATSAPP&who=all&tier=T1&focus=${wa.id}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    check(
+      html.includes('aria-label="Tier"') && html.includes(">Tous les Tiers</option>") && html.includes('aria-label="Plateforme"') && html.includes('aria-label="Pertinence"') && !html.includes(">Changer<"),
+      "Prospecter : Tier, plateforme et pertinence en menus déroulants"
+    );
+    check(
+      html.includes("Mail envoyé Epure") && html.includes("Réponse reçue de Adeline Epure") && !html.includes("Mail ouvert par Adeline Epure") && !html.includes("Contacts importés Epure"),
+      "historique du cockpit : mails envoyés et réponses, sans « Mail ouvert » ni notes d'import"
+    );
+    check(!html.includes("Profil LinkedIn :") && html.includes("Profil LinkedIn de Adeline Epure"), "contact : logo LinkedIn suivi du nom (plus l'adresse du profil)");
+    check(/data-testid="cockpit-stage"[^>]*>WhatsApp</.test(html) && html.includes("Pertinence : Très") && html.includes("CMS : Shopify") && !html.includes(">Animaux</span>"), "fiche : seulement la pertinence et le CMS en pastilles, l'étape avec le message");
     await prisma.company.delete({ where: { id: co.id } });
   }
 

@@ -9,7 +9,7 @@ import type { CompanyRelevance } from "@/generated/prisma";
 
 /**
  * Pertinence d'une entreprise : une jauge discrète (liste, fiche) qui ouvre le choix au clic.
- * Dans le cockpit de prospection (`large`), elle reste une grosse pastille colorée, bien visible.
+ * Dans le cockpit de prospection (`large`), une pastille colorée, de la taille de celle du CMS.
  */
 export function RelevanceSelect({
   companyId,
@@ -19,7 +19,7 @@ export function RelevanceSelect({
 }: {
   companyId: string;
   relevance: CompanyRelevance | null;
-  /** Version mise en avant (cockpit de prospection) : grosse pastille colorée. */
+  /** Version du cockpit de prospection : pastille colorée. */
   large?: boolean;
   /** Version des listes : jauge sans cadre. */
   table?: boolean;
@@ -49,8 +49,15 @@ export function RelevanceSelect({
   );
 
   if (large) {
+    // Cockpit : pastille colorée de la même taille que celle du CMS à côté.
     const colors = relevance ? companyRelevanceColors[relevance] : RELEVANCE_UNSET;
-    return select(`rounded-full px-5 py-2 text-base font-bold border-none disabled:opacity-60 cursor-pointer ${colors.bg} ${colors.text}`, false);
+    return (
+      <span className={`relative inline-flex h-9 items-center gap-1 rounded-full px-3 text-sm font-semibold focus-within:ring-2 focus-within:ring-blue-600 ${colors.bg} ${colors.text} ${isPending ? "opacity-60" : ""}`}>
+        Pertinence : {relevance ? companyRelevanceLabels[relevance] : "non classifiée"}
+        <ChevronDown aria-hidden className="h-3.5 w-3.5 opacity-60" />
+        {select("absolute inset-0 h-full w-full cursor-pointer opacity-0", false)}
+      </span>
+    );
   }
 
   return (

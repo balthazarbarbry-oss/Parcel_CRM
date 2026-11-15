@@ -113,12 +113,12 @@ async function main() {
   });
   const dueFocus = `/prospecter?focus=${smokeDue.calendarEntries[0].id}`;
   await page(dueFocus, admin, ["Prospecter", "Résultat"]);
-  // Responsive : les résultats restent à l'écran (carte sous la colonne de droite sur ordinateur, barre collée en bas sur téléphone et tablette),
-  // la fiche et le script défilent à part, les suites et la note se déplient sur écran moyen.
+  // Responsive : les résultats juste sous le message, toujours à l'écran (le message défile s'il est long ; barre collée en bas sur téléphone
+  // et tablette), la fiche et le script défilent à part, les suites et la note se déplient sur écran moyen.
   const cockpitLayout = (await get(dueFocus, admin)).html;
   check(
-    /sticky bottom-\[var\(--rail-space\)\][^"]*lg:static[^"]*lg:col-start-2/.test(cockpitLayout) && cockpitLayout.includes("lg:overflow-y-auto") && cockpitLayout.includes("Note, suites, passer") && cockpitLayout.includes("100dvh-var(--header-h"),
-    "Prospecter : résultats toujours à l'écran (carte fixe sous la colonne de droite, barre en bas sur petit écran), fiche et script qui défilent à part",
+    /sticky bottom-\[var\(--rail-space\)\][^"]*lg:static[^"]*lg:shrink-0/.test(cockpitLayout) && cockpitLayout.includes("contents lg:flex lg:min-h-0 lg:flex-col") && cockpitLayout.includes("lg:overflow-y-auto") && cockpitLayout.includes("Note, suites, passer") && cockpitLayout.includes("100dvh-var(--header-h"),
+    "Prospecter : résultats juste sous le message et toujours à l'écran (barre en bas sur petit écran), fiche et script qui défilent à part",
     "Prospecter : mise en page adaptative absente"
   );
 
@@ -210,10 +210,10 @@ async function main() {
   if (positions.some((x) => x === -1)) fail(`résultats LinkedIn manquants (${positions.join(",")})`);
   else if (positions.some((x, i) => i > 0 && x < positions[i - 1])) fail(`ordre LinkedIn incorrect (${positions.join(",")})`);
   else ok("ordre LinkedIn : répondu, profil introuvable, message envoyé, en attente d'acceptation, pas intéressé");
-  // Résultats sobres : fond teinté et texte de la couleur de la famille (bleu, gris, vert, rouge, gris foncé), plus d'aplats vifs.
-  const tinted = ["bg-blue-50 ", "bg-slate-50 ", "bg-emerald-50 ", "bg-red-50 ", "bg-slate-100 "];
-  if (tinted.every((c) => li.includes(c)) && !li.includes("bg-emerald-500 text-white")) ok("résultats sobres : fonds teintés bleu / gris / vert / rouge / gris foncé");
-  else fail(`couleurs des résultats : ${tinted.filter((c) => !li.includes(c)).join(", ")}`);
+  // Résultats doux (sous le message) : boutons en verre clair, seule l'icône porte la couleur de la famille (bleu, vert, rouge), plus de fonds teintés.
+  const icons = ["text-blue-600", "text-emerald-600", "text-red-600"];
+  if (icons.every((c) => li.includes(c)) && !li.includes("bg-emerald-50 text-emerald-900 ring-1 ring-inset ring-emerald-300") && !li.includes("bg-emerald-500 text-white")) ok("résultats doux : boutons clairs, icônes bleu / vert / rouge");
+  else fail(`couleurs des résultats : ${icons.filter((c) => !li.includes(c)).join(", ")}`);
   const inOrder = (html, labels) => {
     const at = labels.map((l) => html.replace(/&#x27;/g, "'").indexOf(l));
     return at.every((x) => x > -1) && at.every((x, i) => i === 0 || x > at[i - 1]);

@@ -112,6 +112,11 @@ export function statusWhere(status: FilterStatus): Prisma.CompanyWhereInput {
   return { AND: [{ status }, IN_PIPELINE] };
 }
 
+/** Un vrai échange dans l'historique (cockpit) : appel, mail envoyé, réponse reçue, rendez-vous, message LinkedIn, WhatsApp ou SMS ; pas une note (mail ouvert, import…). */
+export const EXCHANGE_INTERACTION: Prisma.InteractionWhereInput = {
+  OR: [{ type: { in: ["CALL", "EMAIL", "MEETING"] } }, { subject: { in: ["Réponse reçue", "LinkedIn", "WhatsApp", "SMS"] } }],
+};
+
 /**
  * Entreprises à mettre en file de prospection pour un canal : des prospects qui ont de quoi être joints par ce canal
  * (un email pour les mails, un numéro pour les appels) et dont aucune tâche de ce canal n'existe encore.

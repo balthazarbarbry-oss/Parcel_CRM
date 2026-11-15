@@ -32,6 +32,18 @@ const TONE: Record<OutcomeDef["tone"], ToneStyle> = {
   info: { box: "bg-blue-50 text-blue-900 ring-1 ring-inset ring-blue-300 hover:bg-blue-100", icon: "right" },
   dark: { box: "bg-slate-100 text-slate-900 ring-1 ring-inset ring-slate-400 hover:bg-slate-200", icon: "ban" },
 };
+/** Version douce (cockpit, sous le message) : boutons en verre clair, seule l'icône porte la couleur du résultat. */
+const SOFT_ICON: Record<OutcomeDef["tone"], string> = {
+  warning: "text-amber-600",
+  positive: "text-emerald-600",
+  negative: "text-red-600",
+  waiting: "text-slate-500",
+  neutral: "text-slate-500",
+  progress: "text-orange-600",
+  info: "text-blue-600",
+  dark: "text-slate-700",
+};
+const SOFT_BOX = "bg-white text-slate-800 font-semibold ring-1 ring-inset ring-slate-200 hover:bg-slate-50 hover:ring-slate-300";
 
 function ToneIcon({ kind }: { kind: ToneStyle["icon"] }) {
   const path =
@@ -54,6 +66,7 @@ export function OutcomeGrid({
   columns = 2,
   singleRow = false,
   compact = false,
+  soft = false,
   onChoose,
 }: {
   outcomes: OutcomeDef[];
@@ -65,6 +78,8 @@ export function OutcomeGrid({
   singleRow?: boolean;
   /** Boutons plus bas (cockpit, où les résultats restent à l'écran) : la phrase d'explication ne s'affiche que sur très grand écran (elle reste en infobulle). */
   compact?: boolean;
+  /** Boutons clairs, couleur sur l'icône seulement (cockpit). */
+  soft?: boolean;
   onChoose: (def: OutcomeDef) => void;
 }) {
   return (
@@ -80,11 +95,13 @@ export function OutcomeGrid({
             type="button"
             onClick={() => onChoose(o)}
             title={o.hint}
-            className={`flex flex-col items-center justify-center gap-0.5 rounded-xl text-center font-bold transition-colors ${compact ? "px-1.5 py-1.5 text-xs max-sm:w-[6.75rem] max-sm:shrink-0 max-sm:snap-start sm:px-2 sm:py-2 sm:text-base" : "px-3 py-3"} ${t.box} ${
+            className={`flex flex-col items-center justify-center gap-0.5 rounded-xl text-center transition-colors ${soft ? "" : "font-bold"} ${compact ? `px-1.5 py-1.5 text-xs max-sm:w-[6.75rem] max-sm:shrink-0 max-sm:snap-start sm:px-2 sm:py-2 ${soft ? "sm:text-sm" : "sm:text-base"}` : "px-3 py-3"} ${soft ? SOFT_BOX : t.box} ${
               active?.key === o.key ? "ring-2 ring-offset-2 ring-blue-500" : ""
             }`}
           >
-            <ToneIcon kind={t.icon} />
+            <span className={soft ? SOFT_ICON[o.tone] : undefined}>
+              <ToneIcon kind={t.icon} />
+            </span>
             <span className="leading-tight">{o.label}</span>
             <span className={`${compact ? "hidden 2xl:block" : ""} line-clamp-3 text-xs font-medium leading-tight opacity-80`} title={o.hint}>{o.input === "demo" && googleReady ? "Démo + invitation Google Meet" : o.hint}</span>
           </button>

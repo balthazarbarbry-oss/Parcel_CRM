@@ -14,7 +14,7 @@ import { parsePains } from "@/lib/painPoints";
 import { companyRelevanceOrder, reachOf, statusKey } from "@/lib/labels";
 import { eligibleFor, pickForChannel, sortContacts } from "@/lib/contactPlan";
 import type { Prisma } from "@/generated/prisma";
-import { ENTRY_IN_PIPELINE, ENTRY_RATED } from "@/lib/companyFilters";
+import { ENTRY_IN_PIPELINE, ENTRY_RATED, EXCHANGE_INTERACTION } from "@/lib/companyFilters";
 import { ENTRY_FOLLOW, ENTRY_PROSPECTING } from "@/lib/followUp";
 import { competitorsOf } from "@/lib/competitors";
 import { MAIL_UNKNOWN, mailRank } from "@/lib/mailKind";
@@ -165,7 +165,8 @@ export async function CockpitPage({
         company: {
           include: {
             // Tout l'historique récent de la fiche, toute l'équipe confondue (le reste : lien vers la fiche).
-            interactions: { orderBy: { date: "desc" }, take: 30 },
+            // Historique du cockpit : les échanges seulement (envoyés, réponses, appels), pas les notes « Mail ouvert » ni les imports.
+            interactions: { where: EXCHANGE_INTERACTION, orderBy: { date: "desc" }, take: 30 },
             contacts: true,
           },
         },
@@ -298,6 +299,7 @@ export async function CockpitPage({
           id: i.id,
           date: i.date.toISOString(),
           type: i.type,
+          subject: i.subject,
           content: i.content,
           authorName: i.authorName,
         })),
