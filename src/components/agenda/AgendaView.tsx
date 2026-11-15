@@ -92,7 +92,7 @@ export function AgendaView(p: Props) {
   function toast(text: string, undo?: () => void) {
     const id = ++toastSeq.current;
     setToasts((t) => [...t.slice(-2), { id, text, undo }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), undo ? 6000 : 3500);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), undo ? 10_000 : 3500);
   }
 
   // L'heure actuelle (ligne rouge), calculée dans le navigateur et mise à jour chaque minute.

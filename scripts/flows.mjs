@@ -3274,6 +3274,19 @@ async function main() {
     check((await prisma.todo.count({ where: { title: { in: ["Facture Flow partagée", "Banque Flow plus tard"] } } })) === 0, "À faire : supprimées");
   }
 
+  console.log("Agenda : « Fait » par erreur, remis à faire");
+  {
+    const co = await company("Fait Par Erreur");
+    const at = new Date(Date.now() + 2 * 3600_000);
+    const demo = await prisma.calendarEntry.create({ data: { companyId: co.id, ownerId: owner.id, type: "DEMO", date: at } });
+    await act("updateCalendarEntryStatus", demo.id, "DONE");
+    const done = await prisma.calendarEntry.findUnique({ where: { id: demo.id } });
+    await act("updateCalendarEntryStatus", demo.id, "PLANNED");
+    const back = await prisma.calendarEntry.findUnique({ where: { id: demo.id } });
+    check(done.status === "DONE" && done.completedAt && back.status === "PLANNED" && !back.completedAt, "démo notée « Fait » puis annulée : de nouveau à faire, sans date de fin", JSON.stringify(back));
+    await prisma.company.delete({ where: { id: co.id } });
+  }
+
   console.log("Mails : lien démo, personnalisation par l'IA, « Bonjour, » sans prénom");
   {
     const visible = (h) => h.replace(/<!-- -->/g, "").replace(/<script[\s\S]*?<\/script>/g, "");

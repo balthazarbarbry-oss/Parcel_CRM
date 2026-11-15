@@ -1756,11 +1756,13 @@ export async function updateCalendarEntryStatus(
     where: { id: entryId },
     data: {
       status,
-      completedAt: status === "DONE" ? (existing?.completedAt ?? new Date()) : existing?.completedAt,
+      // Remise à faire (« Annuler » après un « Fait » par erreur) : plus de date de fin.
+      completedAt: status === "DONE" ? (existing?.completedAt ?? new Date()) : status === "PLANNED" ? null : existing?.completedAt,
     },
   });
   if (status === "CANCELLED") await removeEvent(entry.ownerId, entry.googleEventId, entry.id);
-  if (status === "DONE" && entry.assignedTaskId) await prisma.assignedTask.update({ where: { id: entry.assignedTaskId }, data: { done: true } }).catch(() => {});
+  if (entry.assignedTaskId && (status === "DONE" || status === "PLANNED"))
+    await prisma.assignedTask.update({ where: { id: entry.assignedTaskId }, data: { done: status === "DONE" } }).catch(() => {});
   if (status === "DONE" && existing?.status !== "DONE" && entry.companyId) fireRules({ trigger: "TASK_DONE", value: entry.type, companyId: entry.companyId, actorId: (await currentUser())?.uid ?? null });
   await settle();
 }

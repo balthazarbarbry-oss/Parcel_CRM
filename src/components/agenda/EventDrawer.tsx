@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState, useTransition } from "react";
 import { addDays, format } from "date-fns";
 import { fr } from "date-fns/locale";
-import { CalendarClock, Check, ExternalLink, Mail, MapPin, Pencil, Phone, Video, X } from "lucide-react";
+import { CalendarClock, Check, ExternalLink, Mail, MapPin, Pencil, Phone, RotateCcw, Video, X } from "lucide-react";
 import { askConfirm } from "@/components/ConfirmDialog";
 import { createEntryMeet, createGoogleEventMeet, saveEntryNotes, scheduleEntry, updateCalendarEntryStatus } from "@/app/actions";
 import { ShareButton } from "@/components/ShareButton";
@@ -110,7 +110,17 @@ export function EventDrawer({
   function setStatus(status: "DONE" | "CANCELLED") {
     start(async () => {
       await updateCalendarEntryStatus(event.id, status);
-      onToast(status === "DONE" ? "✓ Fait. Bien joué !" : "Annulé");
+      // « Fait » par erreur : « Annuler » dans le message le remet à faire.
+      if (status === "DONE") onToast("✓ Fait. Bien joué !", () => void updateCalendarEntryStatus(event.id, "PLANNED"));
+      else onToast("Annulé");
+      onClose();
+    });
+  }
+
+  function reopen() {
+    start(async () => {
+      await updateCalendarEntryStatus(event.id, "PLANNED");
+      onToast("Remis à faire");
       onClose();
     });
   }
@@ -170,9 +180,15 @@ export function EventDrawer({
             <>
 
           {event.status !== "PLANNED" && (
-            <p className={`rounded-lg px-3 py-2 text-sm font-medium ${event.status === "DONE" ? "bg-emerald-50 text-emerald-800" : "bg-slate-100 text-slate-600"}`}>
+            <div className={`flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm font-medium ${event.status === "DONE" ? "bg-emerald-50 text-emerald-800" : "bg-slate-100 text-slate-600"}`}>
               {event.status === "DONE" ? "✓ Fait" : "Annulé"}
-            </p>
+              {/* Noté « Fait » par erreur : on le remet à faire. */}
+              {event.status === "DONE" && crm && canEdit && (
+                <button type="button" disabled={pending} onClick={reopen} data-testid="entry-reopen" className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 disabled:opacity-50">
+                  <RotateCcw aria-hidden className="h-3.5 w-3.5" /> Remettre à faire
+                </button>
+              )}
+            </div>
           )}
 
           {(event.contact || event.ownerName || event.participantNames.length > 0) && (
