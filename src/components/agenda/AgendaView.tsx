@@ -6,16 +6,14 @@ import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from
 import { Check, ChevronLeft, ChevronRight, Plus, Video } from "lucide-react";
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
-import { moveEntries, resizeEntry, scheduleEntry, updateCalendarEntryStatus } from "@/app/actions";
+import { resizeEntry, scheduleEntry } from "@/app/actions";
 import { layoutColumns, type AgendaAllDay, type AgendaEvent } from "@/lib/agendaData";
-import type { BoardSession } from "@/lib/calendarData";
-import { formatDuration } from "@/lib/sessions";
-import { BLOCK_TONE, SESSION_TONE, hhmm, toneOf } from "./agendaStyle";
+import { BLOCK_TONE, googleTone, hhmm, toneOf } from "./agendaStyle";
 import { EventDrawer } from "./EventDrawer";
 import { QuickCreate } from "./QuickCreate";
 import { errorText } from "@/lib/format";
 
-export type AgendaDay = { key: string; weekday: string; short: string; dayNum: number; isToday: boolean; inMonth: boolean; sessions: BoardSession[] };
+export type AgendaDay = { key: string; weekday: string; short: string; dayNum: number; isToday: boolean; inMonth: boolean };
 export type AgendaBlock = { channel: "CALL" | "EMAIL" | "LINKEDIN" | "WHATSAPP"; dayKey: string; startMin: number; endMin: number; count: number };
 export type AgendaPerson = { id: string; name: string; color: string };
 
@@ -46,9 +44,7 @@ type Props = {
   sidebar: React.ReactNode;
 };
 
-type Drag =
-  | { kind: "event"; id: string; durMin: number; grabMin: number; label: string; dot: string; fromDay: string; fromMin: number }
-  | { kind: "session"; ids: string[]; from: string; label: string; dot: string };
+type Drag = { kind: "event"; id: string; durMin: number; grabMin: number; label: string; dot: string; fromDay: string; fromMin: number };
 /** Bord bas d'un événement tiré (durée) ou créneau balayé sur la grille pour créer (comme dans Google Agenda). */
 type Stretch = { kind: "resize"; id: string; dayKey: string; startMin: number; endMin: number } | { kind: "select"; dayKey: string; startMin: number; endMin: number };
 type Target = { dayKey: string; min: number | null };
@@ -66,7 +62,6 @@ export function AgendaView(p: Props) {
   const [openEdit, setOpenEdit] = useState(false);
   const [create, setCreate] = useState<{ dayKey: string; time: string; duration?: number } | null>(null);
   const [stretch, setStretch] = useState<Stretch | null>(null);
-  const [openSession, setOpenSession] = useState<string | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [hover, setHover] = useState<Target | null>(null);
   const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null);
@@ -145,18 +140,6 @@ export function AgendaView(p: Props) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [router, p.nav, p.canEdit, p.days, create, opened]);
-
-  useEffect(() => {
-    if (!openSession) return;
-    const close = (e: MouseEvent) => !(e.target as HTMLElement).closest?.("[data-session]") && setOpenSession(null);
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpenSession(null);
-    window.addEventListener("mousedown", close);
-    window.addEventListener("keydown", esc);
-    return () => {
-      window.removeEventListener("mousedown", close);
-      window.removeEventListener("keydown", esc);
-    };
-  }, [openSession]);
 
   const moveEvent = useCallback(
     (id: string, dayKey: string, startMin: number, undo?: { dayKey: string; startMin: number }) => {
@@ -257,22 +240,6 @@ export function AgendaView(p: Props) {
     window.addEventListener("keydown", esc);
   };
 
-  function dropSession(ids: string[], from: string, dayKey: string) {
-    if (from === dayKey) return;
-    startTransition(async () => {
-      try {
-        const r = await moveEntries(ids, dayKey);
-        toast(`${r.moved} tâche${r.moved > 1 ? "s" : ""} déplacée${r.moved > 1 ? "s" : ""}`, () =>
-          startTransition(async () => {
-            await moveEntries(ids, from);
-          })
-        );
-      } catch {
-        toast("Déplacement impossible");
-      }
-    });
-  }
-
   function dropMonthEvent(id: string, dayKey: string) {
     const ev = events.find((e) => e.id === id);
     if (!ev || ev.dayKey === dayKey) return;
@@ -292,7 +259,7 @@ export function AgendaView(p: Props) {
     });
   }
 
-  /** Où tombe le pointeur : une colonne de la grille horaire (jour + heure) ou une case de jour (vue Mois, bandeau des sessions). */
+  /** Où tombe le pointeur : une colonne de la grille horaire (jour + heure) ou une case de jour (vue Mois). */
   const locate = (x: number, y: number, d: Drag): Target | null => {
     const el = document.elementsFromPoint(x, y).find((n) => (n as HTMLElement).dataset?.dropDay) as HTMLElement | undefined;
     if (!el) return null;
@@ -305,7 +272,6 @@ export function AgendaView(p: Props) {
   };
 
   function drop(d: Drag, t: Target) {
-    if (d.kind === "session") return dropSession(d.ids, d.from, t.dayKey);
     if (t.min !== null) {
       if (t.dayKey === d.fromDay && t.min === d.fromMin) return;
       return dropEvent(d.id, t.dayKey, t.min);
@@ -314,7 +280,7 @@ export function AgendaView(p: Props) {
   }
 
   /**
-   * Glisser à la souris (ou au stylet) : on attrape un événement ou une session, un fantôme suit le pointeur et montre l'heure d'arrivée,
+   * Glisser à la souris (ou au stylet) : on attrape un événement, un fantôme suit le pointeur et montre l'heure d'arrivée,
    * la grille défile toute seule près des bords ; Échap annule. Au doigt, un appui ouvre simplement la fiche (le défilement reste libre).
    */
   const beginDrag = (payload: Drag) => (e: React.PointerEvent) => {
@@ -345,7 +311,6 @@ export function AgendaView(p: Props) {
         if (Math.hypot(ev.clientX - d.x0, ev.clientY - d.y0) < 5) return;
         d.active = true;
         setDrag(d.payload);
-        setOpenSession(null);
         document.body.style.userSelect = "none";
         document.body.style.cursor = "grabbing";
       }
@@ -400,69 +365,11 @@ export function AgendaView(p: Props) {
     );
   };
 
-  const sessionPill = (day: AgendaDay, s: BoardSession, compact: boolean) => {
-    const tone = SESSION_TONE[s.key] ?? SESSION_TONE.call;
-    const id = `${day.key}:${s.key}`;
-    const open = openSession === id;
-    const pct = s.ids.length ? Math.round((s.doneCount / s.ids.length) * 100) : 0;
-    return (
-      <div key={s.key} data-session className="relative">
-        <button
-          type="button"
-          onPointerDown={beginDrag({ kind: "session", ids: s.ids, from: day.key, label: `${s.title} · ${s.ids.length}`, dot: tone.dot })}
-          onClick={clicked(() => setOpenSession(open ? null : id))}
-          title={`${s.title} · ${s.ids.length} tâche(s) · ≈ ${formatDuration(s.ids.length * s.minutesPerTask)}`}
-          className={`group relative flex w-full items-center gap-1.5 overflow-hidden rounded-md px-1.5 text-left font-medium ring-1 transition-colors ${compact ? "py-0.5 text-[11px]" : "py-1 text-xs"} ${tone.pill} ${p.canEdit ? "cursor-grab active:cursor-grabbing" : ""}`}
-        >
-          <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${tone.dot}`} />
-          <span className="truncate">{s.title}</span>
-          <span className="ml-auto shrink-0 tabular-nums opacity-70">{s.doneCount > 0 ? `${s.doneCount}/${s.ids.length}` : s.ids.length}</span>
-          <span className={`absolute inset-x-0 bottom-0 h-0.5 ${tone.bar} opacity-60`} style={{ width: `${pct}%` }} />
-        </button>
-        <div className={`${open ? "block" : "hidden"} absolute left-0 top-full z-30 mt-1 w-72 max-w-[85vw] rounded-xl bg-white p-3 text-xs shadow-2xl ring-1 ring-black/10`}>
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <p className="text-sm font-semibold text-slate-900">
-              {s.title} · {s.ids.length}
-            </p>
-            <span className="text-slate-400">≈ {formatDuration(s.ids.length * s.minutesPerTask)}</span>
-          </div>
-          <Link href={`/prospecter?canal=${tone.canal}&jour=${day.key}`} className="mb-2 flex items-center justify-center rounded-lg bg-brand px-3 py-1.5 font-semibold text-on-brand hover:bg-brand-strong">
-            Démarrer →
-          </Link>
-          <ul className="flex max-h-64 flex-col gap-1 overflow-y-auto">
-            {s.tasks.map((t) => (
-              <li key={t.id} className="flex items-center justify-between gap-2 rounded-md px-1.5 py-1 hover:bg-slate-50">
-                <span className={`min-w-0 truncate ${t.status === "DONE" ? "text-slate-400 line-through" : "text-slate-800"}`}>
-                  {t.companyId ? <Link href={`/companies/${t.companyId}`} className="hover:underline">{t.company}</Link> : t.company}
-                  {t.contact && <span className="text-slate-400"> · {t.contact}</span>}
-                  {p.showOwners && t.ownerName && <span className="text-slate-400"> · {t.ownerName}</span>}
-                </span>
-                <span className="flex shrink-0 gap-2">
-                  {t.treat ? (
-                    <Link href={t.treat} className="font-semibold text-blue-800 hover:underline">Traiter →</Link>
-                  ) : (
-                    t.status !== "DONE" && (
-                      <button type="button" className="text-emerald-700 hover:underline" onClick={() => startTransition(() => updateCalendarEntryStatus(t.id, "DONE"))}>Fait</button>
-                    )
-                  )}
-                  {t.status !== "DONE" && p.canEdit && (
-                    <button type="button" className="text-red-600 hover:underline" title="Supprimer la tâche" onClick={() => startTransition(() => updateCalendarEntryStatus(t.id, "CANCELLED"))}>Supprimer</button>
-                  )}
-                </span>
-              </li>
-            ))}
-            {s.more > 0 && <li className="px-1.5 text-slate-400">+ {s.more} autre{s.more > 1 ? "s" : ""}, dans la session</li>}
-          </ul>
-        </div>
-      </div>
-    );
-  };
-
   const allDayChip = (x: AgendaAllDay) => (
     <div
       key={x.id}
       className={`truncate rounded-md px-1.5 py-0.5 text-[11px] font-medium ${
-        x.kind === "holiday" ? "bg-amber-100 text-amber-900" : x.kind === "leave" ? "bg-emerald-100 text-emerald-900" : "bg-slate-100 text-slate-600"
+        x.kind === "holiday" ? "bg-amber-100 text-amber-900" : x.kind === "leave" ? "bg-emerald-100 text-emerald-900" : googleTone(x.slot).chip
       }`}
       title={x.kind === "holiday" ? `${x.title} : pas de prospection` : x.kind === "leave" ? x.title : `Google Agenda de ${x.ownerName} : ${x.title}`}
     >
@@ -619,7 +526,7 @@ export function AgendaView(p: Props) {
             {p.days.map((d) => {
               const dayEvents = events.filter((e) => e.dayKey === d.key && e.status !== "CANCELLED");
               const dayAll = p.allDay.filter((x) => x.dayKey === d.key);
-              const lines = dayAll.length + d.sessions.length + dayEvents.length;
+              const lines = dayAll.length + dayEvents.length;
               const room = 4;
               let used = 0;
               const take = <T,>(arr: T[]) => {
@@ -628,7 +535,6 @@ export function AgendaView(p: Props) {
                 return arr.slice(0, n);
               };
               const allShown = take(dayAll);
-              const sessShown = take(d.sessions);
               const evShown = take(dayEvents);
               const isOver = hover?.dayKey === d.key;
               return (
@@ -653,7 +559,6 @@ export function AgendaView(p: Props) {
                     )}
                   </div>
                   {allShown.map((x) => allDayChip(x))}
-                  {sessShown.map((s) => sessionPill(d, s, true))}
                   {evShown.map((e) => eventChip(e))}
                   {lines > used && (
                     <Link href={`${p.nav.dayBase}&date=${d.key}`} className="px-1.5 text-[11px] font-semibold text-slate-500 hover:text-blue-800">
@@ -742,7 +647,7 @@ export function AgendaView(p: Props) {
                       key={d.key}
                       data-drop-day={d.key}
                       data-grid="1"
-                      className={`group/col relative border-r border-slate-100 last:border-r-0 ${d.isToday ? "bg-blue-50/30" : ""} ${hover?.dayKey === d.key && drag?.kind === "session" ? "bg-blue-50" : ""} ${p.canEdit ? "cursor-cell" : ""}`}
+                      className={`group/col relative border-r border-slate-100 last:border-r-0 ${d.isToday ? "bg-blue-50/30" : ""} ${p.canEdit ? "cursor-cell" : ""}`}
                       onClick={(e) => {
                         if (suppressClick.current || !p.canEdit || e.target !== e.currentTarget) return;
                         setCreate({ dayKey: d.key, time: hhmm(minuteAt(e, e.currentTarget)) });

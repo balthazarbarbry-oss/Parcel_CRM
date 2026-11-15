@@ -1342,6 +1342,10 @@ async function main() {
   if (!WEEKEND) check(lateAll >= 45, "Aujourd'hui : « Tout afficher » montre tous les retards", "Aujourd'hui : retards incomplets avec retard=tout");
   const bToday = await get("/today?retard=tout", admin);
   if (!WEEKEND) check(bToday.html.includes("SmokeLoad Unowned") && bToday.html.includes("SmokeLoad Autre") && !bToday.html.includes("SmokeLoad Mine"), "Aujourd'hui : un administrateur (vue « moi ») garde les tâches sans responsable", "Aujourd'hui : vue administrateur modifiée");
+  // L'agenda ne montre plus la prospection du jour (elle est dans Prospecter) : on y vérifie les rendez-vous à heure fixe de chacun.
+  await prisma.calendarEntry.createMany({
+    data: [cMine.id, cUnowned.id, cOther.id].map((companyId, i) => ({ ...entryAt(companyId, [alexisUser.id, null, balthazarUser.id][i], 0), type: "DEMO" })),
+  });
   // Date explicite : le week-end, l'agenda s'ouvre sur la semaine qui vient, sans les tâches du jour.
   const calDay = new Date().toLocaleDateString("sv-SE");
   const aCal = await timed(`/calendar?date=${calDay}`, restricted);

@@ -7,6 +7,8 @@ import {
   addWeeks,
   eachDayOfInterval,
   isWeekend,
+  isSameDay,
+  isSameMonth,
   endOfDay,
   endOfMonth,
   endOfWeek,
@@ -26,7 +28,6 @@ import { AgendaView, type AgendaBlock, type AgendaDay, type AgendaPerson } from 
 import { BLOCK_TONE, LEGEND, PEOPLE_COLORS, toneOf } from "@/components/agenda/agendaStyle";
 import { agendaEvents } from "@/lib/agendaData";
 import { ConfirmButton } from "@/components/ConfirmButton";
-import { buildDays } from "@/lib/calendarData";
 import { canListCalendars, getGoogleAccount, googleConfig, hasGmailAccess, isGoogleConfigured, listCalendars, listConnectedAccounts, readCalendars, syncGoogle } from "@/lib/google";
 import { currentUser } from "@/lib/currentUser";
 import { getIcsToken } from "@/lib/settings";
@@ -109,8 +110,7 @@ export default async function CalendarPage({
   const days = allDays.filter((d) =>
     view === "day" || view === "agenda" ? true : view === "month" ? monthWeekends || !isWeekend(d) : showWeekends || !isWeekend(d) || busyWeekend(d)
   );
-  const boardDays = buildDays(days, view === "month" ? monthStart : null, entries, externalFiltered, view === "month" ? "month" : "week");
-  const { events, allDay } = agendaEvents(entries, externalFiltered);
+  const { events, allDay } = agendaEvents(entries, externalFiltered, users.map((u) => u.id));
   // Bandeau « toute la journée » : jours fériés et congés des personnes affichées.
   const dayKeys = days.map((d) => format(d, "yyyy-MM-dd"));
   for (const d of days) {
@@ -213,14 +213,13 @@ export default async function CalendarPage({
   };
   const typeOptions = Object.entries(calendarEntryTypeLabels);
   const people: AgendaPerson[] = users.map((u, i) => ({ id: u.id, name: u.displayName, color: PEOPLE_COLORS[i % PEOPLE_COLORS.length] }));
-  const agendaDays: AgendaDay[] = boardDays.map((d, i) => ({
-    key: d.key,
-    weekday: d.weekday,
-    short: format(days[i], "EEE", { locale: fr }).replace(".", ""),
-    dayNum: d.dayNum,
-    isToday: d.isToday,
-    inMonth: d.inMonth,
-    sessions: d.sessions,
+  const agendaDays: AgendaDay[] = days.map((d) => ({
+    key: format(d, "yyyy-MM-dd"),
+    weekday: format(d, "EEEE", { locale: fr }),
+    short: format(d, "EEE", { locale: fr }).replace(".", ""),
+    dayNum: d.getDate(),
+    isToday: isSameDay(d, new Date()),
+    inMonth: view !== "month" || isSameMonth(d, monthStart),
   }));
 
   return (
@@ -350,10 +349,6 @@ export default async function CalendarPage({
                 <li className="flex items-center gap-2">
                   <span className="h-2.5 w-2.5 rounded-sm border border-dashed border-violet-400" />
                   Créneau de prospection conseillé
-                </li>
-                <li className="flex items-center gap-2">
-                  <span className="h-2.5 w-2.5 rounded-sm bg-violet-200" />
-                  Session du jour (appels, mails, LinkedIn)
                 </li>
               </ul>
             </section>

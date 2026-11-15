@@ -19,24 +19,40 @@ const SESSION_CARD: Record<string, Tone> = {
   WHATSAPP: { card: "border-green-600 bg-green-50 text-green-950 hover:bg-green-100", dot: "bg-green-600", chip: "bg-green-100 text-green-900", label: "Session WhatsApp" },
 };
 
-export const LEGEND: Tone[] = [TONES.DEMO, TONES.VISIT, TONES.OTHER, SESSION_CARD.CALL, TONES.callback, TONES.external];
+/**
+ * Événements Google Agenda : la couleur de l'agenda de leur personne (comme dans Google, chaque agenda a la sienne), dans l'ordre des
+ * comptes. Teintes à part de celles des sortes d'événements du CRM (démo verte, event fuchsia…) pour ne pas les confondre.
+ */
+const GOOGLE_TONES: Tone[] = [
+  { card: "border-blue-500 bg-blue-50 text-blue-950 hover:bg-blue-100", dot: "bg-blue-600", chip: "bg-blue-100 text-blue-900", label: "Google Agenda" },
+  { card: "border-teal-500 bg-teal-50 text-teal-950 hover:bg-teal-100", dot: "bg-teal-600", chip: "bg-teal-100 text-teal-900", label: "Google Agenda" },
+  { card: "border-pink-500 bg-pink-50 text-pink-950 hover:bg-pink-100", dot: "bg-pink-500", chip: "bg-pink-100 text-pink-900", label: "Google Agenda" },
+  { card: "border-yellow-500 bg-yellow-50 text-yellow-950 hover:bg-yellow-100", dot: "bg-yellow-500", chip: "bg-yellow-100 text-yellow-900", label: "Google Agenda" },
+  { card: "border-cyan-500 bg-cyan-50 text-cyan-950 hover:bg-cyan-100", dot: "bg-cyan-600", chip: "bg-cyan-100 text-cyan-900", label: "Google Agenda" },
+  { card: "border-lime-500 bg-lime-50 text-lime-950 hover:bg-lime-100", dot: "bg-lime-600", chip: "bg-lime-100 text-lime-900", label: "Google Agenda" },
+  { card: "border-red-500 bg-red-50 text-red-950 hover:bg-red-100", dot: "bg-red-500", chip: "bg-red-100 text-red-900", label: "Google Agenda" },
+  { card: "border-stone-500 bg-stone-100 text-stone-900 hover:bg-stone-200", dot: "bg-stone-500", chip: "bg-stone-200 text-stone-800", label: "Google Agenda" },
+];
+/** Couleur de l'agenda d'une personne (n° dans l'ordre des comptes) ; inconnue : gris. */
+export const googleTone = (slot: number | null | undefined) => (slot != null && slot >= 0 ? GOOGLE_TONES[slot % GOOGLE_TONES.length] : TONES.external);
 
-export function toneOf(e: Pick<AgendaEvent, "kind" | "type"> & { session?: string | null }): Tone {
+export const LEGEND: Tone[] = [
+  TONES.DEMO,
+  TONES.VISIT,
+  TONES.OTHER,
+  SESSION_CARD.CALL,
+  TONES.callback,
+  { ...TONES.external, dot: "bg-gradient-to-br from-blue-600 via-teal-600 to-pink-500", label: "Google Agenda (couleur de chaque agenda)" },
+];
+
+export function toneOf(e: Pick<AgendaEvent, "kind" | "type"> & { session?: string | null; slot?: number | null }): Tone {
   if (e.session && SESSION_CARD[e.session]) return SESSION_CARD[e.session];
-  if (e.kind === "external") return TONES.external;
+  if (e.kind === "external") return googleTone(e.slot);
   if (e.kind === "callback") return TONES.callback;
   if (e.type === "DEMO") return TONES.DEMO;
   if (e.type === "VISIT") return TONES.VISIT;
   return TONES.OTHER;
 }
-
-/** Sessions de prospection du jour (tâches sans heure) : mêmes couleurs que sur Aujourd'hui et Prospecter. */
-export const SESSION_TONE: Record<string, { pill: string; bar: string; dot: string; canal: string }> = {
-  call: { pill: "bg-violet-50 text-violet-900 ring-violet-200 hover:bg-violet-100", bar: "bg-violet-500", dot: "bg-violet-500", canal: "CALL" },
-  mail: { pill: "bg-rose-50 text-rose-900 ring-rose-200 hover:bg-rose-100", bar: "bg-rose-500", dot: "bg-rose-500", canal: "EMAIL" },
-  linkedin: { pill: "bg-sky-50 text-sky-900 ring-sky-200 hover:bg-sky-100", bar: "bg-sky-600", dot: "bg-sky-600", canal: "LINKEDIN" },
-  whatsapp: { pill: "bg-green-50 text-green-900 ring-green-200 hover:bg-green-100", bar: "bg-green-600", dot: "bg-green-600", canal: "WHATSAPP" },
-};
 
 export const BLOCK_TONE: Record<string, { cls: string; btn: string; label: string }> = {
   CALL: { cls: "border-violet-300 bg-violet-50/70 text-violet-900", btn: "bg-violet-600 hover:bg-violet-700", label: "Session d'appels" },
@@ -45,7 +61,7 @@ export const BLOCK_TONE: Record<string, { cls: string; btn: string; label: strin
   WHATSAPP: { cls: "border-green-300 bg-green-50/70 text-green-900", btn: "bg-green-600 hover:bg-green-700", label: "Session WhatsApp" },
 };
 
-/** Couleur de chaque personne (pastille d'initiale), dans l'ordre des comptes. */
-export const PEOPLE_COLORS = ["bg-blue-600", "bg-emerald-600", "bg-rose-500", "bg-amber-500", "bg-violet-600", "bg-cyan-600", "bg-fuchsia-600", "bg-lime-600"];
+/** Couleur de chaque personne (pastille d'initiale, case de son agenda), dans l'ordre des comptes : celle de ses événements Google. */
+export const PEOPLE_COLORS = GOOGLE_TONES.map((t) => t.dot);
 
 export const hhmm = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;

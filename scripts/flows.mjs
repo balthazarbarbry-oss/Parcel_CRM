@@ -547,6 +547,10 @@ async function main() {
     check(of(no)?.tone === "negative" && of(no).body.endsWith("pas intéressé"), "réponse négative : en rouge", JSON.stringify(of(no)));
     check(of(reply)?.tone === "unknown", "réponse sans verdict de l'IA : en gris", JSON.stringify(of(reply)));
     if (canMiss) check(ids.includes(`missed:${missed.id}`), "rappel promis passé de plus de 15 min : signalé");
+    // Une notification ne surgit qu'une fois : « fresh » au premier passage, plus ensuite (autre onglet, autre appareil), mais toujours dans la cloche.
+    const again = await fetch(`${BASE}/api/notifications`, { headers: { cookie } }).then((r) => r.json());
+    const soonOf = (l) => l.find((n) => n.id === `soon:${soon.id}`);
+    check(soonOf(list)?.fresh === true && soonOf(toned)?.fresh === false && soonOf(again)?.fresh === false && of(yes)?.fresh === true, "notification : surgit une seule fois, reste dans la cloche", JSON.stringify([soonOf(list), soonOf(again)]));
     check(!ids.includes(`soon:${theirs.id}`), "la démo d'un collègue n'est pas notifiée");
     const legacy = await fetch(`${BASE}/api/reminders`, { headers: { cookie } }).then((r) => r.json());
     check(!legacy.some((r) => r.id === theirs.id), "ancien point d'accès des rappels : plus les rendez-vous des collègues");
@@ -3229,6 +3233,47 @@ async function main() {
     await prisma.company.deleteMany({ where: { id: { in: [enough.id, short.id] } } });
   }
 
+  console.log("Ma journée › À faire : tâche partagée, reportée tant qu'elle n'est pas faite, cochée une fois pour tous");
+  {
+    const other = await prisma.user.findFirstOrThrow({ where: { role: "ADMIN", id: { not: owner.id } } });
+    const asOther = async (fn) => {
+      const saved = cookie;
+      cookie = await sessionCookie(other.name);
+      try {
+        return await fn();
+      } finally {
+        cookie = saved;
+      }
+    };
+    const d = (n) => ymd(new Date(Date.now() + n * 86_400_000));
+    const base = { notes: "", category: "ADMIN", kind: "Facture", priority: "IMPORTANT", time: null, companyId: null, assigneeIds: [owner.id, other.id] };
+    const made = await act("saveTodo", { ...base, title: "Facture Flow partagée", day: d(-2) });
+    const later = await act("saveTodo", { ...base, title: "Banque Flow plus tard", day: d(3), assigneeIds: [owner.id] });
+    const empty = await act("saveTodo", { ...base, title: "   ", day: d(0) });
+    const nobody = await act("saveTodo", { ...base, title: "Sans personne", day: d(0), assigneeIds: [] });
+    const todo = await prisma.todo.findFirst({ where: { title: "Facture Flow partagée" }, include: { assignees: true } });
+    const home = async () => (await fetch(`${BASE}/`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    const page = await home();
+    check(
+      made.result?.ok && todo?.assignees.length === 2 && page.includes('data-testid="todo-panel"') && page.includes("Facture Flow partagée") && page.includes("Banque Flow plus tard"),
+      "À faire : tâche pour deux personnes et tâche à venir, dans Ma journée",
+      JSON.stringify([made, later])
+    );
+    check(empty.result?.ok === false && nobody.result?.ok === false, "À faire : refusée sans titre ou sans personne", JSON.stringify([empty.result, nobody.result]));
+    check(!page.includes("Prochaines actions de prospection"), "Ma journée : plus de « Prochaines actions de prospection »");
+    // Pas faite avant-hier : toujours là aujourd'hui (le jour prévu reste, l'écran la marque « reportée »). Cochée par l'autre personne : faite pour tous.
+    const doneByOther = await asOther(() => act("setTodoDone", todo.id, true));
+    const after = await prisma.todo.findUnique({ where: { id: todo.id } });
+    check(doneByOther.result?.ok && after.doneAt && after.doneById === other.id && after.day === d(-2), "À faire : cochée par l'autre personne, faite pour tous (et qui l'a faite)", JSON.stringify(after));
+    const moved = await act("moveTodo", todo.id, d(1));
+    const reopened = await act("setTodoDone", todo.id, false);
+    const back = await prisma.todo.findUnique({ where: { id: todo.id } });
+    check(moved.result?.ok && reopened.result?.ok && back.day === d(1) && !back.doneAt, "À faire : rouverte et reportée à demain");
+    await act("deleteTodo", todo.id);
+    await act("deleteTodo", (await prisma.todo.findFirst({ where: { title: "Banque Flow plus tard" } })).id);
+    check((await prisma.todo.count({ where: { title: { in: ["Facture Flow partagée", "Banque Flow plus tard"] } } })) === 0, "À faire : supprimées");
+  }
+
   console.log("Mails : lien démo, personnalisation par l'IA, « Bonjour, » sans prénom");
   {
     const visible = (h) => h.replace(/<!-- -->/g, "").replace(/<script[\s\S]*?<\/script>/g, "");
@@ -3644,12 +3689,12 @@ async function main() {
     check(liFirst === "LinkedIn 1" && liSecond === "LinkedIn 2" && liThird === "LinkedIn 3", "LinkedIn : étape d'après la demande de connexion (une fois) et les messages envoyés", JSON.stringify([liFirst, liSecond, liThird]));
   }
 
-  console.log("Ma journée : agenda du jour en frise, objectifs Sales seuls, prochaines actions par canal");
+  console.log("Ma journée : agenda du jour en frise, objectifs Sales seuls, liste « À faire » à droite de l'agenda");
   {
     const home = (await fetch(`${BASE}/`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
     check(
-      home.includes('data-testid="day-timeline"') && !home.includes("Idées CRM") && ["Cold call", "LinkedIn", "Mailing"].every((l) => home.includes(`${l} <span`)),
-      "Ma journée : frise de l'agenda, plus d'Idées CRM ni de Tech/Admin, une colonne par canal"
+      home.includes('data-testid="day-timeline"') && !home.includes("Idées CRM") && home.includes('data-testid="todo-panel"') && home.includes('data-testid="todo-add"'),
+      "Ma journée : frise de l'agenda, plus d'Idées CRM ni de Tech/Admin, liste « À faire » avec son bouton +"
     );
     check(
       home.includes('data-testid="theme-toggle"') && home.includes("prefers-color-scheme: dark") && home.includes("glass-bar") && !home.includes("#0a1029"),

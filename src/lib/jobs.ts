@@ -71,6 +71,8 @@ export async function morningRoutine() {
     return plan ? plan.added : "rien à préparer";
   });
   const merged = await dailyAutoMerge();
+  // Notifications déjà apparues : on n'en garde la trace que 60 jours.
+  await prisma.seenNotice.deleteMany({ where: { at: { lt: new Date(Date.now() - 60 * 86_400_000) } } });
   // Récap du matin par mail (désactivable dans Gestion › Ma journée), pour qui travaille aujourd'hui.
   const digests: Record<string, string> = {};
   if (isSmtpConfigured() && !isOffDay(new Date())) {

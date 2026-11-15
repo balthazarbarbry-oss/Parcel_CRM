@@ -5,13 +5,16 @@ import { Bell, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Notice } from "@/lib/notifications";
 
-/** Ce que le navigateur retient : notifications déjà montrées à l'écran (« shown ») ou lues dans la cloche (« read »). Trois jours au plus. */
+/**
+ * Ce que le navigateur retient : notifications lues dans la cloche (pastille rouge), 30 jours au plus. Celles déjà apparues à l'écran sont
+ * retenues par le serveur (« fresh ») : une notification ne surgit qu'une fois, quels que soient l'onglet ou l'appareil.
+ */
 const STORE = "crm.notifications";
 type Memory = Record<string, { s: "shown" | "read"; t: number }>;
 function loadMemory(): Memory {
   try {
     const raw = JSON.parse(localStorage.getItem(STORE) ?? "{}") as Memory;
-    const limit = Date.now() - 3 * 86_400_000;
+    const limit = Date.now() - 30 * 86_400_000;
     return Object.fromEntries(Object.entries(raw).filter(([, v]) => v && v.t > limit));
   } catch {
     return {};
@@ -57,11 +60,11 @@ export function NotificationCenter() {
     } catch {
       return;
     }
-    const mem = (memory.current ??= loadMemory());
-    const fresh = data.filter((n) => !mem[n.id]);
+    // Relu à chaque fois : un autre onglet a pu marquer des notifications comme lues.
+    const mem = (memory.current = loadMemory());
+    const fresh = data.filter((n) => n.fresh);
     const canNotify = typeof Notification !== "undefined" && Notification.permission === "granted";
     for (const n of fresh) {
-      mem[n.id] = { s: "shown", t: Date.now() };
       if (canNotify && (n.urgent || n.kind === "brief") && !(n.kind === "message" && window.location.pathname.startsWith("/messages") && document.hasFocus())) {
         try {
           const notif = new Notification(n.tone ? `${TONE[n.tone].dot} ${n.title}` : n.title, { body: n.body, tag: n.id });
@@ -72,7 +75,6 @@ export function NotificationCenter() {
         } catch {}
       }
     }
-    saveMemory(mem);
     setItems(data);
     setUnread(data.filter((n) => mem[n.id]?.s !== "read").length);
     // Sur la messagerie, les nouveaux messages s'affichent déjà dans le fil : pas d'alerte en plus.
@@ -125,7 +127,7 @@ export function NotificationCenter() {
         // Cloche en bas de l'écran (barre d'outils en bas à droite) : le panneau s'ouvre au-dessus.
         setPos(r.top > window.innerHeight / 2 ? { bottom: window.innerHeight - r.top + 8, left, width } : { top: r.bottom + 8, left, width });
       }
-      const mem = (memory.current ??= loadMemory());
+      const mem = (memory.current = loadMemory());
       for (const n of items) mem[n.id] = { s: "read", t: Date.now() };
       saveMemory(mem);
       setUnread(0);

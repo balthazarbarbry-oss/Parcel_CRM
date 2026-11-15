@@ -16,25 +16,23 @@ import {
   hasTime,
   voletOrder,
   voletColors,
-  PRE_DEMO_STATUSES,
   taskPriorityLabels,
   taskPriorityColors,
+  statusName,
 } from "@/lib/labels";
-import type { CalendarEntryType, PipelineStatus, Prisma, Volet, TaskPriority } from "@/generated/prisma";
+import type { CalendarEntryType, PipelineStatus, Volet, TaskPriority } from "@/generated/prisma";
 import type { GoalRow } from "@/components/GoalBars";
 import { ENTRY_IN_PIPELINE, IN_PIPELINE, POOLS } from "@/lib/companyFilters";
 import { ensureDayPlan } from "@/lib/dayPlan";
 import { dailyAutoMerge } from "@/lib/autoMerge";
 import { DayTimeline } from "@/components/DayTimeline";
-import { CHANNEL_ENTRY_TYPES } from "@/lib/outcomes";
-import { LANES, LANE_LABELS, isCycleStage, stageLabel, stageOfEntry } from "@/lib/salesCycle";
-import { conversationStages } from "@/lib/cycleEngine";
+import { TodoPanel } from "@/components/TodoPanel";
+import { PEOPLE_COLORS } from "@/components/agenda/agendaStyle";
+import { isTodoCategory, type TodoItem } from "@/lib/todos";
 
 export const metadata = { title: "Ma journée" };
 
 export const dynamic = "force-dynamic";
-
-const UPCOMING_PER_POLE = 8;
 
 /** Frise du parcours : « En attente » et « Perdu » n'y figurent pas, seulement dans la liste des entreprises. */
 // « En veille » n'est pas une étape de la ligne : c'est une pause (sa tuile est à gauche).
@@ -128,34 +126,12 @@ export default async function Home() {
   // Doublons certains fusionnés une fois par jour (Entreprises › Doublons pour régler ou désactiver).
   await dailyAutoMerge().catch((e) => console.error("Fusion automatique des doublons", e));
 
-  const [statusGroups, toContactMine, toCallAll, upcomingEntries, weekly] = await Promise.all([
+  const [statusGroups, toContactMine, toCallAll, weekly] = await Promise.all([
     // Les entreprises de pertinence « Peu » (archivées) sont hors pipeline : elles ne comptent pas dans les chiffres.
     prisma.company.groupBy({ by: ["status"], _count: true, where: IN_PIPELINE }),
     // « À contacter » / « À appeler » : les prospects d'avant le call de démo qui ont au moins un email / un numéro (« À contacter » = les miens).
     user ? prisma.company.count({ where: { AND: [POOLS.TO_CONTACT, { assignedToId: user.uid }] } }) : Promise.resolve(0),
     prisma.company.count({ where: POOLS.TO_CALL }),
-    // Prospection Sales par canal (appels, LinkedIn, mails) : pas les entreprises déjà passées en démo (elles sont dans Clients).
-    Promise.all(
-      LANES.map((ch) => {
-        const where = {
-          status: "PLANNED" as const,
-          volet: "SALES" as const,
-          date: { gte: startOfToday() },
-          type: { in: [...CHANNEL_ENTRY_TYPES[ch]] },
-          AND: [ENTRY_IN_PIPELINE, { company: { is: { status: { in: PRE_DEMO_STATUSES } } } }],
-        };
-        return Promise.all([
-          prisma.calendarEntry.findMany({ where, orderBy: { date: "asc" }, take: UPCOMING_PER_POLE, include: { company: true, contact: true } }),
-          prisma.calendarEntry.count({ where }),
-        ]).then(async ([entries, total]) => {
-          // Étape réelle (Mail 1, relance 1…, LinkedIn 1, 2…) d'après ce qui a été envoyé au contact, comme dans le cockpit.
-          const convo = await conversationStages(
-            entries.filter((e) => isCycleStage(e.cycleStage) || !e.notes).map((e) => ({ id: e.id, companyId: e.companyId!, contactId: e.contactId, stage: stageOfEntry(e) }))
-          );
-          return { ch, entries: entries.map((e) => ({ ...e, stage: convo.get(e.id) ?? stageOfEntry(e) })), total };
-        });
-      })
-    ),
     goalsWithProgress("WEEK", now),
   ]);
 
@@ -178,7 +154,7 @@ export default async function Home() {
         {user && <DayTimeline userId={user.uid} />}
         <div className="flex flex-col gap-6 lg:col-span-2">
           {user && <NowPanel userId={user.uid} />}
-          <UpcomingActions lanes={upcomingEntries} />
+          {user && <TodoList userId={user.uid} />}
         </div>
       </div>
 
@@ -234,67 +210,6 @@ export default async function Home() {
     </div>
     {user && <HomeAside userId={user.uid} />}
     </div>
-  );
-}
-
-/** Prochaines actions de prospection, une case par canal (deux colonnes, à droite de l'agenda). */
-function UpcomingActions({ lanes }: { lanes: { ch: (typeof LANES)[number]; entries: (Prisma.CalendarEntryGetPayload<{ include: { company: true; contact: true } }> & { stage: ReturnType<typeof stageOfEntry> })[]; total: number }[] }) {
-  return (
-    <section className="rounded-xl border border-slate-200 bg-white">
-      <div className="px-5 py-4 border-b border-black/10 flex items-center justify-between">
-        <h2 className="font-medium">Prochaines actions de prospection</h2>
-        <Link href="/calendar" className="text-sm text-slate-600 hover:text-slate-900">
-          Voir l&apos;agenda →
-        </Link>
-      </div>
-      <div className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2">
-        {lanes.map(({ ch, entries, total }) => {
-          return (
-            <div key={ch} className="flex flex-col gap-3 rounded-lg bg-slate-50 p-3">
-              <span className="text-sm font-semibold text-slate-900">
-                {LANE_LABELS[ch]} <span className="font-normal text-slate-500">· {total}</span>
-              </span>
-              {entries.length === 0 ? (
-                <p className="text-xs text-slate-500">Rien de planifié.</p>
-              ) : (
-                <ul className="flex flex-col gap-2.5">
-                  {entries.map((entry) => (
-                    <li key={entry.id} className="flex flex-col gap-0.5 text-sm">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-xs text-slate-500 shrink-0">
-                          {format(entry.date, hasTime(entry.type) ? "dd/MM HH:mm" : "dd/MM")}
-                        </span>
-                        <span className="shrink-0 rounded-full bg-blue-50 text-blue-900 text-xs px-2 py-0.5 text-center">
-                          {stageLabel(entry.stage) ?? calendarEntryTypeLabels[entry.type]}
-                        </span>
-                      </div>
-                      <EntryName entry={entry} />
-                      {entry.contact && <span className="text-xs text-slate-500">— {entry.contact.name}</span>}
-                    </li>
-                  ))}
-                  {total > entries.length && (
-                    <li>
-                      <Link href={`/prospecter?canal=${ch}`} className="text-xs font-medium text-slate-600 hover:text-slate-900 hover:underline">
-                        + {total - entries.length} autre(s) dans Prospecter →
-                      </Link>
-                    </li>
-                  )}
-                </ul>
-              )}
-            </div>
-          );
-        })}
-      </div>
-      {lanes.every((l) => l.total === 0) && (
-        <p className="px-5 py-6 text-sm text-slate-500 border-t border-black/10">
-          Aucune action planifiée. Ajoute des créneaux depuis l&apos;{" "}
-          <Link href="/calendar" className="underline">
-            agenda
-          </Link>
-          .
-        </p>
-      )}
-    </section>
   );
 }
 
@@ -421,6 +336,46 @@ function startOfToday() {
   const d = new Date();
   d.setHours(0, 0, 0, 0);
   return d;
+}
+
+/**
+ * « À faire » à droite de l'agenda : tâches pas faites prévues jusqu'à aujourd'hui (les reportées comprises), celles à venir, et celles
+ * cochées aujourd'hui. Toute l'équipe est chargée (quelques dizaines de tâches) : « Moi » / « Équipe » filtre à l'écran.
+ */
+async function TodoList({ userId }: { userId: string }) {
+  const [rows, users] = await Promise.all([
+    prisma.todo.findMany({
+      where: { OR: [{ doneAt: null }, { doneAt: { gte: startOfToday() } }] },
+      orderBy: [{ day: "asc" }, { createdAt: "asc" }],
+      take: 400,
+      include: {
+        assignees: { select: { id: true } },
+        company: { select: { id: true, name: true, status: true } },
+        createdBy: { select: { displayName: true } },
+        doneBy: { select: { displayName: true } },
+      },
+    }),
+    // Même ordre que l'agenda : chaque personne garde sa couleur partout.
+    prisma.user.findMany({ orderBy: { createdAt: "asc" }, select: { id: true, displayName: true, role: true } }),
+  ]);
+  const todos: TodoItem[] = rows.map((t) => ({
+    id: t.id,
+    title: t.title,
+    notes: t.notes,
+    category: isTodoCategory(t.category) ? t.category : "OTHER",
+    kind: t.kind,
+    priority: t.priority,
+    day: t.day,
+    time: t.time,
+    company: t.company ? { id: t.company.id, name: t.company.name, status: statusName(t.company.status) } : null,
+    assigneeIds: t.assignees.map((a) => a.id),
+    createdBy: t.createdBy?.displayName ?? null,
+    createdAt: t.createdAt.toISOString(),
+    doneAt: t.doneAt?.toISOString() ?? null,
+    doneBy: t.doneBy?.displayName ?? null,
+  }));
+  const people = users.map((u, i) => ({ id: u.id, name: u.displayName, color: PEOPLE_COLORS[i % PEOPLE_COLORS.length], role: u.role }));
+  return <TodoPanel todos={todos} people={people.filter((p) => p.role !== "RESTRICTED")} meId={userId} today={format(new Date(), "yyyy-MM-dd")} />;
 }
 
 const openAssignedTasks = (userId: string) =>

@@ -1,5 +1,6 @@
 import * as actions from "@/app/actions";
 import * as authActions from "@/app/auth-actions";
+import * as todoActions from "@/app/todo-actions";
 import * as jobs from "@/lib/jobs";
 
 export const dynamic = "force-dynamic";
@@ -32,7 +33,7 @@ function revive(arg: Arg): Arg {
 export async function POST(request: Request) {
   if (!enabled()) return new Response("Not found", { status: 404 });
   const { action, args = [] } = (await request.json()) as { action: string; args?: Arg[] };
-  const fn = (actions as Record<string, unknown>)[action] ?? (authActions as Record<string, unknown>)[action] ?? (jobs as Record<string, unknown>)[action];
+  const fn = (actions as Record<string, unknown>)[action] ?? (authActions as Record<string, unknown>)[action] ?? (todoActions as Record<string, unknown>)[action] ?? (jobs as Record<string, unknown>)[action];
   if (typeof fn !== "function") return Response.json({ ok: false, error: `Action inconnue : ${action}` }, { status: 400 });
   try {
     const result = await (fn as (...a: Arg[]) => Promise<unknown>)(...args.map(revive));

@@ -18,7 +18,7 @@ import { REPLY_CATEGORIES, replyCategoryLabels, replyTone } from "@/lib/aiAssist
  * Notifications de la personne connectée (jamais celles des autres) : ce qui demande d'agir maintenant, et de quoi garder le rythme.
  * - urgent : apparaît à l'écran et en notification du navigateur (rappel promis, démo, réponse d'un prospect) ;
  * - les autres : dans la cloche, et une fois à l'écran (journée prête, coup de pouce, bilan).
- * Chaque notification a un identifiant stable : le navigateur se souvient de celles déjà vues.
+ * Chaque notification a un identifiant stable : le serveur retient celles déjà apparues (SeenNotice), chacune ne surgit qu'une fois.
  */
 export type Notice = {
   id: string;
@@ -30,6 +30,8 @@ export type Notice = {
   urgent: boolean;
   /** Réponse d'un prospect selon l'IA : positive (vert), négative (rouge), ou on ne sait pas (gris). */
   tone?: "positive" | "negative" | "unknown";
+  /** Jamais encore apparue pour cette personne (rempli par /api/notifications) : elle surgit à l'écran, une seule fois. */
+  fresh?: boolean;
 };
 
 const SOON_MS = 15 * 60_000;
@@ -109,15 +111,15 @@ export async function buildNotifications(user: { uid: string; role?: string }, n
     console.error("Notifications : messages indisponibles", e);
   }
 
-  // Deals qui stagnent : rien depuis 7 jours ouvrés (14 en test) et aucune tâche prévue ; essais à trancher après 21 jours (une alerte par deal et par jour).
+  // Deals qui stagnent : rien depuis 7 jours ouvrés (14 en test) et aucune tâche prévue ; essais à trancher après 21 jours.
+  // Une seule alerte par deal et par étape (elle reste dans la cloche tant que le deal stagne, sans resurgir chaque jour).
   try {
-    const day = format(now, "yyyy-MM-dd");
     // Un essai qui dure depuis trop longtemps est annoncé à part (« à trancher ») : pas deux alertes pour le même deal.
     const decide = await trialsToDecide(user.uid);
     for (const d of decide) {
       const days = Math.floor((now.getTime() - d.since.getTime()) / 86_400_000);
       out.push({
-        id: `decide:${d.id}:${day}`,
+        id: `decide:${d.id}`,
         kind: "stale",
         title: `${d.name} : en test depuis ${days} jours`,
         body: "À trancher : lance le Pilote 1, relance, ou passe-le en « Perdu ».",
@@ -128,7 +130,7 @@ export async function buildNotifications(user: { uid: string; role?: string }, n
     }
     for (const d of (await staleDeals(user.uid)).filter((s) => !decide.some((x) => x.id === s.id))) {
       out.push({
-        id: `stale:${d.id}:${day}`,
+        id: `stale:${d.id}:${d.status}`,
         kind: "stale",
         title: `${d.name} : rien depuis ${staleDaysOf(d.status)} jours ouvrés`,
         body: `${statusName(d.status)} — aucune tâche prévue. Planifie la suite avant que le deal refroidisse.`,

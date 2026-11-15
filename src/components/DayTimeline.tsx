@@ -4,7 +4,7 @@ import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
 import { syncGoogle } from "@/lib/google";
 import { agendaEvents, layoutColumns, type AgendaEvent } from "@/lib/agendaData";
-import { toneOf } from "@/components/agenda/agendaStyle";
+import { googleTone, toneOf } from "@/components/agenda/agendaStyle";
 
 /** Durée minimale affichée d'un événement (un rappel de 15 min reste lisible). */
 const MIN_MINUTES = 30;
@@ -19,7 +19,7 @@ const hrefOf = (e: AgendaEvent) => e.treat ?? (e.companyId ? `/companies/${e.com
  */
 export async function DayTimeline({ userId }: { userId: string }) {
   const now = new Date();
-  const [sync, entries] = await Promise.all([
+  const [sync, entries, people] = await Promise.all([
     // Google ne doit jamais empêcher la page de s'afficher : sans réponse, l'agenda montre les seuls événements du CRM.
     syncGoogle(startOfDay(now), endOfDay(now), { onlyUserId: userId }).catch(() => ({ external: [] })),
     prisma.calendarEntry.findMany({
@@ -27,8 +27,10 @@ export async function DayTimeline({ userId }: { userId: string }) {
       orderBy: { date: "asc" },
       include: { company: { select: { name: true, status: true } }, contact: { select: { name: true, email: true, phone: true } }, owner: { select: { displayName: true } } },
     }),
+    // Ordre des comptes : les événements Google prennent la couleur de l'agenda de la personne, comme dans l'Agenda.
+    prisma.user.findMany({ orderBy: { createdAt: "asc" }, select: { id: true } }),
   ]);
-  const { events, allDay } = agendaEvents(entries, sync.external);
+  const { events, allDay } = agendaEvents(entries, sync.external, people.map((u) => u.id));
   // 8 h – 20 h, élargi si un événement tombe en dehors.
   const from = Math.min(8, ...events.map((e) => Math.floor(e.startMin / 60)));
   const to = Math.max(20, ...events.map((e) => Math.ceil(e.endMin / 60)));
@@ -51,7 +53,7 @@ export async function DayTimeline({ userId }: { userId: string }) {
       {allDay.length > 0 && (
         <div className="mb-2 flex flex-wrap gap-1.5">
           {allDay.map((a) => (
-            <span key={a.id} className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
+            <span key={a.id} className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${googleTone(a.slot).chip}`}>
               {a.title}
             </span>
           ))}

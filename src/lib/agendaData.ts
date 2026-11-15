@@ -49,10 +49,12 @@ export type AgendaEvent = {
   /** Event : son lieu et le lien de son site. */
   location: string | null;
   siteUrl: string | null;
+  /** Événement Google : n° de sa personne dans l'ordre des comptes (sa couleur d'agenda) ; vide pour un événement du CRM. */
+  slot: number | null;
 };
 
 /** Bandeau « toute la journée » : événement Google sans heure, jour férié ou congé d'une personne. */
-export type AgendaAllDay = { id: string; dayKey: string; title: string; ownerName: string; kind?: "google" | "holiday" | "leave" };
+export type AgendaAllDay = { id: string; dayKey: string; title: string; ownerName: string; kind?: "google" | "holiday" | "leave"; slot?: number };
 
 type EntryInput = {
   id: string;
@@ -89,7 +91,8 @@ export function entryMinutes(type: CalendarEntryType, fixed: boolean) {
 const minutesOf = (d: Date) => d.getHours() * 60 + d.getMinutes();
 const hhmm = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 
-export function agendaEvents(entries: EntryInput[], external: ExternalEvent[]): { events: AgendaEvent[]; allDay: AgendaAllDay[] } {
+/** `people` : identifiants des comptes dans leur ordre (createdAt), pour donner à chaque événement Google la couleur de l'agenda de sa personne. */
+export function agendaEvents(entries: EntryInput[], external: ExternalEvent[], people: string[] = []): { events: AgendaEvent[]; allDay: AgendaAllDay[] } {
   const events: AgendaEvent[] = [];
   for (const e of entries) {
     if (e.status === "CANCELLED") continue;
@@ -135,12 +138,14 @@ export function agendaEvents(entries: EntryInput[], external: ExternalEvent[]): 
       meetUrl: meetInNotes(e.notes),
       location: e.location ?? null,
       siteUrl: e.siteUrl ?? null,
+      slot: null,
     });
   }
   const allDay: AgendaAllDay[] = [];
   for (const x of external) {
+    const slot = x.ownerId ? people.indexOf(x.ownerId) : -1;
     if (x.allDay) {
-      allDay.push({ id: x.id, dayKey: x.start.slice(0, 10), title: x.title, ownerName: x.ownerName });
+      allDay.push({ id: x.id, dayKey: x.start.slice(0, 10), title: x.title, ownerName: x.ownerName, slot });
       continue;
     }
     const start = new Date(x.start);
@@ -178,6 +183,7 @@ export function agendaEvents(entries: EntryInput[], external: ExternalEvent[]): 
       meetUrl: x.meetUrl ?? null,
       location: null,
       siteUrl: null,
+      slot,
     });
   }
   events.sort((a, b) => a.dayKey.localeCompare(b.dayKey) || a.startMin - b.startMin);

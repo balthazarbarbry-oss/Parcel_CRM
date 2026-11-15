@@ -218,6 +218,7 @@ model Company {
   calendarEntries CalendarEntry[]
   statusChanges   StatusChange[]
   activities      Activity[]
+  todos           Todo[]
 
   @@index([status, score])
   @@index([score])
@@ -582,6 +583,10 @@ model User {
   activities           Activity[]
   mailAssets           MailAsset[]
   relations            Relation[]
+  todos                Todo[]          @relation("TodoAssignees")
+  todosCreated         Todo[]          @relation("TodoCreatedBy")
+  todosDone            Todo[]          @relation("TodoDoneBy")
+  seenNotices          SeenNotice[]
 }
 
 /// Congés et indisponibilités d'une personne (dates incluses, AAAA-MM-JJ).
@@ -735,4 +740,47 @@ model Relation {
   owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
 
   @@index([ownerId, nextContactAt])
+}
+
+/// Liste « À faire » de Ma journée : tâche administrative, de prospection, produit ou autre, pour une ou plusieurs personnes (une seule
+/// tâche, cochée une fois pour tous). Prévue un jour ; pas faite, elle revient chaque jour suivant (« reportée ») jusqu'à ce qu'on la coche.
+model Todo {
+  id          String       @id @default(cuid())
+  title       String
+  notes       String?
+  /// ADMIN, PROSPECTION, PRODUCT ou OTHER (lib/todos).
+  category    String       @default("OTHER")
+  /// Type dans sa catégorie (Facture, Devis, Bug…) ; vide : aucun.
+  kind        String?
+  priority    TaskPriority @default(NORMAL)
+  /// Jour prévu (aaaa-mm-jj, heure de Paris) et heure facultative (hh:mm).
+  day         String
+  time        String?
+  companyId   String?
+  createdById String?
+  doneAt      DateTime?
+  doneById    String?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  assignees User[]   @relation("TodoAssignees")
+  company   Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  createdBy User?    @relation("TodoCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  doneBy    User?    @relation("TodoDoneBy", fields: [doneById], references: [id], onDelete: SetNull)
+
+  @@index([day])
+  @@index([companyId])
+}
+
+/// Notifications déjà apparues à l'écran, par personne : chacune ne surgit qu'une fois, quels que soient l'onglet, l'appareil ou l'adresse
+/// du CRM (la cloche les garde dans sa liste). Purgé après 60 jours.
+model SeenNotice {
+  userId   String
+  noticeId String
+  at       DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, noticeId])
+  @@index([at])
 }
