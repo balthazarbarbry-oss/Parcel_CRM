@@ -885,17 +885,27 @@ async function main() {
     const rowAt = listeHtml.indexOf(`data-company="${c.id}"`);
     check(/<select[^>]*aria-label="Pertinence"/.test(listeHtml.slice(rowAt, listeHtml.indexOf("</li>", rowAt))), "Listes : pertinence modifiable sur la ligne de l'entreprise");
 
-    // Départ depuis la liste (J0) : appel 1, LinkedIn 1 et mail 1 le même jour ; l'appel 1 sans réponse → appel 2 à J+1, l'autre contact.
+    // Départ depuis la liste (J0) : appel 1, LinkedIn 1 et mail 1 le même jour à la décideuse ; l'appel 1 sans réponse → appel 2 à J+1, à elle.
+    // Chaque personne a sa séquence : le second contact démarre la sienne à J+1, sans attendre les relances de la première.
     const r1 = await act("recordCycleOutcome", c.id, "NO_ANSWER");
     let all = await lanes();
     const cc2 = all.find((e) => e.cycleStage === "COLD_CALL_2");
     const li1 = all.find((e) => e.cycleStage === "LINKEDIN_1");
     const m1 = all.find((e) => e.cycleStage === "MAIL_1");
     check(
-      r1.ok && cc2 && sameDay(cc2.date, workday(1)) && cc2.contactId === basile.id && li1 && sameDay(li1.date, new Date()) && li1.notes === "Envoyer la demande de connexion LinkedIn" && m1 && sameDay(m1.date, new Date()),
-      "J0 : LinkedIn 1 et Mail 1 aujourd'hui ; appel 1 sans réponse → appel 2 à J+1 avec l'autre contact",
+      r1.ok && cc2 && sameDay(cc2.date, workday(1)) && cc2.contactId === ada.id && li1 && li1.contactId === ada.id && sameDay(li1.date, new Date()) && li1.notes === "Envoyer la demande de connexion LinkedIn" && m1 && m1.contactId === ada.id && sameDay(m1.date, new Date()),
+      "J0 : LinkedIn 1 et Mail 1 aujourd'hui ; appel 1 sans réponse → appel 2 à J+1 à la même personne",
       show(all) + (r1.error ?? "")
     );
+    const his = all.filter((e) => e.contactId === basile.id);
+    check(
+      his.map((e) => e.cycleStage).sort().join() === "COLD_CALL,LINKEDIN_1,MAIL_1" && his.every((e) => sameDay(e.date, workday(1))),
+      "le second contact démarre sa propre séquence à J+1 (appel 1, LinkedIn 1, mail 1), sans attendre les relances du premier",
+      show(his)
+    );
+    // La suite du scénario suit les canaux d'une seule personne.
+    await prisma.calendarEntry.deleteMany({ where: { contactId: basile.id } });
+    await prisma.contact.delete({ where: { id: basile.id } });
     // Chaque canal avance seul, à sa date depuis J0.
     await act("recordProspectOutcome", m1.id, "SENT", form());
     await act("recordProspectOutcome", li1.id, "INVITE_SENT", form());
@@ -907,7 +917,8 @@ async function main() {
     await arrive(cc2);
     await act("recordProspectOutcome", cc2.id, "NO_ANSWER", form());
     const cc3 = await at("COLD_CALL_3");
-    check(cc3 && sameDay(cc3.date, workday(3)) && cc3.contactId === ada.id, "appel 2 sans réponse → appel 3 à J+3, de nouveau la décideuse", show(await lanes()));
+    // L'appel 2 (J+1) est fait aujourd'hui dans ce test : l'appel 3 (J+3) garde son écart de deux jours ouvrés avec lui.
+    check(cc3 && sameDay(cc3.date, workday(2)) && cc3.contactId === ada.id, "appel 2 sans réponse → appel 3 deux jours ouvrés après (J+1 → J+3), toujours à la même personne", show(await lanes()));
     const waiting = await get(`/listes?liste=${encodeURIComponent("ZZ Cycle")}`);
     check(!waiting.includes(`data-company="${c.id}"`), "Listes : étapes prévues plus tard, plus dans la liste du jour");
     const board = await get(`/cycle?secteur=${encodeURIComponent("ZZ Cycle")}`);
@@ -2666,27 +2677,27 @@ async function main() {
     await prisma.company.deleteMany({ where: { id: co.id } });
   }
 
-  console.log("Cycle : les contacts d'une entreprise alternent d'une étape à l'autre");
+  console.log("Cycle : la relance va à la même personne (une séquence par contact)");
   {
     const mkCo = (name, relevance, contacts) => company(name, { status: "TO_CONTACT", relevance, contacts });
     const ct = (name, extra) => ({ name, email: `${name.toLowerCase().replace(/\W/g, "")}@alterne.test`, phone: "01 23 45 67 89", ...extra });
     const planned = (c, type) => prisma.calendarEntry.findMany({ where: { companyId: c.id, type, status: "PLANNED" }, orderBy: { followUpNumber: "asc" } });
     const nameOf = async (id) => (await prisma.contact.findUniqueOrThrow({ where: { id } })).name;
 
-    // Mail 2 envoyé à A (décideur) → Mail 3 pour B
+    // Mail 2 envoyé à A (décideur) → Mail 3 pour A aussi
     const a = await mkCo("AltMoyenne", "MEDIUM", [ct("Alice Decideur", { isDecisionMaker: true, isPrimary: true }), ct("Bruno Second")]);
     const byName = (co, n) => co.contacts.find((k) => k.name === n);
     const ta = await task(a, "EMAIL", { contact: byName(a, "Alice Decideur"), followUpNumber: 1, cycleStage: "MAIL_2" });
     await act("recordProspectOutcome", ta.id, "SENT", form());
     const r1 = (await planned(a, "EMAIL"))[0];
-    check(r1 && r1.cycleStage === "MAIL_3" && (await nameOf(r1.contactId)) === "Bruno Second", "Mail 3 : va au second contact", JSON.stringify([r1?.cycleStage, r1 && (await nameOf(r1.contactId))]));
+    check(r1 && r1.cycleStage === "MAIL_3" && (await nameOf(r1.contactId)) === "Alice Decideur", "Mail 2 envoyé : Mail 3 à la même personne", JSON.stringify([r1?.cycleStage, r1 && (await nameOf(r1.contactId))]));
 
-    // Appel : pas de réponse → l'autre contact (fiche A : les B ne reçoivent plus d'appels)
+    // Appel : pas de réponse → nouvel essai à la même personne
     const b = await mkCo("AltAppel", "VERY", [ct("Carla Decideur", { isDecisionMaker: true, isPrimary: true }), ct("David Second")]);
     const tb = await task(b, "CALL", { contact: byName(b, "Carla Decideur") });
     await act("recordProspectOutcome", tb.id, "NO_ANSWER", form());
     const rb = (await planned(b, "CALL"))[0];
-    check(rb && (await nameOf(rb.contactId)) === "David Second", "appel sans réponse : le nouvel essai vise l'autre contact", JSON.stringify([rb && (await nameOf(rb.contactId))]));
+    check(rb && (await nameOf(rb.contactId)) === "Carla Decideur", "appel sans réponse : le nouvel essai vise la même personne", JSON.stringify([rb && (await nameOf(rb.contactId))]));
 
     // Un autre contact a une suite choisie de ce canal (consigne) : pas de doublon, Mail 3 reste au même
     const v = await mkCo("AltTresPertinente", "VERY", [ct("Emma Decideur", { isDecisionMaker: true, isPrimary: true }), ct("Farid Second")]);
@@ -2721,7 +2732,7 @@ async function main() {
     const tl = await task(l, "LINKEDIN", { contact: byName(l, "Iris Decideur"), notes: "Demande de connexion" });
     await act("recordProspectOutcome", tl.id, "INVITE_SENT", form());
     const lk = await prisma.calendarEntry.findMany({ where: { companyId: l.id, type: "LINKEDIN", status: "PLANNED" } });
-    check(lk.length > 0 && lk.every((e) => e.contactId === l.contacts.find((c) => c.name === "Iris Decideur").id), "LinkedIn : le message suit la demande, pas d'alternance", JSON.stringify(lk.map((e) => e.contactId)));
+    check(lk.length > 0 && lk.every((e) => e.contactId === l.contacts.find((c) => c.name === "Iris Decideur").id), "LinkedIn : le message suit la demande, à la même personne", JSON.stringify(lk.map((e) => e.contactId)));
     await prisma.calendarEntry.deleteMany({ where: { companyId: { in: [a.id, b.id, v.id, s.id, l.id] } } });
     await prisma.company.deleteMany({ where: { id: { in: [a.id, b.id, v.id, s.id, l.id] } } });
   }
@@ -2781,28 +2792,111 @@ async function main() {
     await prisma.company.deleteMany({ where: { id: { in: [c.id, g.id] } } });
   }
 
-  console.log("Session sur une nouvelle fiche : un seul contact par fiche et par jour (J0 le 1er, J+1 le 2e, J+3 le 3e), jamais tous à la suite");
+  console.log("Séquence par personne : chaque contact a ses relances ; ils démarrent l'un après l'autre (J0 le 1er, J+1 le 2e, J+3 le 3e)");
   {
-    const mkC = (n, extra = {}) => ({ name: n, email: `${n.split(" ")[0].toLowerCase()}@rotation.test`, phone: `06 4${n.length} 00 00 0${n.length % 10}`, ...extra });
+    const mkC = (n, i, extra = {}) => ({ name: n, email: `${n.split(" ")[0].toLowerCase()}@rotation.test`, phone: `06 40 00 00 0${i}`, ...extra });
     const c = await company("Rotation Contacts", {
       status: "TO_CONTACT",
-      tier: "A",
-      contacts: [mkC("Anne Premier", { isPrimary: true, isDecisionMaker: true }), mkC("Bruno Second", { role: "Marketing" }), mkC("Chloe Troisieme", { role: "E-commerce" })],
+      contacts: [
+        mkC("Anne Premier", 1, { isPrimary: true, isDecisionMaker: true }),
+        mkC("Bruno Second", 2, { role: "Marketing" }),
+        mkC("Chloe Troisieme", 3, { role: "E-commerce" }),
+        // Même numéro que la première (le standard) : pas un deuxième fil d'appels vers ce numéro.
+        { name: "Denis Standard", phone: "06 40 00 00 01" },
+      ],
     });
-    const nameOfC = (id) => c.contacts.find((k) => k.id === id)?.name;
+    const who = (id) => c.contacts.find((k) => k.id === id)?.name.split(" ")[0] ?? id;
+    const show = (list) => JSON.stringify(list.map((t) => [who(t.contactId), t.cycleStage, ymd(t.date)]));
     const r = await act("startProspectSession", { ids: [c.id] }, "CALL", { claim: true });
     const j0 = await planned(c.id);
-    check(r.ok && j0.filter((t) => t.date <= day(0, 23)).every((t) => nameOfC(t.contactId) === "Anne Premier") && nameOfC(j0.find((t) => t.type === "WHATSAPP")?.contactId) === "Bruno Second",
-      "J0 : tous les canaux vers le 1er contact ; WhatsApp (J+1) vers le 2e", JSON.stringify(j0.map((t) => [t.type, nameOfC(t.contactId)])));
-    await act("recordProspectOutcome", j0.find((t) => t.type === "CALL").id, "NO_ANSWER", form());
-    const call2 = (await planned(c.id, { type: "CALL" }))[0];
-    check(call2?.cycleStage === "COLD_CALL_2" && nameOfC(call2.contactId) === "Bruno Second", "J+1 : appel 2 au 2e contact (le même que le WhatsApp du jour)", JSON.stringify([call2?.cycleStage, nameOfC(call2?.contactId)]));
-    await prisma.calendarEntry.update({ where: { id: call2.id }, data: { date: day(0) } }); // J+1 arrivé
-    await act("recordProspectOutcome", call2.id, "NO_ANSWER", form());
-    const call3 = (await planned(c.id, { type: "CALL" }))[0];
-    check(call3?.cycleStage === "COLD_CALL_3" && nameOfC(call3.contactId) === "Chloe Troisieme", "J+3 : appel 3 au 3e contact", JSON.stringify([call3?.cycleStage, nameOfC(call3?.contactId)]));
-    await prisma.calendarEntry.deleteMany({ where: { companyId: c.id } });
-    await prisma.company.deleteMany({ where: { id: c.id } });
+    const starts = (name) => j0.filter((t) => who(t.contactId) === name && ["COLD_CALL", "LINKEDIN_1", "MAIL_1"].includes(t.cycleStage));
+    const startOn = (name, n) => starts(name).length === 3 && starts(name).every((t) => sameDay(t.date, n ? workday(n) : day(0)));
+    check(r.ok && startOn("Anne", 0) && startOn("Bruno", 1) && startOn("Chloe", 3), "le 1er contact démarre à J0 sur tous ses canaux, le 2e à J+1, le 3e à J+3 : chacun sa séquence", show(j0));
+    const wa = (name) => j0.find((t) => t.type === "WHATSAPP" && who(t.contactId) === name);
+    check(wa("Anne") && sameDay(wa("Anne").date, workday(1)) && wa("Bruno") && sameDay(wa("Bruno").date, workday(2)), "WhatsApp : le lendemain du départ de chaque contact", show(j0.filter((t) => t.type === "WHATSAPP")));
+    const denis = j0.filter((t) => who(t.contactId) === "Denis");
+    check(denis.length === 1 && denis[0].type === "LINKEDIN", "contact au même numéro qu'un autre (standard) : pas de deuxième fil d'appels ni de WhatsApp vers ce numéro", show(denis));
+
+    await act("recordProspectOutcome", j0.find((t) => t.cycleStage === "COLD_CALL" && who(t.contactId) === "Anne").id, "NO_ANSWER", form());
+    const call2 = (await planned(c.id, { cycleStage: "COLD_CALL_2" }))[0];
+    check(call2 && who(call2.contactId) === "Anne" && sameDay(call2.date, workday(1)), "appel 1 sans réponse : appel 2 à J+1 à la même personne", show(call2 ? [call2] : []));
+    // Le 2e contact suit sa propre séquence : son Mail 1 (J+1) envoyé → sa relance, à lui, deux jours ouvrés plus tard.
+    const brunoMail = j0.find((t) => t.cycleStage === "MAIL_1" && who(t.contactId) === "Bruno");
+    await prisma.calendarEntry.update({ where: { id: brunoMail.id }, data: { date: day(0) } }); // J+1 arrivé
+    await act("recordProspectOutcome", brunoMail.id, "SENT", form());
+    const mails2 = await planned(c.id, { cycleStage: "MAIL_2" });
+    check(mails2.length === 1 && who(mails2[0].contactId) === "Bruno" && sameDay(mails2[0].date, workday(2)), "Mail 1 envoyé au 2e contact : sa relance à lui, deux jours ouvrés après", show(mails2));
+
+    // Contact ajouté à une fiche en cours : il démarre sa séquence aujourd'hui, sans attendre les relances des autres.
+    const emma = await act("triAddContact", c.id, form({ name: "Emma Nouvelle", email: "emma@rotation.test" }));
+    const hers = emma.ok ? await planned(c.id, { contactId: emma.result.id }) : [];
+    check(hers.some((t) => t.cycleStage === "MAIL_1" && sameDay(t.date, workday(0))), "contact ajouté à une fiche en cours : son Mail 1 part aujourd'hui", JSON.stringify(emma.error ?? "") + show(hers));
+    const count = () => prisma.calendarEntry.count({ where: { companyId: c.id, status: "PLANNED" } });
+    const before = await count();
+    await act("triSaveContactDetail", emma.result.id, "linkedin", "linkedin.com/in/emma-nouvelle");
+    check((await count()) === before, "deuxième passage sur la fiche : aucune étape en double", JSON.stringify([before, await count()]));
+
+    // Étapes arrêtées par un rappel promis : un contact ajouté n'y relance rien (les séquences reprendront si le rappel reste sans réponse).
+    const held = await company("Rotation Rappel", { status: "TO_CONTACT", cycleStartedAt: day(-2), contacts: [mkC("Hugo Rappel", 7, { isPrimary: true })] });
+    await task(held, "CALL", { date: day(1, 10), notes: "Rappel demandé" });
+    await act("triAddContact", held.id, form({ name: "Ines Nouvelle", email: "ines@rotation.test" }));
+    const heldTasks = await planned(held.id);
+    check(heldTasks.length === 1 && heldTasks[0].notes === "Rappel demandé", "fiche en attente d'un rappel promis : le contact ajouté ne relance pas le schéma", JSON.stringify(heldTasks.map((t) => [t.type, t.cycleStage])));
+    await prisma.calendarEntry.deleteMany({ where: { companyId: { in: [c.id, held.id] } } });
+    await prisma.company.deleteMany({ where: { id: { in: [c.id, held.id] } } });
+  }
+
+  console.log("Séquence par personne : au premier passage du jour, les fiches déjà en cours donnent sa séquence à chaque contact (sans doublon)");
+  {
+    await prisma.user.deleteMany({ where: { name: "flowlanes" } });
+    const u = await prisma.user.create({ data: { name: "flowlanes", displayName: "Flow Lanes", passwordHash: "x", role: "ADMIN" } });
+    const saved = cookie;
+    cookie = await sessionCookie("flowlanes");
+    const two = (tag) => [
+      { name: `Ugo ${tag}`, email: `ugo.${tag.toLowerCase()}@lanes.test`, phone: "06 50 00 00 01", isPrimary: true, isDecisionMaker: true },
+      { name: `Vera ${tag}`, email: `vera.${tag.toLowerCase()}@lanes.test`, phone: "06 50 00 00 02" },
+    ];
+    // Fiche lancée avec l'ancienne rotation : le 1er contact a eu son J0 hier, les étapes suivantes étaient passées au 2e contact.
+    const c = await company("Lanes Rattrapage", { status: "TO_CONTACT", assignedToId: u.id, cycleStartedAt: day(-1), contacts: two("Premier") });
+    const [ugo, vera] = c.contacts;
+    const mk = (contact, type, cycleStage, extra = {}) => prisma.calendarEntry.create({ data: { companyId: c.id, contactId: contact.id, ownerId: u.id, type, cycleStage, date: day(0), ...extra } });
+    for (const [type, stage] of [["CALL", "COLD_CALL"], ["EMAIL", "MAIL_1"], ["LINKEDIN", "LINKEDIN_1"]]) await mk(ugo, type, stage, { status: "DONE", date: day(-1), completedAt: day(-1) });
+    await mk(vera, "CALL", "COLD_CALL_2", { followUpNumber: 1 });
+    await mk(vera, "WHATSAPP", "WHATSAPP_1");
+    await mk(vera, "EMAIL", "MAIL_2", { date: workday(2), followUpNumber: 1 });
+    await mk(ugo, "LINKEDIN", "LINKEDIN_2", { date: workday(3) });
+    // Fiche en attente d'un rappel promis (étapes arrêtées) et fiche en pause : pas touchées.
+    const held = await company("Lanes Rappel", { status: "TO_CONTACT", assignedToId: u.id, cycleStartedAt: day(-1), contacts: two("Rappel") });
+    await prisma.calendarEntry.create({ data: { companyId: held.id, contactId: held.contacts[0].id, ownerId: u.id, type: "CALL", date: day(1, 10), notes: "Rappel demandé" } });
+    const snoozed = await company("Lanes Pause", { status: "TO_CONTACT", assignedToId: u.id, cycleStartedAt: day(20), snoozedUntil: day(20), contacts: two("Pause") });
+    await prisma.calendarEntry.create({ data: { companyId: snoozed.id, contactId: snoozed.contacts[0].id, ownerId: u.id, type: "CALL", cycleStage: "COLD_CALL", date: day(20) } });
+    const today = ymd(day(0));
+    const none = { CALL: 0, EMAIL: 0, LINKEDIN: 0, WHATSAPP: 0 };
+    // Journée déjà préparée (avant la séquence par personne).
+    await prisma.dayPlan.create({ data: { userId: u.id, day: today, data: { day: today, due: none, added: none, freeRatio: 1, busyMinutes: 0, balanced: true, at: new Date().toISOString() } } });
+    if (weekend(day(0))) {
+      ok("séquences à rattraper : pas testé le week-end");
+    } else {
+      await fetch(`${BASE}/today`, { headers: { cookie } }).then((r) => r.text());
+      const all = await planned(c.id);
+      const by = (k, stage) => all.find((e) => e.contactId === k.id && e.cycleStage === stage);
+      const show = JSON.stringify(all.map((e) => [e.contactId === ugo.id ? "Ugo" : "Vera", e.cycleStage, ymd(e.date)]));
+      check(
+        by(ugo, "COLD_CALL_2") && by(ugo, "COLD_CALL_2").date > day(0, 23, 59) && by(ugo, "MAIL_2") && by(ugo, "MAIL_2").date > day(0, 23, 59),
+        "fiche en cours : le 1er contact reprend ses propres relances (appel 2, mail 2), jamais le jour même",
+        show
+      );
+      check(by(vera, "LINKEDIN_1") && sameDay(by(vera, "LINKEDIN_1").date, day(0)) && all.length === 8, "le 2e contact démarre aujourd'hui sur le canal où il n'avait rien ; ses étapes déjà prévues restent, sans doublon", show);
+      check((await planned(held.id)).length === 1 && (await planned(snoozed.id)).length === 1, "fiche en attente d'un rappel promis, fiche en pause : rien n'est ajouté");
+      const plan = (await prisma.dayPlan.findUnique({ where: { userId_day: { userId: u.id, day: today } } }))?.data;
+      await prisma.dayPlan.update({ where: { userId_day: { userId: u.id, day: today } }, data: { data: { ...plan, lanes: false } } });
+      await fetch(`${BASE}/today`, { headers: { cookie } }).then((r) => r.text());
+      check(plan?.lanes === true && (await planned(c.id)).length === 8, "noté sur la journée ; un deuxième passage ne pose aucune étape en double", JSON.stringify([plan?.lanes, (await planned(c.id)).length]));
+    }
+    cookie = saved;
+    await prisma.calendarEntry.deleteMany({ where: { companyId: { in: [c.id, held.id, snoozed.id] } } });
+    await prisma.company.deleteMany({ where: { id: { in: [c.id, held.id, snoozed.id] } } });
+    await prisma.user.deleteMany({ where: { id: u.id } });
   }
 
   console.log("Secteur d'après le code NAF (fabricants, grossistes), « Autre » remplacé, vente à distance (47.91) laissée au site");
@@ -3053,7 +3147,7 @@ async function main() {
     await prisma.company.deleteMany({ where: { id: { in: [t3.id, t2.id, t1.id, none.id, zero.id, generic.id] } } });
   }
 
-  console.log("Pas intéressé : motif en un clic (« Perdu », motif noté ; contact suivant si mauvaise personne)");
+  console.log("Pas intéressé : motif en un clic (« Perdu », motif noté ; mauvaise personne : les autres contacts prennent le relais)");
   {
     const p1 = await company("Refus budget", { relevance: "VERY" });
     const t3 = await task(p1, "CALL", { cycleStage: "COLD_CALL" });
@@ -3069,11 +3163,11 @@ async function main() {
     const t2 = await task(p2, "CALL", { cycleStage: "COLD_CALL", contact: wrong });
     const r2 = await act("recordProspectOutcome", t2.id, "NOT_INTERESTED", form({ reason: "WRONG_PERSON" }));
     const [next, w, c2] = await Promise.all([
-      prisma.calendarEntry.findFirst({ where: { companyId: p2.id, status: "PLANNED" }, include: { contact: true } }),
+      prisma.calendarEntry.findFirst({ where: { companyId: p2.id, status: "PLANNED", type: "CALL" }, include: { contact: true } }),
       prisma.contact.findUnique({ where: { id: wrong.id } }),
       prisma.company.findUnique({ where: { id: p2.id } }),
     ]);
-    check(r2.ok && next?.contact?.name === "Bon Contact" && next.cycleStage === "COLD_CALL" && w.stoppedChannels.includes("CALL") && !c2.snoozedUntil, "« Mauvaise personne » : contact arrêté, Cold call demain avec le contact suivant, pas de pause", JSON.stringify([next?.contact?.name, w.stoppedChannels, c2.snoozedUntil]));
+    check(r2.ok && next?.contact?.name === "Bon Contact" && next.cycleStage === "COLD_CALL" && w.stoppedChannels.includes("CALL") && !c2.snoozedUntil, "« Mauvaise personne » : contact arrêté, l'autre contact démarre sa séquence demain (Cold call), pas de pause", JSON.stringify([next?.contact?.name, w.stoppedChannels, c2.snoozedUntil, r2.result?.summary]));
     const page = (await fetch(`${BASE}/prospecter?canal=CALL&who=all`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
     check(page.includes("Passe en « Perdu » (motif en un clic)"), "cockpit : « Pas intéressé » annonce « Perdu » et le choix du motif");
     await prisma.company.deleteMany({ where: { id: { in: [p1.id, p2.id] } } });
@@ -3194,8 +3288,12 @@ async function main() {
       "ajout : Léa complétée (numéro, poste) sans rien remplacer, Paul ajouté avec ses 2 numéros, Zoé contact principal de sa fiche vide",
       JSON.stringify([done.error, lea, paul, zoe])
     );
-    const started = await prisma.calendarEntry.count({ where: { companyId: co.id, status: "PLANNED", cycleStage: "MAIL_1" } });
-    check(started === 1, "après l'import, la fiche qui a 2 mails et 1 mobile démarre son cycle (Mail 1 aujourd'hui), comme depuis Tri", String(started));
+    const started = await prisma.calendarEntry.findMany({ where: { companyId: co.id, status: "PLANNED", cycleStage: "MAIL_1" }, orderBy: { date: "asc" } });
+    check(
+      started.length === 2 && started[0].contactId !== started[1].contactId && sameDay(started[0].date, new Date()) && sameDay(started[1].date, workday(1)),
+      "après l'import, la fiche qui a 2 mails et 1 mobile démarre son cycle comme depuis Tri : Mail 1 aujourd'hui au premier contact, à J+1 au second (chacun sa séquence)",
+      JSON.stringify(started.map((e) => [e.contactId, ymd(e.date)]))
+    );
     check(note?.type === "NOTE" && note.content.includes("contacts.xlsx") && note.content.includes("Paul Nouveau (Directeur e-commerce)") && note.content.includes("complétés : Léa Existante"), "historique de la fiche : contacts importés, depuis quel fichier", note?.content);
     const again = await act("importContactsFile", { __form: { file } });
     check(again.ok && again.result.added === 0 && again.result.completed === 0, "même fichier une 2e fois : plus rien à ajouter (pas de doublon)", JSON.stringify(again.result));

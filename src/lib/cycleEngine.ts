@@ -1,8 +1,8 @@
 import { addDays, endOfDay, startOfDay } from "date-fns";
-import type { CalendarEntryType, PipelineStatus, Volet } from "@/generated/prisma";
+import type { CalendarEntryType, PipelineStatus, Prisma, Volet } from "@/generated/prisma";
 import { prisma } from "@/lib/prisma";
 import { addWorkdays, workday } from "@/lib/dates";
-import { eligibleFor, nextForChannel, pickForChannel, sortContacts, type PlanContact } from "@/lib/contactPlan";
+import { eligibleFor, intlNumber, isMobileNumber, nextForChannel, phonesOf, pickForChannel, sortContacts, type PlanContact } from "@/lib/contactPlan";
 import { lastContactByContact } from "@/lib/contactHistory";
 import { personalMail, tierFor, type Tier, type TierInput } from "@/lib/tierRules";
 import { CHANNEL_ENTRY_TYPES, LINKEDIN_MESSAGE_NOTE, LINKEDIN_REQUEST_NOTE, type UndoToken } from "@/lib/outcomes";
@@ -11,8 +11,10 @@ import { loadCycleDays } from "@/lib/cycleDays";
 import { awaitsAddress } from "@/lib/deadContacts";
 
 /**
- * Moteur du schéma de prospection (salesCycle.ts) : départ des trois canaux à J0, avancée de chaque canal à sa date, pause puis nouveau J0
- * quand plus rien n'est prévu. Partagé par le cockpit et les Listes (actions.ts), la file des nouveaux prospects (queue.ts) et reroute.ts.
+ * Moteur du schéma de prospection (salesCycle.ts). Une séquence par personne : chaque contact joignable d'une fiche suit le schéma sur
+ * chacun de ses canaux, avec ses propres relances ; les contacts démarrent l'un après l'autre (CONTACT_DAYS), sans attendre la relance
+ * du précédent. Pause puis nouveau J0 quand plus rien n'est prévu pour la fiche. Partagé par le cockpit et les Listes (actions.ts), la
+ * file des nouveaux prospects (queue.ts) et reroute.ts.
  */
 
 /** Entreprise vue par le schéma : son Tier décide des étapes et de leurs dates, son nom aide à reconnaître une boîte générique. */
@@ -46,8 +48,8 @@ export const cycleReach = (company: CycleCompany, contacts: PlanContact[]): Reac
 
 /**
  * Contact visé par une étape. `keep` : la personne à garder si elle est joignable sur ce canal (elle a demandé le mail).
- * Sinon les contacts alternent : celui à qui on a parlé le moins récemment sur ce canal d'abord (`justContacted` compte pour maintenant),
- * en écartant ceux qui ont déjà une tâche de ce canal prévue.
+ * Sinon celui à qui on a parlé le moins récemment sur ce canal (`justContacted` compte pour maintenant), en écartant ceux qui ont déjà
+ * une tâche de ce canal prévue. Sert aux tâches hors séquence (mail demandé au téléphone, étape posée à la main, tâche sans contact).
  */
 export async function cycleContact<T extends PlanContact>(company: CycleCompany, all: T[], channel: CycleChannel, opts: { keep?: string | null; justContacted?: string | null; exclude?: string[] } = {}) {
   const keep = opts.keep ? all.find((c) => c.id === opts.keep) : null;
@@ -69,61 +71,140 @@ export async function cycleContact<T extends PlanContact>(company: CycleCompany,
   return nextForChannel(sorted.filter((c) => !busy.has(c.id)), channel, last)?.id ?? fallback;
 }
 
-/** Jours du schéma où la fiche passe au contact suivant : J0 le 1er, J+1 le 2e, J+3 le 3e, J+5 le 4e, J+7 le 5e (puis on reprend au 1er). */
+/**
+ * Jour où chaque contact d'une fiche démarre sur un canal : le 1er à J0, le 2e à J+1, le 3e à J+3, le 4e à J+5, le 5e à J+7, puis tous les
+ * deux jours (jamais tous le même jour). Compté canal par canal : chaque canal joignable démarre bien à J0, avec son premier contact.
+ */
 const CONTACT_DAYS = [0, 1, 3, 5, 7];
+const contactStart = (i: number) => CONTACT_DAYS[i] ?? CONTACT_DAYS[CONTACT_DAYS.length - 1] + 2 * (i - CONTACT_DAYS.length + 1);
+
+const channelOfType = (type: string): CycleChannel => (type === "CALL" ? "CALL" : type === "LINKEDIN" ? "LINKEDIN" : type === "WHATSAPP" ? "WHATSAPP" : "EMAIL");
+
+/** Ce qu'un fil vise : deux contacts au même numéro (le standard) ou à la même adresse ne font qu'un fil, celui du premier dans l'ordre. */
+const laneTarget = (c: PlanContact, channel: CycleChannel) => {
+  if (channel === "LINKEDIN") return c.id;
+  if (channel === "EMAIL") return (c.email || c.email2 || c.id).trim().toLowerCase();
+  const n = channel === "WHATSAPP" ? phonesOf(c).find(isMobileNumber) : phonesOf(c)[0];
+  return (n && intlNumber(n)) || n || c.id;
+};
+
+/** Tâche de prospection vue par le plan des séquences. */
+export type LaneEntry = { type: string; status: string; date: Date; contactId: string | null; followUpNumber: number; cycleStage: string | null; notes: string | null };
+const LANE_SELECT = { type: true, status: true, date: true, contactId: true, followUpNumber: true, cycleStage: true, notes: true } as const;
+export type LaneTask = { stage: CycleStage; date: Date; contactId: string };
 
 /**
- * Contact visé par une étape du schéma (jour `day` depuis J0) : un seul contact par fiche et par jour, tous canaux confondus ; les contacts
- * se succèdent d'un jour à l'autre, jamais tous à la suite. Ordre : décideur d'abord, ceux déjà prospectés lors d'un schéma précédent en dernier.
- * Contact pas joignable sur ce canal, ou qui y a déjà une tâche prévue : le suivant dans cet ordre.
+ * Étapes à poser pour que chaque personne ait sa séquence. Pour chaque contact joignable et chaque canal où il n'a rien de prévu :
+ * l'étape qui suit la dernière faite avec lui depuis J0, à sa date (jamais avant demain) ; s'il n'a encore rien reçu sur ce canal, la
+ * première. Sur un canal, les contacts qui démarrent le font à tour de rôle : le premier à `at`, les suivants les jours d'après (CONTACT_DAYS).
+ * Ordre : décideur d'abord, ceux déjà prospectés lors d'un schéma précédent en dernier. `entries` : les tâches de prospection prévues et
+ * faites de la fiche ; `fresh` : nouveau J0, ce qui a été fait avant ne compte pas. Fonction pure (rien n'est écrit).
  */
-async function dayContact(company: CycleCompany, all: PlanContact[], channel: CycleChannel, day: number, exclude: string[] = []): Promise<string | null> {
-  const pool = new Set(cyclePool(company, all, channel).filter((c) => eligibleFor(c, channel)).map((c) => c.id));
-  if (!pool.size) return null;
-  // Un contact qui a déjà une tâche de ce canal prévue (suite promise…) n'en reçoit pas une deuxième.
-  const busy = new Set(
-    (
-      await prisma.calendarEntry.findMany({
-        where: { companyId: company.id, status: "PLANNED", type: { in: [...CHANNEL_ENTRY_TYPES[channel]] }, ...(exclude.length ? { id: { notIn: exclude } } : {}) },
-        select: { contactId: true },
-      })
-    ).map((e) => e.contactId)
-  );
-  const before = company.cycleStartedAt
-    ? new Set(
-        (
-          await prisma.calendarEntry.findMany({
-            where: { companyId: company.id, status: "DONE", type: { in: PROSPECTING_TYPES }, date: { lt: startOfDay(company.cycleStartedAt) } },
-            select: { contactId: true },
-          })
-        ).map((e) => e.contactId)
-      )
-    : new Set<string | null>();
-  const order = sortContacts(all.filter((c) => LANES.some((ch) => eligibleFor(c, ch)))).sort((a, b) => Number(before.has(a.id)) - Number(before.has(b.id)));
-  const slot = CONTACT_DAYS.filter((d) => d <= day).length - 1;
-  const rotation = order.map((_, i) => order[(slot + i) % order.length]).filter((c) => pool.has(c.id));
-  return (rotation.find((c) => !busy.has(c.id)) ?? rotation[0])?.id ?? [...pool][0];
+export function planLanes(company: CycleCompany & { contacts: PlanContact[] }, entries: LaneEntry[], at: Date, fresh = false): LaneTask[] {
+  const tier = tierFor(company);
+  const since = company.cycleStartedAt ? startOfDay(company.cycleStartedAt).getTime() : 0;
+  const done = entries.filter((e) => e.status === "DONE");
+  const before = new Set(done.filter((e) => e.date.getTime() < since).map((e) => e.contactId));
+  const order = sortContacts(company.contacts.filter((c) => LANES.some((ch) => eligibleFor(c, ch)))).sort((a, b) => Number(before.has(a.id)) - Number(before.has(b.id)));
+  // Une tâche sans contact précis compte pour le contact de tête.
+  const lead = order[0]?.id ?? null;
+  const planned = entries.filter((e) => e.status === "PLANNED");
+  const busy = new Set(planned.map((e) => `${e.contactId ?? lead}:${channelOfType(e.type)}`));
+  // Dernière étape faite de chaque fil depuis J0 (une tâche sans étape ne compte que si elle est d'avant le schéma, sans consigne).
+  const last = new Map<string, { stage: CycleStage; date: Date }>();
+  const recent = fresh ? [] : done.filter((e) => e.date.getTime() >= since);
+  for (const e of recent) {
+    const stage = isCycleStage(e.cycleStage) ? e.cycleStage : e.notes ? null : stageOfEntry(e);
+    if (!stage) continue;
+    const key = `${e.contactId ?? lead}:${stageDef(stage).channel}`;
+    const prev = last.get(key);
+    if (!prev || stageIndex(stage) > stageIndex(prev.stage)) last.set(key, { stage, date: e.date });
+  }
+  const taken: Record<CycleChannel, Set<string>> = { CALL: new Set(), WHATSAPP: new Set(), LINKEDIN: new Set(), EMAIL: new Set() };
+  const starting: Record<CycleChannel, number> = { CALL: 0, WHATSAPP: 0, LINKEDIN: 0, EMAIL: 0 };
+  const out: LaneTask[] = [];
+  for (const c of order) {
+    for (const channel of LANES) {
+      if (!eligibleFor(c, channel) || !cyclePool(company, [c], channel).length) continue;
+      const target = laneTarget(c, channel);
+      if (taken[channel].has(target)) continue;
+      taken[channel].add(target);
+      const key = `${c.id}:${channel}`;
+      if (busy.has(key)) continue;
+      const prev = last.get(key);
+      const stage = prev ? nextInLane(prev.stage, tier) : (laneStages(channel, tier)[0]?.key ?? null);
+      if (!stage) continue;
+      const day = prev ? 0 : contactStart(starting[channel]++) + stageDay(stage, tier);
+      const date = prev ? laneDate(j0For(prev.date, prev.stage, tier), stage, tier) : day ? dayDate(workday(addWorkdays(at, day)), at.getHours()) : at;
+      out.push({ stage, date, contactId: c.id });
+    }
+  }
+  return out;
 }
 
 /** Consigne d'une étape LinkedIn : la demande de connexion (avec le message 1), puis les messages une fois acceptée. */
 const LINKEDIN_NOTES: Partial<Record<CycleStage, string>> = { LINKEDIN_1: LINKEDIN_REQUEST_NOTE, LINKEDIN_2: LINKEDIN_MESSAGE_NOTE };
 
 /** Tâche d'une étape : son type suit le canal ; un mail porte son numéro de relance (modèles), un appel son numéro d'essai. */
-export async function addCycleTask(base: CycleBase, stage: CycleStage, date: Date, opts: { contactId: string | null; notes?: string | null; undo?: UndoToken }) {
+const cycleTaskData = (base: CycleBase, stage: CycleStage, date: Date, contactId: string | null, notes?: string | null) => {
   const def = stageDef(stage);
-  const created = await prisma.calendarEntry.create({
-    data: {
-      ...base,
-      contactId: opts.contactId,
-      type: def.channel,
-      date,
-      cycleStage: stage,
-      followUpNumber: def.channel === "EMAIL" ? mailFollowUp(stage) : def.channel === "CALL" ? ["COLD_CALL", "COLD_CALL_2", "COLD_CALL_3"].indexOf(stage) : 0,
-      notes: opts.notes ?? LINKEDIN_NOTES[stage] ?? null,
-    },
-  });
+  return {
+    ...base,
+    contactId,
+    type: def.channel,
+    date,
+    cycleStage: stage,
+    followUpNumber: def.channel === "EMAIL" ? mailFollowUp(stage) : def.channel === "CALL" ? ["COLD_CALL", "COLD_CALL_2", "COLD_CALL_3"].indexOf(stage) : 0,
+    notes: notes ?? LINKEDIN_NOTES[stage] ?? null,
+  };
+};
+export async function addCycleTask(base: CycleBase, stage: CycleStage, date: Date, opts: { contactId: string | null; notes?: string | null; undo?: UndoToken }) {
+  const created = await prisma.calendarEntry.create({ data: cycleTaskData(base, stage, date, opts.contactId, opts.notes) });
   opts.undo?.createdEntryIds.push(created.id);
   return created;
+}
+
+/**
+ * Pose les étapes qui manquent pour que chaque personne de la fiche ait sa séquence (voir planLanes). `at` : jour où démarre un contact
+ * qui n'a encore rien (demain par défaut). Renvoie les étapes posées.
+ */
+export async function fillLanes(
+  company: CycleCompany & { contacts: PlanContact[] },
+  base: CycleBase,
+  opts: { at?: Date; fresh?: boolean; notes?: string | null; undo?: UndoToken } = {}
+): Promise<LaneTask[]> {
+  await loadCycleDays();
+  const entries = await prisma.calendarEntry.findMany({ where: { companyId: company.id, type: { in: PROSPECTING_TYPES }, status: { in: ["PLANNED", "DONE"] } }, select: LANE_SELECT });
+  const tasks = planLanes(company, entries, opts.at ?? dayAt(1), opts.fresh);
+  for (const t of tasks) await addCycleTask(base, t.stage, t.date, { contactId: t.contactId, notes: opts.notes ?? undefined, undo: opts.undo });
+  return tasks;
+}
+
+/**
+ * Fiches dont le schéma tourne (au moins une étape du schéma prévue) : chaque contact joignable qui n'a pas encore sa séquence la démarre
+ * aujourd'hui (contact ajouté après le départ, adresse ou numéro trouvé depuis, fiches lancées avant la séquence par personne). Une fiche
+ * dont les étapes ont été arrêtées (rappel promis, échange en cours, pause) n'est pas touchée. Renvoie le nombre d'étapes posées.
+ */
+export async function fillRunningLanes(where: Prisma.CompanyWhereInput, ownerId: string | null): Promise<number> {
+  await loadCycleDays();
+  const companies = await prisma.company.findMany({
+    where: {
+      AND: [
+        where,
+        { status: { in: SEQUENCE_STATUSES }, relevance: { in: ["EXTREMELY", "VERY", "MEDIUM"] }, cycleStartedAt: { not: null } },
+        { OR: [{ snoozedUntil: null }, { snoozedUntil: { lte: new Date() } }] },
+        { calendarEntries: { some: { status: "PLANNED", type: { in: PROSPECTING_TYPES }, cycleStage: { not: null } } } },
+      ],
+    },
+    include: { contacts: true, calendarEntries: { where: { type: { in: PROSPECTING_TYPES }, status: { in: ["PLANNED", "DONE"] } }, select: { ...LANE_SELECT, ownerId: true } } },
+  });
+  const at = dayAt(0);
+  const data = companies.flatMap((c) => {
+    const owner = c.assignedToId ?? c.calendarEntries.find((e) => e.status === "PLANNED" && e.ownerId)?.ownerId ?? ownerId;
+    return planLanes(c, c.calendarEntries, at).map((t) => cycleTaskData({ companyId: c.id, ownerId: owner, volet: "SALES" }, t.stage, t.date, t.contactId));
+  });
+  if (data.length) await prisma.calendarEntry.createMany({ data });
+  return data.length;
 }
 
 /** Date d'une étape : J0 + son jour (jours ouvrés), à 9 h ; jamais aujourd'hui ni avant (une étape faite en retard ne colle pas la suivante). */
@@ -134,8 +215,9 @@ export function laneDate(j0: Date, stage: CycleStage, tier?: Tier | null, now = 
 }
 
 /**
- * Départ du schéma (J0 = `at`) : la première étape de chaque canal joignable à son jour (appel 1, LinkedIn 1, mail 1 à J0 ; WhatsApp à J+1).
- * `channels` : seulement ceux-là (une file de nouveaux prospects d'un canal). Renvoie les étapes posées.
+ * Départ du schéma (J0 = `at`) : chaque contact joignable démarre sa séquence à son tour (le 1er à J0, le 2e à J+1, le 3e à J+3…), avec la
+ * première étape de chacun de ses canaux à son jour (appel 1, LinkedIn 1, mail 1 le jour de son départ ; WhatsApp le lendemain).
+ * Renvoie les étapes posées (chacune une fois).
  */
 export async function startSchema(
   company: CycleCompany & { contacts: PlanContact[] },
@@ -144,23 +226,17 @@ export async function startSchema(
   opts: { notes?: string | null; undo?: UndoToken } = {}
 ): Promise<CycleStage[]> {
   await loadCycleDays();
-  const stages = startStages(cycleReach(company, company.contacts));
-  if (!stages.length) return [];
+  if (!startStages(cycleReach(company, company.contacts)).length) return [];
   if (opts.undo && opts.undo.cycleStartedAtBefore === undefined) opts.undo.cycleStartedAtBefore = company.cycleStartedAt?.toISOString() ?? null;
   await prisma.company.update({ where: { id: company.id }, data: { cycleStartedAt: at } });
   company.cycleStartedAt = at;
-  const tier = tierFor(company);
-  for (const stage of stages) {
-    const day = stageDay(stage, tier);
-    const date = day ? dayDate(workday(addWorkdays(at, day)), at.getHours()) : at;
-    await addCycleTask(base, stage, date, { contactId: await dayContact(company, company.contacts, stageDef(stage).channel, day), notes: opts.notes ?? undefined, undo: opts.undo });
-  }
-  return stages;
+  const tasks = await fillLanes(company, base, { at, fresh: true, notes: opts.notes, undo: opts.undo });
+  return [...new Set(tasks.map((t) => t.stage))];
 }
 
 /**
- * Étape suivante d'un canal après une étape sans réponse (appel sans réponse, mail ou message envoyé), à sa date depuis J0.
- * null : le canal est fini (ou plus joignable) ; les autres canaux continuent de leur côté.
+ * Étape suivante d'un canal pour le même contact, après une étape sans réponse (appel sans réponse, mail ou message envoyé).
+ * null : ce canal est fini pour lui (ou il n'y est plus joignable) ; ses autres canaux et les autres contacts continuent de leur côté.
  */
 export async function advanceLane(
   company: CycleCompany & { contacts: PlanContact[] },
@@ -172,20 +248,25 @@ export async function advanceLane(
   const tier = tierFor(company);
   const next = nextInLane(stage, tier);
   const channel = stageDef(stage).channel;
-  if (!next || !cycleReach(company, company.contacts)[channel]) return null;
-  // Tâche d'avant le schéma (sans J0) : J0 déduit de la date de l'étape qu'on vient de faire.
-  let j0 = company.cycleStartedAt ?? null;
-  if (!j0) {
-    j0 = j0For(opts.taskDate, stage, tier);
+  if (!next) return null;
+  // Une séquence par personne : la suite va au même contact, s'il est toujours joignable sur ce canal (sinon son fil s'arrête là).
+  // Tâche sans contact (d'avant le schéma) : le contact de tête du canal.
+  const same = company.contacts.find((c) => c.id === opts.justContacted);
+  const contactId = same
+    ? eligibleFor(same, channel) && cyclePool(company, [same], channel).length
+      ? same.id
+      : null
+    : cycleReach(company, company.contacts)[channel]
+      ? await cycleContact(company, company.contacts, channel, { exclude: opts.exclude })
+      : null;
+  if (!contactId) return null;
+  // Sa date se compte depuis le J0 de ce contact, celui qui place l'étape faite à sa date (les contacts ne démarrent pas le même jour).
+  const j0 = j0For(opts.taskDate, stage, tier);
+  if (!company.cycleStartedAt) {
     await prisma.company.update({ where: { id: company.id }, data: { cycleStartedAt: j0 } });
     company.cycleStartedAt = j0;
   }
   const date = laneDate(j0, next, tier);
-  // LinkedIn : les messages suivent la demande de connexion (même personne) ; les autres canaux passent au contact du jour.
-  const contactId =
-    channel === "LINKEDIN"
-      ? await cycleContact(company, company.contacts, channel, { keep: opts.justContacted, exclude: opts.exclude })
-      : await dayContact(company, company.contacts, channel, stageDay(next, tier), opts.exclude);
   await addCycleTask(base, next, date, { contactId, undo: opts.undo });
   return { stage: next, date };
 }
@@ -201,37 +282,16 @@ export function j0For(date: Date, stage: CycleStage, tier?: Tier | null) {
 }
 
 /**
- * Reprise des canaux là où ils se sont arrêtés (après un échange resté sans suite, un contact arrêté…) : pour chaque canal joignable,
- * l'étape qui suit la dernière faite, à sa date depuis J0 (jamais avant demain). Renvoie les étapes posées.
+ * Reprise des séquences là où elles se sont arrêtées (après un échange resté sans suite, un contact arrêté…) : pour chaque contact et
+ * chaque canal joignable, l'étape qui suit la dernière faite avec lui (jamais avant demain). Renvoie les étapes posées.
  */
 export async function resumeLanes(company: CycleCompany & { contacts: PlanContact[] }, base: CycleBase, undo?: UndoToken): Promise<{ stage: CycleStage; date: Date }[]> {
-  await loadCycleDays();
-  const can = cycleReach(company, company.contacts);
-  const tier = tierFor(company);
-  const done = await prisma.calendarEntry.findMany({
-    // Depuis le jour du J0 (une étape faite ce jour-là compte, même à une heure d'avant le départ).
-    where: { companyId: company.id, status: "DONE", type: { in: PROSPECTING_TYPES }, ...(company.cycleStartedAt ? { date: { gte: startOfDay(company.cycleStartedAt) } } : {}) },
-    select: { type: true, followUpNumber: true, cycleStage: true, notes: true },
-  });
-  const j0 = company.cycleStartedAt ?? new Date();
-  if (!company.cycleStartedAt) await prisma.company.update({ where: { id: company.id }, data: { cycleStartedAt: j0 } });
-  company.cycleStartedAt = j0;
-  const out: { stage: CycleStage; date: Date }[] = [];
-  for (const channel of LANES) {
-    if (!can[channel]) continue;
-    const lane = laneStages(channel, tier);
-    // Dernière étape faite de ce canal (une tâche sans étape ne compte que si elle est d'avant le schéma, sans consigne).
-    const reached = done
-      .map((e) => (isCycleStage(e.cycleStage) ? e.cycleStage : e.notes ? null : stageOfEntry(e)))
-      .filter((st): st is CycleStage => !!st && stageDef(st).channel === channel);
-    const last = reached.sort((a, b) => stageIndex(a) - stageIndex(b)).at(-1);
-    const next = last ? nextInLane(last, tier) : lane[0].key;
-    if (!next) continue;
-    const date = laneDate(j0, next, tier);
-    await addCycleTask(base, next, date, { contactId: await dayContact(company, company.contacts, channel, stageDay(next, tier)), undo });
-    out.push({ stage: next, date });
+  if (!company.cycleStartedAt) {
+    const j0 = new Date();
+    await prisma.company.update({ where: { id: company.id }, data: { cycleStartedAt: j0 } });
+    company.cycleStartedAt = j0;
   }
-  return out;
+  return fillLanes(company, base, { undo });
 }
 
 /**
@@ -275,7 +335,12 @@ export async function settleSchema(companyId: string, base: Omit<CycleBase, "com
   }
   // Des canaux ont encore des étapes (ils s'étaient arrêtés pour un échange resté sans suite) : ils reprennent ; sinon fin du schéma.
   const resumed = await resumeLanes(company, { companyId, ...base }, undo);
-  if (resumed.length) return [`le schéma reprend : ${resumed.map((r) => `${stageLabel(r.stage)} le ${r.date.toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" })}`).join(", ")}`];
+  if (resumed.length) {
+    // Une ligne par étape (la date la plus proche), même si plusieurs contacts la reprennent.
+    const soonest = new Map<CycleStage, Date>();
+    for (const r of [...resumed].sort((a, b) => a.date.getTime() - b.date.getTime())) if (!soonest.has(r.stage)) soonest.set(r.stage, r.date);
+    return [`le schéma reprend : ${[...soonest].map(([stage, date]) => `${stageLabel(stage)} le ${date.toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" })}`).join(", ")}`];
+  }
   return [await pauseCycle(company, { companyId, ...base }, "fin du schéma sans réponse", undo)];
 }
 

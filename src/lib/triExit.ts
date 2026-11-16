@@ -1,7 +1,7 @@
 import { prisma, logActivity } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma";
 import { ENOUGH_CONTACTS, NEVER_CONTACTED, base } from "@/lib/triQueue";
-import { PROSPECTING_TYPES, startSchema } from "@/lib/cycleEngine";
+import { PROSPECTING_TYPES, fillRunningLanes, startSchema } from "@/lib/cycleEngine";
 
 /** Prospect classé (hors « Peu ») jamais prospecté : aucune tâche de prospection prévue ni faite. */
 const NEVER_STARTED: Prisma.CompanyWhereInput = {
@@ -13,12 +13,15 @@ const NEVER_STARTED: Prisma.CompanyWhereInput = {
 /**
  * Fiche qui vient de quitter Tri › À contacter (« Terminé », ou 2 emails et 1 mobile trouvés) : notée arrivée (readyAt, liste « Nouvelles »)
  * et son cycle démarre aussitôt, sans attendre le plan du matin. Toujours dans « À contacter » : rien ne change.
+ * Appelée à chaque contact ajouté ou complété (Tri, import).
  */
 export async function leaveTri(companyId: string, ownerId: string) {
   const still = await prisma.$queryRawUnsafe<unknown[]>(`SELECT 1 FROM "Company" c WHERE c."id" = $1 AND ${base("contacts", "any")}`, companyId);
   if (still.length) return;
   await prisma.company.updateMany({ where: { AND: [{ id: companyId, readyAt: null }, NEVER_STARTED] }, data: { readyAt: new Date() } });
   await startReady({ id: companyId }, ownerId);
+  // Fiche déjà en prospection : le contact qu'on vient d'ajouter ou de compléter démarre sa propre séquence aujourd'hui.
+  await fillRunningLanes({ id: companyId }, ownerId);
 }
 
 /**

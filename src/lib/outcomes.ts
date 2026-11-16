@@ -52,12 +52,12 @@ export const OUTCOMES: Record<Channel, OutcomeDef[]> = {
     { key: "CALLBACK", label: "Rappel demandé", tone: "neutral", input: "callback", hint: "Rappel à la date choisie ; mails et LinkedIn arrêtés" },
     { key: "NO_ANSWER", label: "Pas de réponse", tone: "warning", hint: "Appel suivant du schéma (J+1, J+3)" },
     { key: "TALKED", label: "Décroché, à suivre", tone: "info", input: "next", hint: "Tu choisis la suite : rappel, mail, doc…" },
-    { key: "WRONG_NUMBER", label: "Mauvais numéro", tone: "dark", hint: "2e numéro ou contact suivant" },
+    { key: "WRONG_NUMBER", label: "Mauvais numéro", tone: "dark", hint: "2e numéro, sinon appels arrêtés pour lui" },
     { key: "NOT_INTERESTED", label: "Pas intéressé", tone: "negative", input: "reason", hint: "Passe en « Perdu » (motif en un clic)" },
   ],
   EMAIL: [
     { key: "INTERESTED", label: "Répondu, intéressé", tone: "positive", input: "demo", hint: "Démo planifiée" },
-    { key: "BOUNCED", label: "Adresse invalide", tone: "dark", hint: "2e email ou contact suivant" },
+    { key: "BOUNCED", label: "Adresse invalide", tone: "dark", hint: "2e email, sinon mails arrêtés pour lui" },
     { key: "SENT", label: "Mail envoyé", tone: "info", hint: "Mail suivant du schéma (J+2, J+5, J+7)" },
     { key: "TALKED", label: "Répondu, à suivre", tone: "neutral", input: "next", hint: "Tu choisis la suite : rappel, mail, doc…" },
     IN_TALKS,
@@ -65,7 +65,7 @@ export const OUTCOMES: Record<Channel, OutcomeDef[]> = {
   ],
   LINKEDIN: [
     { key: "INTERESTED", label: "Répondu, intéressé", tone: "positive", input: "demo", hint: "Démo planifiée" },
-    { key: "NOT_FOUND", label: "Profil introuvable", tone: "dark", hint: "LinkedIn arrêté pour lui, contact suivant" },
+    { key: "NOT_FOUND", label: "Profil introuvable", tone: "dark", hint: "LinkedIn arrêté pour lui" },
     { key: "SENT", label: "Message envoyé", tone: "info", hint: "Message suivant du schéma (J+3, J+7)" },
     { key: "PENDING_ACCEPT", label: "En attente d'acceptation", tone: "waiting", hint: "Revérifier dans quelques jours, arrêt après 2 semaines" },
     { key: "TALKED", label: "Répondu, à suivre", tone: "neutral", input: "next", hint: "Tu choisis la suite : rappel, mail, doc…" },
@@ -97,7 +97,7 @@ export const LEGACY_OUTCOMES: OutcomeDef[] = [
 
 /**
  * Motifs de « Pas intéressé », choisis en un clic : on voit les vraies objections (suivi hebdomadaire) et la suite s'adapte.
- * `days` : durée de la pause avant le retour en prospection ; null : on passe au contact suivant au lieu de mettre l'entreprise en pause.
+ * `days` : durée de la pause avant le retour en prospection ; null : ce contact s'arrête (les autres continuent leur séquence) au lieu de mettre l'entreprise en pause.
  */
 export const REFUSAL_REASONS = [
   { key: "EQUIPPED", label: "Déjà équipé", hint: "Perdu", days: 90 },

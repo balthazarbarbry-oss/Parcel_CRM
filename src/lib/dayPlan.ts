@@ -12,6 +12,7 @@ import { busySlots } from "@/lib/google";
 import { freeSlots, MINUTES_PER_TASK, type Busy } from "@/lib/agendaPlan";
 import { CHANNELS, channelMinutes, DEFAULT_MIX, LATEST_END, LUNCH, MAX_PROSPECT_HOURS, MIX_CHANNELS, normalizeMix, sessionCapacity, toAdd, type Mix } from "@/lib/dayRules";
 import { enqueueCandidates } from "@/lib/queue";
+import { fillRunningLanes } from "@/lib/cycleEngine";
 import { CHANNEL_ENTRY_TYPES, isFixedTime, isReplyTask, type Channel } from "@/lib/outcomes";
 import { ENTRY_IN_PIPELINE, ENTRY_RATED } from "@/lib/companyFilters";
 import { ENTRY_PROSPECTING } from "@/lib/followUp";
@@ -77,6 +78,8 @@ export type DayPlan = {
   moved?: number;
   /** Plafond appliqué (journées préparées avant le plafond : appliqué une fois au passage suivant). */
   balanced?: boolean;
+  /** Séquence par personne : les contacts sans séquence des fiches en cours ont démarré la leur (une fois par jour). */
+  lanes?: boolean;
   /** Préparation automatique désactivée : seul le plafond a été appliqué. */
   manual?: boolean;
   /** Part du temps de prospection voulu qui est libre dans l'agenda (1 = journée vide). */
@@ -253,6 +256,16 @@ export async function balanceDay(userId: string, now = new Date(), capIn?: Capac
 }
 
 /**
+ * Séquence par personne, une fois par jour : dans les fiches en cours de cette personne (ou de personne), chaque contact joignable qui n'a
+ * pas encore sa séquence la démarre aujourd'hui ; le plafond du jour, appliqué juste après, reporte ce qui dépasse.
+ */
+const startMissingLanes = (userId: string) =>
+  fillRunningLanes({ OR: [{ assignedToId: userId }, { assignedToId: null }] }, userId).catch((e) => {
+    console.error("[lanes]", (e as Error).message);
+    return 0;
+  });
+
+/**
  * Prépare la journée si ce n'est pas déjà fait (idempotent, sûr en cas de deux pages ouvertes en même temps : la première pose un verrou).
  * D'abord le plafond (balanceDay), puis les nouveaux prospects dans le temps qui reste.
  * Rien le week-end, rien pour un profil restreint ni pour un compte qui ne prospecte pas ; préparation automatique désactivée : le plafond s'applique quand même, sans nouveaux prospects.
@@ -265,10 +278,11 @@ export async function ensureDayPlan(user: { uid: string; role?: "ADMIN" | "RESTR
   const day = format(now, "yyyy-MM-dd");
   const existing = await readDayPlan(user.uid, day);
   if (existing && !(existing.pending && Date.now() - new Date(existing.at).getTime() > 120_000)) {
-    // Journée préparée avant le plafond de 8 h : on l'applique une fois.
-    if (!existing.pending && !existing.balanced) {
+    // Journée préparée avant le plafond de 8 h, ou avant la séquence par personne : on les applique une fois.
+    if (!existing.pending && (!existing.balanced || !existing.lanes)) {
+      if (!existing.lanes) await startMissingLanes(user.uid);
       const { moved, minutes } = await balanceDay(user.uid, now);
-      const plan: DayPlan = { ...existing, minutes, moved: (existing.moved ?? 0) + moved, balanced: true };
+      const plan: DayPlan = { ...existing, minutes, moved: (existing.moved ?? 0) + moved, balanced: true, lanes: true };
       await prisma.dayPlan.update({ where: planId(user.uid, day), data: { data: plan } });
       return existing.manual ? null : plan;
     }
@@ -287,6 +301,7 @@ export async function ensureDayPlan(user: { uid: string; role?: "ADMIN" | "RESTR
   }
 
   try {
+    await startMissingLanes(user.uid);
     const { moved } = await balanceDay(user.uid, now, cap);
     const { minutes, busy } = await prospectingMinutes(user.uid, now, cap);
     const freeRatio = Math.round((minutes / (cap.hours * 60)) * 100) / 100;
@@ -300,7 +315,7 @@ export async function ensureDayPlan(user: { uid: string; role?: "ADMIN" | "RESTR
     for (const c of MIX_CHANNELS) if (sessions?.minutes[c]) want[c] = Math.max(0, sessionCapacity(c, sessions.minutes[c]) - due[c]);
     const added: Record<Channel, number> = { ...none };
     for (const c of MIX_CHANNELS) added[c] = want[c] ? await enqueueCandidates(c, user.uid, want[c], sessions?.start[c] ?? date) : 0;
-    const plan: DayPlan = { day, due, added, minutes, moved, balanced: true, ...(cap.auto ? {} : { manual: true }), freeRatio, busyMinutes: busy, at: new Date().toISOString() };
+    const plan: DayPlan = { day, due, added, minutes, moved, balanced: true, lanes: true, ...(cap.auto ? {} : { manual: true }), freeRatio, busyMinutes: busy, at: new Date().toISOString() };
     await prisma.dayPlan.update({ where: planId(user.uid, day), data: { data: plan } });
     return cap.auto ? plan : null;
   } catch (e) {

@@ -167,7 +167,7 @@ export function CycleListTable({ rows, showCategory, pappers = false }: { rows: 
                     <button type="button" disabled={pending} onClick={() => open(r)} className={TONES.meeting} title="Ouvre l'appel dans le cockpit pour réserver le meeting">Meeting</button>
                     <button type="button" disabled={pending} onClick={() => outcome(r, "WANTS_MAIL")} className={TONES.mail}>Veut un mail</button>
                     <button type="button" disabled={pending} onClick={() => outcome(r, "NO_ANSWER")} className={TONES.wait}>Pas de réponse</button>
-                    <button type="button" disabled={pending} onClick={() => setRefusing(refusing === r.id ? null : r.id)} aria-expanded={refusing === r.id} className={TONES.no} title="Choisis le motif : l'entreprise passe en Perdu (mauvaise personne : contact suivant)">Pas intéressé</button>
+                    <button type="button" disabled={pending} onClick={() => setRefusing(refusing === r.id ? null : r.id)} aria-expanded={refusing === r.id} className={TONES.no} title="Choisis le motif : l'entreprise passe en Perdu (mauvaise personne : ce contact s'arrête, les autres continuent)">Pas intéressé</button>
                   </>
                 )}
                 {r.channel === "EMAIL" && (
@@ -175,7 +175,7 @@ export function CycleListTable({ rows, showCategory, pappers = false }: { rows: 
                     <button type="button" disabled={pending} onClick={() => open(r)} className={TONES.mail} title="Ouvre le mail dans le cockpit (modèles, brouillon Gmail)">Écrire</button>
                     <button type="button" disabled={pending} onClick={() => outcome(r, "SENT")} className={TONES.plain}>Mail envoyé</button>
                     <button type="button" disabled={pending} onClick={() => open(r)} className={TONES.meeting}>Meeting</button>
-                    <button type="button" disabled={pending} onClick={() => setRefusing(refusing === r.id ? null : r.id)} aria-expanded={refusing === r.id} className={TONES.no} title="Choisis le motif : l'entreprise passe en Perdu (mauvaise personne : contact suivant)">Pas intéressé</button>
+                    <button type="button" disabled={pending} onClick={() => setRefusing(refusing === r.id ? null : r.id)} aria-expanded={refusing === r.id} className={TONES.no} title="Choisis le motif : l'entreprise passe en Perdu (mauvaise personne : ce contact s'arrête, les autres continuent)">Pas intéressé</button>
                   </>
                 )}
                 {r.channel === "WHATSAPP" && (

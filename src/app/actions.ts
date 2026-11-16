@@ -71,7 +71,7 @@ import { RULE_STATUSES, RULE_TASKS, TRIGGER_OPTIONS, fireRules, isRuleAction, is
 import { REPORT_SENDER_KEY, REPORT_TO_KEY, dailyDigestKey, sendMondayReport } from "@/lib/reports";
 import { LANE_LABELS, MAX_STAGE_DAY, STAND_BY_DAYS, TIER_DAYS, isCycleStage, stageDef, stageLabel, stageOfEntry, type CycleStage, type TierDays } from "@/lib/salesCycle";
 import { daysProblem, loadCycleDays, mergeDays, saveCycleDays } from "@/lib/cycleDays";
-import { PROSPECTING_TYPES, SEQUENCE_STATUSES, addCycleTask, advanceLane, cycleContact, cyclePool, cycleReach, j0For, settleSchema, startSchema } from "@/lib/cycleEngine";
+import { PROSPECTING_TYPES, SEQUENCE_STATUSES, addCycleTask, advanceLane, cycleContact, cyclePool, cycleReach, fillLanes, j0For, settleSchema, startSchema } from "@/lib/cycleEngine";
 import { markTrackerSent, setTrackingEnabled } from "@/lib/mailTracking";
 import { autoMergeAll, mergeInto } from "@/lib/autoMerge";
 import { hashPassword } from "@/lib/auth";
@@ -2280,6 +2280,18 @@ async function advanceCycle(ctx: CockpitContext, stage: CycleStage): Promise<str
   return next ? `${stageLabel(next.stage)} le ${dayLabel(next.date)}` : `canal ${LANE_LABELS[stageDef(stage).channel]} terminé`;
 }
 
+/**
+ * Un contact vient de sortir d'un canal (mauvaise personne, mauvais numéro, adresse invalide, profil introuvable) : chaque personne a sa
+ * séquence, donc les autres contacts continuent la leur ; ceux qui n'avaient encore rien de prévu démarrent demain. Renvoie la phrase du résumé.
+ */
+async function startOtherContacts(ctx: CockpitContext): Promise<string | null> {
+  const contacts = await prisma.contact.findMany({ where: { companyId: ctx.entry.companyId } });
+  const added = await fillLanes({ ...ctx.entry.company, contacts }, ctx.base, { undo: ctx.undo });
+  if (!added.length) return null;
+  const who = [...new Set(added.map((t) => contacts.find((c) => c.id === t.contactId)?.name ?? "un autre contact"))];
+  return `${[...new Set(added.map((t) => stageLabel(t.stage)))].join(", ")} demain avec ${who.join(", ")}`;
+}
+
 /** Charge une tâche du cockpit avec son entreprise et le bon contact (celui de la tâche, sinon le contact principal). */
 async function loadCockpitContext(entryId: string) {
   await assertOwnEntries([entryId]);
@@ -2931,26 +2943,14 @@ async function processOutcome(
       break;
     }
     case "NOT_INTERESTED": {
-      // Mauvaise personne : ce contact sort de la prospection, la même étape repart avec un autre contact (sinon : décideur à trouver).
+      // Mauvaise personne : ce contact sort de la prospection ; les autres continuent leur séquence, ceux qui n'avaient rien démarrent
+      // demain (sinon : décideur à trouver).
       if (reason?.key === "WRONG_PERSON") {
-        const hisStages = ctx.contact
-          ? (await prisma.calendarEntry.findMany({ where: { companyId: entry.companyId, status: "PLANNED", contactId: ctx.contact.id }, select: { cycleStage: true } }))
-              .map((e) => e.cycleStage)
-              .filter(isCycleStage)
-          : [];
         if (ctx.contact) await stopContactChannels(ctx, ["CALL", "EMAIL", "LINKEDIN", "WHATSAPP"]);
-        const others = await prisma.contact.findMany({ where: { companyId: entry.companyId } });
-        const can = cycleReach(entry.company, others);
-        // Ses étapes prévues sur les autres canaux reprennent aussi, avec un autre contact joignable.
-        const lanes = [...new Set([stage, ...hisStages].filter((st): st is CycleStage => !!st))].filter((st) => can[stageDef(st).channel]);
-        for (const st of lanes) {
-          const contactId = await cycleContact(entry.company, others, stageDef(st).channel, { exclude: [entry.id] });
-          await addCycleTask(ctx.base, st, dayAt(1), { contactId, undo: ctx.undo });
-        }
+        const started = await startOtherContacts(ctx);
+        const running = await prisma.calendarEntry.count({ where: { companyId: entry.companyId, status: "PLANNED", type: { in: PROSPECTING_TYPES } } });
         summary.push(
-          lanes.length
-            ? `pas la bonne personne : ${lanes.map((st) => stageLabel(st)).join(", ")} demain avec un autre contact`
-            : "pas la bonne personne : trouve le bon interlocuteur (fiche › Contacts)"
+          started ? `pas la bonne personne : ${started}` : running ? "pas la bonne personne : les autres contacts continuent leur séquence" : "pas la bonne personne : trouve le bon interlocuteur (fiche › Contacts)"
         );
         break;
       }
@@ -3000,13 +3000,9 @@ async function processOutcome(
         await stopContactChannels(ctx, [channel]);
         summary.push(`appels arrêtés pour ${ctx.contact?.name ?? "ce contact"}`);
       }
-      // Même étape avec un autre contact joignable sur ce canal ; sinon l'étape suivante (ensureCycleStep plus bas).
-      const others = await prisma.contact.findMany({ where: { companyId: entry.companyId } });
-      if (stage && stageDef(stage).channel === channel && !ctx.undo.createdEntryIds.length && cycleReach(entry.company, others)[stageDef(stage).channel]) {
-        const contactId = await cycleContact(entry.company, others, stageDef(stage).channel, { exclude: [entry.id] });
-        await addCycleTask(ctx.base, stage, dayAt(1), { contactId, undo: ctx.undo });
-        summary.push(`${stageLabel(stage)} demain avec ${others.find((c) => c.id === contactId)?.name ?? "un autre contact"}`);
-      }
+      // Les autres contacts continuent leur séquence ; ceux qui n'avaient encore rien démarrent demain (sinon : ensureCycleStep plus bas).
+      const others = stage ? await startOtherContacts(ctx) : null;
+      if (others) summary.push(others);
       const deadKey = badEmail ? await markDead("EMAIL", badEmail, { by: ctx.me?.displayName, reason: "Adresse invalide", quietFor: ctx.contact?.id }) : null;
       if (deadKey) {
         (ctx.undo.deadKeys ??= []).push(deadKey);
@@ -3020,13 +3016,9 @@ async function processOutcome(
       const lane = channel === "WHATSAPP" ? "WHATSAPP" : "LINKEDIN";
       await stopContactChannels(ctx, [lane]);
       summary.push(`${lane === "WHATSAPP" ? "WhatsApp" : "LinkedIn"} arrêté pour ${ctx.contact?.name ?? "ce contact"}`);
-      // Même étape avec un autre contact du schéma, s'il y en a un.
-      const others = await prisma.contact.findMany({ where: { companyId: entry.companyId } });
-      if (stage && cycleReach(entry.company, others)[lane]) {
-        const contactId = await cycleContact(entry.company, others, lane, { exclude: [entry.id] });
-        await addCycleTask(ctx.base, stage, dayAt(1), { contactId, undo: ctx.undo });
-        summary.push(`${stageLabel(stage)} demain avec ${others.find((c) => c.id === contactId)?.name ?? "un autre contact"}`);
-      }
+      // Les autres contacts continuent leur séquence ; ceux qui n'avaient encore rien démarrent demain.
+      const others = stage ? await startOtherContacts(ctx) : null;
+      if (others) summary.push(others);
       // Profil introuvable : plus jamais proposé, sur aucune fiche.
       const deadKey = lane === "LINKEDIN" ? await markDead("LINKEDIN", ctx.contact?.linkedin, { by: ctx.me?.displayName, reason: "Profil introuvable" }) : null;
       if (deadKey) (ctx.undo.deadKeys ??= []).push(deadKey);

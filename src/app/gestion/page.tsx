@@ -283,14 +283,18 @@ export default async function GestionPage({
                 <CycleDaysForm days={currentTierDays()} />
               </div>
               <ul className="list-disc pl-5 text-sm text-slate-700 flex flex-col gap-1">
-                <li>Pas de réponse, mail ou message envoyé : l&apos;étape suivante du même canal, à sa date. Les contacts d&apos;une entreprise alternent d&apos;une étape à l&apos;autre.</li>
+                <li>
+                  Une séquence par personne : pas de réponse, mail ou message envoyé → l&apos;étape suivante du même canal, à la même personne, à sa date. Les contacts
+                  d&apos;une entreprise démarrent l&apos;un après l&apos;autre (le 1er à J0, le 2e à J+1, le 3e à J+3…), sans attendre les relances du précédent ; un contact
+                  ajouté en cours de route démarre la sienne aussitôt.
+                </li>
                 <li>
                   Les canaux dépendent les uns des autres : quand on a quelqu&apos;un au téléphone, les mails, LinkedIn et WhatsApp s&apos;arrêtent. Ils ne reprennent que s&apos;il ne répond
                   plus (rappel sans réponse) ; s&apos;il demande un mail au téléphone, seul part le mail « Après appel », puis un rappel à J+{STAND_BY_DAYS}.
                 </li>
                 <li>
                   Réponse sur n&apos;importe quel canal : intéressé avec démo → « {MEETING_LABEL} » (Call de démo planifié) ; intéressé sans date → « En attente » {STAND_BY_DAYS} jours puis relance ;
-                  pas intéressé → « Perdu » (motif noté ; mauvaise personne → même étape avec le contact suivant).
+                  pas intéressé → « Perdu » (motif noté ; mauvaise personne → ce contact s&apos;arrête, les autres continuent leur séquence).
                 </li>
                 <li>
                   WhatsApp : un seul message, vers un portable (06 / 07), sans relance. Sa réponse se note sur la fiche (« Réponse WhatsApp reçue ») et
