@@ -765,9 +765,9 @@ async function main() {
   if (fakeServer) fakeServer.close();
 
   console.log("Écran « À faire maintenant » et recherche ⌘K");
-  const home = await page("/", admin, [...(WEEKEND ? [WEEKEND_NOTE] : ["À faire maintenant", "Prospection du jour"]), 'aria-label="Rechercher"']);
-  if (WEEKEND) check(!home.includes("Démarrer les appels"), "Suivi : week-end, pas de prospection proposée", "Suivi : prospection proposée le week-end");
-  else check(home.includes("Démarrer les appels") || home.includes("Rien à faire") || home.includes("tout est traité"), "Suivi : actions de prospection du jour", "Suivi : boutons d'action absents");
+  const home = await page("/", admin, [WEEKEND ? WEEKEND_NOTE : "À faire maintenant", 'aria-label="Rechercher"']);
+  // Les compteurs de prospection (par canal, prospects et clients) ne sont plus sur Ma journée : ils se lancent depuis « Prospecter » et « Suivre ».
+  check(!home.includes("Prospection du jour") && !home.includes("Démarrer les appels") && !home.includes("Clients (démo et après)"), "Ma journée : plus de compteurs de prospection par canal", "Ma journée : compteurs de prospection encore affichés");
   const search = async (q, cookie = admin) => (await fetch(`${BASE}/api/search?q=${encodeURIComponent(q)}`, { headers: { cookie } })).json();
   const byName = await search("rando");
   check(byName.companies.length > 0 && /^rando/i.test(byName.companies[0].name), "recherche : le nom qui commence par la saisie passe en premier", `recherche rando : ${JSON.stringify(byName.companies.map((c) => c.name))}`);

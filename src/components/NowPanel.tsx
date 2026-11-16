@@ -4,22 +4,13 @@ import { isHoliday, isOffDay, workday } from "@/lib/dates";
 import { backFrom, leaveOn } from "@/lib/leaves";
 import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
-import { REPLY_NOTE_PREFIX, isFixedTime, isReplyTask } from "@/lib/outcomes";
+import { REPLY_NOTE_PREFIX, isFixedTime } from "@/lib/outcomes";
 import { treatHref } from "@/lib/treat";
 import { LinkedText } from "@/components/LinkedText";
-import type { CalendarEntryType, Prisma } from "@/generated/prisma";
-import { ENTRY_IN_PIPELINE, ENTRY_RATED } from "@/lib/companyFilters";
-import { ENTRY_FOLLOW, ENTRY_PROSPECTING, isFollowStatus } from "@/lib/followUp";
+import type { Prisma } from "@/generated/prisma";
+import { ENTRY_IN_PIPELINE } from "@/lib/companyFilters";
+import { isFollowStatus } from "@/lib/followUp";
 import { todayObjective } from "@/lib/weekly";
-
-const CHANNELS: { key: "CALL" | "EMAIL" | "LINKEDIN" | "WHATSAPP"; label: string; verb: string; types: CalendarEntryType[]; className: string }[] = [
-// Carte sobre : fond de carte, filet et chiffre à la couleur du canal (la même partout dans le CRM).
-  { key: "CALL", label: "Appels", verb: "Démarrer les appels", types: ["CALL"], className: "border-l-violet-500 [&_.ink]:text-violet-700" },
-  { key: "EMAIL", label: "Mails", verb: "Démarrer les mails", types: ["EMAIL", "FOLLOW_UP"], className: "border-l-red-500 [&_.ink]:text-red-700" },
-  { key: "LINKEDIN", label: "LinkedIn", verb: "Démarrer LinkedIn", types: ["LINKEDIN"], className: "border-l-sky-600 [&_.ink]:text-sky-700" },
-  { key: "WHATSAPP", label: "WhatsApp", verb: "Démarrer WhatsApp", types: ["WHATSAPP"], className: "border-l-green-600 [&_.ink]:text-green-700" },
-];
-const channelCard = "flex items-center justify-between gap-3 rounded-lg border border-l-4 border-slate-200 bg-white px-4 py-3 text-slate-800 transition-colors hover:bg-slate-50";
 
 /** Jour off (week-end, jour férié, congé, journée non travaillée chaque semaine) : ni prospection ni tâches ce jour-là. */
 export function OffDayNotice({ day, leave }: { day: Date; leave?: { end: string; weekly: boolean } | null }) {
@@ -43,7 +34,7 @@ export function OffDayNotice({ day, leave }: { day: Date; leave?: { end: string;
   );
 }
 
-/** « Quoi faire maintenant » : démos du jour, réponses de prospects à traiter, puis la prospection due (relances en retard comprises). */
+/** « Quoi faire maintenant » : objectif du jour, démos, rappels promis et réponses de prospects à traiter (la prospection due se lance depuis « Prospecter »). */
 export async function NowPanel({ userId, restricted = false }: { userId: string; restricted?: boolean }) {
   const now = new Date();
   const leave = await leaveOn(userId, now);
@@ -61,14 +52,7 @@ export async function NowPanel({ userId, restricted = false }: { userId: string;
   };
 
   const scoped = (scope: Prisma.CalendarEntryWhereInput): Prisma.CalendarEntryWhereInput => ({ ...mine, AND: [ENTRY_IN_PIPELINE, scope] });
-  const dueWhere = (scope: Prisma.CalendarEntryWhereInput): Prisma.CalendarEntryWhereInput => ({
-    status: "PLANNED",
-    type: { in: ["CALL", "EMAIL", "FOLLOW_UP", "LINKEDIN", "WHATSAPP"] },
-    date: { lte: end },
-    ...scoped(scope),
-  });
-
-  const [goal, demosAll, repliesAll, due, dueFollow, timedAll] = await Promise.all([
+  const [goal, demosAll, repliesAll, timedAll] = await Promise.all([
     prisma.user.findUnique({ where: { id: userId }, select: { displayName: true } }).then((u) => (u ? todayObjective({ uid: userId, displayName: u.displayName }).catch(() => null) : null)),
     prisma.calendarEntry.findMany({
       where: { status: "PLANNED", type: "DEMO", date: { gte: start, lte: end }, ...mine },
@@ -81,9 +65,6 @@ export async function NowPanel({ userId, restricted = false }: { userId: string;
       take: 8,
       include: { company: { select: { id: true, name: true, status: true } }, contact: { select: { name: true } } },
     }),
-    // La prospection du jour ne compte plus les clients en suivi (démo et après) : ils ont leur propre ligne, vers « Suivre ».
-    prisma.calendarEntry.findMany({ where: dueWhere({ AND: [ENTRY_PROSPECTING, ENTRY_RATED] }), select: { type: true, date: true, notes: true } }),
-    prisma.calendarEntry.findMany({ where: dueWhere(ENTRY_FOLLOW), select: { type: true, date: true, notes: true } }),
     // Rappels promis à heure fixe aujourd'hui (repérés ensuite d'après leur marque).
     prisma.calendarEntry.findMany({
       where: { status: "PLANNED", type: { in: ["CALL", "EMAIL", "FOLLOW_UP", "LINKEDIN", "WHATSAPP"] }, date: { gte: start, lte: end }, ...scoped({}) },
@@ -99,15 +80,7 @@ export async function NowPanel({ userId, restricted = false }: { userId: string;
   const demos = demosAll.filter(hasCompany);
   const replies = repliesAll.filter(hasCompany);
 
-  const perChannel = CHANNELS.map((c) => {
-    const rows = due.filter((d) => c.types.includes(d.type) && !isReplyTask(d.notes));
-    return { ...c, total: rows.length, late: rows.filter((d) => d.date < start).length };
-  });
-  const perFollow = CHANNELS.map((c) => {
-    const rows = dueFollow.filter((d) => c.types.includes(d.type) && !isReplyTask(d.notes));
-    return { ...c, total: rows.length, late: rows.filter((d) => d.date < start).length };
-  });
-  const nothing = demos.length === 0 && promised.length === 0 && replies.length === 0 && perChannel.every((c) => c.total === 0) && perFollow.every((c) => c.total === 0);
+  const nothing = demos.length === 0 && promised.length === 0 && replies.length === 0;
   const day = format(now, "EEEE d MMMM", { locale: fr });
 
   return (
@@ -205,61 +178,7 @@ export async function NowPanel({ userId, restricted = false }: { userId: string;
         </div>
       )}
 
-      <div className="flex flex-col gap-2">
-        <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500">Prospection du jour</h3>
-        {nothing ? (
-          <p className="text-sm text-slate-600">
-            Rien d&apos;urgent : tout est traité.{" "}
-            <Link href="/prospecter" className="text-blue-800 underline">
-              Remplir ma file
-            </Link>{" "}
-            pour continuer à prospecter.
-          </p>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {perChannel.map((c) => (
-              <Link
-                key={c.key}
-                href={`/prospecter?canal=${c.key}`}
-                className={`${channelCard} ${c.className} ${c.total === 0 ? "opacity-60" : ""}`}
-              >
-                <span className="flex flex-col">
-                  <span className="ink text-2xl font-bold leading-none">{c.total}</span>
-                  <span className="text-sm font-medium">
-                    {c.label}
-                    {c.late > 0 && <span className="ml-1.5 rounded-full bg-red-50 px-1.5 py-0.5 text-[11px] font-bold text-red-700">{c.late} en retard</span>}
-                  </span>
-                </span>
-                <span className="ink text-sm font-semibold">{c.total > 0 ? `${c.verb} →` : "Rien à faire"}</span>
-              </Link>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {perFollow.some((c) => c.total > 0) && (
-        <div className="flex flex-col gap-2">
-          <h3 className="text-xs font-bold uppercase tracking-wide text-sky-700">Clients (démo et après)</h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {perFollow.map((c) => (
-              <Link
-                key={c.key}
-                href={`/suivre?canal=${c.key}`}
-                className={`${channelCard} border-l-sky-500 ${c.total === 0 ? "opacity-60" : ""}`}
-              >
-                <span className="flex flex-col">
-                  <span className="text-2xl font-bold leading-none text-sky-700">{c.total}</span>
-                  <span className="text-sm font-medium">
-                    {c.label}
-                    {c.late > 0 && <span className="ml-1.5 rounded-full bg-red-50 px-1.5 py-0.5 text-[11px] font-bold text-red-700">{c.late} en retard</span>}
-                  </span>
-                </span>
-                <span className="text-sm font-semibold text-sky-700">{c.total > 0 ? "Clients →" : "Rien à faire"}</span>
-              </Link>
-            ))}
-          </div>
-        </div>
-      )}
+      {nothing && <p className="text-sm text-slate-600">Rien d&apos;urgent : ni démo, ni rappel promis, ni réponse à traiter.</p>}
     </section>
   );
 }
