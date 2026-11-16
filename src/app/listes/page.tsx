@@ -214,8 +214,14 @@ export default async function ListesPage({ searchParams }: { searchParams: Promi
           {liste === NO_CA && <p className="text-sm text-slate-600">Pas de CA, pas de Tier : colle le lien Pappers, la fiche se met à jour et rejoint son Tier si un CA est publié.</p>}
           {(waiting > 0 || paused > 0) && (
             <p className="text-xs text-slate-500">
-              {waiting > 0 && `${waiting} autre(s) attendent leur prochaine étape. `}
-              {paused > 0 && `${paused} en pause (pas intéressé ou fin de cycle), de retour en Cold call au bout de 3 semaines.`}
+              Pas dans la liste aujourd&apos;hui :{" "}
+              {[
+                waiting > 0 && `${waiting} fiche${waiting > 1 ? "s" : ""} dont la prochaine action est prévue un autre jour`,
+                paused > 0 && `${paused} en pause 3 semaines (pas intéressé, ou cycle terminé sans réponse) avant de repartir en Cold call`,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+              .
             </p>
           )}
           <CycleListTable rows={visible.map((r) => toListRow(r, calls))} showCategory={special} pappers={liste === NO_CA} />
