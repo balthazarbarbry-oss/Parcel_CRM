@@ -42,6 +42,26 @@ export function parseAgendaColors(raw: string | null | undefined): Record<Agenda
   return Object.fromEntries(AGENDA_CATEGORIES.map((c) => [c, isHue(saved[c]) ? saved[c] : DEFAULT_AGENDA_COLORS[c]])) as Record<AgendaCategory, Hue>;
 }
 
+/**
+ * Affichage d'un événement Google dans l'agenda du CRM (rien n'est écrit dans Google) : sa catégorie et sa couleur valent pour toute la
+ * série (un événement qui se répète garde sa couleur chaque semaine) ; « fait » (barré) ne vaut que pour l'occurrence cochée.
+ */
+export type GoogleLook = { category: AgendaCategory | null; hue: Hue | null; done: string[] };
+/** Série d'un événement Google : une occurrence d'un événement périodique a l'identifiant de la série suivi de « _date ». */
+export const googleSeries = (eventId: string) => eventId.split("_")[0];
+export const GOOGLE_LOOK_PREFIX = "gcal-look:";
+export function parseGoogleLook(raw: string | null | undefined): GoogleLook {
+  let v: Record<string, unknown> = {};
+  try {
+    v = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+  } catch {}
+  return {
+    category: isAgendaCategory(v.category) ? v.category : null,
+    hue: isHue(v.hue) ? v.hue : null,
+    done: Array.isArray(v.done) ? v.done.filter((d): d is string => typeof d === "string") : [],
+  };
+}
+
 /** Couleur affichée d'un événement : la sienne, sinon celle de sa catégorie ; vide pour « Autre » (gris). */
 export function hueOf(e: { type: CalendarEntryType | null; category?: string | null; color?: string | null }, colors: Record<AgendaCategory, Hue>): Hue | null {
   if (isHue(e.color)) return e.color;

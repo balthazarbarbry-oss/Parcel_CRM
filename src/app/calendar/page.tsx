@@ -30,7 +30,7 @@ import { agendaEvents } from "@/lib/agendaData";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { canListCalendars, getGoogleAccount, googleConfig, hasGmailAccess, isGoogleConfigured, listCalendars, listConnectedAccounts, readCalendars, syncGoogle } from "@/lib/google";
 import { currentUser } from "@/lib/currentUser";
-import { getAgendaColors, getIcsToken } from "@/lib/settings";
+import { getAgendaColors, getGoogleLooks, getIcsToken } from "@/lib/settings";
 import { AGENDA_CATEGORY_LABELS, categoryOf, hueOf } from "@/lib/agendaColors";
 import { CategoryLegend } from "@/components/agenda/ColorPicker";
 import { calendarEntryTypeLabels, STAGE_STATUSES, pipelineStatusLabels } from "@/lib/labels";
@@ -113,7 +113,7 @@ export default async function CalendarPage({
   const days = allDays.filter((d) =>
     view === "day" || view === "agenda" ? true : view === "month" ? monthWeekends || !isWeekend(d) : showWeekends || !isWeekend(d) || busyWeekend(d)
   );
-  const { events, allDay } = agendaEvents(entries, externalFiltered, users.map((u) => u.id), colors);
+  const { events, allDay } = agendaEvents(entries, externalFiltered, users.map((u) => u.id), colors, await getGoogleLooks(externalFiltered.map((x) => x.id)));
   // Bandeau « toute la journée » : jours fériés et congés des personnes affichées.
   const dayKeys = days.map((d) => format(d, "yyyy-MM-dd"));
   for (const d of days) {

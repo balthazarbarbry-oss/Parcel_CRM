@@ -94,7 +94,7 @@ import { ensureDayPlan, fillSessions, LATEST_END, MAX_PROSPECT_HOURS, readDayPla
 import { isSessionChannel, SESSION_DEFAULT_MIN, SESSION_LABELS } from "@/lib/dayRules";
 import { formatDuration } from "@/lib/sessions";
 import { getAgendaColors } from "@/lib/settings";
-import { OTHER_CATEGORIES, isAgendaCategory, isHue } from "@/lib/agendaColors";
+import { GOOGLE_LOOK_PREFIX, OTHER_CATEGORIES, googleSeries, isAgendaCategory, isHue, parseGoogleLook } from "@/lib/agendaColors";
 import { cockpitCompanyWhere, parseCockpitFilters } from "@/lib/cockpitFilters";
 import { DECIDER_RE, createExtensionToken, extensionUserFromHeaders, normalizeLinkedinCompany, revokeExtensionToken } from "@/lib/extensionAuth";
 import { MAX_STAGE_RELANCES, stageOutcomesFor } from "@/lib/stagePlaybook";
@@ -2153,6 +2153,36 @@ export async function saveAgendaColor(category: string, hue: string) {
   const value = JSON.stringify(colors);
   await prisma.setting.upsert({ where: { key: "agenda-colors" }, create: { key: "agenda-colors", value }, update: { value } });
   refreshAll();
+}
+
+/**
+ * Événement Google vu dans l'agenda du CRM : sa catégorie et sa couleur (pour toute la série), « fait » (barré, cette occurrence seulement).
+ * Seulement l'affichage du CRM : rien n'est changé dans Google Agenda. Un profil restreint ne règle que ses propres événements.
+ * Un champ absent ne change pas ; `null` le remet par défaut (pas de catégorie, couleur de l'agenda de la personne).
+ */
+export async function saveGoogleLook(
+  eventId: string,
+  ownerId: string | null,
+  change: { category?: string | null; hue?: string | null; done?: boolean }
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const me = await currentUser();
+  if (!me) return { ok: false, error: "Non connecté" };
+  if (me.role === "RESTRICTED" && ownerId !== me.uid) return { ok: false, error: "Seule la personne à qui appartient cet événement peut changer son affichage." };
+  if (!eventId || eventId.length > 300) return { ok: false, error: "Événement inconnu" };
+  if (change.category != null && !isAgendaCategory(change.category)) return { ok: false, error: "Catégorie inconnue" };
+  if (change.hue != null && !isHue(change.hue)) return { ok: false, error: "Couleur inconnue" };
+  const key = `${GOOGLE_LOOK_PREFIX}${googleSeries(eventId)}`;
+  const look = parseGoogleLook((await prisma.setting.findUnique({ where: { key } }))?.value);
+  if (change.category !== undefined) look.category = isAgendaCategory(change.category) ? change.category : null;
+  if (change.hue !== undefined) look.hue = isHue(change.hue) ? change.hue : null;
+  if (change.done !== undefined) look.done = change.done ? [...new Set([...look.done, eventId])] : look.done.filter((d) => d !== eventId);
+  if (!look.category && !look.hue && !look.done.length) await prisma.setting.deleteMany({ where: { key } });
+  else {
+    const value = JSON.stringify(look);
+    await prisma.setting.upsert({ where: { key }, create: { key, value }, update: { value } });
+  }
+  refreshAll();
+  return { ok: true };
 }
 
 /**

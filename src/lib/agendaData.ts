@@ -8,7 +8,7 @@ import { durationText, isSessionChannel, SESSION_LABELS, sessionCountLabel } fro
 import type { Channel } from "@/lib/outcomes";
 import type { ExternalEvent } from "@/lib/google";
 import type { CalendarEntryStatus, CalendarEntryType, PipelineStatus, Volet } from "@/generated/prisma";
-import { AGENDA_CATEGORY_LABELS, DEFAULT_AGENDA_COLORS, categoryOf, hueOf, isHue, type AgendaCategory, type Hue } from "@/lib/agendaColors";
+import { AGENDA_CATEGORY_LABELS, DEFAULT_AGENDA_COLORS, categoryOf, googleSeries, hueOf, isHue, type AgendaCategory, type GoogleLook, type Hue } from "@/lib/agendaColors";
 
 /**
  * Événements de la grille horaire de l'agenda (vues Jour et Semaine) : rendez-vous du CRM, rappels promis à heure fixe et événements
@@ -99,8 +99,17 @@ export function entryMinutes(type: CalendarEntryType, fixed: boolean) {
 const minutesOf = (d: Date) => d.getHours() * 60 + d.getMinutes();
 const hhmm = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 
-/** `people` : identifiants des comptes dans leur ordre (createdAt), pour donner à chaque événement Google la couleur de l'agenda de sa personne. */
-export function agendaEvents(entries: EntryInput[], external: ExternalEvent[], people: string[] = [], colors: Record<AgendaCategory, Hue> = DEFAULT_AGENDA_COLORS): { events: AgendaEvent[]; allDay: AgendaAllDay[] } {
+/**
+ * `people` : identifiants des comptes dans leur ordre (createdAt), pour donner à chaque événement Google la couleur de l'agenda de sa personne.
+ * `looks` : ce qui a été choisi dans le CRM pour des événements Google (catégorie, couleur, fait), par série (getGoogleLooks).
+ */
+export function agendaEvents(
+  entries: EntryInput[],
+  external: ExternalEvent[],
+  people: string[] = [],
+  colors: Record<AgendaCategory, Hue> = DEFAULT_AGENDA_COLORS,
+  looks: ReadonlyMap<string, GoogleLook> = new Map()
+): { events: AgendaEvent[]; allDay: AgendaAllDay[] } {
   const events: AgendaEvent[] = [];
   for (const e of entries) {
     if (e.status === "CANCELLED") continue;
@@ -165,12 +174,15 @@ export function agendaEvents(entries: EntryInput[], external: ExternalEvent[], p
     const startMin = minutesOf(start);
     const sameDay = format(end, "yyyy-MM-dd") === format(start, "yyyy-MM-dd");
     const endMin = Math.max(startMin + 15, sameDay ? minutesOf(end) : 24 * 60);
+    const look = looks.get(googleSeries(x.id));
+    const category = look?.category ?? null;
+    const google = x.calendarName ? `Google Agenda · ${x.calendarName}` : "Google Agenda";
     events.push({
       id: `g:${x.id}`,
       source: "google",
       kind: "external",
       type: null,
-      typeLabel: x.calendarName ? `Google Agenda · ${x.calendarName}` : "Google Agenda",
+      typeLabel: category ? `${AGENDA_CATEGORY_LABELS[category]} · ${google}` : google,
       dayKey: format(start, "yyyy-MM-dd"),
       startMin,
       endMin,
@@ -186,7 +198,8 @@ export function agendaEvents(entries: EntryInput[], external: ExternalEvent[], p
       participantIds: [],
       participantNames: [],
       notes: null,
-      status: "PLANNED",
+      // Coché « fait » dans le CRM : barré comme un événement du CRM fait.
+      status: look?.done.includes(x.id) ? "DONE" : "PLANNED",
       synced: true,
       gcalUrl: null,
       treat: null,
@@ -196,9 +209,9 @@ export function agendaEvents(entries: EntryInput[], external: ExternalEvent[], p
       location: null,
       siteUrl: null,
       slot,
-      category: null,
-      color: null,
-      hue: null,
+      category,
+      color: look?.hue ?? null,
+      hue: look?.hue ?? (category ? colors[category] : null),
     });
   }
   events.sort((a, b) => a.dayKey.localeCompare(b.dayKey) || a.startMin - b.startMin);

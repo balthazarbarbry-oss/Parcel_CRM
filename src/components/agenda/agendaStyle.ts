@@ -78,7 +78,8 @@ export const HUE_SOLID: Record<Hue, string> = {
 
 export function toneOf(e: Pick<AgendaEvent, "kind" | "type"> & { session?: string | null; slot?: number | null; hue?: Hue | null }): Tone {
   if (e.session && SESSION_CARD[e.session]) return SESSION_CARD[e.session];
-  if (e.kind === "external") return googleTone(e.slot);
+  // Événement Google : la couleur choisie dans le CRM (ou celle de sa catégorie), sinon celle de l'agenda de sa personne.
+  if (e.kind === "external") return e.hue ? HUE_TONES[e.hue] : googleTone(e.slot);
   if (e.kind === "callback") return TONES.callback;
   if (e.hue) return HUE_TONES[e.hue];
   if (e.type === "DEMO") return TONES.DEMO;

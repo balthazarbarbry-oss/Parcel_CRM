@@ -4,7 +4,7 @@ import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
 import { syncGoogle } from "@/lib/google";
 import { agendaEvents, layoutColumns, type AgendaEvent } from "@/lib/agendaData";
-import { getAgendaColors } from "@/lib/settings";
+import { getAgendaColors, getGoogleLooks } from "@/lib/settings";
 import { googleTone, toneOf } from "@/components/agenda/agendaStyle";
 
 /** Durée minimale affichée d'un événement (un rappel de 15 min reste lisible). */
@@ -32,7 +32,7 @@ export async function DayTimeline({ userId }: { userId: string }) {
     prisma.user.findMany({ orderBy: { createdAt: "asc" }, select: { id: true } }),
     getAgendaColors(),
   ]);
-  const { events, allDay } = agendaEvents(entries, sync.external, people.map((u) => u.id), colors);
+  const { events, allDay } = agendaEvents(entries, sync.external, people.map((u) => u.id), colors, await getGoogleLooks(sync.external.map((x) => x.id)));
   // 8 h – 20 h, élargi si un événement tombe en dehors.
   const from = Math.min(8, ...events.map((e) => Math.floor(e.startMin / 60)));
   const to = Math.max(20, ...events.map((e) => Math.ceil(e.endMin / 60)));
@@ -77,7 +77,7 @@ export async function DayTimeline({ userId }: { userId: string }) {
                 key={e.id}
                 href={hrefOf(e)}
                 title={`${e.time}–${e.endTime} · ${e.title}${e.contact ? ` · ${e.contact}` : ""} (${e.typeLabel})`}
-                className={`absolute flex flex-col overflow-hidden rounded-md border-l-4 px-2 py-1 text-xs leading-tight ${tone.card}`}
+                className={`absolute flex flex-col overflow-hidden rounded-md border-l-4 px-2 py-1 text-xs leading-tight ${tone.card} ${e.status === "DONE" ? "line-through opacity-55" : ""}`}
                 style={{ top: `${y(e.startMin)}%`, height: `calc(${y(e.endMin) - y(e.startMin)}% - 2px)`, left: `${(e.col / e.cols) * 100}%`, width: `calc(${100 / e.cols}% - 4px)` }}
               >
                 {/* Le nom passe à la ligne (jamais coupé au milieu) ; le type et le contact s'ajoutent quand il y a la place. */}

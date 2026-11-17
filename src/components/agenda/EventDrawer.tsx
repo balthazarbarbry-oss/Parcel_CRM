@@ -6,14 +6,15 @@ import { addDays, format } from "date-fns";
 import { fr } from "date-fns/locale";
 import { CalendarClock, Check, ExternalLink, Mail, MapPin, Pencil, Phone, RotateCcw, Video, X } from "lucide-react";
 import { askConfirm } from "@/components/ConfirmDialog";
-import { createEntryMeet, createGoogleEventMeet, saveEntryNotes, scheduleEntry, updateCalendarEntryStatus } from "@/app/actions";
+import { createEntryMeet, createGoogleEventMeet, saveEntryNotes, saveGoogleLook, scheduleEntry, updateCalendarEntryStatus } from "@/app/actions";
 import { ShareButton } from "@/components/ShareButton";
 import type { AgendaEvent } from "@/lib/agendaData";
 import { cleanHref, formatPhone, shortUrl, errorText } from "@/lib/format";
 import { workday } from "@/lib/dates";
-import { hhmm, toneOf } from "./agendaStyle";
+import { HUE_SOLID, HUE_TONES, hhmm, toneOf } from "./agendaStyle";
+import { ColorSwatches } from "./ColorPicker";
 import { EventEditForm } from "./EventEditForm";
-import type { AgendaCategory, Hue } from "@/lib/agendaColors";
+import { AGENDA_CATEGORIES, AGENDA_CATEGORY_LABELS, type AgendaCategory, type Hue } from "@/lib/agendaColors";
 import type { AgendaPerson } from "./AgendaView";
 
 const dayOf = (key: string) => new Date(`${key}T12:00`);
@@ -84,6 +85,15 @@ export function EventDrawer({
     });
   }
   const date = format(dayOf(event.dayKey), "EEEE d MMMM", { locale: fr });
+  // Événement Google : son affichage dans le CRM (catégorie, couleur, fait) se règle ici ; rien ne change dans Google Agenda.
+  const canLook = !crm && (canEdit || (!!meId && event.ownerId === meId));
+  function look(change: { category?: AgendaCategory | null; hue?: Hue | null; done?: boolean }, toast: string, undo?: typeof change) {
+    start(async () => {
+      const r = await saveGoogleLook(event.id.replace(/^g:/, ""), event.ownerId, change);
+      if (!r.ok) return onToast(r.error);
+      onToast(toast, undo ? () => void saveGoogleLook(event.id.replace(/^g:/, ""), event.ownerId, undo) : undefined);
+    });
+  }
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -187,6 +197,11 @@ export function EventDrawer({
             <div className={`flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm font-medium ${event.status === "DONE" ? "bg-emerald-50 text-emerald-800" : "bg-slate-100 text-slate-600"}`}>
               {event.status === "DONE" ? "✓ Fait" : "Annulé"}
               {/* Noté « Fait » par erreur : on le remet à faire. */}
+              {event.status === "DONE" && canLook && (
+                <button type="button" disabled={pending} onClick={() => look({ done: false }, "Remis à faire")} data-testid="google-reopen" className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 disabled:opacity-50">
+                  <RotateCcw aria-hidden className="h-3.5 w-3.5" /> Remettre à faire
+                </button>
+              )}
               {event.status === "DONE" && crm && canEdit && (
                 <button type="button" disabled={pending} onClick={reopen} data-testid="entry-reopen" className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 disabled:opacity-50">
                   <RotateCcw aria-hidden className="h-3.5 w-3.5" /> Remettre à faire
@@ -337,6 +352,61 @@ export function EventDrawer({
             </label>
           )}
 
+          {canLook && (
+            <div className="flex flex-col gap-2.5" data-testid="google-look">
+              {planned && (
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => look({ done: true }, "✓ Fait : barré dans l'agenda du CRM", { done: false })}
+                  className="inline-flex items-center gap-1.5 self-start rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                >
+                  <Check aria-hidden className="h-4 w-4" /> Fait
+                </button>
+              )}
+              <div>
+                <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-400">Catégorie</p>
+                <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Catégorie">
+                  {[...AGENDA_CATEGORIES, null].map((c) => {
+                    const on = event.category === c;
+                    const hue = c ? colors[c] : null;
+                    return (
+                      <button
+                        key={c ?? "none"}
+                        type="button"
+                        aria-pressed={on}
+                        disabled={pending}
+                        onClick={() => !on && look({ category: c, hue: null }, c ? `Catégorie « ${AGENDA_CATEGORY_LABELS[c]} »` : "Sans catégorie", { category: event.category, hue: event.color })}
+                        className={`flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs font-semibold ring-1 transition-all disabled:opacity-60 ${
+                          on ? `${event.color ? HUE_SOLID[event.color] : hue ? HUE_SOLID[hue] : "bg-slate-600 text-white ring-slate-600"} shadow` : "bg-white text-slate-600 ring-slate-200 hover:bg-slate-50"
+                        }`}
+                      >
+                        {!on && <span className={`h-2 w-2 shrink-0 rounded-full ${hue ? HUE_TONES[hue].dot : tone.dot}`} />}
+                        {c ? AGENDA_CATEGORY_LABELS[c] : "Aucune"}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div>
+                <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-400">
+                  Couleur{event.category ? ` (par défaut : celle de « ${AGENDA_CATEGORY_LABELS[event.category]} »)` : " (par défaut : celle de l'agenda)"}
+                </p>
+                <ColorSwatches
+                  value={event.color}
+                  fallback={event.category ? colors[event.category] : null}
+                  onChange={(hue) => look({ hue }, hue ? "Couleur changée" : "Couleur par défaut", { hue: event.color })}
+                />
+                {event.color && !event.category && (
+                  <button type="button" disabled={pending} onClick={() => look({ hue: null }, "Couleur de l'agenda", { hue: event.color })} className="mt-1.5 text-xs font-medium text-slate-500 underline hover:text-slate-800">
+                    Couleur de l&apos;agenda
+                  </button>
+                )}
+              </div>
+              <p className="text-xs text-slate-400">Seulement dans l&apos;agenda du CRM ; la catégorie et la couleur valent pour toutes les occurrences de l&apos;événement.</p>
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-sm">
             {crm ? (
               event.gcalUrl ? (
@@ -351,7 +421,7 @@ export function EventDrawer({
                 <span className="text-slate-400">Tâche de prospection à heure fixe</span>
               )
             ) : (
-              <span className="text-slate-500">Événement de Google Agenda (lecture seule)</span>
+              <span className="text-slate-500">Événement de Google Agenda{canLook ? "" : " (lecture seule)"}</span>
             )}
             {crm && planned && canEdit && (
               <button type="button" disabled={pending} onClick={() => askConfirm("Annuler cet événement ?", { action: "Annuler l'événement" }).then((yes) => yes && setStatus("CANCELLED"))} className="text-slate-400 hover:text-red-600 hover:underline">

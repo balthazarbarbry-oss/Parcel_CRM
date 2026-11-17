@@ -3690,6 +3690,31 @@ async function main() {
     check(after.includes("Google Agenda · Parcel-ia") && after.split("Réunion Parcel-ia").length - 1 >= 1, "agenda Parcel-ia : ses événements s'affichent avec son nom", "");
     const copies = after.match(/16:00–17:00 · Google Agenda · Parcel-ia · Réunion Parcel-ia/g) ?? [];
     check(copies.length === 1, "même invitation présente deux fois : affichée une seule fois", String(copies.length));
+
+    // Affichage dans le CRM d'un événement Google : catégorie, couleur (toute la série), « fait » barré (cette occurrence) ; rien dans Google.
+    const styled = await act("saveGoogleLook", "pia1", owner.id, { category: "SPORT", hue: "rose", done: true });
+    const look = await prisma.setting.findUnique({ where: { key: "gcal-look:pia1" } });
+    const shown = (await fetch(dayUrl, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    const at = shown.indexOf("16:00–17:00 · Sport · Google Agenda · Parcel-ia");
+    const card = at < 0 ? "" : shown.slice(shown.lastIndexOf("<button", at), shown.indexOf(">", at));
+    check(styled.ok && styled.result.ok && JSON.parse(look?.value ?? "{}").done?.join() === "pia1", "événement Google : catégorie, couleur et « fait » enregistrés dans le CRM", look?.value);
+    check(card.includes("border-rose-500") && card.includes("opacity-55") && shown.includes("✓ Sport · Google Agenda · Parcel-ia"), "agenda : l'événement Google prend la couleur choisie, sa catégorie, et il est barré", card.slice(0, 300));
+    const occurrence = await act("saveGoogleLook", "pia1_20261201T150000Z", owner.id, { done: true });
+    const series = JSON.parse((await prisma.setting.findUnique({ where: { key: "gcal-look:pia1" } }))?.value ?? "{}");
+    check(occurrence.result?.ok && series.category === "SPORT" && series.done.join() === "pia1,pia1_20261201T150000Z", "événement qui se répète : catégorie et couleur pour toute la série, « fait » pour chaque occurrence", JSON.stringify(series));
+    const bad = await act("saveGoogleLook", "pia1", owner.id, { hue: "orange" });
+    check(bad.result?.ok === false, "couleur hors du nuancier refusée", JSON.stringify(bad.result));
+    const restricted = await (async () => {
+      const keep = cookie;
+      cookie = await sessionCookie("alexis");
+      const r = await act("saveGoogleLook", "pia1", owner.id, { done: false });
+      cookie = keep;
+      return r;
+    })();
+    check(restricted.result?.ok === false, "profil restreint : ne règle pas l'affichage des événements des autres", JSON.stringify(restricted.result));
+    await act("saveGoogleLook", "pia1", owner.id, { category: null, hue: null, done: false });
+    await act("saveGoogleLook", "pia1_20261201T150000Z", owner.id, { done: false });
+    check(!(await prisma.setting.findUnique({ where: { key: "gcal-look:pia1" } })), "tout remis par défaut : le réglage est effacé");
     await fetch("http://localhost:54330/__control/calendar-feed", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ calendarId: "parcel-ia@group.calendar.google.com", items: [] }) });
     await prisma.setting.deleteMany({ where: { key: `google-calendars:${owner.id}` } });
     await prisma.googleAccount.update({ where: { id: acc.id }, data: { scope: acc.scope } });
