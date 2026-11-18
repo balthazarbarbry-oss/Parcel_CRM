@@ -3427,11 +3427,18 @@ export async function syncMailbox(opts: { force?: boolean } = {}): Promise<MailS
       (await prisma.interaction.findMany({ where: { externalId: { in: ids.map((id) => `gmail:${id}`) } }, select: { externalId: true } })).map((i) => i.externalId)
     );
     const messages = await getMessages(me.uid, ids.filter((id) => !known.has(`gmail:${id}`)));
-    const directory = buildDirectory(
-      await prisma.contact.findMany({ select: { id: true, companyId: true, email: true, email2: true, isDecisionMaker: true, isPrimary: true, createdAt: true } }),
-      await prisma.company.findMany({ select: { id: true, website: true } })
-    );
-    const events = classifyMessages(messages, directory, account.email);
+    // L'annuaire (tous les contacts et sites, ~0,5 Mo) n'est lu que s'il y a de nouveaux mails à trier : la plupart des passages
+    // (toutes les 5 minutes, et à chaque retour sur l'onglet) n'en ont aucun.
+    const events = messages.length
+      ? classifyMessages(
+          messages,
+          buildDirectory(
+            await prisma.contact.findMany({ select: { id: true, companyId: true, email: true, email2: true, isDecisionMaker: true, isPrimary: true, createdAt: true } }),
+            await prisma.company.findMany({ select: { id: true, website: true } })
+          ),
+          account.email
+        )
+      : [];
 
     const result = emptySync("ok");
     for (const ev of events) {

@@ -27,6 +27,8 @@ function saveMemory(m: Memory) {
 }
 
 const POLL_MS = 60_000;
+/** Onglet caché (autre onglet, autre application) : un passage toutes les 5 minutes suffit (un rendez-vous est annoncé 15 min avant). */
+const HIDDEN_POLL_MS = 5 * 60_000;
 
 /** Réponses d'un prospect : vert si positive, rouge si négative, gris quand l'IA ne sait pas (ou n'a pas lu la réponse). */
 const TONE = {
@@ -46,12 +48,15 @@ export function NotificationCenter() {
   const [open, setOpen] = useState(false);
   const [permission, setPermission] = useState<NotificationPermission | "unsupported" | null>(null);
   const memory = useRef<Memory | null>(null);
+  const lastPoll = useRef(0);
   const root = useRef<HTMLDivElement>(null);
   const bell = useRef<HTMLButtonElement>(null);
   // Position de la liste : sous la cloche, toujours entière dans l'écran (la barre du haut change de forme selon la largeur).
   const [pos, setPos] = useState<{ top?: number; bottom?: number; left: number; width: number } | null>(null);
 
   const tick = useCallback(async () => {
+    if (document.visibilityState !== "visible" && Date.now() - lastPoll.current < HIDDEN_POLL_MS - 5000) return;
+    lastPoll.current = Date.now();
     let data: Notice[];
     try {
       const res = await fetch("/api/notifications", { cache: "no-store" });
@@ -88,10 +93,12 @@ export function NotificationCenter() {
     const timer = setInterval(tick, POLL_MS);
     const onFocus = () => tick();
     window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onFocus);
     return () => {
       clearTimeout(first);
       clearInterval(timer);
       window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onFocus);
     };
   }, [tick]);
 

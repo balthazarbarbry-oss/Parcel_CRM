@@ -6,11 +6,10 @@ import { staleDaysOf, staleDeals, trialsToDecide } from "@/lib/staleDeals";
 import { isOffDay } from "@/lib/dates";
 import { leaveOn } from "@/lib/leaves";
 import { MINUTES_PER_TASK } from "@/lib/agendaPlan";
-import { REPLY_NOTE_PREFIX, isFixedTime } from "@/lib/outcomes";
+import { FIXED_TIME_MS, REPLY_NOTE_PREFIX, isFixedTime } from "@/lib/outcomes";
 import { treatHref } from "@/lib/treat";
 import { ENTRY_IN_PIPELINE } from "@/lib/companyFilters";
 import { dueByChannel, getCapacity, readDayPlan } from "@/lib/dayPlan";
-import { dayStats } from "@/lib/stats";
 import { unreadMessages } from "@/lib/messages";
 import { REPLY_CATEGORIES, replyCategoryLabels, replyTone } from "@/lib/aiAssist";
 
@@ -42,14 +41,17 @@ export async function buildNotifications(user: { uid: string; role?: string }, n
   const dayStart = startOfDay(now);
   const include = { company: { select: { name: true, status: true } }, contact: { select: { name: true } } } as const;
 
+  // Lu chaque minute par chaque onglet ouvert : seules les tâches du jour qui peuvent donner une alerte (rendez-vous, tâches à heure fixe
+  // repérées à leur marque, anciens rappels) sont relues, jamais toute la file de prospection du jour (des centaines de lignes).
+  const alertable = (
+    await prisma.$queryRaw<{ id: string }[]>`
+      SELECT "id" FROM "CalendarEntry" WHERE "status" = 'PLANNED' AND "date" >= ${dayStart} AND "date" <= ${endOfDay(now)}
+        AND ("type" IN ('DEMO', 'VISIT', 'OTHER') OR (EXTRACT(MILLISECONDS FROM "date")::int % 1000) = ${FIXED_TIME_MS} OR ("type" = 'CALL' AND "notes" ILIKE 'rappel%'))`
+  ).map((r) => r.id);
   const [timed, replies] = await Promise.all([
-    // Rendez-vous et tâches à heure fixe du jour (les tâches à heure fixe sont repérées ensuite d'après leur marque).
-    prisma.calendarEntry.findMany({
-      where: { status: "PLANNED", date: { gte: dayStart, lte: endOfDay(now) }, ...mine, AND: [ENTRY_IN_PIPELINE] },
-      orderBy: { date: "asc" },
-      take: 300,
-      include,
-    }),
+    alertable.length
+      ? prisma.calendarEntry.findMany({ where: { id: { in: alertable }, ...mine, AND: [ENTRY_IN_PIPELINE] }, orderBy: { date: "asc" }, include })
+      : [],
     prisma.calendarEntry.findMany({
       where: { status: "PLANNED", type: "EMAIL", notes: { startsWith: REPLY_NOTE_PREFIX }, createdAt: { gte: new Date(now.getTime() - 24 * 3600_000) }, ...mine },
       orderBy: { createdAt: "desc" },
@@ -146,7 +148,15 @@ export async function buildNotifications(user: { uid: string; role?: string }, n
   // Le rythme de la journée (jours ouvrés, pas pour un profil restreint).
   if (!restricted && !isOffDay(now) && !(await leaveOn(user.uid, now))) {
     const day = format(now, "yyyy-MM-dd");
-    const [cap, plan, due, stats] = await Promise.all([getCapacity(user.uid), readDayPlan(user.uid, day), dueByChannel(user.uid, now), dayStats(user.uid, now)]);
+    // Actions faites et démos décrochées aujourd'hui : deux simples comptes, comme dans dayStats, sans relire l'historique des 60 jours.
+    const [cap, plan, due, actions, demos] = await Promise.all([
+      getCapacity(user.uid),
+      readDayPlan(user.uid, day),
+      dueByChannel(user.uid, now),
+      prisma.calendarEntry.count({ where: { ownerId: user.uid, status: "DONE", completedAt: { gte: dayStart }, type: { in: ["CALL", "EMAIL", "FOLLOW_UP", "LINKEDIN"] } } }),
+      prisma.calendarEntry.count({ where: { ownerId: user.uid, type: "DEMO", createdAt: { gte: dayStart }, status: { not: "CANCELLED" } } }),
+    ]);
+    const stats = { actions, demos };
     const remaining = due.CALL + due.EMAIL + due.LINKEDIN;
     const minutes = due.CALL * MINUTES_PER_TASK.CALL + due.EMAIL * MINUTES_PER_TASK.EMAIL + due.LINKEDIN * MINUTES_PER_TASK.LINKEDIN;
     const hm = format(now, "HH:mm");

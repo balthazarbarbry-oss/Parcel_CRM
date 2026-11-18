@@ -144,6 +144,22 @@ export const assetInfo = (id: string | null) =>
 export const listDocuments = (uid: string) =>
   prisma.mailAsset.findMany({ where: { userId: uid, kind: PDF }, orderBy: { createdAt: "asc" }, select: { id: true, filename: true, size: true, mime: true, autoAttach: true } });
 
+/**
+ * Contenu d'un fichier joint (signature, document), lu une fois par serveur puis gardé en mémoire : un fichier n'est jamais modifié
+ * (on en ajoute un autre), et le relire en base à chaque mail envoyé coûtait près d'un mégaoctet de transfert à chaque fois.
+ */
+const bytesCache = new Map<string, Buffer>();
+export async function assetBytesById(id: string): Promise<Buffer | null> {
+  const hit = bytesCache.get(id);
+  if (hit) return hit;
+  const asset = await prisma.mailAsset.findUnique({ where: { id }, select: { data: true, storagePath: true } });
+  if (!asset) return null;
+  const bytes = await assetBytes(asset);
+  if (bytesCache.size >= 20) bytesCache.clear();
+  bytesCache.set(id, bytes);
+  return bytes;
+}
+
 /** Contenu d'un fichier, en base ou dans le stockage. */
 export async function assetBytes(asset: { data: Uint8Array | null; storagePath: string | null }): Promise<Buffer> {
   if (asset.data) return Buffer.from(asset.data);
@@ -158,13 +174,15 @@ export async function assetBytes(asset: { data: Uint8Array | null; storagePath: 
 export async function crmSignature(uid: string, opts: { imageSrc?: (id: string) => string } = {}) {
   // Une signature enregistrée dans le CRM part sur tous les mails (plus de case « utiliser cette signature »).
   const s = await getSignature(uid);
-  const image = s.imageId ? await prisma.mailAsset.findUnique({ where: { id: s.imageId } }) : null;
+  const image = s.imageId ? await prisma.mailAsset.findUnique({ where: { id: s.imageId }, select: { id: true, filename: true, mime: true } }) : null;
+  // Aperçu dans le CRM : l'image vient de son adresse, son contenu n'est pas lu.
+  const imageData = image && !opts.imageSrc ? await assetBytesById(image.id) : null;
   if (!s.text.trim() && !image) return null;
   const src = image ? (opts.imageSrc ? opts.imageSrc(image.id) : `cid:${SIGNATURE_CID}`) : null;
   return {
     html: signatureHtml({ text: s.text, layout: s.layout, bigName: s.bigName, imageSrc: src, imageWidth: s.imageWidth }),
     text: linksToText(s.text.trim()),
-    inline: image?.data ? [{ cid: SIGNATURE_CID, filename: image.filename, mime: image.mime, data: Buffer.from(image.data) }] : [],
+    inline: image && imageData ? [{ cid: SIGNATURE_CID, filename: image.filename, mime: image.mime, data: imageData }] : [],
   };
 }
 
@@ -189,11 +207,17 @@ export async function mailDocuments(uid: string) {
 /** Documents à joindre à un mail : ceux choisis (`ids`), sinon ceux cochés d'office, parmi ceux proposés. Refusé au-delà de la limite de Gmail. */
 export async function attachmentsFor(uid: string, ids?: string[] | null) {
   const allowed = (await mailDocuments(uid)).filter((d) => (ids ? ids.includes(d.id) : d.autoAttach));
-  const docs = await prisma.mailAsset.findMany({ where: { id: { in: allowed.map((d) => d.id) } }, orderBy: { createdAt: "asc" } });
+  const docs = await prisma.mailAsset.findMany({ where: { id: { in: allowed.map((d) => d.id) } }, orderBy: { createdAt: "asc" }, select: { id: true, filename: true, mime: true, size: true } });
   const total = docs.reduce((n, d) => n + d.size, 0);
   if (total > MAIL_ATTACHMENTS_LIMIT) throw new AttachmentError(`Pièces jointes trop lourdes pour Gmail (${Math.round(total / 1_000_000)} Mo, ${MAIL_ATTACHMENTS_LIMIT / 1_000_000} Mo au plus par mail) : décoche un document`);
   try {
-    return await Promise.all(docs.map(async (d) => ({ filename: d.filename, mime: d.mime, data: await assetBytes(d) })));
+    return await Promise.all(
+      docs.map(async (d) => {
+        const data = await assetBytesById(d.id);
+        if (!data) throw new Error(`${d.filename} introuvable`);
+        return { filename: d.filename, mime: d.mime, data };
+      })
+    );
   } catch (e) {
     throw new AttachmentError(`Pièce jointe indisponible : ${(e as Error).message}`);
   }

@@ -534,9 +534,14 @@ async function main() {
     missedAt.setSeconds(0, 7);
     const canMiss = Date.now() - missedAt.getTime() > 15 * 60_000;
     const missed = await task(c, "CALL", { date: missedAt, notes: "Rappel manqué" });
+    // Tâche à heure fixe repérée à sa seule marque (pas un « Rappel ») ; la file de prospection du jour, elle, n'est pas relue.
+    const markedAt = new Date(Date.now() + 8 * 60_000);
+    markedAt.setSeconds(0, 7);
+    const marked = await task(c, "EMAIL", { date: markedAt, notes: "Envoyer le devis promis" });
     const list = await fetch(`${BASE}/api/notifications`, { headers: { cookie } }).then((r) => r.json());
     const ids = list.map((n) => n.id);
     check(ids.includes(`soon:${soon.id}`) && list.find((n) => n.id === `soon:${soon.id}`).urgent, "rappel promis dans 5 min : notification urgente");
+    check(ids.includes(`soon:${marked.id}`), "tâche à heure fixe (marquée, sans « Rappel ») dans 8 min : notifiée aussi");
     check(ids.includes(`reply:${reply.id}`), "réponse d'un prospect notifiée");
     // Couleur de la réponse d'après le verdict de l'IA écrit dans la tâche : vert, rouge, gris sans verdict.
     const yes = await task(c, "EMAIL", { notes: "Réponse reçue de Ana : « Re: Parcel » — IA : intéressé" });

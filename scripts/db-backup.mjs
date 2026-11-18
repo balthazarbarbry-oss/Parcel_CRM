@@ -12,10 +12,11 @@ const ORDER = ["User", "Company", "Contact", "AssignedTask", "CalendarEntry", "I
 // Références d'une table vers elle-même : posées après coup.
 const SELF = { CalendarEntry: "parentId" };
 
-export async function dumpDatabase(prisma) {
+/** `skip` : tables laissées de côté (sauvegarde allégée). */
+export async function dumpDatabase(prisma, skip = /** @type {string[]} */ ([])) {
   const tables = (await prisma.$queryRawUnsafe(
     `SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema() AND table_type = 'BASE TABLE' AND table_name <> '_prisma_migrations'`
-  )).map((r) => r.table_name);
+  )).map((r) => r.table_name).filter((t) => !skip.includes(t));
   const data = { version: 1, at: new Date().toISOString(), tables: {} };
   for (const t of tables) data.tables[t] = await prisma.$queryRawUnsafe(`SELECT * FROM "${t}"`);
   return gzipSync(Buffer.from(JSON.stringify(data, (_k, v) => (typeof v === "bigint" ? Number(v) : v))));
