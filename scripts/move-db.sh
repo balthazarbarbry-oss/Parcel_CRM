@@ -65,6 +65,7 @@ else
   FILE="demenagement-$(date +%Y%m%d-%H%M).json.gz"
   echo "1/3 Sauvegarde de la base actuelle (lecture seule) dans $FILE"
   sh scripts/with-prod-db.sh node scripts/db-backup.mjs dump "$FILE" || exit 1
+  node scripts/db-backup.mjs info "$FILE" || exit 1
 fi
 
 if [ -n "$RESET" ]; then
