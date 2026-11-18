@@ -2,6 +2,7 @@
 // Utilisé par la sauvegarde quotidienne (/api/cron/backup) et à la main :
 //   node scripts/db-backup.mjs dump fichier.json.gz            (base de DATABASE_URL)
 //   node scripts/db-backup.mjs restore fichier.json.gz         (base vide ; refuse une base qui n'est pas locale sans --production)
+//   node scripts/db-backup.mjs empty                           (vide toutes les tables du CRM, schéma gardé ; même garde-fou)
 import { gunzipSync, gzipSync } from "node:zlib";
 
 // Ordre d'insertion qui respecte les clés étrangères ; une table absente de la liste passe à la fin.
@@ -67,8 +68,15 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       const url = process.env.DATABASE_URL ?? "";
       if (!/localhost|127\.0\.0\.1/.test(url) && !process.argv.includes("--production")) throw new Error("Base distante : ajoute --production si tu es sûr (la base doit être vide).");
       console.log(await restoreDatabase(prisma, readFileSync(file)));
+    } else if (cmd === "empty") {
+      // Base qui recevra une copie (ex. ancien projet) : ses tables du CRM sont vidées, le schéma et l'historique des migrations restent.
+      const url = process.env.DATABASE_URL ?? "";
+      if (!/localhost|127\.0\.0\.1/.test(url) && !process.argv.includes("--production")) throw new Error("Base distante : ajoute --production si tu es sûr (toutes ses données seront effacées).");
+      const tables = await prisma.$queryRawUnsafe(`SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'`);
+      if (tables.length) await prisma.$executeRawUnsafe(`TRUNCATE ${tables.map((t) => `"public"."${t.tablename}"`).join(", ")} CASCADE`);
+      console.log(`${tables.length} table(s) vidée(s)`);
     } else {
-      console.log("Usage : node scripts/db-backup.mjs dump|restore fichier.json.gz");
+      console.log("Usage : node scripts/db-backup.mjs dump|restore fichier.json.gz | empty");
     }
   } finally {
     await prisma.$disconnect();
