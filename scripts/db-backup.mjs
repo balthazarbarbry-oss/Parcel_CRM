@@ -73,7 +73,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       const data = JSON.parse(gunzipSync(readFileSync(file)).toString("utf8"));
       const n = (t) => data.tables[t]?.length ?? 0;
       if (!n("User")) throw new Error("Sauvegarde sans comptes : incomplète ?");
-      console.log(`Sauvegarde du ${new Date(data.at).toLocaleString("fr-FR")} : ${n("User")} comptes, ${n("Company")} entreprises, ${n("Contact")} contacts, ${n("CalendarEntry")} tâches, ${n("Interaction")} échanges, ${Object.keys(data.tables).length} tables`);
+      const files = (data.tables.ProductTaskAttachment ?? []).filter((a) => a.path).length;
+      const mb = (readFileSync(file).length / 1048576).toFixed(1);
+      console.log(`Sauvegarde du ${new Date(data.at).toLocaleString("fr-FR")} (${mb} Mo) : ${n("User")} comptes, ${n("Company")} entreprises, ${n("Contact")} contacts, ${n("CalendarEntry")} tâches, ${n("Interaction")} échanges, ${files} pièce(s) jointe(s) stockée(s), ${Object.keys(data.tables).length} tables`);
     } else if (cmd === "empty") {
       // Base qui recevra une copie (ex. ancien projet) : ses tables du CRM sont vidées, le schéma et l'historique des migrations restent.
       const url = process.env.DATABASE_URL ?? "";
