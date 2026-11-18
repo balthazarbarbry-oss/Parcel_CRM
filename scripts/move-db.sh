@@ -6,9 +6,38 @@
 # Usage : sh scripts/move-db.sh            (nouvelle base vide)
 #         sh scripts/move-db.sh --vider    (base qui contient déjà des tables du CRM, ex. un ancien projet : ses tables sont vidées, puis
 #                                           mises à jour par les migrations, avant la copie ; les fichiers stockés du projet ne sont pas touchés)
+# En deux temps, quand les deux projets ne peuvent pas être actifs en même temps (plan gratuit) :
+#         sh scripts/move-db.sh --sauvegarde                         (1 : sauvegarde de la base actuelle, lecture seule, rien d'autre)
+#         sh scripts/move-db.sh --vider --depuis demenagement-….json.gz  (2 : copie de cette sauvegarde, sans relire l'ancienne base)
 cd "$(dirname "$0")/.." || exit 1
+RESET=""
+FROM=""
+ONLY_DUMP=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --vider) RESET=ask ;;
+    --sauvegarde) ONLY_DUMP=1 ;;
+    --depuis) FROM="$2"; shift ;;
+    *) echo "Option inconnue : $1"; exit 1 ;;
+  esac
+  shift
+done
 [ -f .env.production-db ] || { echo "Fichier .env.production-db introuvable."; exit 1; }
+
+if [ -n "$ONLY_DUMP" ]; then
+  FILE="demenagement-$(date +%Y%m%d-%H%M).json.gz"
+  echo "Sauvegarde de la base actuelle (lecture seule) dans $FILE"
+  sh scripts/with-prod-db.sh node scripts/db-backup.mjs dump "$FILE" || exit 1
+  node scripts/db-backup.mjs info "$FILE" || exit 1
+  echo "Sauvegarde complète. À partir de maintenant, plus personne n'écrit dans le CRM. Suite : sh scripts/move-db.sh --vider --depuis $FILE"
+  exit 0
+fi
+
 [ -f .env.new-db ] || { echo "Crée d'abord .env.new-db avec DATABASE_URL et DIRECT_URL de la nouvelle base."; exit 1; }
+if [ -n "$FROM" ]; then
+  [ -f "$FROM" ] || { echo "Sauvegarde introuvable : $FROM"; exit 1; }
+  node scripts/db-backup.mjs info "$FROM" >/dev/null || { echo "Sauvegarde illisible : $FROM"; exit 1; }
+fi
 
 # Les deux fichiers ne doivent pas viser la même base (on écrirait dans l'ancienne) : ni la même adresse, ni le même projet Supabase
 # (un projet se joint par plusieurs adresses : connexion directe, pooler).
@@ -21,17 +50,22 @@ ref() {
 [ -n "$(host .env.new-db)" ] || { echo "DIRECT_URL introuvable dans .env.new-db."; exit 1; }
 [ "$(host .env.new-db)" != "$(host .env.production-db)" ] && [ "$(ref .env.new-db)" != "$(ref .env.production-db)" ] || { echo "La nouvelle base est la même que l'ancienne : arrêt."; exit 1; }
 
-RESET=""
-if [ "$1" = "--vider" ]; then
+if [ -n "$RESET" ]; then
+  RESET=""
   printf "La base %s va être VIDÉE : toutes les données de ses tables du CRM sont effacées (les fichiers stockés du projet ne sont pas touchés).\nTape %s pour confirmer : " "$(host .env.new-db)" "$(ref .env.new-db)"
   read -r answer
   [ "$answer" = "$(ref .env.new-db)" ] || { echo "Annulé."; exit 1; }
   RESET=1
 fi
 
-FILE="demenagement-$(date +%Y%m%d-%H%M).json.gz"
-echo "1/3 Sauvegarde de la base actuelle (lecture seule) dans $FILE"
-sh scripts/with-prod-db.sh node scripts/db-backup.mjs dump "$FILE" || exit 1
+if [ -n "$FROM" ]; then
+  FILE="$FROM"
+  echo "1/3 Sauvegarde reprise : $FILE (l'ancienne base n'est pas relue)"
+else
+  FILE="demenagement-$(date +%Y%m%d-%H%M).json.gz"
+  echo "1/3 Sauvegarde de la base actuelle (lecture seule) dans $FILE"
+  sh scripts/with-prod-db.sh node scripts/db-backup.mjs dump "$FILE" || exit 1
+fi
 
 if [ -n "$RESET" ]; then
   echo "2/3 Nouvelle base vidée, puis tables mises à jour (migrations)"

@@ -3,6 +3,7 @@
 //   node scripts/db-backup.mjs dump fichier.json.gz            (base de DATABASE_URL)
 //   node scripts/db-backup.mjs restore fichier.json.gz         (base vide ; refuse une base qui n'est pas locale sans --production)
 //   node scripts/db-backup.mjs empty                           (vide toutes les tables du CRM, schéma gardé ; même garde-fou)
+//   node scripts/db-backup.mjs info fichier.json.gz            (date et nombre de lignes des principales tables d'une sauvegarde)
 import { gunzipSync, gzipSync } from "node:zlib";
 
 // Ordre d'insertion qui respecte les clés étrangères ; une table absente de la liste passe à la fin.
@@ -68,6 +69,11 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       const url = process.env.DATABASE_URL ?? "";
       if (!/localhost|127\.0\.0\.1/.test(url) && !process.argv.includes("--production")) throw new Error("Base distante : ajoute --production si tu es sûr (la base doit être vide).");
       console.log(await restoreDatabase(prisma, readFileSync(file)));
+    } else if (cmd === "info" && file) {
+      const data = JSON.parse(gunzipSync(readFileSync(file)).toString("utf8"));
+      const n = (t) => data.tables[t]?.length ?? 0;
+      if (!n("User")) throw new Error("Sauvegarde sans comptes : incomplète ?");
+      console.log(`Sauvegarde du ${new Date(data.at).toLocaleString("fr-FR")} : ${n("User")} comptes, ${n("Company")} entreprises, ${n("Contact")} contacts, ${n("CalendarEntry")} tâches, ${n("Interaction")} échanges, ${Object.keys(data.tables).length} tables`);
     } else if (cmd === "empty") {
       // Base qui recevra une copie (ex. ancien projet) : ses tables du CRM sont vidées, le schéma et l'historique des migrations restent.
       const url = process.env.DATABASE_URL ?? "";
@@ -76,7 +82,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       if (tables.length) await prisma.$executeRawUnsafe(`TRUNCATE ${tables.map((t) => `"public"."${t.tablename}"`).join(", ")} CASCADE`);
       console.log(`${tables.length} table(s) vidée(s)`);
     } else {
-      console.log("Usage : node scripts/db-backup.mjs dump|restore fichier.json.gz | empty");
+      console.log("Usage : node scripts/db-backup.mjs dump|restore|info fichier.json.gz | empty");
     }
   } finally {
     await prisma.$disconnect();
