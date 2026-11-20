@@ -81,7 +81,7 @@ export default async function CalendarPage({
   const ownerIds: string[] | undefined = who === "all" ? undefined : who === "me" ? [user?.uid ?? ""] : who.split(",").filter(Boolean);
   const ownerId = ownerIds?.length === 1 ? ownerIds[0] : undefined;
 
-  const [sync, entries, users, colors] = await Promise.all([
+  const [sync, entries, users, colors, todos] = await Promise.all([
     syncGoogle(startOfDay(rangeStart), endOfDay(rangeEnd), ownerId ? { onlyUserId: ownerId } : {}),
     prisma.calendarEntry.findMany({
       // Une tâche s'affiche dans l'agenda de son responsable et dans celui des personnes « avec aussi ».
@@ -99,6 +99,10 @@ export default async function CalendarPage({
     }),
     prisma.user.findMany({ orderBy: { createdAt: "asc" } }),
     getAgendaColors(),
+    // Tâches « À faire » encore à faire de la personne connectée : un créneau peut leur être réservé (création d'événement).
+    user && !restricted
+      ? prisma.todo.findMany({ where: { doneAt: null, assignees: { some: { id: user.uid } } }, orderBy: [{ day: "asc" }, { createdAt: "asc" }], take: 100, select: { id: true, title: true, category: true } })
+      : [],
   ]);
   const shownNames = ownerIds ? new Set(users.filter((u) => ownerIds.includes(u.id)).map((u) => u.displayName)) : null;
   const externalFiltered = shownNames ? sync.external.filter((x) => shownNames.has(x.ownerName)) : sync.external;
@@ -266,6 +270,7 @@ export default async function CalendarPage({
         toHour={toHour}
         people={people}
         colors={colors}
+        todos={todos}
         showOwners={shownIds.length > 1}
         canEdit={!restricted}
         showWeekends={showWeekends}

@@ -10,22 +10,23 @@ import { MINUTES_PER_TASK } from "@/lib/agendaPlan";
 import { CHANNELS, durationText, SESSION_DEFAULT_MIN, SESSION_LABELS, sessionCountLabel } from "@/lib/dayRules";
 import type { Channel } from "@/lib/outcomes";
 import { errorText } from "@/lib/format";
-import { AGENDA_CATEGORY_LABELS, type AgendaCategory, type Hue } from "@/lib/agendaColors";
-import { HUE_SOLID, HUE_TONES } from "./agendaStyle";
-import { ColorSwatches } from "./ColorPicker";
+import { AGENDA_CATEGORY_LABELS, OTHER_CATEGORIES, isAgendaCategory, type AgendaCategory, type Hue } from "@/lib/agendaColors";
+import { TODO_HUES } from "@/lib/todos";
+import { HUE_SOLID } from "./agendaStyle";
+import { CategoryPicker, ColorSwatches } from "./ColorPicker";
 
 type Company = { id: string; name: string; city: string | null; contacts: { id: string; name: string }[] };
-type Kind = "DEMO" | "VISIT" | "CLIENT" | "PERSO" | "SPORT" | "CALL" | "OTHER" | "SESSION";
-
-/** Les cinq catégories de l'agenda (chacune à sa couleur, réglable dans la légende), puis les tâches et « Autre ». */
-const CATEGORY_OF: Partial<Record<Kind, AgendaCategory>> = { DEMO: "DEMO", VISIT: "EVENT", CLIENT: "CLIENT", PERSO: "PERSO", SPORT: "SPORT" };
-const CATEGORY_KINDS: Kind[] = ["DEMO", "VISIT", "CLIENT", "PERSO", "SPORT"];
+/** Une catégorie de l'agenda (groupes Clients, Admin, Perso), ou un créneau pour une tâche, un appel de suivi, une session de prospection. */
+type Kind = AgendaCategory | "TASK" | "CALL" | "SESSION";
 const OTHER_KINDS: { key: Kind; label: string; on: string }[] = [
+  { key: "TASK", label: "Tâche", on: "bg-slate-700 text-white ring-slate-700" },
   { key: "CALL", label: "Appel de Suivi", on: "bg-amber-500 text-white ring-amber-500" },
   { key: "SESSION", label: "Prospection", on: "bg-violet-600 text-white ring-violet-600" },
-  { key: "OTHER", label: "Autre", on: "bg-slate-600 text-white ring-slate-600" },
 ];
-const kindLabel = (k: Kind) => (CATEGORY_OF[k] ? AGENDA_CATEGORY_LABELS[CATEGORY_OF[k]!] : OTHER_KINDS.find((x) => x.key === k)!.label);
+const kindLabel = (k: Kind) => (isAgendaCategory(k) ? AGENDA_CATEGORY_LABELS[k] : OTHER_KINDS.find((x) => x.key === k)!.label);
+/** Rendez-vous sans entreprise obligatoire (titre d'abord) ; ceux de Perso n'en ont jamais. */
+const FREE: Kind[] = ["CLIENT", "EXPERT", "SPORT", "TRAJET", "PERSO"];
+const PERSONAL: Kind[] = ["SPORT", "TRAJET", "PERSO"];
 const CHANNEL_ON: Record<Channel, string> = {
   CALL: "bg-violet-600 text-white ring-violet-600",
   EMAIL: "bg-rose-600 text-white ring-rose-600",
@@ -48,6 +49,7 @@ export function QuickCreate({
   users,
   defaultOwnerId,
   colors,
+  todos = [],
   onClose,
   onCreated,
 }: {
@@ -59,10 +61,13 @@ export function QuickCreate({
   defaultOwnerId: string | null;
   /** Couleur de chaque catégorie (réglage d'équipe). */
   colors: Record<AgendaCategory, Hue>;
+  /** Tâches de la liste « À faire » encore à faire (créneau réservé à une tâche). */
+  todos?: { id: string; title: string; category: string }[];
   onClose: () => void;
   onCreated: (text: string) => void;
 }) {
   const [kind, setKind] = useState<Kind>("DEMO");
+  const [todoId, setTodoId] = useState("");
   const [channel, setChannel] = useState<Channel>("CALL");
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Company[]>([]);
@@ -112,18 +117,20 @@ export function QuickCreate({
   }, [query, company]);
 
   const isSession = kind === "SESSION";
-  const isEvent = kind === "VISIT";
-  // Rendez-vous sans entreprise obligatoire (titre d'abord) ; Perso et Sport n'en ont jamais.
-  const free = kind === "OTHER" || kind === "CLIENT" || kind === "PERSO" || kind === "SPORT";
-  const personal = kind === "PERSO" || kind === "SPORT";
+  const isEvent = kind === "EVENT";
+  const isTask = kind === "TASK";
+  const free = FREE.includes(kind);
+  const personal = PERSONAL.includes(kind);
   const needsCompany = kind === "DEMO" || kind === "CALL";
-  const category = CATEGORY_OF[kind] ?? null;
+  const category = isAgendaCategory(kind) ? kind : null;
+  const todo = todos.find((t) => t.id === todoId) ?? null;
+  const fallbackHue = category ? colors[category] : isTask ? (TODO_HUES[todo?.category ?? ""] ?? null) : null;
   const sessionMin = Number(dur) || SESSION_DEFAULT_MIN;
 
   // Un partenaire ou un Event n'ont pas d'entreprise à chercher : on écrit directement avec qui, ou le titre.
   useEffect(() => {
-    if (kind === "OTHER" || kind === "CLIENT" || kind === "PERSO" || kind === "SPORT" || kind === "VISIT") titleRef.current?.focus();
-    else if (kind !== "SESSION") search.current?.focus();
+    if (FREE.includes(kind) || kind === "EVENT") titleRef.current?.focus();
+    else if (kind !== "SESSION" && kind !== "TASK") search.current?.focus();
   }, [kind]);
 
   function submit(e: React.FormEvent) {
@@ -131,19 +138,21 @@ export function QuickCreate({
     if (createdOnly) return onClose();
     setError(null);
     if (needsCompany && !company) return setError("Choisis l'entreprise concernée.");
+    if (isTask && !todo) return setError("Choisis la tâche.");
     if (isEvent && !title.trim()) return setError("Donne un titre à l'Event.");
-    if (!isSession && !company && !title.trim()) return setError(personal ? "Donne un titre." : free ? "Indique avec qui (un nom suffit)." : "Donne un titre, ou choisis une entreprise.");
+    if (!isSession && !isTask && !company && !title.trim()) return setError(personal ? "Donne un titre." : free ? "Indique avec qui (un nom suffit)." : "Donne un titre, ou choisis une entreprise.");
     const fd = new FormData();
-    fd.set("type", isSession || free ? "OTHER" : kind);
-    if (kind === "CLIENT" || personal) fd.set("category", kind);
+    fd.set("type", kind === "DEMO" ? "DEMO" : isEvent ? "VISIT" : kind === "CALL" ? "CALL" : "OTHER");
+    if ((OTHER_CATEGORIES as readonly string[]).includes(kind)) fd.set("category", kind);
+    if (isTask && todo) fd.set("todoId", todo.id);
     if (color && kind !== "CALL" && !isSession) fd.set("color", color);
     if (isSession) fd.set("session", channel);
     fd.set("date", day);
     fd.set("time", at);
     if (dur) fd.set("duration", dur);
-    if (company && !isEvent && !personal) fd.set("companyId", company.id);
-    if (contactId && !isEvent && !personal) fd.set("contactId", contactId);
-    if (title.trim()) fd.set("title", title.trim());
+    if (company && !isEvent && !personal && !isTask) fd.set("companyId", company.id);
+    if (contactId && !isEvent && !personal && !isTask) fd.set("contactId", contactId);
+    if (title.trim() && !isTask) fd.set("title", title.trim());
     if (isEvent) {
       fd.set("location", place);
       fd.set("siteUrl", site);
@@ -151,7 +160,7 @@ export function QuickCreate({
     if (notes.trim()) fd.set("notes", notes.trim());
     if (owner) fd.set("ownerId", owner);
     fd.set("participantIds", others.join(","));
-    if (meet && !isSession && !isEvent) fd.set("meet", "on");
+    if (meet && !isSession && !isEvent && !isTask) fd.set("meet", "on");
     start(async () => {
       try {
         const res = await quickAddEntry(fd);
@@ -159,7 +168,7 @@ export function QuickCreate({
         if (isSession)
           onCreated(`${SESSION_LABELS[channel].label} ajoutée · ${when} · ${sessionCountLabel(channel, sessionMin)}${res.added ? ` (${res.added} nouveaux prospects ajoutés)` : ""}`);
         else {
-          const what = kind === "OTHER" ? "Rendez-vous" : kindLabel(kind);
+          const what = isTask ? `Créneau pour « ${todo?.title} »` : kindLabel(kind);
           if (res.meetLink) navigator.clipboard?.writeText(res.meetLink).catch(() => {});
           onCreated(`${what} ajouté · ${when}${res.meetLink ? " · lien Meet créé et copié" : ""}`);
           if (res.meetError) {
@@ -177,15 +186,17 @@ export function QuickCreate({
 
   const titleField = (
         <label className="block">
-          <span className="mb-1 block text-xs font-semibold text-slate-500">{kind === "OTHER" || kind === "CLIENT" ? "Avec qui ?" : isEvent || personal ? "Titre" : company ? "Objet (facultatif)" : "Titre"}</span>
+          <span className="mb-1 block text-xs font-semibold text-slate-500">{kind === "CLIENT" || kind === "EXPERT" ? "Avec qui ?" : isEvent || personal ? "Titre" : company ? "Objet (facultatif)" : "Titre"}</span>
           <input
             ref={titleRef}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder={
-              kind === "OTHER"
-                ? "Ex. Call avec Marie, agence partenaire"
-                : kind === "CLIENT"
+              kind === "EXPERT"
+                ? "Ex. expert-comptable, avocat, mentor"
+                : kind === "TRAJET"
+                  ? "Ex. train Paris – Lyon"
+                  : kind === "CLIENT"
                   ? "Ex. point mensuel avec Marie (Maison Lumière)"
                   : kind === "PERSO"
                     ? "Ex. rendez-vous médecin, déjeuner"
@@ -213,26 +224,16 @@ export function QuickCreate({
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-5" role="group" aria-label="Catégorie">
-            {CATEGORY_KINDS.map((k) => {
-              const hue = colors[CATEGORY_OF[k]!];
-              return (
-                <button
-                  key={k}
-                  type="button"
-                  aria-pressed={kind === k}
-                  onClick={() => {
-                    setKind(k);
-                    setColor(null);
-                  }}
-                  className={`flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs font-semibold ring-1 transition-all ${kind === k ? `${HUE_SOLID[color ?? hue]} scale-[1.03] shadow` : "bg-white text-slate-600 ring-slate-200 hover:bg-slate-50"}`}
-                >
-                  {kind !== k && <span className={`h-2 w-2 shrink-0 rounded-full ${HUE_TONES[hue].dot}`} />}
-                  {kindLabel(k)}
-                </button>
-              );
-            })}
-          </div>
+          <CategoryPicker
+            value={category}
+            colors={colors}
+            color={color}
+            onPick={(c) => {
+              if (!c) return;
+              setKind(c);
+              setColor(null);
+            }}
+          />
           <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Tâche ou autre">
             {OTHER_KINDS.map((k) => (
               <button
@@ -244,7 +245,7 @@ export function QuickCreate({
                   setColor(null);
                   if (k.key === "SESSION" && !dur) setDur(String(SESSION_DEFAULT_MIN));
                 }}
-                className={`rounded-lg px-2 py-1.5 text-xs font-medium ring-1 transition-all ${kind === k.key ? `${k.key === "OTHER" && color ? HUE_SOLID[color] : k.on} shadow` : "bg-white text-slate-500 ring-slate-200 hover:bg-slate-50"}`}
+                className={`rounded-lg px-2 py-1.5 text-xs font-medium ring-1 transition-all ${kind === k.key ? `${k.key === "TASK" && color ? HUE_SOLID[color] : k.on} shadow` : "bg-white text-slate-500 ring-slate-200 hover:bg-slate-50"}`}
               >
                 {k.label}
               </button>
@@ -253,6 +254,24 @@ export function QuickCreate({
         </div>
 
         {(free || isEvent) && titleField}
+
+        {isTask && (
+          <label className="block">
+            <span className="mb-1 block text-xs font-semibold text-slate-500">Tâche</span>
+            {todos.length ? (
+              <select value={todoId} onChange={(e) => setTodoId(e.target.value)} className={field} autoFocus data-testid="quick-todo">
+                <option value="">Choisis une tâche de ta liste « À faire »…</option>
+                {todos.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.title}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <p className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600 ring-1 ring-slate-200">Aucune tâche à faire : ajoute-en une dans Ma journée › À faire.</p>
+            )}
+          </label>
+        )}
 
         {isEvent && (
           <div className="grid grid-cols-2 gap-2">
@@ -288,7 +307,7 @@ export function QuickCreate({
           </div>
         )}
 
-        {!isSession && !isEvent && !personal && (
+        {!isSession && !isEvent && !personal && !isTask && (
         <div className="relative">
           <span className="mb-1 block text-xs font-semibold text-slate-500">{needsCompany ? "Entreprise" : "Entreprise liée (facultatif)"}</span>
           {company ? (
@@ -329,7 +348,7 @@ export function QuickCreate({
         </div>
         )}
 
-        {!isSession && !isEvent && !personal && company && company.contacts.length > 0 && (
+        {!isSession && !isEvent && !personal && !isTask && company && company.contacts.length > 0 && (
           <label className="block">
             <span className="mb-1 block text-xs font-semibold text-slate-500">Contact</span>
             <select value={contactId} onChange={(e) => setContactId(e.target.value)} className={field}>
@@ -341,7 +360,7 @@ export function QuickCreate({
           </label>
         )}
 
-        {!free && !isEvent && !isSession && titleField}
+        {!free && !isEvent && !isSession && !isTask && titleField}
 
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           <label className="col-span-2 block sm:col-span-1">
@@ -365,12 +384,14 @@ export function QuickCreate({
 
         {kind !== "CALL" && !isSession && (
           <div>
-            <span className="mb-1.5 block text-xs font-semibold text-slate-500">Couleur{category ? ` (par défaut : celle de « ${AGENDA_CATEGORY_LABELS[category]} »)` : ""}</span>
-            <ColorSwatches value={color} fallback={category ? colors[category] : null} onChange={setColor} />
+            <span className="mb-1.5 block text-xs font-semibold text-slate-500">
+              Couleur{category ? ` (par défaut : celle de « ${AGENDA_CATEGORY_LABELS[category]} »)` : isTask ? " (par défaut : celle de la catégorie de la tâche)" : ""}
+            </span>
+            <ColorSwatches value={color} fallback={fallbackHue} onChange={setColor} />
           </div>
         )}
 
-        {!isSession && !isEvent && (
+        {!isSession && !isEvent && !isTask && (
           <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
             <input type="checkbox" checked={meet} onChange={(e) => setMeet(e.target.checked)} />
             Ajouter un lien Google Meet
@@ -388,8 +409,8 @@ export function QuickCreate({
         <p className="-mt-1 text-xs text-slate-400">
           {isSession
             ? "Envoyée dans Google Agenda s'il est connecté. Ce jour-là, la session fixe le volume du canal : le CRM y met les tâches dues, puis de nouveaux prospects jusqu'à la remplir."
-            : kind === "OTHER"
-              ? "Pas besoin d'entreprise : partenaire, professionnel du métier, point d'équipe… Envoyé dans Google Agenda s'il est connecté."
+            : isTask
+              ? "Le créneau est réservé dans l'agenda, et la tâche passe à ce jour-là dans ta liste « À faire »."
               : kind === "CALL"
                 ? "L'appel de suivi passera en tête de la journée à cette heure-là."
                 : "Envoyé dans Google Agenda s'il est connecté."}

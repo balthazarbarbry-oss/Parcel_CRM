@@ -14,6 +14,7 @@ import {
   DOCS_NOTE,
   WANTS_MAIL_NOTE,
   refusalReason,
+  REFUSAL_REASONS,
   LINKEDIN_MESSAGE_NOTE,
   LINKEDIN_REQUEST_NOTE,
   OUTCOMES,
@@ -36,7 +37,7 @@ import { readCompanyFile, readTable, toNumber } from "@/lib/companyImport";
 import { contactsByCompany, planContactImport } from "@/lib/contactImport";
 import { parseTargets } from "@/lib/templateTarget";
 import { isSmallShop, isTier, tierFor } from "@/lib/tierRules";
-import { STAGE_INFO, TEST_END_NOTE, TIMED_STAGES, clientCycle, clientTaskLabel, planFields, planOf, ymdOf, type ClientPlan } from "@/lib/clientCycle";
+import { STAGE_INFO, TEST_DAYS, TEST_END_NOTE, TIMED_STAGES, clientCycle, clientTaskLabel, planFields, planOf, ymdOf, type ClientPlan, type StageSettings } from "@/lib/clientCycle";
 import { clientBoard, cycleInputs } from "@/lib/clientBoard";
 import { activityFeed } from "@/lib/activityFeed";
 import { isFollowStatus } from "@/lib/followUp";
@@ -49,7 +50,7 @@ import { isSmtpConfigured, sendMail } from "@/lib/mail";
 import { CALL_SLOTS_KEY, formatSlots, parseSlots } from "@/lib/callSlots";
 import { AUTO_SENDER_KEY, AUTO_SEQUENCE_KEY } from "@/lib/autoSequence";
 import { connectCalendly, disconnectCalendly } from "@/lib/calendly";
-import { ARCHIVED, calendarEntryTypeLabels, companyCmsLabels, hasTime, isFilterStatus, isProspectStatus, leadSourceOrder, pipelineStatusLabels, reachOf, RELATION_CIRCLES, statusName } from "@/lib/labels";
+import { ARCHIVED, calendarEntryTypeLabels, companyCmsLabels, hasTime, isFilterStatus, isProspectStatus, leadSourceOrder, reachOf, RELATION_CIRCLES, statusName } from "@/lib/labels";
 import { TEAM, deleteMessage, dmConv, markRead, sendMessage, type MessageRef } from "@/lib/messages";
 import { addMeetToEvent, createMeetEvent, createMeetInvite, disconnectGoogleAccount, ensureEntryMeet, getGoogleAccount, hasGmailAccess, isGoogleConfigured, listCalendars, pushEntry, removeEvent, saveReadCalendars } from "@/lib/google";
 import { GmailAuthError, getMessages, listMessageIds, sendMessage as sendGmail } from "@/lib/gmail";
@@ -94,6 +95,7 @@ import { ensureDayPlan, fillSessions, LATEST_END, MAX_PROSPECT_HOURS, readDayPla
 import { isSessionChannel, SESSION_DEFAULT_MIN, SESSION_LABELS } from "@/lib/dayRules";
 import { formatDuration } from "@/lib/sessions";
 import { getAgendaColors } from "@/lib/settings";
+import { TODO_HUES } from "@/lib/todos";
 import { GOOGLE_LOOK_PREFIX, OTHER_CATEGORIES, googleSeries, isAgendaCategory, isHue, parseGoogleLook } from "@/lib/agendaColors";
 import { cockpitCompanyWhere, parseCockpitFilters } from "@/lib/cockpitFilters";
 import { DECIDER_RE, createExtensionToken, extensionUserFromHeaders, normalizeLinkedinCompany, revokeExtensionToken } from "@/lib/extensionAuth";
@@ -935,19 +937,23 @@ export async function sendWeekReport(week: string, formData: FormData) {
 
 // ---------- Changement de statut avec pop-up (démo planifiée, attente de test, test, pilotes) ----------
 
-/** Statuts pour lesquels le changement de statut ouvre un pop-up (date, notes, actions à planifier). */
-const STATUS_DIALOG: PipelineStatus[] = ["DEMO_SCHEDULED", "AWAITING_TEST", "TESTING", "PILOT_1", "PILOT_2", "STANDBY"];
+/** Statuts pour lesquels le changement de statut ouvre un pop-up (dates, notes, paramétrage, actions à planifier). */
+const STATUS_DIALOG: PipelineStatus[] = ["DEMO_SCHEDULED", "AWAITING_TEST", "TESTING", "PILOT_1", "PILOT_2", "DEPLOYMENT", "STANDBY", "LOST"];
 
 /** Ce que le pop-up propose de choisir : contacts de l'entreprise (adresses d'envoi), équipe, et Google Agenda pour la visio. */
 export async function statusDialogData(companyId: string) {
   const me = await currentUser();
   if (!me) throw new Error("Non connecté");
-  const [company, users] = await Promise.all([
+  const [company, users, demo] = await Promise.all([
     prisma.company.findUnique({ where: { id: companyId }, include: { contacts: true } }),
     prisma.user.findMany({ orderBy: { createdAt: "asc" }, select: { id: true, displayName: true } }),
+    // Le dernier call de démo (fait ou prévu) : jour de début d'attente du test par défaut.
+    prisma.calendarEntry.findFirst({ where: { companyId, type: "DEMO", status: { not: "CANCELLED" }, date: { lte: endOfDay(new Date()) } }, orderBy: { date: "desc" }, select: { date: true } }),
   ]);
   if (!company) throw new Error("Entreprise introuvable");
   return {
+    tier: tierFor(company),
+    demoDay: demo ? format(demo.date, "yyyy-MM-dd") : null,
     contacts: sortContacts(company.contacts).map((c) => ({
       id: c.id,
       name: c.name,
@@ -1084,21 +1090,88 @@ export async function changeStatusWithDetails(companyId: string, status: string,
       summary.push("responsable mis à jour");
     }
     await note(`En veille jusqu'au ${dayLabel(at)}${notes ? ` — ${notes}` : ""}`);
-  } else {
-    // Attente de test, test, pilotes : étapes flottantes (pas de séquence). On fixe seulement le prochain contact (date, canal, notes).
-    const at = dateFromForm(formData, 2, 10);
-    const nextType = (["CALL", "EMAIL", "LINKEDIN"] as const).find((t) => t === text("nextType")) ?? "CALL";
-    const notes = text("trialNotes");
-    const point = status === "PILOT_1" || status === "PILOT_2" ? "Point pilote" : "Point sur l'essai";
-    // Un seul « prochain contact » posé par ce pop-up à la fois : le nouveau remplace le précédent.
-    await prisma.calendarEntry.updateMany({ where: { companyId, status: "PLANNED", OR: [{ notes: { startsWith: "Point sur l'essai" } }, { notes: { startsWith: "Point pilote" } }] }, data: { status: "CANCELLED" } });
-    await addTask(nextType, at, `${point}${notes ? `\n${notes}` : ""}`);
-    summary.push(`prochain contact le ${dayLabel(at)}`);
-    if (assignee !== company.assignedToId) {
-      await prisma.company.update({ where: { id: companyId }, data: { assignedToId: assignee } });
-      summary.push("responsable mis à jour");
+  } else if (status === "LOST") {
+    // Perdu : pas de date, mais la cause (motif en un clic et précisions) ; tout ce qui était prévu s'arrête.
+    const reason = REFUSAL_REASONS.find((r) => r.key === text("reason") && r.key !== "WRONG_PERSON");
+    const details = text("details");
+    if (!reason) throw new Error("Choisis la cause de la perte");
+    if (!details) throw new Error("Précise la cause de la perte");
+    const open = await prisma.calendarEntry.findMany({
+      where: { companyId, status: "PLANNED", type: { in: ["CALL", "EMAIL", "FOLLOW_UP", "LINKEDIN", "WHATSAPP", "DEMO"] } },
+      select: { id: true, ownerId: true, googleEventId: true, type: true },
+    });
+    if (open.length) {
+      await prisma.calendarEntry.updateMany({ where: { id: { in: open.map((e) => e.id) } }, data: { status: "CANCELLED" } });
+      for (const e of open.filter((x) => x.type === "DEMO")) await removeEvent(e.ownerId, e.googleEventId, e.id);
+      summary.push(`${open.length} tâche${open.length > 1 ? "s" : ""} prévue${open.length > 1 ? "s" : ""} arrêtée${open.length > 1 ? "s" : ""}`);
     }
-    await note(`${pipelineStatusLabels[status as PipelineStatus]} : prochain contact le ${dayLabel(at)}${notes ? ` — ${notes}` : ""}`);
+    await note(`Perdu · ${reason.label} — ${details}`);
+    summary.push(`cause : ${reason.label.toLowerCase()}`);
+  } else {
+    // Attente de test, test, attente de pilote, pilote, déployé : pas de date d'appel imposée (proposée seulement si on la demande).
+    const tier = tierFor(company);
+    const plan = planOf(company.clientPlan);
+    const today = format(new Date(), "yyyy-MM-dd");
+    const dayOf = (key: string, fallback: string) => (DAY_RE.test(text(key)) ? text(key) : fallback);
+    const day = (d: string) => format(new Date(`${d}T12:00`), "d MMM", { locale: fr });
+    const lines: string[] = [];
+    if (status === "AWAITING_TEST") {
+      plan.awaitingSince = dayOf("since", today);
+      lines.push(`en attente depuis le ${day(plan.awaitingSince)}`);
+    } else if (status === "TESTING") {
+      const start = dayOf("start", today);
+      const end = dayOf("end", format(addDays(new Date(`${start}T12:00`), TEST_DAYS), "yyyy-MM-dd"));
+      if (end < start) throw new Error("La fin du test doit suivre son début");
+      plan.TESTING = { start, end };
+      // Nouveau test : un ancien call de fin de test encore prévu ne fixe plus la fin (elle se rallonge dans Clients).
+      await prisma.calendarEntry.updateMany({ where: { companyId, status: "PLANNED", notes: TEST_END_NOTE }, data: { status: "CANCELLED" } });
+      lines.push(`test du ${day(start)} au ${day(end)}`);
+    } else if (status === "PILOT_1") {
+      const end = dayOf("testEnd", today);
+      plan.TESTING = { ...plan.TESTING, end };
+      lines.push(`test fini le ${day(end)}`);
+      const opinion = text("opinion");
+      if (opinion) lines.push(`avis : ${opinion}`);
+      const next = ({ yes: "passage au pilote probable", maybe: "passage au pilote à confirmer", no: "passage au pilote peu probable" } as Record<string, string>)[text("next")];
+      if (next) lines.push(next);
+    } else if (status === "PILOT_2") {
+      const start = dayOf("start", today);
+      plan.PILOT_2 = { ...plan.PILOT_2, start };
+      lines.push(`pilote depuis le ${day(start)}`);
+    }
+    // Paramétrage d'un pilote, ou d'un déploiement en Tier 1 et 2 : part du trafic, catégorie, point d'entrée.
+    if (status === "PILOT_2" || (status === "DEPLOYMENT" && tier !== "T3")) {
+      const pct = Number(text("traffic").replace(",", "."));
+      const settings: StageSettings = {
+        ...(text("traffic") && Number.isFinite(pct) && pct >= 0 && pct <= 100 ? { traffic: Math.round(pct * 10) / 10 } : {}),
+        ...(text("scope") ? { scope: text("scope").slice(0, 120) } : {}),
+        ...(text("entry") ? { entry: text("entry").slice(0, 120) } : {}),
+      };
+      if (Object.keys(settings).length) {
+        plan.settings = { ...plan.settings, [status]: settings };
+        if (settings.traffic != null) lines.push(`${settings.traffic.toLocaleString("fr-FR")} % du trafic`);
+        if (settings.scope) lines.push(`catégorie : ${settings.scope}`);
+        if (settings.entry) lines.push(`point d'entrée : ${settings.entry}`);
+      }
+    }
+    if (formData.get("docsField") === "1") lines.push(formData.get("docs") === "on" ? "documentation envoyée" : "documentation pas encore envoyée");
+    const notes = text("trialNotes");
+    // Appel ou mail à une date : seulement s'il est demandé (pour l'attente de pilote, c'est le call de fin de test).
+    if (formData.get("withCall") === "on") {
+      const at = dateFromForm(formData, 2, 10);
+      const nextType = (["CALL", "EMAIL", "LINKEDIN"] as const).find((t) => t === text("nextType")) ?? "CALL";
+      const point = status === "PILOT_1" ? TEST_END_NOTE : status === "PILOT_2" ? "Point pilote" : status === "DEPLOYMENT" ? "Point de suivi" : "Point sur l'essai";
+      await prisma.calendarEntry.updateMany({
+        where: { companyId, status: "PLANNED", OR: [{ notes: { startsWith: "Point sur l'essai" } }, { notes: { startsWith: "Point pilote" } }, { notes: { startsWith: "Point de suivi" } }, ...(status === "PILOT_1" ? [{ notes: TEST_END_NOTE }] : [])] },
+        data: { status: "CANCELLED" },
+      });
+      await addTask(nextType, at, status === "PILOT_1" ? TEST_END_NOTE : `${point}${notes ? `\n${notes}` : ""}`);
+      lines.push(`${status === "PILOT_1" ? "call de fin de test" : "prochain contact"} le ${dayLabel(at)}`);
+    }
+    await prisma.company.update({ where: { id: companyId }, data: { clientPlan: plan as Prisma.InputJsonValue, ...(assignee !== company.assignedToId ? { assignedToId: assignee } : {}) } });
+    if (assignee !== company.assignedToId) summary.push("responsable mis à jour");
+    summary.push(...lines);
+    await note(`${statusName(status as PipelineStatus)} : ${lines.join(", ") || "statut changé"}${notes ? ` — ${notes}` : ""}`);
   }
 
   if (await setStatus(companyId, status as PipelineStatus)) summary.push(`statut « ${statusName(status as PipelineStatus)} »`);
@@ -2013,7 +2086,8 @@ export async function saveClientPlan(companyId: string, formData: FormData): Pro
   const input = (await cycleInputs([companyId])).get(companyId);
   const before = clientCycle({ tier, status: company.status, plan, ...input });
 
-  const next: ClientPlan = {};
+  // Paramétrage (pilote, déploiement) et date d'attente : posés au changement de statut, gardés tels quels ici.
+  const next: ClientPlan = { ...(plan.settings ? { settings: plan.settings } : {}), ...(plan.awaitingSince ? { awaitingSince: plan.awaitingSince } : {}) };
   const changes: string[] = [];
   for (const key of TIMED_STAGES) {
     for (const side of ["start", "end"] as const) {
@@ -2195,8 +2269,12 @@ export async function quickAddEntry(formData: FormData) {
   // Session de prospection (cold call, mailing, LinkedIn) : un événement « autre » de son responsable, rempli à sa capacité.
   const rawSession = formData.get("session");
   const session = isSessionChannel(rawSession) ? rawSession : null;
-  const companyId = session ? null : emptyToNull(formData.get("companyId"));
-  const title = session ? SESSION_LABELS[session].label : String(formData.get("title") ?? "").trim().slice(0, 200) || null;
+  // Créneau réservé à une tâche de la liste « À faire » : son titre et la couleur de sa catégorie ; la tâche passe à ce jour-là, à cette heure.
+  const todoId = session ? null : emptyToNull(formData.get("todoId"));
+  const todo = todoId ? await prisma.todo.findFirst({ where: { id: todoId, doneAt: null }, select: { id: true, title: true, category: true } }) : null;
+  if (todoId && !todo) throw new Error("Cette tâche est introuvable ou déjà faite");
+  const companyId = session || todo ? null : emptyToNull(formData.get("companyId"));
+  const title = session ? SESSION_LABELS[session].label : todo ? `Tâche · ${todo.title}`.slice(0, 200) : String(formData.get("title") ?? "").trim().slice(0, 200) || null;
   const dateStr = String(formData.get("date") ?? "");
   const timeStr = String(formData.get("time") ?? "");
   const rawType = (session ? "OTHER" : String(formData.get("type") ?? "DEMO")) as CalendarEntryType;
@@ -2214,6 +2292,7 @@ export async function quickAddEntry(formData: FormData) {
     data: {
       ...(duration >= 15 && duration <= 720 ? { durationMin: duration } : {}),
       ...agendaLook(formData, type, session),
+      ...(todo && !isHue(String(formData.get("color") ?? "")) ? { color: TODO_HUES[todo.category] ?? null } : {}),
       session,
       companyId,
       title: companyId ? null : title,
@@ -2229,6 +2308,7 @@ export async function quickAddEntry(formData: FormData) {
     },
   });
   if (hasTime(type)) await pushEntry(created.id);
+  if (todo) await prisma.todo.update({ where: { id: todo.id }, data: { day: dateStr, time: timeStr || null } });
   const added = session && ownerId && isToday(date) ? await fillSessions(ownerId) : 0;
   // « Ajouter un lien Google Meet » : la visio est créée avec l'événement (sans invitation), le lien est noté dessus.
   let meetLink: string | null = null;

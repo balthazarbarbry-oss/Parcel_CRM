@@ -11,10 +11,10 @@ import { ShareButton } from "@/components/ShareButton";
 import type { AgendaEvent } from "@/lib/agendaData";
 import { cleanHref, formatPhone, shortUrl, errorText } from "@/lib/format";
 import { workday } from "@/lib/dates";
-import { HUE_SOLID, HUE_TONES, hhmm, toneOf } from "./agendaStyle";
-import { ColorSwatches } from "./ColorPicker";
+import { hhmm, toneOf } from "./agendaStyle";
+import { CategoryPicker, ColorSwatches } from "./ColorPicker";
 import { EventEditForm } from "./EventEditForm";
-import { AGENDA_CATEGORIES, AGENDA_CATEGORY_LABELS, type AgendaCategory, type Hue } from "@/lib/agendaColors";
+import { AGENDA_CATEGORY_LABELS, type AgendaCategory, type Hue } from "@/lib/agendaColors";
 import type { AgendaPerson } from "./AgendaView";
 
 const dayOf = (key: string) => new Date(`${key}T12:00`);
@@ -366,27 +366,14 @@ export function EventDrawer({
               )}
               <div>
                 <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-400">Catégorie</p>
-                <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Catégorie">
-                  {[...AGENDA_CATEGORIES, null].map((c) => {
-                    const on = event.category === c;
-                    const hue = c ? colors[c] : null;
-                    return (
-                      <button
-                        key={c ?? "none"}
-                        type="button"
-                        aria-pressed={on}
-                        disabled={pending}
-                        onClick={() => !on && look({ category: c, hue: null }, c ? `Catégorie « ${AGENDA_CATEGORY_LABELS[c]} »` : "Sans catégorie", { category: event.category, hue: event.color })}
-                        className={`flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs font-semibold ring-1 transition-all disabled:opacity-60 ${
-                          on ? `${event.color ? HUE_SOLID[event.color] : hue ? HUE_SOLID[hue] : "bg-slate-600 text-white ring-slate-600"} shadow` : "bg-white text-slate-600 ring-slate-200 hover:bg-slate-50"
-                        }`}
-                      >
-                        {!on && <span className={`h-2 w-2 shrink-0 rounded-full ${hue ? HUE_TONES[hue].dot : tone.dot}`} />}
-                        {c ? AGENDA_CATEGORY_LABELS[c] : "Aucune"}
-                      </button>
-                    );
-                  })}
-                </div>
+                <CategoryPicker
+                  value={event.category}
+                  colors={colors}
+                  color={event.color}
+                  none="Aucune"
+                  disabled={pending}
+                  onPick={(c) => c !== event.category && look({ category: c, hue: null }, c ? `Catégorie « ${AGENDA_CATEGORY_LABELS[c]} »` : "Sans catégorie", { category: event.category, hue: event.color })}
+                />
               </div>
               <div>
                 <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-400">

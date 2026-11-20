@@ -1,6 +1,6 @@
 import { format } from "date-fns";
 import { hasGoogleEvent } from "@/lib/calendarFlags";
-import { calendarEntryTypeLabels, entrySubject, hasTime } from "@/lib/labels";
+import { calendarEntryTypeLabels, entrySubject, hasTime, isProspectStatus } from "@/lib/labels";
 import { googleCalendarUrl } from "@/lib/gcal";
 import { isFixedTime } from "@/lib/outcomes";
 import { treatHref } from "@/lib/treat";
@@ -115,6 +115,8 @@ export function agendaEvents(
     if (e.status === "CANCELLED") continue;
     const fixed = isFixedTime(e);
     if (!hasTime(e.type) && !fixed) continue;
+    // Rappels de prospection (appel promis, point à faire après un échange) : dans Prospecter et Ma journée, plus dans l'agenda.
+    if (fixed && e.company?.status && isProspectStatus(e.company.status)) continue;
     const startMin = minutesOf(e.date);
     const endMin = Math.min(24 * 60, startMin + (e.durationMin ?? entryMinutes(e.type, fixed)));
     const session = isSessionChannel(e.session) ? e.session : null;

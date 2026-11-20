@@ -6,7 +6,7 @@ import type { Tier } from "@/lib/tierRules";
 
 /**
  * Cycle de vente d'un client (page Clients) : une frise par Tier, de la démo au déploiement, et la position de chaque client dessus.
- *   Tier 1 et 2 (et fiches sans Tier) : Call de démo, Test, Pilote 1, Pilote 2, Déploiement.
+ *   Tier 1 et 2 (et fiches sans Tier) : Call de démo, Test, Attente de pilote, Pilote, Déploiement.
  *   Tier 3 : Call de démo, Test, Déploiement.
  * La position avance avec le temps à l'intérieur de l'étape en cours : 7 jours sur 14 de test, le client est au milieu du test.
  * Les dates viennent de ce qui s'est passé (changement de statut, démo de l'agenda), puis du cycle standard ; `clientPlan` garde celles modifiées à la main.
@@ -14,11 +14,18 @@ import type { Tier } from "@/lib/tierRules";
  */
 export type StageKey = "DEMO" | "TESTING" | "PILOT_1" | "PILOT_2" | "DEPLOYMENT";
 export type TimedStage = Extract<StageKey, "TESTING" | "PILOT_1" | "PILOT_2">;
-export type ClientPlan = { [K in TimedStage]?: { start?: string; end?: string } } & { note?: string };
+/** Paramétrage d'un pilote ou d'un déploiement : part du trafic (%), catégorie ou périmètre, point d'entrée. */
+export type StageSettings = { traffic?: number; scope?: string; entry?: string };
+export type ClientPlan = { [K in TimedStage]?: { start?: string; end?: string } } & {
+  note?: string;
+  /** En attente de test depuis ce jour (le call de démo par défaut). */
+  awaitingSince?: string;
+  settings?: Partial<Record<"PILOT_2" | "DEPLOYMENT", StageSettings>>;
+};
 
 const TIMED: TimedStage[] = ["TESTING", "PILOT_1", "PILOT_2"];
-export const TEST_DAYS = 14;
-/** Pilote 1 : 2 à 4 semaines selon le client, 3 par défaut. */
+export const TEST_DAYS = 7;
+/** Attente de pilote (après le test) : 3 semaines par défaut. */
 export const PILOT_1_DAYS = 21;
 /** Tâche de l'agenda posée à la date de fin de test. */
 export const TEST_END_NOTE = "Call de fin de test";
@@ -28,9 +35,9 @@ export const clientTaskLabel = (e: { type: CalendarEntryType; notes: string | nu
 
 export const STAGE_INFO: Record<StageKey, { label: string; short: string; hint: string }> = {
   DEMO: { label: "Call de démo", short: "Démo", hint: "date du call" },
-  TESTING: { label: "Test", short: "Test", hint: "2 semaines" },
-  PILOT_1: { label: "Pilote 1", short: "Pilote 1", hint: "2 à 4 semaines" },
-  PILOT_2: { label: "Pilote 2", short: "Pilote 2", hint: "1 mois" },
+  TESTING: { label: "Test", short: "Test", hint: "1 semaine" },
+  PILOT_1: { label: "Attente de pilote", short: "Attente", hint: "fin du test, décision" },
+  PILOT_2: { label: "Pilote", short: "Pilote", hint: "1 mois" },
   DEPLOYMENT: { label: "Déploiement", short: "Déployé", hint: "" },
 };
 
@@ -103,7 +110,7 @@ export function clientCycle({ tier, status, plan, demoAt, testCallAt, entered, n
     label = entered.DEPLOYMENT ? `Déployé le ${short(entered.DEPLOYMENT)}` : "Déployé";
   } else if (status === "AWAITING_TEST") {
     position = place("DEMO", 1);
-    label = "Démo faite, test à lancer";
+    label = plan.awaitingSince ? `En attente de test depuis le ${short(parseISO(plan.awaitingSince))}` : "Démo faite, test à lancer";
   } else if (status === "DEMO_SCHEDULED") {
     const from = entered.DEMO_SCHEDULED ?? now;
     position = place("DEMO", demoAt && demoAt > from ? clamp((now.getTime() - from.getTime()) / (demoAt.getTime() - from.getTime())) : demoAt ? 1 : 0);

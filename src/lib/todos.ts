@@ -1,4 +1,5 @@
 import type { TaskPriority } from "@/generated/prisma";
+import type { Hue } from "@/lib/agendaColors";
 
 /**
  * Liste « À faire » de Ma journée : quatre catégories, chacune avec sa couleur et ses types de tâches (choix rapide dans le formulaire).
@@ -6,6 +7,9 @@ import type { TaskPriority } from "@/generated/prisma";
  */
 export const TODO_CATEGORIES = ["ADMIN", "PROSPECTION", "PRODUCT", "OTHER"] as const;
 export type TodoCategory = (typeof TODO_CATEGORIES)[number];
+
+/** Couleur d'un créneau de l'agenda réservé à une tâche : celle de sa catégorie (gris pour « Autre »). */
+export const TODO_HUES: Partial<Record<string, Hue>> = { ADMIN: "teal", PROSPECTION: "indigo", PRODUCT: "pink" };
 
 export const TODO_META: Record<TodoCategory, { label: string; dot: string; ring: string; chip: string; kinds: string[] }> = {
   ADMIN: {

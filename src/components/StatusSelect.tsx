@@ -39,7 +39,7 @@ export function StatusSelect({
   call?: boolean;
   /** Tier de la fiche : les étapes après la démo portent le nom de son parcours. */
   tier?: Tier | null;
-  /** Page Clients : les noms de la frise (Test, Pilote 1…), pas ceux du parcours du Tier. */
+  /** Page Clients : les noms de la frise (Test, Attente de pilote…), pas ceux du parcours du Tier. */
   plainStages?: boolean;
 }) {
   const [isPending, startTransition] = useTransition();

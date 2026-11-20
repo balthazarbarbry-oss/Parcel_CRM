@@ -126,9 +126,9 @@ const STAGE_PLAYS = Object.fromEntries(Object.entries(STAGE_PLAYS_BASE).map(([k,
 export const STAGE_GOALS: Record<StageStatus, string> = {
   DEMO_SCHEDULED: "Démo planifiée : envoie l'invitation, relance et précise si besoin, puis note « Démo réalisée » (séduit : « En attente de test »).",
   AWAITING_TEST: "En attente de test : il a dit oui pour essayer. Relance jusqu'au lancement, puis note « Essai lancé » pour passer « En test ».",
-  TESTING: "Le prospect teste le produit : appelle, écris, relance quand il le faut, et choisis le prochain contact à chaque action. Quand il est convaincu, lance le « Pilote 1 ».",
-  PILOT_1: "Pilote 1 : suis le pilote, planifie les points, puis passe en « Pilote 2 » ou directement en « Déployé ».",
-  PILOT_2: "Pilote 2 : suis le pilote, planifie les points, puis note « Déployé » quand il passe en production.",
+  TESTING: "Le prospect teste le produit : appelle, écris, relance quand il le faut, et choisis le prochain contact à chaque action. Le test fini, passe-le « En attente de pilote ».",
+  PILOT_1: "En attente de pilote : le test est fini. Recueille son avis, puis lance le « Pilote » ou passe directement en « Déployé ».",
+  PILOT_2: "Pilote : suis le pilote (part du trafic, catégorie, point d'entrée), planifie les points, puis note « Déployé » quand il passe en production.",
   DEPLOYMENT: "Déployé : garde le contact et planifie le prochain point.",
   STANDBY: "En veille : client chaud, mais ce n'est pas le moment pour lui. Au réveil, reprends contact : nouvelle démo, essai, ou nouvelle date de réveil.",
   LOST: "Perdu : tu peux tenter une réactivation. S'il redevient intéressé, une démo est planifiée.",
@@ -187,7 +187,7 @@ const lost = (label = "Plus intéressé") => o("ST_LOST", label, "negative", "Pa
 const deployed = () => o("ST_DEPLOYED", "Déployé", "positive", "Passe en « Déployé » (tâches restantes annulées)", { status: "DEPLOYMENT", closing: true });
 /** Client chaud, mais pas un sujet tout de suite : « En veille », réveil à la date choisie (il reste dans Clients, sans alerte). */
 const onHold = (T: "CALL" | "EMAIL" | "LINKEDIN" | "WHATSAPP", note: string) =>
-  o("ST_LATER_HOLD", "Pas le moment : en veille", "warning", "Passe en « En veille (chaud) » + réveil à la date choisie", { status: "STANDBY", next: { type: T, days: 30, note } }, "callback");
+  o("ST_LATER_HOLD", "Pas le moment : en veille", "warning", "Passe en « En veille » + réveil à la date choisie", { status: "STANDBY", next: { type: T, days: 30, note } }, "callback");
 
 /**
  * Scénarios de chaque étape, dans l'ordre où ils arrivent : proposer, relancer, préciser, confirmer, décaler ou annuler, conclure.
@@ -241,7 +241,7 @@ function stageList(status: StageStatus, channel: Channel): StageOutcomeDef[] {
           "ST_DEMO_LATER",
           "Démo réalisée : chaud, mais pas le moment",
           "warning",
-          "Passe en « En veille (chaud) » + réveil à la date choisie",
+          "Passe en « En veille » + réveil à la date choisie",
           { demo: "done", status: "STANDBY", next: { type: T, days: 30, note: "Réveil : reprendre contact après la démo" } },
           "callback"
         ),
@@ -275,7 +275,7 @@ function stageList(status: StageStatus, channel: Channel): StageOutcomeDef[] {
               o("ST_TEST_FOLLOWUP_CALL", "Suivi envoyé, rappeler", "info", "Appel à la date choisie", { sent, ...next("CALL", 3, "Faire le point sur l'essai par téléphone") }, "callback"),
             ]),
         ...(call ? [noAnswer("Rappeler pour l'essai", 2)] : []),
-        o("ST_PILOT_1", "Pilote 1 lancé", "positive", "Passe en « Pilote 1 » + point à la date choisie", { sent, status: "PILOT_1", next: { type: "CALL", days: 7, note: "Point pilote" } }, "callback"),
+        o("ST_PILOT_1", "Test fini : attente de pilote", "positive", "Passe « En attente de pilote » + point à la date choisie", { sent, status: "PILOT_1", next: { type: "CALL", days: 7, note: "Point pilote" } }, "callback"),
         onHold(T, "Recontacter après l'essai"),
         lost(),
       ];
@@ -287,7 +287,7 @@ function stageList(status: StageStatus, channel: Channel): StageOutcomeDef[] {
         o("ST_BLOCKER", "Blocage signalé", "warning", "Tâche « Traiter le blocage » demain", { next: { type: "CALL", days: 1, note: "Traiter le blocage du pilote" } }),
         ...(call ? [noAnswer("Rappeler pour le pilote")] : []),
         ...(status === "PILOT_1"
-          ? [o("ST_PILOT_2", "Pilote 2 lancé", "positive", "Passe en « Pilote 2 » + point à la date choisie", { status: "PILOT_2", next: { type: "CALL", days: 7, note: "Point pilote" } }, "callback")]
+          ? [o("ST_PILOT_2", "Pilote lancé", "positive", "Passe en « Pilote » + point à la date choisie", { status: "PILOT_2", next: { type: "CALL", days: 7, note: "Point pilote" } }, "callback")]
           : []),
         deployed(),
         onHold(T, "Recontacter après le pilote"),

@@ -28,8 +28,10 @@ type Props = {
   fromHour: number;
   toHour: number;
   people: AgendaPerson[];
-  /** Couleur de chaque catégorie (Call de démo, Événement, Suivi de client, Perso, Sport). */
+  /** Couleur de chaque catégorie (Clients, Admin, Perso). */
   colors: Record<AgendaCategory, Hue>;
+  /** Tâches « À faire » de la personne connectée, encore à faire (créneau réservé à une tâche). */
+  todos?: { id: string; title: string; category: string }[];
   showOwners: boolean;
   canEdit: boolean;
   showWeekends: boolean;
@@ -725,7 +727,7 @@ export function AgendaView(p: Props) {
                               setOpenId(e.id);
                             }}
                             title={`${e.time}–${e.endTime} · ${e.typeLabel} · ${e.title}${e.ownerName ? ` · ${e.ownerName}` : ""}`}
-                            className={`absolute z-10 flex flex-col overflow-hidden rounded-md border-l-[3px] px-1.5 text-left shadow-sm ring-1 ring-black/5 transition-[box-shadow,transform,opacity] hover:z-20 hover:shadow-md ${tone.card} ${e.status === "DONE" ? "opacity-55" : ""} ${dragging ? "opacity-40" : ""} ${draggable ? "cursor-grab select-none active:cursor-grabbing" : "cursor-pointer"} ${e.kind === "external" ? "bg-[repeating-linear-gradient(135deg,transparent,transparent_6px,rgba(148,163,184,.12)_6px,rgba(148,163,184,.12)_12px)]" : ""} ${tiny ? "justify-center py-0" : "py-1"}`}
+                            className={`absolute z-10 flex flex-col overflow-hidden rounded-md border-l-[3px] px-1.5 text-left shadow-sm ring-1 ring-black/5 transition-[box-shadow,transform,opacity] hover:z-20 hover:shadow-md ${tone.card} ${e.status === "DONE" ? "opacity-55" : ""} ${dragging ? "opacity-40" : ""} ${draggable ? "cursor-grab select-none active:cursor-grabbing" : "cursor-pointer"} ${tiny ? "justify-center py-0" : "py-1"}`}
                             style={{
                               top: top(e.startMin) + 1,
                               height: h,
@@ -797,7 +799,7 @@ export function AgendaView(p: Props) {
       )}
 
       {opened && <EventDrawer key={`${opened.id}:${openEdit}`} event={opened} canEdit={p.canEdit} meId={p.meId ?? null} people={p.people} colors={p.colors} startEditing={openEdit} onClose={closeDrawer} onToast={toast} onMoved={(id, dayKey, startMin) => moveEvent(id, dayKey, startMin)} />}
-      {create && <QuickCreate key={`${create.dayKey}${create.time}${create.duration ?? ""}`} dayKey={create.dayKey} time={create.time} duration={create.duration} users={p.people} defaultOwnerId={p.defaultOwnerId} colors={p.colors} onClose={closeCreate} onCreated={(t) => toast(`✓ ${t}`)} />}
+      {create && <QuickCreate key={`${create.dayKey}${create.time}${create.duration ?? ""}`} dayKey={create.dayKey} time={create.time} duration={create.duration} users={p.people} defaultOwnerId={p.defaultOwnerId} colors={p.colors} todos={p.todos} onClose={closeCreate} onCreated={(t) => toast(`✓ ${t}`)} />}
 
       {toasts.length > 0 && (
         // Confirmations discrètes en haut à gauche, sous la barre du haut.

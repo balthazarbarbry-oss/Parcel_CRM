@@ -3,9 +3,9 @@
 import { Check } from "lucide-react";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { saveAgendaColor } from "@/app/actions";
-import { AGENDA_CATEGORIES, AGENDA_CATEGORY_LABELS, HUES, type AgendaCategory, type Hue } from "@/lib/agendaColors";
+import { AGENDA_CATEGORY_LABELS, AGENDA_GROUPS, HUES, groupLabel, type AgendaCategory, type Hue } from "@/lib/agendaColors";
 import { errorText } from "@/lib/format";
-import { HUE_TONES } from "./agendaStyle";
+import { HUE_SOLID, HUE_TONES } from "./agendaStyle";
 
 const HUE_NAMES: Record<Hue, string> = {
   emerald: "Vert",
@@ -51,7 +51,64 @@ export function ColorSwatches({ value, fallback, onChange }: { value: Hue | null
 }
 
 /**
- * Légende de l'agenda : les cinq catégories avec leur couleur ; un clic sur la pastille ouvre le nuancier pour en changer (pour toute l'équipe).
+ * Catégories de l'agenda, par groupe (Clients, Admin, Perso), chacune à sa couleur : création, modification et événements Google.
+ * `color` : couleur choisie à la main pour l'événement (le bouton choisi la prend) ; `none` : libellé d'un bouton « sans catégorie » ;
+ * `hide` : catégories à ne pas proposer (la démo sans entreprise).
+ */
+export function CategoryPicker({
+  value,
+  colors,
+  color = null,
+  onPick,
+  none,
+  hide = [],
+  disabled = false,
+}: {
+  value: AgendaCategory | null;
+  colors: Record<AgendaCategory, Hue>;
+  color?: Hue | null;
+  onPick: (category: AgendaCategory | null) => void;
+  none?: string;
+  hide?: AgendaCategory[];
+  disabled?: boolean;
+}) {
+  const button = (key: string, on: boolean, hue: Hue | null, text: string, pick: () => void) => (
+    <button
+      key={key}
+      type="button"
+      aria-pressed={on}
+      disabled={disabled}
+      onClick={pick}
+      className={`flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs font-semibold ring-1 transition-all disabled:opacity-60 ${
+        on ? `${color ? HUE_SOLID[color] : hue ? HUE_SOLID[hue] : "bg-slate-600 text-white ring-slate-600"} shadow` : "bg-white text-slate-600 ring-slate-200 hover:bg-slate-50"
+      }`}
+    >
+      {!on && <span className={`h-2 w-2 shrink-0 rounded-full ${hue ? HUE_TONES[hue].dot : "bg-slate-400"}`} />}
+      {text}
+    </button>
+  );
+  return (
+    <div className="flex flex-col gap-1.5" role="group" aria-label="Catégorie">
+      {AGENDA_GROUPS.map((g) => (
+        <div key={g.label} className="flex items-center gap-2">
+          <span className="w-12 shrink-0 text-[11px] font-semibold uppercase tracking-wide text-slate-400">{g.label}</span>
+          <div className="grid flex-1 grid-cols-3 gap-1.5">
+            {g.categories.filter((c) => !hide.includes(c)).map((c) => button(c, value === c, colors[c], groupLabel(c), () => onPick(c)))}
+          </div>
+        </div>
+      ))}
+      {none && (
+        <div className="flex items-center gap-2">
+          <span className="w-12 shrink-0" />
+          <div className="grid flex-1 grid-cols-3 gap-1.5">{button("none", value === null, null, none, () => onPick(null))}</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Légende de l'agenda : les catégories par groupe, avec leur couleur ; un clic sur la pastille ouvre le nuancier pour en changer (pour toute l'équipe).
  */
 export function CategoryLegend({ colors, canEdit }: { colors: Record<AgendaCategory, Hue>; canEdit: boolean }) {
   const [open, setOpen] = useState<AgendaCategory | null>(null);
@@ -73,7 +130,11 @@ export function CategoryLegend({ colors, canEdit }: { colors: Record<AgendaCateg
 
   return (
     <ul ref={root} className="flex flex-col gap-1" data-testid="category-legend">
-      {AGENDA_CATEGORIES.map((c) => (
+      {AGENDA_GROUPS.flatMap((g) => [
+        <li key={g.label} className="mt-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400 first:mt-0">
+          {g.label}
+        </li>,
+        ...g.categories.map((c) => (
         <li key={c} className="relative">
           {canEdit ? (
             <button
@@ -84,12 +145,12 @@ export function CategoryLegend({ colors, canEdit }: { colors: Record<AgendaCateg
               className={`-mx-1 flex w-full items-center gap-2 rounded-md px-1 py-0.5 text-left hover:bg-slate-100 ${pending ? "opacity-60" : ""}`}
             >
               <span className={`h-3 w-3 rounded-full ${HUE_TONES[colors[c]].dot}`} />
-              {AGENDA_CATEGORY_LABELS[c]}
+              {groupLabel(c)}
             </button>
           ) : (
             <span className="flex items-center gap-2">
               <span className={`h-2.5 w-2.5 rounded-full ${HUE_TONES[colors[c]].dot}`} />
-              {AGENDA_CATEGORY_LABELS[c]}
+              {groupLabel(c)}
             </span>
           )}
           {open === c && (
@@ -114,7 +175,8 @@ export function CategoryLegend({ colors, canEdit }: { colors: Record<AgendaCateg
             </div>
           )}
         </li>
-      ))}
+        )),
+      ])}
       {error && <li className="text-xs text-red-700">{error}</li>}
     </ul>
   );

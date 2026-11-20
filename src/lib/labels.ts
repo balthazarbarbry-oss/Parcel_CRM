@@ -27,10 +27,10 @@ export const pipelineStatusLabels: Record<PipelineStatus, string> = {
   DEMO_SCHEDULED: "Call de démo planifié",
   AWAITING_TEST: "En attente de test",
   TESTING: "En test",
-  PILOT_1: "Pilote 1",
-  PILOT_2: "Pilote 2",
+  PILOT_1: "En attente de pilote",
+  PILOT_2: "Pilote",
   DEPLOYMENT: "Déployé",
-  STANDBY: "En veille (chaud)",
+  STANDBY: "En veille",
   ON_HOLD: "En attente",
   LOST: "Perdu",
 };

@@ -7,10 +7,11 @@ import { changeStatusWithDetails, statusDialogData } from "@/app/actions";
 import { DateField, TimeInput } from "@/components/DateFields";
 import type { PipelineStatus } from "@/generated/prisma";
 import { pipelineStatusLabels } from "@/lib/labels";
+import { REFUSAL_REASONS } from "@/lib/outcomes";
 import { errorText } from "@/lib/format";
 
-/** Statuts qui ouvrent un pop-up quand on y déplace une entreprise. */
-export const DIALOG_STATUSES: PipelineStatus[] = ["DEMO_SCHEDULED", "AWAITING_TEST", "TESTING", "PILOT_1", "PILOT_2", "STANDBY"];
+/** Statuts qui ouvrent un pop-up quand on y déplace une entreprise (tous ceux qui se choisissent, sauf « Prospect »). */
+export const DIALOG_STATUSES: PipelineStatus[] = ["DEMO_SCHEDULED", "AWAITING_TEST", "TESTING", "PILOT_1", "PILOT_2", "DEPLOYMENT", "STANDBY", "LOST"];
 export const needsStatusDialog = (status: PipelineStatus) => DIALOG_STATUSES.includes(status);
 
 type Data = Awaited<ReturnType<typeof statusDialogData>>;
@@ -28,9 +29,21 @@ function Check({ name, children, defaultChecked }: { name: string; children: Rea
   );
 }
 
+/** Ce que le pop-up recueille pour chaque statut (sous le titre). */
+const SUBTITLE: Partial<Record<PipelineStatus, string>> = {
+  DEMO_SCHEDULED: "date, notes et actions à planifier pour la démo",
+  AWAITING_TEST: "début de l'attente, documentation et notes ; appel facultatif",
+  TESTING: "dates du test (1 semaine par défaut), documentation et notes ; appel facultatif",
+  PILOT_1: "fin du test, avis sur la solution et suite",
+  PILOT_2: "début et paramétrage du pilote",
+  STANDBY: "client chaud, pas le moment : date de réveil et notes",
+  LOST: "la cause de la perte",
+};
+
 /**
- * Pop-up affiché quand une entreprise passe en « Call de démo planifié » ou « En test » :
- * on y recueille la date, les notes et les actions à planifier, puis tout est créé d'un coup (statut, tâches, historique).
+ * Pop-up affiché quand une entreprise change d'étape : on y recueille ce qui compte pour cette étape (dates, paramétrage, documentation,
+ * avis, cause de la perte…), puis tout est créé d'un coup (statut, tâches, historique). Une date d'appel n'est imposée que pour la démo
+ * et la mise en veille ; ailleurs, on la pose seulement si on le veut.
  */
 export function StatusChangeDialog({
   companyId,
@@ -52,6 +65,11 @@ export function StatusChangeDialog({
   const isDemo = status === "DEMO_SCHEDULED";
   // En veille : client chaud, pas un sujet tout de suite ; on choisit la date de réveil (un mois par défaut).
   const isStandby = status === "STANDBY";
+  const isLost = status === "LOST";
+  // Appel ou mail à une date : facultatif après la démo (coché à la demande).
+  const [withCall, setWithCall] = useState(false);
+  // Pilotes et paramétrage du déploiement : Tiers 1 et 2 (et fiches sans Tier).
+  const full = data?.tier !== "T3";
 
   useEffect(() => {
     let alive = true;
@@ -86,10 +104,10 @@ export function StatusChangeDialog({
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4 sm:p-8" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div role="dialog" aria-modal="true" aria-label="Changement de statut" className="w-full max-w-xl rounded-xl bg-white shadow-2xl">
-        <div className={`rounded-t-xl border-b px-6 py-4 ${isDemo ? "border-blue-200 bg-blue-50" : isStandby ? "border-pink-200 bg-pink-50" : "border-cyan-200 bg-cyan-50"}`}>
+        <div className={`rounded-t-xl border-b px-6 py-4 ${isDemo ? "border-blue-200 bg-blue-50" : isStandby ? "border-pink-200 bg-pink-50" : isLost ? "border-red-200 bg-red-50" : "border-cyan-200 bg-cyan-50"}`}>
           <h2 className="text-lg font-bold text-slate-900">{pipelineStatusLabels[status]}</h2>
           <p className="text-sm text-slate-600">
-            {companyName} · {isDemo ? "date, notes et actions à planifier pour la démo" : isStandby ? "client chaud, pas le moment : date de réveil et notes" : "prochain contact, notes et responsable"}
+            {companyName} · {SUBTITLE[status] ?? (full ? "paramétrage du déploiement, documentation et notes" : "documentation et notes")}
           </p>
         </div>
 
@@ -178,34 +196,31 @@ export function StatusChangeDialog({
                   <Check name="prepRecap" defaultChecked>Envoyer le récap le lendemain de la démo</Check>
                 </fieldset>
               </>
-            ) : (
+            ) : isStandby ? (
               <>
                 <div className="grid grid-cols-2 gap-3">
-                  <label className={`${label} col-span-2`}>
-                    <span className={labelText}>{isStandby ? "Réveil : reprendre contact le" : "Prochain contact"}</span>
-                    <DateField name="date" required offsetDays={isStandby ? 30 : 2} className={field} autoFocus />
-                  </label>
-                  <label className={label}>
-                    <span className={labelText}>Heure</span>
-                    <TimeInput name="time" required defaultValue="10:00" className={field} />
-                  </label>
-                  <label className={label}>
-                    <span className={labelText}>Par</span>
-                    <select name="nextType" defaultValue="CALL" className={field}>
-                      <option value="CALL">Appel</option>
-                      <option value="EMAIL">Mail</option>
-                      <option value="LINKEDIN">Message LinkedIn</option>
-                    </select>
-                  </label>
-                </div>
+                    <label className={`${label} col-span-2`}>
+                      <span className={labelText}>{isStandby ? "Réveil : reprendre contact le" : "Le"}</span>
+                      <DateField name="date" required offsetDays={isStandby ? 30 : 2} className={field} />
+                    </label>
+                    <label className={label}>
+                      <span className={labelText}>Heure</span>
+                      <TimeInput name="time" required defaultValue="10:00" className={field} />
+                    </label>
+                    {(
+                      <label className={label}>
+                        <span className={labelText}>Par</span>
+                        <select name="nextType" defaultValue="CALL" className={field}>
+                          <option value="CALL">Appel</option>
+                          <option value="EMAIL">Mail</option>
+                          <option value="LINKEDIN">Message LinkedIn</option>
+                        </select>
+                      </label>
+                    )}
+                  </div>
                 <label className={label}>
-                  <span className={labelText}>{isStandby ? "Pourquoi ce n'est pas le moment" : "Notes sur l'essai"}</span>
-                  <textarea
-                    name="trialNotes"
-                    rows={3}
-                    placeholder={isStandby ? "Budget l'an prochain, refonte du site en cours, attend la saison… et ce qui le fera bouger" : "Ce qu'il teste, qui l'utilise, ce qui reste à voir…"}
-                    className={field}
-                  />
+                  <span className={labelText}>Pourquoi ce n&apos;est pas le moment</span>
+                  <textarea name="trialNotes" rows={3} placeholder="Budget l'an prochain, refonte du site en cours, attend la saison… et ce qui le fera bouger" className={field} />
                 </label>
                 <label className={label}>
                   <span className={labelText}>Assigné à</span>
@@ -217,11 +232,141 @@ export function StatusChangeDialog({
                     ))}
                   </select>
                 </label>
-                <p className="text-xs text-slate-500">
-                  {isStandby
-                    ? "Les relances et la démo prévues s'arrêtent. Le client reste dans Clients, sans alerte, et revient en tête le jour du réveil."
-                    : "Pas de séquence imposée : à chaque appel ou mail, tu choisis le prochain contact."}
-                </p>
+                <p className="text-xs text-slate-500">Les relances et la démo prévues s&apos;arrêtent. Le client reste dans Clients, sans alerte, et revient en tête le jour du réveil.</p>
+              </>
+            ) : isLost ? (
+              <>
+                <label className={label}>
+                  <span className={labelText}>Cause</span>
+                  <select name="reason" required defaultValue="" className={field} autoFocus>
+                    <option value="" disabled>
+                      Choisis la cause…
+                    </option>
+                    {REFUSAL_REASONS.filter((r) => r.key !== "WRONG_PERSON").map((r) => (
+                      <option key={r.key} value={r.key}>
+                        {r.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className={label}>
+                  <span className={labelText}>Précisions</span>
+                  <textarea name="details" required rows={3} placeholder="Ce qui a bloqué, ce qu'il a dit, ce qui pourrait le faire revenir…" className={field} />
+                </label>
+                <p className="text-xs text-slate-500">Les relances et la démo prévues s&apos;arrêtent ; la cause reste dans l&apos;historique de la fiche.</p>
+              </>
+            ) : (
+              <>
+                {status === "AWAITING_TEST" && (
+                  <label className={label}>
+                    <span className={labelText}>En attente depuis le</span>
+                    <DateField name="since" defaultValue={data.demoDay ?? undefined} className={field} />
+                    <span className="text-xs text-slate-500">Par défaut, le jour du call de démo.</span>
+                  </label>
+                )}
+                {status === "TESTING" && (
+                  <div className="grid grid-cols-2 gap-3">
+                    <label className={label}>
+                      <span className={labelText}>Début du test</span>
+                      <DateField name="start" className={field} />
+                    </label>
+                    <label className={label}>
+                      <span className={labelText}>Fin prévue</span>
+                      <DateField name="end" offsetDays={7} className={field} />
+                    </label>
+                    <p className="col-span-2 -mt-1 text-xs text-slate-500">1 semaine par défaut ; il se rallonge quand tu veux depuis Clients (dates du cycle).</p>
+                  </div>
+                )}
+                {status === "PILOT_1" && (
+                  <>
+                    <label className={label}>
+                      <span className={labelText}>Fin du test le</span>
+                      <DateField name="testEnd" className={field} />
+                    </label>
+                    <label className={label}>
+                      <span className={labelText}>Avis sur la solution</span>
+                      <textarea name="opinion" rows={3} placeholder="Ce qui lui a plu, ce qui a manqué, les chiffres du test…" className={field} />
+                    </label>
+                    <label className={label}>
+                      <span className={labelText}>Passage au pilote</span>
+                      <select name="next" defaultValue="" className={field}>
+                        <option value="">Pas encore discuté</option>
+                        <option value="yes">Probable</option>
+                        <option value="maybe">À confirmer</option>
+                        <option value="no">Peu probable</option>
+                      </select>
+                    </label>
+                  </>
+                )}
+                {status === "PILOT_2" && (
+                  <label className={label}>
+                    <span className={labelText}>Début du pilote</span>
+                    <DateField name="start" className={field} />
+                  </label>
+                )}
+                {(status === "PILOT_2" || (status === "DEPLOYMENT" && full)) && (
+                  <fieldset className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                    <legend className={`${labelText} px-1`}>Paramétrage {status === "PILOT_2" ? "du pilote" : "du déploiement"}</legend>
+                    <label className={label}>
+                      <span className={labelText}>Part du trafic (%)</span>
+                      <input type="number" name="traffic" min={0} max={100} step="any" placeholder="Ex. 20" className={field} />
+                    </label>
+                    <label className={label}>
+                      <span className={labelText}>Catégorie</span>
+                      <input name="scope" placeholder="Ex. vélos électriques" className={field} />
+                    </label>
+                    <label className={`${label} col-span-2`}>
+                      <span className={labelText}>Point d&apos;entrée</span>
+                      <input name="entry" placeholder="Ex. barre de recherche, fiche produit, page d'accueil" className={field} />
+                    </label>
+                  </fieldset>
+                )}
+                {(status === "AWAITING_TEST" || status === "TESTING" || status === "DEPLOYMENT") && (
+                  <>
+                    <input type="hidden" name="docsField" value="1" />
+                    <Check name="docs">Documentation envoyée</Check>
+                  </>
+                )}
+                <label className={label}>
+                  <span className={labelText}>Notes</span>
+                  <textarea name="trialNotes" rows={3} placeholder="Ce qu'il teste, qui l'utilise, ce qui reste à voir…" className={field} />
+                </label>
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" name="withCall" checked={withCall} onChange={(e) => setWithCall(e.target.checked)} className="h-4 w-4" />
+                  {status === "PILOT_1" ? "Planifier le call de fin de test" : "Planifier un appel ou un mail"}
+                </label>
+                {withCall && (
+                  <div className="grid grid-cols-2 gap-3">
+                    <label className={`${label} col-span-2`}>
+                      <span className={labelText}>{isStandby ? "Réveil : reprendre contact le" : "Le"}</span>
+                      <DateField name="date" required offsetDays={isStandby ? 30 : 2} className={field} />
+                    </label>
+                    <label className={label}>
+                      <span className={labelText}>Heure</span>
+                      <TimeInput name="time" required defaultValue="10:00" className={field} />
+                    </label>
+                    {status !== "PILOT_1" && (
+                      <label className={label}>
+                        <span className={labelText}>Par</span>
+                        <select name="nextType" defaultValue="CALL" className={field}>
+                          <option value="CALL">Appel</option>
+                          <option value="EMAIL">Mail</option>
+                          <option value="LINKEDIN">Message LinkedIn</option>
+                        </select>
+                      </label>
+                    )}
+                  </div>
+                )}
+                <label className={label}>
+                  <span className={labelText}>Assigné à</span>
+                  <select name="assigneeId" defaultValue={data.assignedToId ?? data.meId} className={field}>
+                    {data.users.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.displayName}
+                      </option>
+                    ))}
+                  </select>
+                </label>
               </>
             )}
 

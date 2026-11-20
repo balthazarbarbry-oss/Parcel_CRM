@@ -1,31 +1,42 @@
 import type { CalendarEntryType } from "@/generated/prisma";
 
 /**
- * Agenda : cinq catégories, chacune avec sa couleur (réglable pour toute l'équipe depuis la légende de l'agenda). Un événement peut aussi
- * avoir sa propre couleur, choisie à la création ou en le modifiant. La démo et l'Event se reconnaissent à leur type ; les trois autres sont
- * des rendez-vous « autre » avec leur catégorie.
+ * Agenda : sept catégories en trois groupes (Clients, Admin, Perso), chacune avec sa couleur (réglable pour toute l'équipe depuis la
+ * légende de l'agenda). Un événement peut aussi avoir sa propre couleur, choisie à la création ou en le modifiant. La démo et l'Event se
+ * reconnaissent à leur type ; les autres sont des rendez-vous « autre » avec leur catégorie.
  */
-export const AGENDA_CATEGORIES = ["DEMO", "EVENT", "CLIENT", "PERSO", "SPORT"] as const;
+export const AGENDA_CATEGORIES = ["DEMO", "CLIENT", "EVENT", "EXPERT", "SPORT", "TRAJET", "PERSO"] as const;
 export type AgendaCategory = (typeof AGENDA_CATEGORIES)[number];
 
 export const AGENDA_CATEGORY_LABELS: Record<AgendaCategory, string> = {
   DEMO: "Call de démo",
-  EVENT: "Événement",
   CLIENT: "Suivi de client",
-  PERSO: "Perso",
+  EVENT: "Événement",
+  EXPERT: "Call Expert",
   SPORT: "Sport",
+  TRAJET: "Trajet",
+  PERSO: "Perso",
 };
+
+/** Les groupes de la création d'événement et de la légende. */
+export const AGENDA_GROUPS: { label: string; categories: AgendaCategory[] }[] = [
+  { label: "Clients", categories: ["DEMO", "CLIENT"] },
+  { label: "Admin", categories: ["EVENT", "EXPERT"] },
+  { label: "Perso", categories: ["SPORT", "TRAJET", "PERSO"] },
+];
+/** Nom d'une catégorie dans son groupe : « Perso » y devient « Autre » (les autres rendez-vous perso). */
+export const groupLabel = (c: AgendaCategory) => (c === "PERSO" ? "Autre" : AGENDA_CATEGORY_LABELS[c]);
 
 /** Teintes proposées (le orange reste celui de la braise, le gris celui de « Autre »). */
 export const HUES = ["emerald", "teal", "cyan", "sky", "blue", "indigo", "violet", "fuchsia", "pink", "rose", "amber", "lime"] as const;
 export type Hue = (typeof HUES)[number];
 
-export const DEFAULT_AGENDA_COLORS: Record<AgendaCategory, Hue> = { DEMO: "emerald", EVENT: "fuchsia", CLIENT: "indigo", PERSO: "cyan", SPORT: "lime" };
+export const DEFAULT_AGENDA_COLORS: Record<AgendaCategory, Hue> = { DEMO: "emerald", CLIENT: "indigo", EVENT: "fuchsia", EXPERT: "rose", SPORT: "lime", TRAJET: "amber", PERSO: "cyan" };
 
 export const isHue = (v: unknown): v is Hue => HUES.includes(v as Hue);
 export const isAgendaCategory = (v: unknown): v is AgendaCategory => AGENDA_CATEGORIES.includes(v as AgendaCategory);
 /** Catégories rangées dans la colonne `category` (les rendez-vous « autre ») ; démo et Event viennent du type. */
-export const OTHER_CATEGORIES = ["CLIENT", "PERSO", "SPORT"] as const;
+export const OTHER_CATEGORIES = ["CLIENT", "EXPERT", "SPORT", "TRAJET", "PERSO"] as const;
 
 export function categoryOf(e: { type: CalendarEntryType | null; category?: string | null }): AgendaCategory | null {
   if (e.type === "DEMO") return "DEMO";

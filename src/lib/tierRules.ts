@@ -42,7 +42,7 @@ export const TIER_PROFILES: Record<Tier, { cms: string; profile: string; decider
     catalog: "Des dizaines de milliers à des millions",
     pain: "Recherches floues, volume de contacts SAV, stock magasin",
     offer: "Dès 2 990 €/mois sur devis (Weldom : 4 890 €)",
-    path: "Démo, P0 gratuit, P1 pré-prod, P2 sur une partie du trafic, production",
+    path: "Démo, test d'une semaine, attente de pilote, pilote sur une partie du trafic, déploiement",
     cycle: "3 à 6 mois",
     accounts: "Au Vieux Campeur, Weldom, Spacefoot, Cultura",
   },
@@ -53,7 +53,7 @@ export const TIER_PROFILES: Record<Tier, { cms: string; profile: string; decider
     catalog: "1 000 à 50 000 références, avec compatibilités",
     pain: "Retours pour erreur de choix, SAV saturé, accessoires oubliés",
     offer: "499 à 2 990 €/mois",
-    path: "Démo, vitrine de test 2 semaines, pilotes payants, production",
+    path: "Démo, test d'une semaine, attente de pilote, pilote payant, déploiement",
     cycle: "4 à 8 semaines",
     accounts: "Tonton Outdoor, Glisshop, Probikeshop, My Vélo",
   },
@@ -64,17 +64,20 @@ export const TIER_PROFILES: Record<Tier, { cms: string; profile: string; decider
     catalog: "Moins de 1 000 références",
     pain: "Le client ne trouve pas, personne pour conseiller",
     offer: "Gratuit, Starter 39 €, Growth 199 €/mois",
-    path: "Démo, 2 semaines d'essai sur thème brouillon, appel forfait, production",
+    path: "Démo, test d'une semaine sur thème brouillon, appel forfait, déploiement",
     cycle: "1 à 4 semaines",
     accounts: "Aucun nommé à ce jour",
   },
 };
 
-/** Parcours propre à chaque Tier : le nom de chaque étape après la démo pour ce Tier ; une étape absente n'existe pas pour lui. */
+/**
+ * Parcours propre à chaque Tier : les étapes après la démo qui existent pour ce Tier (mêmes noms pour tous : En test, En attente de pilote,
+ * Pilote, Déployé). Les pilotes n'existent pas en Tier 3.
+ */
 export const TIER_STAGES: Record<Tier, Partial<Record<PipelineStatus, string>>> = {
-  T1: { TESTING: "P0 gratuit", PILOT_1: "P1 pré-prod", PILOT_2: "P2 trafic", DEPLOYMENT: "Production" },
-  T2: { TESTING: "Vitrine de test", PILOT_1: "Pilote 1", PILOT_2: "Pilote 2", DEPLOYMENT: "Production" },
-  T3: { TESTING: "Essai 2 semaines", DEPLOYMENT: "Production" },
+  T1: { PILOT_1: "En attente de pilote", PILOT_2: "Pilote" },
+  T2: { PILOT_1: "En attente de pilote", PILOT_2: "Pilote" },
+  T3: {},
 };
 /** Une étape après la démo qui n'existe pas pour ce Tier (les pilotes pour un Tier 3) : cachée du choix de statut. */
 export const skippedStage = (tier: Tier | null, status: PipelineStatus) => !!tier && (status === "PILOT_1" || status === "PILOT_2") && !TIER_STAGES[tier][status];

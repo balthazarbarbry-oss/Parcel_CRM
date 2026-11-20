@@ -655,17 +655,6 @@ export default async function CompanyDetailPage({
         </section>
       </div>
 
-      <Section title="Pain points" id="pain-points">
-        <PainPoints
-          companyId={company.id}
-          sector={company.sector}
-          grid={painGrid}
-          segmentId={company.painSegmentId}
-          points={parsePains(company.painPoints)}
-          canEditGrid={user?.role !== "RESTRICTED"}
-        />
-      </Section>
-
       {/* Informations : chiffres clés, qualification, identité, groupe et liens (ce qui se consulte, les actions sont au-dessus). */}
       <section id="infos" className={`${card} flex scroll-mt-32 flex-col gap-4 p-5`}>
         <h2 className={sectionTitle}>Informations</h2>
@@ -1004,6 +993,17 @@ export default async function CompanyDetailPage({
           </div>
         </div>
       </section>
+
+      <Section title="Pain points" id="pain-points">
+        <PainPoints
+          companyId={company.id}
+          sector={company.sector}
+          grid={painGrid}
+          segmentId={company.painSegmentId}
+          points={parsePains(company.painPoints)}
+          canEditGrid={user?.role !== "RESTRICTED"}
+        />
+      </Section>
     </div>
   );
 }
