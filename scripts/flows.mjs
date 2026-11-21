@@ -92,9 +92,9 @@ async function task(c, type, { contact = c.contacts[0], date = day(0), ...extra 
 const planned = (companyId, where = {}) => prisma.calendarEntry.findMany({ where: { companyId, status: "PLANNED", ...where }, orderBy: { date: "asc" } });
 /** Ancienne cadence (tous les canaux dès J0), réglée comme dans Gestion › Cycle de vente pour les scénarios historiques. */
 const OLD_DAYS = {
-  T1: { COLD_CALL: 0, COLD_CALL_2: 3, COLD_CALL_3: 7, WHATSAPP_1: 2, LINKEDIN_1: 0, LINKEDIN_2: 5, LINKEDIN_3: 10, MAIL_1: 0, MAIL_2: 4, MAIL_3: 9, MAIL_4: 14, MAIL_5: 16, MAIL_6: 18, MAIL_7: 20, MAIL_8: 22, MAIL_9: 24 },
-  T2: { COLD_CALL: 0, COLD_CALL_2: 1, COLD_CALL_3: 3, WHATSAPP_1: 1, LINKEDIN_1: 0, LINKEDIN_2: 3, LINKEDIN_3: 7, MAIL_1: 0, MAIL_2: 2, MAIL_3: 5, MAIL_4: 7, MAIL_5: 9, MAIL_6: 11, MAIL_7: 13, MAIL_8: 15, MAIL_9: 17 },
-  T3: { COLD_CALL: 0, COLD_CALL_2: 2, COLD_CALL_3: 4, WHATSAPP_1: 1, LINKEDIN_1: 0, LINKEDIN_2: 3, LINKEDIN_3: 7, MAIL_1: 0, MAIL_2: 2, MAIL_3: 5, MAIL_4: 7, MAIL_5: 9, MAIL_6: 11, MAIL_7: 13, MAIL_8: 15, MAIL_9: 17 },
+  T1: { COLD_CALL_4: 20, COLD_CALL_5: 21, COLD_CALL_6: 22, WHATSAPP_2: 20, WHATSAPP_3: 21, COLD_CALL: 0, COLD_CALL_2: 3, COLD_CALL_3: 7, WHATSAPP_1: 2, LINKEDIN_1: 0, LINKEDIN_2: 5, LINKEDIN_3: 10, MAIL_1: 0, MAIL_2: 4, MAIL_3: 9, MAIL_4: 14, MAIL_5: 16, MAIL_6: 18, MAIL_7: 20, MAIL_8: 22, MAIL_9: 24 },
+  T2: { COLD_CALL_4: 20, COLD_CALL_5: 21, COLD_CALL_6: 22, WHATSAPP_2: 20, WHATSAPP_3: 21, COLD_CALL: 0, COLD_CALL_2: 1, COLD_CALL_3: 3, WHATSAPP_1: 1, LINKEDIN_1: 0, LINKEDIN_2: 3, LINKEDIN_3: 7, MAIL_1: 0, MAIL_2: 2, MAIL_3: 5, MAIL_4: 7, MAIL_5: 9, MAIL_6: 11, MAIL_7: 13, MAIL_8: 15, MAIL_9: 17 },
+  T3: { COLD_CALL_4: 20, COLD_CALL_5: 21, COLD_CALL_6: 22, WHATSAPP_2: 20, WHATSAPP_3: 21, COLD_CALL: 0, COLD_CALL_2: 2, COLD_CALL_3: 4, WHATSAPP_1: 1, LINKEDIN_1: 0, LINKEDIN_2: 3, LINKEDIN_3: 7, MAIL_1: 0, MAIL_2: 2, MAIL_3: 5, MAIL_4: 7, MAIL_5: 9, MAIL_6: 11, MAIL_7: 13, MAIL_8: 15, MAIL_9: 17 },
 };
 const pinOldDays = () => prisma.setting.upsert({ where: { key: "cycle:days" }, create: { key: "cycle:days", value: JSON.stringify(OLD_DAYS) }, update: { value: JSON.stringify(OLD_DAYS) } });
 
@@ -961,8 +961,8 @@ async function main() {
     const at = async (stage) => (await planned(c.id)).find((e) => e.cycleStage === stage);
     const [m1, cc, li, wa] = [await at("MAIL_1"), await at("COLD_CALL"), await at("LINKEDIN_1"), await at("WHATSAPP_1")];
     check(
-      start.ok && m1 && sameDay(m1.date, day(0)) && li && sameDay(li.date, day(0)) && cc && sameDay(cc.date, workday(2)) && wa && sameDay(wa.date, workday(10)),
-      "cadence : Mail 1 et demande LinkedIn aujourd'hui, appel 1 à J+2, WhatsApp à J+10",
+      start.ok && m1 && sameDay(m1.date, day(0)) && li && sameDay(li.date, day(0)) && cc && sameDay(cc.date, workday(2)) && wa && sameDay(wa.date, workday(3)),
+      "cadence : Mail 1 et demande LinkedIn aujourd'hui, appel 1 à J+2, WhatsApp à J+3",
       JSON.stringify((await planned(c.id)).map((e) => [e.cycleStage, ymd(e.date)]))
     );
     const call = await act("startProspectSession", { ids: [c.id] }, "CALL", { claim: true });
@@ -1080,16 +1080,16 @@ async function main() {
     await arrive(back);
     await act("recordProspectOutcome", back.id, "NO_ANSWER", form());
     all = await lanes();
-    check(all.map((e) => e.cycleStage).sort().join() === "LINKEDIN_2,MAIL_2", "rappel sans réponse : Mail 2 et LinkedIn 2 reprennent (les appels sont finis)", show(all));
+    check(all.map((e) => e.cycleStage).sort().join() === "COLD_CALL_4,LINKEDIN_2,MAIL_2", "rappel sans réponse : Mail 2 et LinkedIn 2 reprennent, et l'appel 4", show(all));
 
     // Les derniers mails et messages sans réponse : fin du schéma, pause de 3 semaines puis nouveau J0 sur les trois canaux.
     let last;
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 30; i++) {
       if ((await prisma.company.findUnique({ where: { id: c.id } })).snoozedUntil) break;
       const next = (await lanes())[0];
       if (!next) break;
       await arrive(next);
-      last = await act("recordProspectOutcome", next.id, "SENT", form());
+      last = await act("recordProspectOutcome", next.id, next.type === "CALL" ? "NO_ANSWER" : "SENT", form());
     }
     const done = await prisma.company.findUnique({ where: { id: c.id } });
     all = await lanes();
@@ -3189,6 +3189,12 @@ async function main() {
     const t2 = await task(boss, "CALL", { cycleStage: "COLD_CALL" });
     const html2 = await page("CALL", t2.id);
     check(html2.includes("Je souhaiterais parler à") && html2.includes("Adapté au poste : Dirigeant") && html2.includes("met un excellent vendeur IA au cœur de") && html2.includes("Quel est aujourd&#x27;hui votre taux de conversion"), "Cold call d'un fondateur : script « Cold call », accroche et questions de dirigeant");
+    // Appel 5 sans script à lui : celui de l'appel d'avant qui en a un (Cold call 2). WhatsApp 2 : son propre message.
+    await prisma.calendarEntry.update({ where: { id: t3.id }, data: { cycleStage: "COLD_CALL_5" } });
+    const html5 = await page("CALL", t3.id);
+    const wa2 = await task(ecom, "WHATSAPP", { cycleStage: "WHATSAPP_2" });
+    const htmlWa = await page("WHATSAPP", wa2.id);
+    check(html5.includes("avez-vous eu l&#x27;occasion de lire mon mail") && htmlWa.includes("Je me permets de vous écrire ici"), "Cold call 5 : script du Cold call 2 ; WhatsApp 2 : son message", html5.match(/Cold call \d?/)?.[0]);
     await prisma.company.deleteMany({ where: { id: { in: [ecom.id, boss.id] } } });
   }
 
@@ -3946,20 +3952,20 @@ async function main() {
       [cockpit.includes('data-testid="open-whatsapp"'), /data-testid="cockpit-stage"[^>]*>WhatsApp</.test(cockpit)].join()
     );
     const sent = await act("recordProspectOutcome", waA.id, "SENT", form());
-    check(sent.ok && (await wa(a)).length === 0, "message envoyé : pas de relance WhatsApp", JSON.stringify(sent.error ?? sent.result?.summary));
+    check(sent.ok && (await wa(a)).map((e) => e.cycleStage).join() === "WHATSAPP_2", "message envoyé : le WhatsApp 2 est prévu (un par semaine)", JSON.stringify(sent.error ?? sent.result?.summary));
     const ficheA = await html(`/companies/${a.id}`);
     check(ficheA.includes('data-testid="whatsapp-reply"'), "fiche : « Réponse WhatsApp reçue » une fois le message parti");
     const reply = await act("openWhatsappReply", a.id);
-    const replyTask = await prisma.calendarEntry.findFirst({ where: { companyId: a.id, type: "WHATSAPP", status: "PLANNED" } });
+    const replyTask = await prisma.calendarEntry.findFirst({ where: { companyId: a.id, type: "WHATSAPP", status: "PLANNED" }, orderBy: { createdAt: "desc" } });
     check(reply.redirect?.includes(`canal=WHATSAPP`) && replyTask && reply.redirect.includes(replyTask.id), "réponse reçue : le cockpit WhatsApp s'ouvre sur elle", JSON.stringify(reply));
     await act("recordProspectOutcome", replyTask.id, "NOT_INTERESTED", form({ reason: "BUDGET" }));
     const lost = await prisma.company.findUnique({ where: { id: a.id } });
-    const left = await prisma.calendarEntry.count({ where: { companyId: a.id, status: "PLANNED", type: { in: ["CALL", "EMAIL", "LINKEDIN"] } } });
+    const left = await prisma.calendarEntry.count({ where: { companyId: a.id, status: "PLANNED", type: { in: ["CALL", "EMAIL", "LINKEDIN", "WHATSAPP"] } } });
     check(lost.status === "LOST" && left === 0, "réponse WhatsApp « pas intéressé » : « Perdu », les autres canaux s'arrêtent", JSON.stringify([lost.status, left]));
     const listes = await html(`/listes?liste=jour&canal=WHATSAPP`);
     check(listes.includes("WhatsApp ") && listes.includes('data-channel="WHATSAPP"'), "Listes : filtre et lancement WhatsApp");
     const gestion = await html(`/gestion?tc=WHATSAPP&tv=SALES`);
-    check(gestion.includes("Message unique (sans relance)"), "Gestion › Modèles : onglet WhatsApp");
+    check(gestion.includes("un par semaine (WhatsApp, WhatsApp 2, WhatsApp 3)"), "Gestion › Modèles : onglet WhatsApp");
   }
 
   console.log("Cycle J+ : jamais deux messages le même jour à la même personne, jamais une étape avancée (session, liste)");

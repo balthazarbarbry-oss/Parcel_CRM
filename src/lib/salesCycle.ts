@@ -2,12 +2,11 @@ import type { Tier } from "@/lib/tierRules";
 
 /**
  * Schéma de prospection : une seule histoire par personne, où chaque canal prend le relais du précédent (jours ouvrés depuis J0).
- * Le mail ouvre toujours et précède chaque appel (la veille) ; 3 mails par semaine pendant 3 semaines (21 jours au plus), la même
- * cadence pour tous les Tiers. La demande de connexion LinkedIn part avec le premier mail et ne compte pas comme un contact ;
- * les messages LinkedIn et le WhatsApp viennent plus tard :
- *   semaine 1 : J0 mail 1 + demande LinkedIn · J+1 mail 2 · J+2 appel 1 · J+3 mail 3
- *   semaine 2 : J+5 mail 4 · J+6 appel 2 · J+7 mail 5 · J+8 message LinkedIn · J+9 mail 6
- *   semaine 3 : J+10 WhatsApp · J+11 mail 7 · J+12 appel 3 + message LinkedIn · J+13 mail 8 · J+14 mail 9 (clôture)
+ * Le mail ouvre toujours ; 3 mails, 2 appels et 1 WhatsApp par semaine pendant 3 semaines (21 jours au plus), la même cadence pour
+ * tous les Tiers. La demande de connexion LinkedIn part avec le premier mail et ne compte pas comme un contact :
+ *   semaine 1 : J0 mail 1 + demande LinkedIn · J+1 mail 2 · J+2 appel 1 · J+3 WhatsApp 1 · J+4 mail 3 + appel 2
+ *   semaine 2 : J+5 mail 4 · J+6 appel 3 + message LinkedIn · J+7 mail 5 · J+8 appel 4 + WhatsApp 2 · J+9 mail 6
+ *   semaine 3 : J+10 mail 7 · J+11 appel 5 + message LinkedIn · J+12 mail 8 · J+13 appel 6 + WhatsApp 3 · J+14 mail 9 (clôture)
  * Garde-fous (reroute.ts) : rien sur les autres canaux tant que le premier mail n'est pas parti, jamais deux messages écrits le même
  * jour à la même personne. Les relances citent le contact précédent (variable [Fil rouge]).
  * Chaque Tier a le sien (TIER_DAYS : les jours par défaut, réglables dans Gestion › Cycle de vente) ; une fiche sans Tier suit le Tier 2.
@@ -16,25 +15,31 @@ import type { Tier } from "@/lib/tierRules";
  */
 export type CycleChannel = "CALL" | "LINKEDIN" | "EMAIL" | "WHATSAPP";
 export type CycleStage =
-  | "COLD_CALL" | "COLD_CALL_2" | "COLD_CALL_3" | "WHATSAPP_1" | "LINKEDIN_1" | "LINKEDIN_2" | "LINKEDIN_3"
+  | "COLD_CALL" | "COLD_CALL_2" | "COLD_CALL_3" | "COLD_CALL_4" | "COLD_CALL_5" | "COLD_CALL_6"
+  | "WHATSAPP_1" | "WHATSAPP_2" | "WHATSAPP_3" | "LINKEDIN_1" | "LINKEDIN_2" | "LINKEDIN_3"
   | "MAIL_1" | "MAIL_2" | "MAIL_3" | "MAIL_4" | "MAIL_5" | "MAIL_6" | "MAIL_7" | "MAIL_8" | "MAIL_9";
 
 export const CYCLE: { key: CycleStage; label: string; channel: CycleChannel; day: number }[] = [
   { key: "COLD_CALL", label: "Cold call", channel: "CALL", day: 2 },
-  { key: "COLD_CALL_2", label: "Cold call 2", channel: "CALL", day: 6 },
-  { key: "COLD_CALL_3", label: "Cold call 3", channel: "CALL", day: 12 },
-  { key: "WHATSAPP_1", label: "WhatsApp", channel: "WHATSAPP", day: 10 },
+  { key: "COLD_CALL_2", label: "Cold call 2", channel: "CALL", day: 4 },
+  { key: "COLD_CALL_3", label: "Cold call 3", channel: "CALL", day: 6 },
+  { key: "COLD_CALL_4", label: "Cold call 4", channel: "CALL", day: 8 },
+  { key: "COLD_CALL_5", label: "Cold call 5", channel: "CALL", day: 11 },
+  { key: "COLD_CALL_6", label: "Cold call 6", channel: "CALL", day: 13 },
+  { key: "WHATSAPP_1", label: "WhatsApp", channel: "WHATSAPP", day: 3 },
+  { key: "WHATSAPP_2", label: "WhatsApp 2", channel: "WHATSAPP", day: 8 },
+  { key: "WHATSAPP_3", label: "WhatsApp 3", channel: "WHATSAPP", day: 13 },
   { key: "LINKEDIN_1", label: "LinkedIn 1", channel: "LINKEDIN", day: 0 },
-  { key: "LINKEDIN_2", label: "LinkedIn 2", channel: "LINKEDIN", day: 8 },
-  { key: "LINKEDIN_3", label: "LinkedIn 3", channel: "LINKEDIN", day: 12 },
+  { key: "LINKEDIN_2", label: "LinkedIn 2", channel: "LINKEDIN", day: 6 },
+  { key: "LINKEDIN_3", label: "LinkedIn 3", channel: "LINKEDIN", day: 11 },
   { key: "MAIL_1", label: "Mail 1", channel: "EMAIL", day: 0 },
   { key: "MAIL_2", label: "Mail 2", channel: "EMAIL", day: 1 },
-  { key: "MAIL_3", label: "Mail 3", channel: "EMAIL", day: 3 },
+  { key: "MAIL_3", label: "Mail 3", channel: "EMAIL", day: 4 },
   { key: "MAIL_4", label: "Mail 4", channel: "EMAIL", day: 5 },
   { key: "MAIL_5", label: "Mail 5", channel: "EMAIL", day: 7 },
   { key: "MAIL_6", label: "Mail 6", channel: "EMAIL", day: 9 },
-  { key: "MAIL_7", label: "Mail 7", channel: "EMAIL", day: 11 },
-  { key: "MAIL_8", label: "Mail 8", channel: "EMAIL", day: 13 },
+  { key: "MAIL_7", label: "Mail 7", channel: "EMAIL", day: 10 },
+  { key: "MAIL_8", label: "Mail 8", channel: "EMAIL", day: 12 },
   { key: "MAIL_9", label: "Mail 9", channel: "EMAIL", day: 14 },
 ];
 export type TierDays = Record<Tier, Partial<Record<CycleStage, number>>>;
@@ -113,6 +118,12 @@ export function stageOfEntry(e: { type: string; followUpNumber: number; cycleSta
   if (e.type === "LINKEDIN" && e.notes === "Envoyer la demande de connexion LinkedIn") return "LINKEDIN_1";
   return null;
 }
+
+/** Une étape puis celles d'avant sur son canal, de la plus proche à la première (libellés) : sans modèle pour « Cold call 5 », on prend celui du « Cold call 4 »… */
+export const stageLabelsBack = (label: string) => {
+  const def = CYCLE.find((s) => s.label === label);
+  return def ? CYCLE.filter((s) => s.channel === def.channel && stageIndex(s.key) <= stageIndex(def.key)).map((s) => s.label).reverse() : [label];
+};
 
 /** Un modèle porte le nom d'une étape (« Cold call » mais pas « Cold call 2 ») : c'est lui qui est proposé à cette étape. */
 export const stageNamePattern = (label: string) => new RegExp(`(^|[^\\p{L}\\d])${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?!\\s*\\d)`, "iu");

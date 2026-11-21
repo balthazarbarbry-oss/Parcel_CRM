@@ -59,7 +59,7 @@ import { TIERS, TIER_LABELS, TIER_NAMES } from "@/lib/tierRules";
 import { ChevronDown } from "lucide-react";
 import type { PitchVars } from "@/lib/pitchTypes";
 import { PersonalizeButton } from "@/components/PersonalizeButton";
-import { isCycleStage, stageLabel, stageNamePattern } from "@/lib/salesCycle";
+import { isCycleStage, stageLabel, stageLabelsBack, stageNamePattern } from "@/lib/salesCycle";
 import { DOCS_TEMPLATE_ID, WHATSAPP_TEMPLATE_ID } from "@/lib/stageTemplates";
 import { LinkedinIcon, MailIcon, PhoneIcon, SmsIcon, VideoIcon, WhatsappIcon } from "@/components/ChannelIcons";
 import { COCKPIT_CMS, COCKPIT_RELEVANCE, cockpitFilterQuery, type CockpitFilters, type CockpitRelevance } from "@/lib/cockpitFilters";
@@ -362,7 +362,7 @@ export function Cockpit({
         (docsTask && (channelTemplates.find((t) => !t.id.startsWith("builtin:") && /documentation|plaquette/i.test(t.name))?.id ?? DOCS_TEMPLATE_ID)) ||
         // Étape du cycle de vente (Cold call, Mail 1…) : le modèle qui porte son nom.
         // Modèle de l'étape du schéma (choisie dans l'éditeur, sinon d'après son nom), puis celui du poste du contact parmi eux.
-        (current.stage && !replyTask && best(channelTemplates, (t) => (isCycleStage(t.stage) ? stageLabel(t.stage) === current.stage : stageNamePattern(current.stage!).test(t.name)))) ||
+        (current.stage && !replyTask && stageLabelsBack(current.stage).reduce<string | undefined>((id, label) => id || best(channelTemplates, (t) => (isCycleStage(t.stage) ? stageLabel(t.stage) === label : stageNamePattern(label).test(t.name))), undefined)) ||
         ((stageFamily && best(channelTemplates, (t) => FAMILY_PATTERN[stageFamily].test(t.name))) ||
           defaultTemplateId(channelTemplates, current.followUpNumber, current.notes === LINKEDIN_REQUEST_NOTE, channel === "EMAIL" ? favoriteTemplateId : null))
       : "");

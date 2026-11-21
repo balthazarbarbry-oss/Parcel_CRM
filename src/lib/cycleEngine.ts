@@ -154,7 +154,7 @@ const cycleTaskData = (base: CycleBase, stage: CycleStage, date: Date, contactId
     type: def.channel,
     date,
     cycleStage: stage,
-    followUpNumber: def.channel === "EMAIL" ? mailFollowUp(stage) : def.channel === "CALL" ? ["COLD_CALL", "COLD_CALL_2", "COLD_CALL_3"].indexOf(stage) : 0,
+    followUpNumber: def.channel === "EMAIL" ? mailFollowUp(stage) : def.channel === "CALL" ? laneStages("CALL").findIndex((s) => s.key === stage) : 0,
     notes: notes ?? LINKEDIN_NOTES[stage] ?? null,
   };
 };

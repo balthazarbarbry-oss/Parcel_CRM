@@ -84,7 +84,7 @@ const channels: { key: TemplateChannel; label: string; hint: string }[] = [
   { key: "EMAIL", label: "Email", hint: "Objet + message, utilisable depuis la fiche entreprise." },
   { key: "LINKEDIN", label: "LinkedIn", hint: "Message de connexion ou de relance à copier-coller." },
   { key: "CALL", label: "Call", hint: "Script d'appel et trame de questions." },
-  { key: "WHATSAPP", label: "WhatsApp", hint: "Message unique (sans relance) envoyé une fois, vers un 06 / 07 : il s'ouvre pré-rempli dans WhatsApp. Range-le à l'étape « WhatsApp »." },
+  { key: "WHATSAPP", label: "WhatsApp", hint: "Message court vers un 06 / 07, un par semaine (WhatsApp, WhatsApp 2, WhatsApp 3) : il s'ouvre pré-rempli dans WhatsApp. Range-le à son étape." },
 ];
 
 const input = "border border-black/15 rounded-md px-3 py-2 text-sm";
@@ -252,7 +252,7 @@ export default async function GestionPage({
                 <p className="text-sm text-slate-600 mt-1">
                   Le schéma de prospection de toute l&apos;équipe : une seule histoire par personne, où chaque canal prend le relais du précédent (jours ouvrés depuis J0).
                   Le mail ouvre toujours et précède chaque appel ; rien ne part sur les autres canaux tant que le premier mail n&apos;est pas envoyé, et jamais deux messages
-                  écrits le même jour à la même personne (le second attend le lendemain ; la demande de connexion LinkedIn ne compte pas). 3 mails par semaine pendant 3 semaines. Les relances citent le contact précédent (variable [Fil rouge] des modèles). Une
+                  écrits le même jour à la même personne (le second attend le lendemain ; la demande de connexion LinkedIn ne compte pas). Chaque semaine pendant 3 semaines : 3 mails, 2 appels, 1 WhatsApp. Les relances citent le contact précédent (variable [Fil rouge] des modèles). Une
                   étape ne s&apos;avance jamais (ni depuis une liste, ni depuis une session).
                   Le CRM pose l&apos;étape suivante tout seul d&apos;après le résultat de chaque appel, mail ou message. Pages Listes (par secteur) et Cycle.
                 </p>
