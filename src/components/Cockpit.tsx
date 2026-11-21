@@ -45,7 +45,7 @@ import { OutcomeForm, OutcomeGrid } from "@/components/OutcomePicker";
 import { RelevanceSelect } from "@/components/RelevanceSelect";
 import { LastCompaniesLink } from "@/components/CompaniesListMemory";
 import { CmsSelect } from "@/components/CmsSelect";
-import { fillTemplate, fillTemplateNodes, templateVarsFrom } from "@/lib/templateVars";
+import { fillTemplate, fillTemplateNodes, lastTouchOf, templateVarsFrom } from "@/lib/templateVars";
 import { mailPain, type CompanyPain, type PainNode } from "@/lib/painPoints";
 import { gmailComposeUrl } from "@/lib/gmailCompose";
 import { shortRevenue, shortUrl, errorText } from "@/lib/format";
@@ -133,7 +133,7 @@ export type CockpitItem = {
   };
   contact: CockpitContact | null;
   others: (CockpitContact & { stopped: boolean; /** Arrêté sur le canal de la file (pas de « Cibler »). */ stoppedHere: boolean })[];
-  history: { id: string; date: string; type: InteractionType; subject: string | null; content: string; authorName: string | null }[];
+  history: { id: string; date: string; contactId?: string | null; type: InteractionType; subject: string | null; content: string; authorName: string | null }[];
 };
 
 type Template = { id: string; name: string; subject: string; body: string; roles?: string[]; cms?: string[]; sectors?: string[]; tiers?: string[]; stage?: string | null };
@@ -332,6 +332,8 @@ export function Cockpit({
     pitch: current?.company.pitch,
     // Problème du secteur : un autre à chaque relance (Mail 1, Relance 1…), choisi selon la fonction du contact.
     pain: current ? mailPain(painGrid, current.company, roleFamilyOf(current.contact?.role), current.followUpNumber) : null,
+    // Le contact précédent avec cette personne, sur n'importe quel canal : les relances le citent ([Fil rouge]).
+    lastTouch: current ? lastTouchOf(current.history, current.contact?.id) : null,
     meName,
     custom: myVars,
   });

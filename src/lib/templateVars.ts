@@ -1,3 +1,5 @@
+import { differenceInCalendarDays, format } from "date-fns";
+import { fr } from "date-fns/locale";
 import { shortUrl } from "@/lib/format";
 import { createElement, type ReactNode } from "react";
 import { clientQuestion, rolePitch } from "@/lib/rolePitch";
@@ -42,6 +44,8 @@ export type TemplateVars = {
   descriptionProbleme?: string | null;
   questionDecouverte?: string | null;
   apportParcel?: string | null;
+  /** Le contact précédent avec cette personne, pour que les canaux se répondent : « suite à mon mail de mardi », « suite à mon appel d'hier ». */
+  filRouge?: string | null;
   /** Variables personnelles de l'utilisateur (« Lien Calendly », « Signature »…), indexées par nom normalisé. */
   custom?: Record<string, string>;
 };
@@ -49,6 +53,9 @@ type VarKey = Exclude<keyof TemplateVars, "custom">;
 
 /** Libellés reconnus entre crochets, en minuscules sans accents ni espaces (ex. « [Nom prospect] » → « nomprospect »). */
 const ALIASES: Record<string, VarKey> = {
+  filrouge: "filRouge",
+  derniercontact: "filRouge",
+  contactprecedent: "filRouge",
   prenom: "prenom",
   prenomprospect: "prenom",
   prenomcontact: "prenom",
@@ -164,7 +171,35 @@ function resolve(token: string, vars: TemplateVars): { value: string | null; kno
 /** Remplace les marqueurs {{prenom}} et [Nom prospect]-like ; un marqueur sans valeur est laissé tel quel. */
 /** Sans prénom connu (boîte contact@, standard) : « Bonjour [Prénom], » devient « Bonjour, » plutôt qu'un crochet à compléter. */
 const GREETING = /\b(Bonjour|Bonsoir|Salut|Hello)\s+\[(?:pr[ée]nom|PR[ÉE]NOM)[^\]\n]{0,20}\]\s*,/gi;
-const greet = (text: string, vars: TemplateVars) => (vars.prenom ? text : text.replace(GREETING, "$1,"));
+/** [Fil rouge] sans contact précédent (premier message) : retiré avec la virgule ou l'espace qui le précède, la phrase reste correcte. */
+const NO_THREAD = /[ \t]*,?[ \t]*\[(?:fil\s*rouge|dernier\s*contact|contact\s*pr[ée]c[ée]dent)\]/gi;
+const greet = (text: string, vars: TemplateVars) => {
+  const threaded = vars.filRouge ? text : text.replace(NO_THREAD, "");
+  return vars.prenom ? threaded : threaded.replace(GREETING, "$1,");
+};
+
+/** Canal d'un échange de l'historique, s'il vient de nous (appel, mail envoyé, message LinkedIn ou WhatsApp) ; null sinon (réponse reçue, note). */
+export type TouchChannel = "EMAIL" | "CALL" | "LINKEDIN" | "WHATSAPP";
+export function touchChannel(i: { type: string; subject?: string | null }): TouchChannel | null {
+  if (i.type === "CALL") return "CALL";
+  if (i.type === "EMAIL") return "EMAIL";
+  return i.subject === "LinkedIn" ? "LINKEDIN" : i.subject === "WhatsApp" ? "WHATSAPP" : null;
+}
+/** Dernier contact venu de nous avec une personne, parmi des échanges (les plus récents d'abord ou non). */
+export function lastTouchOf<T extends { type: string; subject?: string | null; date: string | Date; contactId?: string | null }>(items: T[], contactId: string | null | undefined) {
+  if (!contactId) return null;
+  const mine = items.filter((i) => i.contactId === contactId && touchChannel(i)).sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+  return mine[0] ? { channel: touchChannel(mine[0])!, at: mine[0].date } : null;
+}
+const TOUCH: Record<TouchChannel, string> = { EMAIL: "mon mail", CALL: "mon appel", LINKEDIN: "mon message LinkedIn", WHATSAPP: "mon message WhatsApp" };
+/** « suite à mon mail de mardi », « suite à mon appel d'hier », « suite à mon message LinkedIn du 3 novembre ». */
+export function filRougeOf(touch: { channel: TouchChannel; at: string | Date } | null | undefined, now = new Date()): string | null {
+  if (!touch) return null;
+  const at = new Date(touch.at);
+  const days = differenceInCalendarDays(now, at);
+  const when = days <= 0 ? "de tout à l'heure" : days === 1 ? "d'hier" : days < 7 ? `de ${format(at, "EEEE", { locale: fr })}` : `du ${format(at, "d MMMM", { locale: fr })}`;
+  return `suite à ${TOUCH[touch.channel]} ${when}`;
+}
 
 export function fillTemplate(text: string, vars: TemplateVars) {
   return greet(text, vars).replace(TOKEN, (token) => resolve(token, vars).value ?? token);
@@ -247,6 +282,8 @@ export function templateVarsFrom(input: {
   /** Problème du secteur mis en avant (mailPain : selon l'étape du mail, le secteur et la fonction du contact). */
   pain?: PainProblem | null;
   meName?: string | null;
+  /** Dernier contact venu de nous avec cette personne (lastTouchOf) : la variable [Fil rouge]. */
+  lastTouch?: { channel: TouchChannel; at: string | Date } | null;
   /** Variables personnelles (nom → valeur), voir Gestion › Mes variables. */
   custom?: Record<string, string>;
 }): TemplateVars {
@@ -285,6 +322,7 @@ export function templateVarsFrom(input: {
     descriptionProbleme: input.pain?.description,
     questionDecouverte: input.pain?.question,
     apportParcel: input.pain?.answer,
+    filRouge: filRougeOf(input.lastTouch),
     custom: Object.fromEntries(Object.entries(input.custom ?? {}).map(([name, value]) => [normalize(name), value])),
   };
 }
@@ -294,6 +332,7 @@ export const unresolvedTokens = (text: string) => Array.from(new Set(text.match(
 
 /** Aide affichée à côté de l'éditeur de modèles. */
 export const TEMPLATE_HELP = [
+  "[Fil rouge]",
   "[Prénom]",
   "[Nom prospect]",
   "[Fonction]",
@@ -332,6 +371,8 @@ export const sampleTemplateVars = (meName: string | null | undefined, custom: Re
     website: "https://www.maison-lumiere.fr",
     productCount: 320,
     cms: "Shopify",
+    // Aperçu : un mail envoyé il y a deux jours (« suite à mon mail de … »).
+    lastTouch: { channel: "EMAIL", at: new Date(Date.now() - 2 * 86_400_000) },
     pain: {
       id: "exemple",
       text: "Dimensions et place disponible",

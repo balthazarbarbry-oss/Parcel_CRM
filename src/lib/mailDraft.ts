@@ -8,7 +8,7 @@ import { GmailAuthError, createDraft, draftUrl, findLastSentTo, getSignature, se
 import { htmlToText, htmlWithSignature, linksToText, stripTrailingSignature, textToHtml } from "@/lib/mailHtml";
 import { gmailComposeUrl } from "@/lib/gmailCompose";
 import { pickForChannel } from "@/lib/contactPlan";
-import { fillTemplate, templateVarsFrom, unresolvedTokens } from "@/lib/templateVars";
+import { fillTemplate, lastTouchOf, templateVarsFrom, unresolvedTokens } from "@/lib/templateVars";
 import { getMyVars } from "@/lib/myVars";
 import { companyCmsLabels } from "@/lib/labels";
 import { DOCS_TEMPLATE_ID, builtinTemplate } from "@/lib/stageTemplates";
@@ -123,7 +123,15 @@ async function prepareMail(input: MailInput) {
   // Problème du secteur de ce mail : un autre à chaque relance (Mail 1, Relance 1…), choisi selon la fonction du contact.
   const step = Math.min((await sentMailCounts(company.id)).get(contact.id) ?? 0, MAIL_STEPS.length - 1);
   const pain = mailPain(await getPainGrid(), company, family, step);
+  // Le contact précédent avec cette personne, sur n'importe quel canal : les relances le citent ([Fil rouge]).
+  const touches = await prisma.interaction.findMany({
+    where: { companyId: company.id, contactId: contact.id, OR: [{ type: { in: ["CALL", "EMAIL"] } }, { subject: { in: ["LinkedIn", "WhatsApp"] } }] },
+    orderBy: { date: "desc" },
+    take: 5,
+    select: { type: true, subject: true, date: true, contactId: true },
+  });
   const vars = templateVarsFrom({
+    lastTouch: lastTouchOf(touches, contact.id),
     contactName: contact.name,
     contactRole: contact.role,
     contactEmail: to,

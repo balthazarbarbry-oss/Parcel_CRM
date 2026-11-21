@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { logWhatsappMessage } from "@/app/actions";
 import { hasRealName, isMobileNumber, whatsappUrl } from "@/lib/contactPlan";
-import { fillTemplate, fillTemplateNodes, templateVarsFrom } from "@/lib/templateVars";
+import { fillTemplate, fillTemplateNodes, lastTouchOf, templateVarsFrom } from "@/lib/templateVars";
 import { gmailComposeUrl } from "@/lib/gmailCompose";
 import { GoogleMeetButton } from "@/components/SessionRunner";
 import { LinkedinIcon, MailIcon, PhoneIcon, WhatsappIcon } from "@/components/ChannelIcons";
@@ -78,7 +78,10 @@ export function QuickLaunch({
   favoriteTemplateId = null,
   primary = null,
   whatsappTemplate = null,
+  touches = [],
 }: {
+  /** Échanges de la fiche (contact, canal, date) : le dernier contact avec la personne visée, que les relances citent ([Fil rouge]). */
+  touches?: { contactId: string | null; type: string; subject: string | null; date: string }[];
   companyId: string;
   company: CompanyFactsData & { name: string };
   companyLinkedin: string | null;
@@ -136,6 +139,7 @@ export function QuickLaunch({
       ? fillTemplate(
           whatsappTemplate,
           templateVarsFrom({
+            lastTouch: lastTouchOf(touches, waContact.id),
             contactName: waContact.name,
             contactRole: waContact.role,
             contactEmail: waContact.email,
@@ -255,6 +259,7 @@ export function QuickLaunch({
   const mailStep = open === "EMAIL" && contact ? Math.min(pains?.sent[contact.id] ?? 0, MAIL_STEPS.length - 1) : 0;
   const pain = pains ? mailPain(pains.grid, { sector: company.companySector, painSegmentId: pains.segmentId, painPoints: pains.points }, roleFamilyOf(contact?.role), mailStep) : null;
   const vars = templateVarsFrom({
+    lastTouch: lastTouchOf(touches, contact?.id),
     contactName: contact?.name,
     contactRole: contact?.role,
     contactEmail: contact?.email,

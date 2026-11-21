@@ -224,7 +224,7 @@ export function channelPipeline(input: PipelineInput): ChannelPipelineResult {
         .filter((e) => e.status === status)
         .map((e) => stageOfEntry(e))
         .filter((st): st is CycleStage => !!st && stageDef(st).channel === channel);
-    const planned = stagesOf("PLANNED").sort((a, b) => stageDef(a).day - stageDef(b).day);
+    const planned = stagesOf("PLANNED").sort((a, b) => stageDay(a, input.tier) - stageDay(b, input.tier));
     return { channel, current: planned[0] ?? null, finished: !planned.length && stagesOf("DONE").length > 0 };
   });
   const cycle = inQueue

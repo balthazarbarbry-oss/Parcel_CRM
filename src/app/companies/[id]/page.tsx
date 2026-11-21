@@ -353,6 +353,7 @@ export default async function CompanyDetailPage({
         )}
         <QuickLaunch
           companyId={company.id}
+          touches={company.interactions.slice(0, 60).map((i) => ({ contactId: i.contactId, type: i.type, subject: i.subject, date: i.date.toISOString() }))}
           company={{
             name: company.name,
             companySector: company.sector,

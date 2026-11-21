@@ -116,7 +116,7 @@ export async function CockpitPage({
       select: { id: true, type: true, cycleStage: true, followUpNumber: true, notes: true, companyId: true, contactId: true, company: { select: { tier: true } } },
     });
     const steps = await conversationStages(rows.filter((e) => e.companyId && (isCycleStage(e.cycleStage) || !e.notes)).map((e) => ({ id: e.id, companyId: e.companyId!, contactId: e.contactId, stage: stageOfEntry(e) })));
-    const stats = Object.fromEntries(TIERS.map((t) => [t, { CALL: 0, EMAIL: 0, LINKEDIN: 0, WHATSAPP: 0, mails: { MAIL_1: 0, MAIL_2: 0, MAIL_3: 0, MAIL_4: 0 } }])) as Record<Tier, TierStats>;
+    const stats = Object.fromEntries(TIERS.map((t) => [t, { CALL: 0, EMAIL: 0, LINKEDIN: 0, WHATSAPP: 0, mails: Object.fromEntries(MAIL_STEPS.map((m) => [m, 0])) }])) as Record<Tier, TierStats>;
     let noTier = 0;
     for (const e of rows) {
       if (!isTier(e.company?.tier)) {
@@ -298,6 +298,7 @@ export async function CockpitPage({
         history: e.company.interactions.map((i) => ({
           id: i.id,
           date: i.date.toISOString(),
+          contactId: i.contactId,
           type: i.type,
           subject: i.subject,
           content: i.content,

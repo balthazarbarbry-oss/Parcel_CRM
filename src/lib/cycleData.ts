@@ -9,6 +9,7 @@ import { getSectorExtras } from "@/lib/sectorSettings";
 import { eligibleFor, pickForChannel, sortContacts } from "@/lib/contactPlan";
 import { firstStage, isCycleStage, isSnoozed, stageDef, stageIndex, stageOfEntry, type CycleStage, type Reach } from "@/lib/salesCycle";
 import { conversationStages } from "@/lib/cycleEngine";
+import { loadCycleDays } from "@/lib/cycleDays";
 import { hasNamedDecider, isTier, personalMail, tierRank, type Tier } from "@/lib/tierRules";
 
 /** Une entreprise du cycle de vente, telle que l'affichent les Listes et le tableau Cycle. */
@@ -52,6 +53,8 @@ const relevanceRank = (r: CompanyRelevance | null) => (r ? companyRelevanceOrder
  * `noTier` : à la place, toutes les fiches vivantes sans Tier (« CA non indiqué »), où qu'elles en soient : une fiche après la démo n'a alors ni étape ni canal.
  */
 export async function loadCycleRows(opts: { userId: string; scope: "mine" | "all"; noTier?: boolean }): Promise<CycleRow[]> {
+  // Jours réglés dans Gestion › Cycle de vente : la première étape d'une fiche pas encore lancée en dépend (le mail ouvre, par défaut).
+  await loadCycleDays();
   const where: Prisma.CompanyWhereInput = {
     AND: [
       ...(opts.noTier ? [IN_PIPELINE, { tier: null }, { status: { not: "LOST" as const } }] : [IN_PIPELINE, RATED, { status: { in: PRE_DEMO_STATUSES } }]),

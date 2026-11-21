@@ -70,7 +70,7 @@ import { awaitsAddress, forgetDead, markDead, sweepDead, unmarkDead } from "@/li
 import { setStatus } from "@/lib/status";
 import { RULE_STATUSES, RULE_TASKS, TRIGGER_OPTIONS, fireRules, isRuleAction, isTrigger, type RuleParams } from "@/lib/rules";
 import { REPORT_SENDER_KEY, REPORT_TO_KEY, dailyDigestKey, sendMondayReport } from "@/lib/reports";
-import { LANE_LABELS, MAX_STAGE_DAY, STAND_BY_DAYS, TIER_DAYS, isCycleStage, stageDef, stageLabel, stageOfEntry, type CycleStage, type TierDays } from "@/lib/salesCycle";
+import { LANE_LABELS, MAX_STAGE_DAY, STAND_BY_DAYS, TIER_DAYS, isCycleStage, laneStages, stageDef, stageLabel, stageOfEntry, type CycleStage, type TierDays } from "@/lib/salesCycle";
 import { daysProblem, loadCycleDays, mergeDays, saveCycleDays } from "@/lib/cycleDays";
 import { PROSPECTING_TYPES, SEQUENCE_STATUSES, addCycleTask, advanceLane, cycleContact, cyclePool, cycleReach, fillLanes, j0For, settleSchema, startSchema } from "@/lib/cycleEngine";
 import { markTrackerSent, setTrackingEnabled } from "@/lib/mailTracking";
@@ -2818,7 +2818,7 @@ export async function planCycleTask(companyId: string, stage: string, day: strin
   await prisma.company.update({ where: { id: companyId }, data: { snoozedUntil: null, cycleStartedAt: j0For(date, stage), ...(company.assignedToId ? {} : { assignedToId: me.uid }) } });
   const base = { companyId, ownerId: me.uid, volet: "SALES" as Volet };
   // Une première étape (Cold call, LinkedIn 1, Mail 1) relance tout le schéma à cette date ; une autre étape est posée seule.
-  if (stageDef(stage).day === 0) await startSchema(company, base, date, { notes: note.trim().slice(0, 300) || null });
+  if (laneStages(stageDef(stage).channel)[0]?.key === stage) await startSchema(company, base, date, { notes: note.trim().slice(0, 300) || null });
   else await addCycleTask(base, stage, date, { contactId: await cycleContact(company, company.contacts, stageDef(stage).channel), notes: note.trim().slice(0, 300) || null });
   await settle();
   return { text: `${stageLabel(stage)} prévu le ${dayLabel(date)}` };
@@ -4859,7 +4859,8 @@ export async function startProspectSession(target: BulkTarget, channelRaw: strin
     }
     // Jamais prospectée : le schéma démarre aujourd'hui (J0) sur chaque canal joignable.
     const stages = await startSchema(c, { companyId: c.id, ownerId: user.uid, volet: "SALES" }, today9);
-    if (stages.some((st) => stageDef(st).channel === channel && stageDef(st).day === 0)) created++;
+    // Le mail ouvre le schéma : une séance d'appels ne prend la fiche que si un appel tombe aujourd'hui.
+    if (await prisma.calendarEntry.count({ where: { companyId: c.id, status: "PLANNED", type: { in: [...CHANNEL_ENTRY_TYPES[channel]] }, date: { lte: endToday } } })) created++;
     else {
       skipped.push({ name: c.name, reason: `schéma démarré : ${stages.map(stageLabel).join(", ") || "aucun canal joignable"}` });
       waiting.add(c.id);

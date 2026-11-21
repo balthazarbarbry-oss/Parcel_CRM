@@ -1,41 +1,47 @@
 import type { Tier } from "@/lib/tierRules";
 
 /**
- * Schéma de prospection : les canaux en parallèle dès J0, chacun avec ses étapes datées depuis J0 (jours ouvrés). Le schéma complet :
- *   Cold call : appel 1 (J0) → appel 2 (J+1) → appel 3 (J+3)
- *   LinkedIn  : message 1 (J0, demande de connexion) → message 2 (J+3) → message 3 (J+7)
- *   Mailing   : mail 1 (J0) → mail 2 (J+2) → mail 3 (J+5) → mail 4 (J+7)
- *   WhatsApp  : un message (J+1, vers un 06/07), sans relance
+ * Schéma de prospection : une seule histoire par personne, où chaque canal prend le relais du précédent (jours ouvrés depuis J0).
+ * Le mail ouvre toujours et précède chaque appel (la veille) ; 3 mails par semaine pendant 3 semaines (21 jours au plus), la même
+ * cadence pour tous les Tiers. La demande de connexion LinkedIn part avec le premier mail et ne compte pas comme un contact ;
+ * les messages LinkedIn et le WhatsApp viennent plus tard :
+ *   semaine 1 : J0 mail 1 + demande LinkedIn · J+1 mail 2 · J+2 appel 1 · J+3 mail 3
+ *   semaine 2 : J+5 mail 4 · J+6 appel 2 · J+7 mail 5 · J+8 message LinkedIn · J+9 mail 6
+ *   semaine 3 : J+10 WhatsApp · J+11 mail 7 · J+12 appel 3 + message LinkedIn · J+13 mail 8 · J+14 mail 9 (clôture)
+ * Garde-fous (reroute.ts) : rien sur les autres canaux tant que le premier mail n'est pas parti, jamais deux messages écrits le même
+ * jour à la même personne. Les relances citent le contact précédent (variable [Fil rouge]).
  * Chaque Tier a le sien (TIER_DAYS : les jours par défaut, réglables dans Gestion › Cycle de vente) ; une fiche sans Tier suit le Tier 2.
  * Les canaux dépendent les uns des autres : une personne jointe ou une réponse arrête les autres canaux. Sans aucune réponse, à la fin
  * des canaux : pause de 3 semaines, puis un nouveau J0. Chaque tâche porte son étape (cycleStage). Les étapes se changent ici, leurs jours dans Gestion.
  */
 export type CycleChannel = "CALL" | "LINKEDIN" | "EMAIL" | "WHATSAPP";
-export type CycleStage = "COLD_CALL" | "COLD_CALL_2" | "COLD_CALL_3" | "WHATSAPP_1" | "LINKEDIN_1" | "LINKEDIN_2" | "LINKEDIN_3" | "MAIL_1" | "MAIL_2" | "MAIL_3" | "MAIL_4";
+export type CycleStage =
+  | "COLD_CALL" | "COLD_CALL_2" | "COLD_CALL_3" | "WHATSAPP_1" | "LINKEDIN_1" | "LINKEDIN_2" | "LINKEDIN_3"
+  | "MAIL_1" | "MAIL_2" | "MAIL_3" | "MAIL_4" | "MAIL_5" | "MAIL_6" | "MAIL_7" | "MAIL_8" | "MAIL_9";
 
 export const CYCLE: { key: CycleStage; label: string; channel: CycleChannel; day: number }[] = [
-  { key: "COLD_CALL", label: "Cold call", channel: "CALL", day: 0 },
-  { key: "COLD_CALL_2", label: "Cold call 2", channel: "CALL", day: 1 },
-  { key: "COLD_CALL_3", label: "Cold call 3", channel: "CALL", day: 3 },
-  { key: "WHATSAPP_1", label: "WhatsApp", channel: "WHATSAPP", day: 1 },
+  { key: "COLD_CALL", label: "Cold call", channel: "CALL", day: 2 },
+  { key: "COLD_CALL_2", label: "Cold call 2", channel: "CALL", day: 6 },
+  { key: "COLD_CALL_3", label: "Cold call 3", channel: "CALL", day: 12 },
+  { key: "WHATSAPP_1", label: "WhatsApp", channel: "WHATSAPP", day: 10 },
   { key: "LINKEDIN_1", label: "LinkedIn 1", channel: "LINKEDIN", day: 0 },
-  { key: "LINKEDIN_2", label: "LinkedIn 2", channel: "LINKEDIN", day: 3 },
-  { key: "LINKEDIN_3", label: "LinkedIn 3", channel: "LINKEDIN", day: 7 },
+  { key: "LINKEDIN_2", label: "LinkedIn 2", channel: "LINKEDIN", day: 8 },
+  { key: "LINKEDIN_3", label: "LinkedIn 3", channel: "LINKEDIN", day: 12 },
   { key: "MAIL_1", label: "Mail 1", channel: "EMAIL", day: 0 },
-  { key: "MAIL_2", label: "Mail 2", channel: "EMAIL", day: 2 },
-  { key: "MAIL_3", label: "Mail 3", channel: "EMAIL", day: 5 },
-  { key: "MAIL_4", label: "Mail 4", channel: "EMAIL", day: 7 },
+  { key: "MAIL_2", label: "Mail 2", channel: "EMAIL", day: 1 },
+  { key: "MAIL_3", label: "Mail 3", channel: "EMAIL", day: 3 },
+  { key: "MAIL_4", label: "Mail 4", channel: "EMAIL", day: 5 },
+  { key: "MAIL_5", label: "Mail 5", channel: "EMAIL", day: 7 },
+  { key: "MAIL_6", label: "Mail 6", channel: "EMAIL", day: 9 },
+  { key: "MAIL_7", label: "Mail 7", channel: "EMAIL", day: 11 },
+  { key: "MAIL_8", label: "Mail 8", channel: "EMAIL", day: 13 },
+  { key: "MAIL_9", label: "Mail 9", channel: "EMAIL", day: 14 },
 ];
 export type TierDays = Record<Tier, Partial<Record<CycleStage, number>>>;
 /** Schéma par défaut de chaque Tier : le jour de chacune de ses étapes ; une étape absente n'existe pas pour ce Tier (son canal s'arrête avant). */
-export const TIER_DAYS: TierDays = {
-  // Grandes enseignes : cycle long et plusieurs décideurs, les relances sont plus espacées.
-  T1: { COLD_CALL: 0, COLD_CALL_2: 3, COLD_CALL_3: 7, WHATSAPP_1: 2, LINKEDIN_1: 0, LINKEDIN_2: 5, LINKEDIN_3: 10, MAIL_1: 0, MAIL_2: 4, MAIL_3: 9, MAIL_4: 14 },
-  // Spécialistes : le schéma complet.
-  T2: { COLD_CALL: 0, COLD_CALL_2: 1, COLD_CALL_3: 3, WHATSAPP_1: 1, LINKEDIN_1: 0, LINKEDIN_2: 3, LINKEDIN_3: 7, MAIL_1: 0, MAIL_2: 2, MAIL_3: 5, MAIL_4: 7 },
-  // Petits marchands : cycle court, le fondateur décide seul.
-  T3: { COLD_CALL: 0, COLD_CALL_2: 2, WHATSAPP_1: 1, LINKEDIN_1: 0, LINKEDIN_2: 3, MAIL_1: 0, MAIL_2: 2, MAIL_3: 5 },
-};
+/** La même cadence pour tous les Tiers (les jours restent réglables par Tier dans Gestion › Cycle de vente). */
+const DAYS = Object.fromEntries(CYCLE.map((s) => [s.key, s.day])) as Record<CycleStage, number>;
+export const TIER_DAYS: TierDays = { T1: { ...DAYS }, T2: { ...DAYS }, T3: { ...DAYS } };
 export const MEETING_LABEL = "Meeting booké";
 /** Les trois canaux du schéma, dans l'ordre d'affichage. */
 export const LANES: CycleChannel[] = ["CALL", "WHATSAPP", "LINKEDIN", "EMAIL"];
@@ -73,17 +79,27 @@ export const templateStage = (t: { stage: string | null; name: string }, channel
   isCycleStage(t.stage) ? t.stage : (CYCLE.find((s) => s.channel === channel && stageNamePattern(s.label).test(t.name))?.key ?? null);
 
 /** Les mails du schéma comme on les envoie : le premier mail, puis les relances. */
-export const MAIL_STEP_LABELS: Record<"MAIL_1" | "MAIL_2" | "MAIL_3" | "MAIL_4", string> = { MAIL_1: "Mail 1", MAIL_2: "Relance 1", MAIL_3: "Relance 2", MAIL_4: "Relance 3" };
+export const MAIL_STEP_LABELS: Record<Extract<CycleStage, `MAIL_${number}`>, string> = {
+  MAIL_1: "Mail 1",
+  MAIL_2: "Relance 1",
+  MAIL_3: "Relance 2",
+  MAIL_4: "Relance 3",
+  MAIL_5: "Relance 4",
+  MAIL_6: "Relance 5",
+  MAIL_7: "Relance 6",
+  MAIL_8: "Relance 7",
+  MAIL_9: "Relance 8",
+};
 export const MAIL_STEPS = Object.keys(MAIL_STEP_LABELS) as (keyof typeof MAIL_STEP_LABELS)[];
 
 /** Numéro de relance d'un mail du schéma (Mail 1 = 0, Mail 2 = 1…) : modèles et libellés « Relance n° » s'en servent. */
 export const mailFollowUp = (stage: CycleStage) => Math.max(0, laneStages("EMAIL").findIndex((s) => s.key === stage));
 
 export type Reach = { CALL: boolean; EMAIL: boolean; LINKEDIN: boolean; WHATSAPP: boolean };
-/** Premières étapes du schéma (J0) sur chaque canal joignable. */
+/** Premières étapes du schéma sur chaque canal joignable. */
 export const startStages = (can: Reach) => LANES.filter((c) => can[c]).map((c) => laneStages(c)[0].key);
-/** Étape montrée pour une fiche pas encore lancée : la première du premier canal joignable. */
-export const firstStage = (can: Reach) => startStages(can)[0] ?? null;
+/** Étape montrée pour une fiche pas encore lancée : la première dans le temps (le mail, s'il peut partir). */
+export const firstStage = (can: Reach) => [...startStages(can)].sort((a, b) => stageDay(a) - stageDay(b))[0] ?? null;
 
 /**
  * Étape d'une tâche : celle qu'elle porte, sinon déduite (tâches d'avant le schéma) : appel = Cold call, mail = Mail 1 à 4 selon sa relance,
@@ -93,7 +109,7 @@ export function stageOfEntry(e: { type: string; followUpNumber: number; cycleSta
   if (isCycleStage(e.cycleStage)) return e.cycleStage;
   if (e.type === "CALL") return "COLD_CALL";
   if (e.type === "WHATSAPP") return "WHATSAPP_1";
-  if (e.type === "EMAIL" || e.type === "FOLLOW_UP") return (["MAIL_1", "MAIL_2", "MAIL_3", "MAIL_4"] as const)[Math.min(Math.max(e.followUpNumber, 0), 3)];
+  if (e.type === "EMAIL" || e.type === "FOLLOW_UP") return MAIL_STEPS[Math.min(Math.max(e.followUpNumber, 0), MAIL_STEPS.length - 1)];
   if (e.type === "LINKEDIN" && e.notes === "Envoyer la demande de connexion LinkedIn") return "LINKEDIN_1";
   return null;
 }

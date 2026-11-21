@@ -250,8 +250,10 @@ export default async function GestionPage({
               <div>
                 <h2 className="font-medium text-lg">Cycle de vente</h2>
                 <p className="text-sm text-slate-600 mt-1">
-                  Le schéma de prospection de toute l&apos;équipe : dès J0, les canaux en parallèle, chacun avec ses étapes datées depuis J0 (jours ouvrés). Une étape ne
-                  s&apos;avance jamais (ni depuis une liste, ni depuis une session), et jamais deux messages le même jour à la même personne sur un canal : le second attend le lendemain.
+                  Le schéma de prospection de toute l&apos;équipe : une seule histoire par personne, où chaque canal prend le relais du précédent (jours ouvrés depuis J0).
+                  Le mail ouvre toujours et précède chaque appel ; rien ne part sur les autres canaux tant que le premier mail n&apos;est pas envoyé, et jamais deux messages
+                  écrits le même jour à la même personne (le second attend le lendemain ; la demande de connexion LinkedIn ne compte pas). 3 mails par semaine pendant 3 semaines. Les relances citent le contact précédent (variable [Fil rouge] des modèles). Une
+                  étape ne s&apos;avance jamais (ni depuis une liste, ni depuis une session).
                   Le CRM pose l&apos;étape suivante tout seul d&apos;après le résultat de chaque appel, mail ou message. Pages Listes (par secteur) et Cycle.
                 </p>
               </div>

@@ -354,8 +354,9 @@ const LINKEDIN_REQUEST = /^(Demande de connexion LinkedIn envoyée|En attente d'
 const SENT_WHATSAPP = /^Message (WhatsApp )?envoyé/;
 
 /**
- * Contacts qui ont déjà reçu aujourd'hui un message sur un canal (mail envoyé ou réponse, message ou demande LinkedIn, WhatsApp) :
- * clés « contactId:canal » (contactId vide pour un échange sans contact). Jamais deux messages le même jour à la même personne.
+ * Contacts qui ont déjà reçu aujourd'hui un message sur un canal (mail envoyé ou réponse, message LinkedIn, WhatsApp) : clés
+ * « contactId:canal » (contactId vide pour un échange sans contact). Une demande de connexion LinkedIn a sa clé à part
+ * (« contactId:LINKEDIN_REQUEST ») : ce n'est pas un message, elle ne compte pas dans « un seul message écrit par jour ».
  */
 export async function messagedToday(companyIds: string[], now = new Date()): Promise<Set<string>> {
   const out = new Set<string>();
@@ -367,9 +368,11 @@ export async function messagedToday(companyIds: string[], now = new Date()): Pro
   for (const r of rows) {
     const channel =
       r.subject === "LinkedIn"
-        ? SENT_LINKEDIN.test(r.content) || LINKEDIN_REQUEST.test(r.content)
+        ? SENT_LINKEDIN.test(r.content)
           ? "LINKEDIN"
-          : null
+          : LINKEDIN_REQUEST.test(r.content)
+            ? "LINKEDIN_REQUEST"
+            : null
         : r.subject === "WhatsApp"
           ? SENT_WHATSAPP.test(r.content)
             ? "WHATSAPP"

@@ -90,6 +90,13 @@ async function task(c, type, { contact = c.contacts[0], date = day(0), ...extra 
   return prisma.calendarEntry.create({ data: { companyId: c.id, contactId: contact?.id ?? null, ownerId: owner.id, type, date, ...extra } });
 }
 const planned = (companyId, where = {}) => prisma.calendarEntry.findMany({ where: { companyId, status: "PLANNED", ...where }, orderBy: { date: "asc" } });
+/** Ancienne cadence (tous les canaux dès J0), réglée comme dans Gestion › Cycle de vente pour les scénarios historiques. */
+const OLD_DAYS = {
+  T1: { COLD_CALL: 0, COLD_CALL_2: 3, COLD_CALL_3: 7, WHATSAPP_1: 2, LINKEDIN_1: 0, LINKEDIN_2: 5, LINKEDIN_3: 10, MAIL_1: 0, MAIL_2: 4, MAIL_3: 9, MAIL_4: 14, MAIL_5: 16, MAIL_6: 18, MAIL_7: 20, MAIL_8: 22, MAIL_9: 24 },
+  T2: { COLD_CALL: 0, COLD_CALL_2: 1, COLD_CALL_3: 3, WHATSAPP_1: 1, LINKEDIN_1: 0, LINKEDIN_2: 3, LINKEDIN_3: 7, MAIL_1: 0, MAIL_2: 2, MAIL_3: 5, MAIL_4: 7, MAIL_5: 9, MAIL_6: 11, MAIL_7: 13, MAIL_8: 15, MAIL_9: 17 },
+  T3: { COLD_CALL: 0, COLD_CALL_2: 2, COLD_CALL_3: 4, WHATSAPP_1: 1, LINKEDIN_1: 0, LINKEDIN_2: 3, LINKEDIN_3: 7, MAIL_1: 0, MAIL_2: 2, MAIL_3: 5, MAIL_4: 7, MAIL_5: 9, MAIL_6: 11, MAIL_7: 13, MAIL_8: 15, MAIL_9: 17 },
+};
+const pinOldDays = () => prisma.setting.upsert({ where: { key: "cycle:days" }, create: { key: "cycle:days", value: JSON.stringify(OLD_DAYS) }, update: { value: JSON.stringify(OLD_DAYS) } });
 
 async function main() {
   owner = await prisma.user.findUniqueOrThrow({ where: { name: "balthazar" } });
@@ -98,6 +105,8 @@ async function main() {
   await prisma.dayPlan.deleteMany({});
   // Les scénarios historiques tournent avec l'ancien fonctionnement (tous les canaux en parallèle) ; la cadence est testée à part.
   const savedCadence = await prisma.setting.findUnique({ where: { key: "cadence" } });
+  // Et avec l'ancienne cadence (tous les canaux dès J0) ; la cadence par défaut (le mail d'abord) a son propre bloc.
+  await pinOldDays();
   // Le serveur de test peut garder d'anciennes connexions après une réinitialisation : on le réveille d'abord.
   for (let i = 0; i < 3; i++) await act("__ping").catch(() => {});
 
@@ -915,29 +924,79 @@ async function main() {
   {
     const days = (over = {}) => {
       const f = {};
-      const base = {
-        T1: { COLD_CALL: 0, COLD_CALL_2: 3, COLD_CALL_3: 7, WHATSAPP_1: 2, LINKEDIN_1: 0, LINKEDIN_2: 5, LINKEDIN_3: 10, MAIL_1: 0, MAIL_2: 4, MAIL_3: 9, MAIL_4: 14 },
-        T2: { COLD_CALL: 0, COLD_CALL_2: 1, COLD_CALL_3: 3, WHATSAPP_1: 1, LINKEDIN_1: 0, LINKEDIN_2: 3, LINKEDIN_3: 7, MAIL_1: 0, MAIL_2: 2, MAIL_3: 5, MAIL_4: 7 },
-        T3: { COLD_CALL: 0, COLD_CALL_2: 2, WHATSAPP_1: 1, LINKEDIN_1: 0, LINKEDIN_2: 3, MAIL_1: 0, MAIL_2: 2, MAIL_3: 5 },
-      };
+      const base = OLD_DAYS;
       for (const [t, stages] of Object.entries(base)) for (const [st, d] of Object.entries(stages)) f[`${t}:${st}`] = over[`${t}:${st}`] ?? d;
       return form(f);
     };
     const bad = await act("updateCycleDays", null, days({ "T2:MAIL_2": 6 }));
     check(bad.ok && bad.result.ok === false && /Mail 3 \(J\+5\) doit venir après Mail 2 \(J\+6\)/.test(bad.result.message), "jours dans le désordre sur un canal : refusé, avec l'étape en cause", JSON.stringify(bad.result));
-    const saved = await act("updateCycleDays", null, days({ "T2:MAIL_2": 4 }));
-    check(saved.ok && saved.result.ok && JSON.parse((await prisma.setting.findUnique({ where: { key: "cycle:days" } })).value).T2.MAIL_2 === 4, "jours enregistrés (Tier 2 : Mail 2 à J+4)", JSON.stringify(saved.result));
-    // Ils pilotent le cycle : une fiche Tier 2 dont le Mail 1 part a son Mail 2 à J+4 au lieu de J+2.
+    const saved = await act("updateCycleDays", null, days({ "T2:MAIL_2": 3 }));
+    check(saved.ok && saved.result.ok && JSON.parse((await prisma.setting.findUnique({ where: { key: "cycle:days" } })).value).T2.MAIL_2 === 3, "jours enregistrés (Tier 2 : Mail 2 à J+3)", JSON.stringify(saved.result));
+    // Ils pilotent le cycle : une fiche Tier 2 dont le Mail 1 part a son Mail 2 à J+3.
     const c = await company("Cycle Jours Regles", { status: "TO_CONTACT", tier: "T2", revenue: 5_000_000, contacts: [{ name: "Zoé Reglage", email: "zoe@reglage.test", phone: "01 22 33 44 55", isDecisionMaker: true, isPrimary: true }] });
     await act("recordCycleOutcome", c.id, "NO_ANSWER");
     const m1 = (await planned(c.id)).find((e) => e.cycleStage === "MAIL_1");
     await act("recordProspectOutcome", m1.id, "SENT", form());
     const m2 = (await planned(c.id)).find((e) => e.cycleStage === "MAIL_2");
-    check(m2 && sameDay(m2.date, workday(4)), "fiche Tier 2 : Mail 1 envoyé → Mail 2 à J+4, le jour réglé", JSON.stringify(m2?.date));
+    check(m2 && sameDay(m2.date, workday(3)), "fiche Tier 2 : Mail 1 envoyé → Mail 2 à J+3, le jour réglé", JSON.stringify(m2?.date));
     const gestion = (await fetch(`${BASE}/gestion`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
-    check(gestion.includes('data-testid="cycle-days"') && /name="T2:MAIL_2"[^>]*value="4"|value="4"[^>]*name="T2:MAIL_2"/.test(gestion) && gestion.includes("défaut J+2"), "Gestion : le tableau montre J+4 et rappelle le jour par défaut", "");
+    check(gestion.includes('data-testid="cycle-days"') && /name="T2:MAIL_2"[^>]*value="3"|value="3"[^>]*name="T2:MAIL_2"/.test(gestion) && gestion.includes("défaut J+1"), "Gestion : le tableau montre J+3 et rappelle le jour par défaut (J+1)", "");
     const reset = await act("updateCycleDays", null, form({ reset: "1" }));
     check(reset.ok && reset.result.ok && !(await prisma.setting.findUnique({ where: { key: "cycle:days" } })), "« Rétablir les jours par défaut » efface le réglage", JSON.stringify(reset.result));
+  }
+
+  console.log("Cohérence entre les canaux : le mail d'abord, un message écrit par jour et par personne, le fil rouge dans les relances");
+  {
+    // Cadence par défaut (aucun réglage) : une histoire par personne, le mail ouvre.
+    await prisma.setting.deleteMany({ where: { key: "cycle:days" } });
+    const page = async (q) => (await fetch(`${BASE}/prospecter?${q}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    // Texte affiché seulement (sans les données des scripts ni les balises, où les modèles restent bruts).
+    const visible = (h) => h.replace(/<script[\s\S]*?<\/script>/g, "").replace(/<[^>]+>/g, "").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
+    const dateOf = async (e) => (await prisma.calendarEntry.findUnique({ where: { id: e.id } })).date;
+    const c = await company("Fil Rouge", {
+      status: "TO_CONTACT",
+      contacts: [{ name: "Fanny Fil", email: "fanny@filrouge.test", phone: "06 55 44 33 22", linkedin: "https://www.linkedin.com/in/fanny-fil", isDecisionMaker: true, isPrimary: true }],
+    });
+    const start = await act("startProspectSession", { ids: [c.id] }, "EMAIL", { claim: true });
+    const at = async (stage) => (await planned(c.id)).find((e) => e.cycleStage === stage);
+    const [m1, cc, li, wa] = [await at("MAIL_1"), await at("COLD_CALL"), await at("LINKEDIN_1"), await at("WHATSAPP_1")];
+    check(
+      start.ok && m1 && sameDay(m1.date, day(0)) && li && sameDay(li.date, day(0)) && cc && sameDay(cc.date, workday(2)) && wa && sameDay(wa.date, workday(10)),
+      "cadence : Mail 1 et demande LinkedIn aujourd'hui, appel 1 à J+2, WhatsApp à J+10",
+      JSON.stringify((await planned(c.id)).map((e) => [e.cycleStage, ymd(e.date)]))
+    );
+    const call = await act("startProspectSession", { ids: [c.id] }, "CALL", { claim: true });
+    check(call.result?.ok === false, "séance d'appels : la fiche n'y entre pas tant que son appel ne tombe pas aujourd'hui (le mail d'abord)", JSON.stringify(call));
+    // L'appel tombe aujourd'hui alors que le premier mail n'est pas parti : il attend.
+    await prisma.calendarEntry.update({ where: { id: cc.id }, data: { date: day(0, 9) } });
+    await page("canal=CALL");
+    check(sameDay(await dateOf(cc), workday(1)), "premier mail pas encore parti : l'appel attend le lendemain");
+    // Le mail part : l'appel du jour reste, et son script cite le mail.
+    await act("recordProspectOutcome", m1.id, "SENT", form());
+    await prisma.calendarEntry.update({ where: { id: cc.id }, data: { date: day(0, 9) } });
+    const script = visible(await page(`canal=CALL&focus=${cc.id}`));
+    check(
+      sameDay(await dateOf(cc), day(0)) && /je vous appelle suite à mon mail de tout à l'heure au sujet de/.test(script),
+      "mail parti : l'appel du jour reste, et son script cite le mail ([Fil rouge])",
+      script.match(/je vous appelle[^<]{0,80}/)?.[0]
+    );
+    // La demande LinkedIn ne compte pas : elle reste aujourd'hui, même mail parti. Un message écrit de plus (WhatsApp), lui, attend demain.
+    await page("canal=LINKEDIN");
+    check(sameDay(await dateOf(li), day(0)), "mail parti aujourd'hui : la demande LinkedIn reste (elle ne compte pas comme un message)");
+    await prisma.calendarEntry.update({ where: { id: wa.id }, data: { date: day(0, 9) } });
+    await page("canal=WHATSAPP");
+    check(sameDay(await dateOf(wa), workday(1)), "mail déjà parti aujourd'hui : le WhatsApp attend le lendemain (un seul message écrit par jour et par personne)");
+    // Sans contact précédent, le fil rouge disparaît proprement.
+    const fresh = await company("Fil Vide", { status: "TO_CALL", contacts: [{ name: "Victor Vide", phone: "06 66 55 44 33", isPrimary: true }] });
+    const t = await task(fresh, "CALL", { cycleStage: "COLD_CALL" });
+    const blank = visible(await page(`canal=CALL&focus=${t.id}`));
+    check(
+      /je vous appelle au sujet de/.test(blank) && !blank.includes("[Fil rouge]") && !/je vous appelle suite à/.test(blank),
+      "premier contact : « je vous appelle au sujet de… », sans marqueur ni « suite à »",
+      blank.match(/je vous appelle[^<]{0,60}/)?.[0]
+    );
+    await prisma.company.deleteMany({ where: { id: { in: [c.id, fresh.id] } } });
+    await pinOldDays();
   }
 
   console.log("Schéma : trois canaux en parallèle dès J0, chacun à sa date ; un appel décroché arrête les autres ; fin = pause puis nouveau J0");
@@ -1025,7 +1084,7 @@ async function main() {
 
     // Les derniers mails et messages sans réponse : fin du schéma, pause de 3 semaines puis nouveau J0 sur les trois canaux.
     let last;
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 20; i++) {
       if ((await prisma.company.findUnique({ where: { id: c.id } })).snoozedUntil) break;
       const next = (await lanes())[0];
       if (!next) break;
@@ -3198,7 +3257,8 @@ async function main() {
     check(c1.ok && c3.ok && next1?.cycleStage === "COLD_CALL_2" && sameDay(next1.date, workday(2)) && next3?.cycleStage === "COLD_CALL_2" && sameDay(next3.date, workday(3)), "schéma propre au Tier : 2e appel à J+2 en Tier 3, à J+3 en Tier 1", JSON.stringify([next1?.date, next3?.date]));
     await prisma.calendarEntry.update({ where: { id: next1.id }, data: { date: new Date() } });
     const end1 = await act("recordProspectOutcome", next1.id, "NO_ANSWER", form({}));
-    check(end1.ok && !(await prisma.calendarEntry.count({ where: { companyId: t3.id, status: "PLANNED", type: "CALL" } })), "Tier 3 : pas de 3e appel, le canal s'arrête à son schéma", JSON.stringify(end1.error));
+    // Même cadence pour tous les Tiers : le Tier 3 a aussi son 3e appel.
+    check(end1.ok && (await prisma.calendarEntry.findFirst({ where: { companyId: t3.id, status: "PLANNED", type: "CALL" } }))?.cycleStage === "COLD_CALL_3", "Tier 3 : 3e appel, comme les autres Tiers (même cadence)", JSON.stringify(end1.error));
     const mailT3 = await prisma.calendarEntry.findFirst({ where: { companyId: t3.id, type: "EMAIL" } });
     check(!!mailT3, "Tier 3 : le mail peut partir à une boîte générale (contact@)");
 
@@ -3481,10 +3541,11 @@ async function main() {
     const k = co.contacts[0];
     await prisma.interaction.createMany({
       data: [
-        { companyId: co.id, contactId: k.id, type: "NOTE", subject: "Mail ouvert", content: "Mail ouvert par Adeline Epure — « Bonjour »" },
-        { companyId: co.id, contactId: k.id, type: "EMAIL", content: "Mail envoyé Epure" },
-        { companyId: co.id, contactId: k.id, type: "NOTE", subject: "Réponse reçue", content: "Réponse reçue de Adeline Epure — « Re: Parcel »" },
-        { companyId: co.id, type: "NOTE", content: "Contacts importés Epure" },
+        // Échanges de la veille : un message parti aujourd'hui ferait attendre le WhatsApp du jour (un seul message écrit par jour).
+        { companyId: co.id, contactId: k.id, type: "NOTE", subject: "Mail ouvert", content: "Mail ouvert par Adeline Epure — « Bonjour »", date: day(-1) },
+        { companyId: co.id, contactId: k.id, type: "EMAIL", content: "Mail envoyé Epure", date: day(-1) },
+        { companyId: co.id, contactId: k.id, type: "NOTE", subject: "Réponse reçue", content: "Réponse reçue de Adeline Epure — « Re: Parcel »", date: day(-1) },
+        { companyId: co.id, type: "NOTE", content: "Contacts importés Epure", date: day(-1) },
       ],
     });
     const wa = await task(co, "WHATSAPP", { cycleStage: "WHATSAPP_1" });
@@ -3724,8 +3785,8 @@ async function main() {
   {
     const stageOf = async (id) => (await prisma.emailTemplate.findUnique({ where: { id } }))?.stage;
     check(
-      (await stageOf("seed-playbook-01")) === "MAIL_1" && (await stageOf("seed-playbook-22")) === "MAIL_2" && (await stageOf("seed-playbook-25")) === "MAIL_3" && (await stageOf("seed-playbook-27")) === "MAIL_4" && (await stageOf("seed-playbook-14")) === null,
-      "playbook : Mail 1 (premier contact), Mail 2 (relance 1), Mail 3 (relance 2), Mail 4 (relance 3) ; les situations restent sans étape",
+      (await stageOf("seed-playbook-01")) === "MAIL_1" && (await stageOf("seed-playbook-22")) === "MAIL_2" && (await stageOf("seed-playbook-25")) === "MAIL_3" && (await stageOf("seed-playbook-27")) === "MAIL_9" && (await stageOf("seed-playbook-14")) === null,
+      "playbook : Mail 1 (premier contact), Mail 2 (relance 1), Mail 3 (relance 2), la clôture en Mail 9 (dernier mail) ; les situations restent sans étape",
       JSON.stringify(await Promise.all(["seed-playbook-01", "seed-playbook-22", "seed-playbook-25", "seed-playbook-27", "seed-playbook-14"].map(stageOf)))
     );
     const li = await act("saveTemplate", { channel: "LINKEDIN", name: `${PREFIX}LinkedIn 2 · DSI`, subject: "", body: "Bonjour [Prénom], …", roles: ["DSI"], stage: "LINKEDIN_2" });
@@ -3875,6 +3936,8 @@ async function main() {
     check(waA && sameDay(waA.date, workday(1)) && waA.cycleStage === "WHATSAPP_1" && (await wa(fixe)).length === 0, "WhatsApp à J+1 pour une fiche avec un 06 ; pas vers un fixe", JSON.stringify([waA && ymd(waA.date), (await wa(fixe)).length]));
     const before = await html(`/prospecter?canal=WHATSAPP&who=all&focus=${waA.id}`);
     check(!before.includes(`${PREFIX}WhatsApp A`), "cockpit WhatsApp : l'étape de demain ne s'ouvre pas aujourd'hui (même ouverte exprès)");
+    // Le Mail 1 est parti la veille : rien ne part sur les autres canaux avant le premier mail.
+    await prisma.calendarEntry.updateMany({ where: { companyId: a.id, cycleStage: "MAIL_1", status: "PLANNED" }, data: { status: "DONE", date: day(-1), completedAt: day(-1) } });
     await arrive(waA);
     const cockpit = await html(`/prospecter?canal=WHATSAPP&who=all&focus=${waA.id}`);
     check(
@@ -4111,7 +4174,7 @@ async function main() {
     check(t1.includes('aria-current="page"') && stages(t1).slice(0, 4).join() === "MAIL_1,MAIL_2,MAIL_3,MAIL_4", "ouvert sur Tier 1 : Mail 1, Relance 1, Relance 2, Relance 3 dans l'ordre", stages(t1).join());
     check(groups(t1).includes("Relance 2 · Tier 1") && !groups(t1).includes("· Tier 2") && !groups(t1).includes("· Tier 3"), "onglet Tier 1 : seulement les modèles du Tier 1");
     const t3 = await get("/gestion?tc=EMAIL&tv=SALES&tt=T3");
-    check(!stages(t3).includes("MAIL_4") && groups(t3).includes("Relance 2 · Tier 3") && !groups(t3).includes("· Tier 1"), "onglet Tier 3 : pas de Relance 3 (absente de son schéma), aucun modèle Tier 1", stages(t3).join());
+    check(stages(t3).includes("MAIL_9") && groups(t3).includes("Relance 2 · Tier 3") && !groups(t3).includes("· Tier 1"), "onglet Tier 3 : toutes les relances jusqu'au Mail 9 (même cadence), aucun modèle Tier 1", stages(t3).join());
     const add = await get("/gestion?tc=EMAIL&tv=SALES&tt=T3&ns=MAIL_2");
     check(add.includes("+ Nouveau modèle Tier 3 · Relance 1") && /<option value="MAIL_2" selected=""/.test(add) && /<input[^>]*name="tiers"[^>]*checked=""[^>]*value="T3"/.test(add), "« + Ajouter à cette étape » : formulaire ouvert, étape Relance 1 et Tier 3 cochés d'avance");
   }
@@ -4309,6 +4372,7 @@ async function main() {
     );
   }
 
+  await prisma.setting.deleteMany({ where: { key: "cycle:days" } });
   if (savedCadence) await prisma.setting.update({ where: { key: "cadence" }, data: { value: savedCadence.value } });
   else await prisma.setting.deleteMany({ where: { key: "cadence" } });
 
