@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { CalendarClock, ChevronLeft, ExternalLink, Pencil, Trash2, X } from "lucide-react";
 import { btn, card, field, iconBtn, pageTitle, sectionTitle, textarea } from "@/lib/ui";
 import type { CalendarEntryType } from "@/generated/prisma";
-import { format, formatDistanceToNowStrict } from "date-fns";
+import { format, formatDistanceToNowStrict, startOfDay } from "date-fns";
 import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
 import { activityFeed } from "@/lib/activityFeed";
@@ -219,17 +219,20 @@ export default async function CompanyDetailPage({
 
   // Jours des étapes réglés dans Gestion (frise du cycle, « Prochaine étape »).
   await loadCycleDays();
+  // Nouveau départ du schéma (J0) : la frise et les compteurs des canaux repartent de zéro ; l'historique, lui, reste affiché en entier.
+  const since = company.cycleStartedAt ? startOfDay(company.cycleStartedAt) : null;
+  const sinceJ0 = (at: Date) => !since || at >= since;
   const pipeline = channelPipeline({
     status: company.status,
     relevance: company.relevance,
     contacts: company.contacts,
-    entries: company.calendarEntries,
+    entries: company.calendarEntries.filter((e) => e.status === "PLANNED" || sinceJ0(e.completedAt ?? e.date)),
     interactions: company.interactions,
     snoozedUntil: company.snoozedUntil,
     awaitsAddress: await awaitsAddress(company.id),
     whatsapp: {
       hasNumber: company.contacts.some((c) => phonesOf(c).some((p) => whatsappUrl(p))),
-      sent: company.interactions.filter((i) => i.subject === "WhatsApp" && /^Message (WhatsApp )?envoyé/.test(i.content)).map((i) => i.date),
+      sent: company.interactions.filter((i) => i.subject === "WhatsApp" && /^Message (WhatsApp )?envoyé/.test(i.content) && sinceJ0(i.date)).map((i) => i.date),
     },
     tier: tierFor(company),
   });

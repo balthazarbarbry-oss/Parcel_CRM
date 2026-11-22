@@ -1122,6 +1122,18 @@ async function main() {
     check(/data-testid="cockpit-stage"[^>]*>Cold call</.test(cockpit) && cockpit.includes("Veut un mail"), "cockpit : l'étape du schéma est affichée, résultat « Veut un mail » proposé");
     const fiche = await get(`/companies/${c.id}`);
     check(fiche.includes('data-testid="cycle-strip" data-stage="COLD_CALL"') && fiche.includes('data-lane="LINKEDIN"') && fiche.includes('data-testid="cycle-task-form"'), "fiche : une frise par canal et « Tâche datée »");
+    {
+      // Nouveau départ (J0) : les compteurs des canaux repartent de zéro, l'appel d'avant reste dans l'historique.
+      const z = await company("Compteurs Zero", { contacts: [{ name: "Zélie Zéro", phone: "06 12 12 12 12", isPrimary: true }] });
+      const old = await task(z, "CALL", { status: "DONE", date: day(-10), completedAt: day(-10), cycleStage: "COLD_CALL" });
+      await prisma.interaction.create({ data: { companyId: z.id, contactId: z.contacts[0].id, type: "CALL", content: "Ancien appel sans réponse", calendarEntryId: old.id, date: day(-10) } });
+      const zeros = (html) => (html.match(/Aucune tentative/g) ?? []).length;
+      const before = await get(`/companies/${z.id}`);
+      await prisma.company.update({ where: { id: z.id }, data: { cycleStartedAt: day(0) } });
+      const after = await get(`/companies/${z.id}`);
+      check(zeros(after) > zeros(before) && after.includes("Ancien appel sans réponse"), "nouveau départ : compteurs des canaux à zéro, ancien historique toujours affiché", JSON.stringify([zeros(before), zeros(after)]));
+      await prisma.company.delete({ where: { id: z.id } });
+    }
 
     // Pas de numéro : le schéma part sur LinkedIn et le mail (appels sautés)
     const mailOnly = await company("Cycle Sans Numero", { status: "TO_CONTACT", sector: "ZZ Cycle", contacts: [{ name: "Mia Mail", email: "mia@cycle.test", isPrimary: true }] });
