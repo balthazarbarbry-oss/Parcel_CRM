@@ -15,8 +15,14 @@ function easter(y: number) {
   return new Date(y, Math.floor((h + l - 7 * m + 114) / 31) - 1, ((h + l - 7 * m + 114) % 31) + 1);
 }
 
+/**
+ * Fermetures de toute l'équipe : comptées comme des jours fériés, les cycles de prospection s'y arrêtent et reprennent au retour.
+ * ponytail: dates en dur, une ligne par fermeture ; un réglage dans Gestion si elles deviennent fréquentes.
+ */
+const CLOSURES: [from: string, to: string, name: string][] = [["2026-12-21", "2027-01-01", "Vacances de Noël"]];
+
 const holidayCache = new Map<number, Map<string, string>>();
-/** Jours fériés en France (métropole), lundi de Pentecôte compris : date (AAAA-MM-JJ) → nom. */
+/** Jours fériés en France (métropole), lundi de Pentecôte compris, et fermetures de l'équipe : date (AAAA-MM-JJ) → nom. */
 export function holidays(year: number): Map<string, string> {
   let map = holidayCache.get(year);
   if (!map) {
@@ -27,6 +33,11 @@ export function holidays(year: number): Map<string, string> {
     ];
     const mobile: [number, string][] = [[1, "Lundi de Pâques"], [39, "Ascension"], [50, "Lundi de Pentecôte"]];
     map = new Map([...fixed.map(([md, name]) => [`${year}-${md}`, name] as const), ...mobile.map(([n, name]) => [format(addDays(e, n), "yyyy-MM-dd"), name] as const)]);
+    for (const [from, to, name] of CLOSURES)
+      for (let d = new Date(`${from}T12:00`); format(d, "yyyy-MM-dd") <= to; d = addDays(d, 1)) {
+        const k = format(d, "yyyy-MM-dd");
+        if (d.getFullYear() === year && !map.has(k)) map.set(k, name);
+      }
     holidayCache.set(year, map);
   }
   return map;
