@@ -9,7 +9,8 @@ import { tierFor } from "@/lib/tierRules";
 import { MINUTES_PER_TASK } from "@/lib/agendaPlan";
 import type { ChannelKey } from "@/lib/marketShared";
 
-export type WorkloadSeries = { starts: number[]; CALL: number[]; EMAIL: number[]; LINKEDIN: number[]; WHATSAPP: number[]; hours: number[] };
+/** `done` : étapes déjà faites aujourd'hui, comprises dans la colonne d'aujourd'hui (la journée entière, comme les départs). */
+export type WorkloadSeries = { starts: number[]; CALL: number[]; EMAIL: number[]; LINKEDIN: number[]; WHATSAPP: number[]; hours: number[]; done: Record<ChannelKey, number> };
 export type Workload = { days: { key: string; label: string; long: string }[]; people: { id: string; name: string }[]; byPerson: Record<string, WorkloadSeries>; team: WorkloadSeries };
 
 const channelOf = (type: string): ChannelKey => (type === "CALL" ? "CALL" : type === "LINKEDIN" ? "LINKEDIN" : type === "WHATSAPP" ? "WHATSAPP" : "EMAIL");
@@ -26,7 +27,7 @@ export async function workload(horizon = 60): Promise<Workload> {
   for (let d = workday(today); days.length < horizon; d = addWorkdays(d, 1)) days.push(startOfDay(d));
   const index = new Map(days.map((d, i) => [format(d, "yyyy-MM-dd"), i]));
   const slot = (d: Date) => (d < today ? 0 : index.get(format(workday(d), "yyyy-MM-dd")));
-  const [users, companies] = await Promise.all([
+  const [users, companies, doneToday] = await Promise.all([
     prisma.user.findMany({ where: { prospects: true }, orderBy: { createdAt: "asc" }, select: { id: true, displayName: true } }),
     prisma.company.findMany({
       where: { status: { in: SEQUENCE_STATUSES } },
@@ -35,9 +36,14 @@ export async function workload(horizon = 60): Promise<Workload> {
         calendarEntries: { where: { status: "PLANNED", type: { in: PROSPECTING_TYPES } }, select: { date: true, type: true, cycleStage: true, ownerId: true } },
       },
     }),
+    // Étapes faites aujourd'hui (un résultat noté) : elles restent dans la colonne du jour, sinon un mail envoyé disparaît de la charge.
+    prisma.calendarEntry.findMany({
+      where: { status: "DONE", type: { in: PROSPECTING_TYPES }, completedAt: { gte: today }, outcome: { not: null } },
+      select: { type: true, ownerId: true, company: { select: { assignedToId: true } } },
+    }),
   ]);
   const zeros = () => days.map(() => 0);
-  const empty = (): WorkloadSeries => ({ starts: zeros(), CALL: zeros(), EMAIL: zeros(), LINKEDIN: zeros(), WHATSAPP: zeros(), hours: zeros() });
+  const empty = (): WorkloadSeries => ({ starts: zeros(), CALL: zeros(), EMAIL: zeros(), LINKEDIN: zeros(), WHATSAPP: zeros(), hours: zeros(), done: { CALL: 0, EMAIL: 0, LINKEDIN: 0, WHATSAPP: 0 } });
   const byPerson: Record<string, WorkloadSeries> = Object.fromEntries(users.map((u) => [u.id, empty()]));
   const team = empty();
   const add = (owner: string | null, key: ChannelKey | "starts", at: Date) => {
@@ -58,6 +64,14 @@ export async function workload(horizon = 60): Promise<Workload> {
       if (!isCycleStage(e.cycleStage)) continue;
       const j0 = j0For(e.date, e.cycleStage, tier);
       for (let st = nextInLane(e.cycleStage, tier); st; st = nextInLane(st, tier)) add(owner, stageDef(st).channel, laneDate(j0, st, tier));
+    }
+  }
+  if (index.has(format(today, "yyyy-MM-dd"))) {
+    for (const e of doneToday) {
+      const owner = e.ownerId ?? e.company?.assignedToId ?? null;
+      const ch = channelOf(e.type);
+      add(owner, ch, today);
+      for (const s of [team, owner ? byPerson[owner] : undefined]) if (s) s.done[ch]++;
     }
   }
   return {

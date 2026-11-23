@@ -1150,6 +1150,21 @@ async function main() {
       const after = await read();
       check(after.ok && after.starts === before.starts + 1 && after.mails === before.mails + 1, "Charge : la fiche qui part demain compte dans les départs, son Mail 2 le jour d'après", JSON.stringify([before, after]));
       await prisma.company.delete({ where: { id: w.id } });
+      // Un mail envoyé aujourd'hui reste dans la colonne du jour (sinon « 28 départs, 7 mails » une fois 21 Mail 1 envoyés).
+      if (!isOffDay(day(0))) {
+        const todayMails = async () => {
+          const html = await get("/charge");
+          return { mails: Number(html.match(new RegExp(`${long(day(0))} : Appels \\d+, Mails (\\d+)`))?.[1] ?? -1), cell: /déjà faits : [^)]*Mails \d+ sur \d+/.test(html) };
+        };
+        const t0 = await todayMails();
+        const s = await company("Charge Envoye", { contacts: [{ name: "Sam Charge", email: "sam@charge-envoye.test", isPrimary: true }], cycleStartedAt: day(0) });
+        const m1 = await task(s, "EMAIL", { cycleStage: "MAIL_1" });
+        const t1 = await todayMails();
+        await prisma.calendarEntry.update({ where: { id: m1.id }, data: { status: "DONE", completedAt: new Date(), outcome: "SENT" } });
+        const t2 = await todayMails();
+        check(t1.mails === t0.mails + 1 && t2.mails === t1.mails && t2.cell, "Charge : un mail envoyé aujourd'hui reste compté dans la colonne du jour (« déjà faits : Mails N sur Y »)", JSON.stringify([t0, t1, t2]));
+        await prisma.company.delete({ where: { id: s.id } });
+      }
       await pinOldDays();
     }
     {

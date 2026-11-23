@@ -19,10 +19,15 @@ export function WorkloadView({ data, me }: { data: Workload; me: string }) {
   const sum = (v: number[]) => v.reduce((a, b) => a + b, 0);
   const busiest = s.hours.reduce((best, h, i) => (h > s.hours[best] ? i : best), 0);
   const over = s.hours.filter((h) => h > CAPACITY_H).length;
+  // La colonne d'aujourd'hui (la première, un jour ouvré) compte aussi ce qui est déjà fait ; les totaux « à envoyer / à passer » ne comptent que le reste.
+  const cell = (c: keyof WorkloadSeries["done"], i: number) => (i === 0 && s.done[c] ? `${s[c][i]} (dont ${s.done[c]} faits)` : s[c][i]);
+  const doneLine = CHANNELS.filter((c) => s.done[c.key])
+    .map((c) => `${c.label} ${s.done[c.key]} sur ${s[c.key][0]}`)
+    .join(", ");
   const kpis = [
     ["Fiches qui partent", fmt(sum(s.starts))],
-    ["Mails à envoyer", fmt(sum(s.EMAIL))],
-    ["Appels à passer", fmt(sum(s.CALL))],
+    ["Mails à envoyer", fmt(sum(s.EMAIL) - s.done.EMAIL)],
+    ["Appels à passer", fmt(sum(s.CALL) - s.done.CALL)],
     ["Jour le plus chargé", s.hours[busiest] ? `${s.hours[busiest].toLocaleString("fr-FR", { maximumFractionDigits: 1 })} h · ${data.days[busiest].label}` : "—"],
   ];
   const head = (label: string) => ["Jour", label];
@@ -50,10 +55,10 @@ export function WorkloadView({ data, me }: { data: Workload; me: string }) {
         <Columns points={points([s.starts])} series={[{ key: "starts", label: "Fiches qui partent", color: "var(--viz-seq)" }]} height={140} />
       </ChartCard>
       <ChartCard
-        title="Étapes à faire par jour"
-        sub="Tâches déjà prévues, puis la suite de chaque séquence d'après la cadence, si personne ne répond (chaque réponse ou personne jointe arrête la fiche plus tôt)."
+        title="Étapes par jour"
+        sub={`Aujourd'hui : toute la journée, déjà fait compris${doneLine ? ` (déjà faits : ${doneLine})` : ""}. Ensuite : tâches prévues, puis la suite de chaque séquence d'après la cadence, si personne ne répond (chaque réponse ou personne jointe arrête la fiche plus tôt).`}
         legend={<Legend series={CHANNEL_SERIES} />}
-        table={<DataTable head={["Jour", ...CHANNELS.map((c) => c.label)]} rows={data.days.map((d, i) => [d.long, ...CHANNELS.map((c) => s[c.key][i])])} />}
+        table={<DataTable head={["Jour", ...CHANNELS.map((c) => c.label)]} rows={data.days.map((d, i) => [d.long, ...CHANNELS.map((c) => cell(c.key, i))])} />}
       >
         <Columns points={points(CHANNELS.map((c) => s[c.key]))} series={CHANNEL_SERIES} unit="étapes" height={200} />
       </ChartCard>
