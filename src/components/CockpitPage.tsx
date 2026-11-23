@@ -8,7 +8,7 @@ import { getMyVars } from "@/lib/myVars";
 import { withCompany } from "@/lib/entries";
 import { loadProspectSession } from "@/lib/prospectSession";
 import { CHANNEL_ENTRY_TYPES, REPLY_NOTE_PREFIX, isChannel, isReplyTask, type Channel } from "@/lib/outcomes";
-import { Cockpit, type CockpitItem } from "@/components/Cockpit";
+import { Cockpit, FilterMenu, type CockpitItem } from "@/components/Cockpit";
 import { getPainGrid } from "@/lib/painGrid";
 import { parsePains } from "@/lib/painPoints";
 import { companyRelevanceOrder, reachOf, statusKey } from "@/lib/labels";
@@ -330,7 +330,7 @@ export async function CockpitPage({
         // À égalité : mélange du jour (stable pendant la journée, différent le lendemain) pour ne pas retrouver toujours les mêmes en tête.
         dayShuffle(a.id, today) - dayShuffle(b.id, today)
     );
-  // Mails : étape (Mail 1, Relance 1…) en grand au-dessus de la file, secteur et plateforme à gauche (comme les Listes), chacun avec son compte.
+  // Mails : étape (Mail 1, Relance 1…) au-dessus de la file, secteur et plateforme en menus déroulants, chacun avec son compte.
   const etape = mailSide && MAIL_STEPS.includes(sp.etape as (typeof MAIL_STEPS)[number]) ? (sp.etape as (typeof MAIL_STEPS)[number]) : null;
   const secteur = mailSide && sp.secteur && [...sectorOf.values()].includes(sp.secteur) ? sp.secteur : null;
   const cmsOf = (i: CockpitItem): CockpitCms =>
@@ -359,11 +359,8 @@ export async function CockpitPage({
     .map((name) => ({ name, n: bySector.filter((it) => sectorOf.get(it.id) === name).length }))
     .sort((a, b) => b.n - a.n || a.name.localeCompare(b.name, "fr"));
   const byCms = allItems.filter((it) => keep(it, { step: true, sector: true }));
-  const sideLink = (on: boolean) =>
-    `flex shrink-0 items-center justify-between gap-2 rounded-lg px-3 py-1.5 ${on ? "bg-brand font-semibold text-on-brand" : "text-slate-700 hover:bg-slate-100"}`;
-  const count = (on: boolean, n: number) => <span className={on ? "opacity-60" : "text-slate-400"}>{n}</span>;
   const mailSteps = mailSide ? (
-    <nav aria-label="Étape des mails" className="grid grid-cols-2 gap-2 sm:grid-cols-5" data-testid="mail-steps">
+    <nav aria-label="Étape des mails" className="flex flex-wrap gap-1.5" data-testid="mail-steps">
       {[{ k: null, label: "Toutes", n: allItems.filter((it) => keep(it, { sector: true, cms: true })).length }, ...stepCounts.map(({ k, n }) => ({ k, label: MAIL_STEP_LABELS[k], n }))].map(
         ({ k, label, n }) => (
           <Link
@@ -371,54 +368,46 @@ export async function CockpitPage({
             href={mailNavHref({ etape: k })}
             aria-current={etape === k ? "page" : undefined}
             data-step={k ?? "all"}
-            className={`flex items-center justify-between gap-2 rounded-xl border-2 px-4 py-3 text-base font-bold whitespace-nowrap transition-colors xl:text-lg ${
+            className={`flex items-center justify-between gap-2 rounded-lg border-2 px-2.5 py-1 text-sm font-semibold whitespace-nowrap transition-colors ${
               etape === k ? "border-brand bg-slate-100 text-slate-900" : "border-slate-200 bg-white text-slate-800 hover:border-slate-400"
             }`}
           >
             {label}
-            <span className="ink-mono text-2xl tabular-nums">{n}</span>
+            <span className="ink-mono text-base tabular-nums">{n}</span>
           </Link>
         )
       )}
     </nav>
   ) : null;
-  const mailAside = mailSide ? (
-    <nav
-      aria-label="Secteurs et plateformes"
-      className="flex gap-1 self-start rounded-xl border border-slate-200 bg-white p-2 text-sm max-xl:w-full max-xl:overflow-x-auto xl:sticky xl:top-[calc(var(--header-h,7rem)+1rem)] xl:max-h-[calc(100dvh-var(--header-h,7rem)-2rem)] xl:flex-col xl:overflow-y-auto"
-      data-testid="mail-side"
-    >
-      <p className="px-3 pb-1 text-xs font-semibold uppercase tracking-wide text-slate-500 max-xl:hidden">Secteur</p>
-      <Link href={mailNavHref({ secteur: null })} aria-current={!secteur ? "page" : undefined} className={sideLink(!secteur)}>
-        <span className="truncate">Tous les secteurs</span>
-        {count(!secteur, bySector.length)}
-      </Link>
-      {sectorCounts.map(({ name, n }) => (
-        <Link key={name} href={mailNavHref({ secteur: name })} aria-current={secteur === name ? "page" : undefined} className={sideLink(secteur === name)} data-sector={name}>
-          <span className="truncate">{name}</span>
-          {count(secteur === name, n)}
-        </Link>
-      ))}
-      <p className="mt-3 px-3 pb-1 text-xs font-semibold uppercase tracking-wide text-slate-500 max-xl:hidden">Plateforme</p>
-      <span className="mx-1 w-px shrink-0 bg-slate-200 xl:hidden" aria-hidden />
-      <Link href={mailNavHref({ cms: null })} aria-current={!filters.cms ? "page" : undefined} className={sideLink(!filters.cms)}>
-        <span className="truncate">Toutes les plateformes</span>
-        {count(!filters.cms, byCms.length)}
-      </Link>
-      {COCKPIT_CMS.map(([v, label]) => (
-        <Link key={v} href={mailNavHref({ cms: v })} aria-current={filters.cms === v ? "page" : undefined} className={sideLink(filters.cms === v)} data-cms={v}>
-          <span className="truncate">{label}</span>
-          {count(filters.cms === v, byCms.filter((it) => cmsOf(it) === v).length)}
-        </Link>
-      ))}
-    </nav>
+  // Secteur et plateforme : menus déroulants (avec le nombre de mails de chacun), à côté de la pertinence.
+  const mailFilters = mailSide ? (
+    <>
+      <FilterMenu
+        label="Secteur"
+        testId="mail-sector"
+        value={secteur ?? "all"}
+        options={[
+          { value: "all", label: "Tous", option: `Tous les secteurs (${bySector.length})`, href: mailNavHref({ secteur: null }) },
+          ...sectorCounts.map(({ name, n }) => ({ value: name, label: name, option: `${name} (${n})`, href: mailNavHref({ secteur: name }) })),
+        ]}
+      />
+      <FilterMenu
+        label="Plateforme"
+        testId="mail-cms"
+        value={filters.cms ?? "all"}
+        options={[
+          { value: "all", label: "Toutes", option: `Toutes les plateformes (${byCms.length})`, href: mailNavHref({ cms: null }) },
+          ...COCKPIT_CMS.map(([v, label]) => ({ value: v, label, option: `${label} (${byCms.filter((it) => cmsOf(it) === v).length})`, href: mailNavHref({ cms: v }) })),
+        ]}
+      />
+    </>
   ) : null;
 
-  const cockpit = (
+  return (
     <Cockpit
       key={`${mode}-${channel}-${who}-${sp.session ?? ""}-${filters.tier ?? ""}-${filters.cms ?? ""}-${filters.rel.join(",")}-${etape ?? ""}-${secteur ?? ""}`}
       subNav={mailSteps}
-      embedded={mailSide}
+      extraFilters={mailFilters}
       hideCmsFilter={mailSide}
       filters={filters}
       mode={mode}
@@ -458,15 +447,5 @@ export async function CockpitPage({
       favoriteTemplateId={user ? await getFavoriteTemplate(user.uid) : null}
       session={session ? { id: sp.session!, total: session.companyIds.length, skipped: session.skipped, fromLists: !!session.fromLists } : null}
     />
-  );
-  if (!mailAside) return cockpit;
-  // Mails : secteurs et plateformes dans une colonne à gauche, la file à droite.
-  return (
-    <div>
-      <div className="mx-auto grid max-w-[1680px] gap-4 xl:grid-cols-[15rem_minmax(0,1fr)]">
-        {mailAside}
-        {cockpit}
-      </div>
-    </div>
   );
 }

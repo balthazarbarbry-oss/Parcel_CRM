@@ -229,7 +229,7 @@ export function Cockpit({
   day = null,
   laterDay = null,
   subNav = null,
-  embedded = false,
+  extraFilters = null,
   hideCmsFilter = false,
   owner = null,
   filters = { cms: null, rel: [], tier: null },
@@ -243,9 +243,9 @@ export function Cockpit({
   laterDay?: string | null;
   /** Sous-navigation sous l'en-tête (Mails : étapes Mail 1, Relance 1…). */
   subNav?: React.ReactNode;
-  /** Posé dans une page qui a sa propre colonne à gauche (Mails : secteurs et plateformes) : pas de pleine largeur. */
-  embedded?: boolean;
-  /** La plateforme se choisit dans la colonne de gauche : pas de puces « Plateforme » ici. */
+  /** Menus de filtre en tête de la barre des filtres (Mails : secteur et plateforme, qui gardent l'étape choisie). */
+  extraFilters?: React.ReactNode;
+  /** La plateforme vient d'`extraFilters` : pas de second menu « Plateforme ». */
   hideCmsFilter?: boolean;
   /** File d'un collègue précis (id), quand « Aujourd'hui » était filtré sur lui. */
   owner?: string | null;
@@ -809,7 +809,8 @@ export function Cockpit({
 
   return (
     <div className="min-w-0">
-      <div className="max-w-[1400px] mx-auto flex flex-col gap-4 lg:h-[calc(100dvh-var(--header-h,7rem)-3.5rem)] lg:min-h-[28rem] lg:gap-3">
+      {/* Mails : la page défile (l'objet et « Envoyer mail » d'abord, les résultats plus bas) ; les autres canaux tiennent dans l'écran. */}
+      <div className={`max-w-[1400px] mx-auto flex flex-col gap-4 lg:gap-3 ${channel === "EMAIL" ? "" : "lg:h-[calc(100dvh-var(--header-h,7rem)-3.5rem)] lg:min-h-[28rem]"}`}>
         <header className="flex items-center justify-between flex-wrap gap-3">
           <div className="flex items-center gap-4 flex-wrap">
             <h1 className="text-2xl font-semibold tracking-tight">{mode === "follow" ? "Clients" : "Prospecter"}</h1>
@@ -888,6 +889,7 @@ export function Cockpit({
         {subNav}
 
         <nav className="flex flex-wrap items-center gap-2 text-sm" aria-label="Filtres de la session" data-testid="cockpit-filters">
+          {extraFilters}
           {!hideCmsFilter && (
             <FilterMenu
               label="Plateforme"
@@ -1467,23 +1469,10 @@ export function Cockpit({
                         )}
                         {channel === "EMAIL" && template && <FavoriteStar key={`${template.id}:${favoriteTemplateId}`} templateId={template.id} favorite={template.id === favoriteTemplateId} />}
                       </div>
-                      <p className="text-sm">
+                      <p className="text-base" data-testid="cockpit-mail-subject">
                         <span className="text-slate-500">Objet : </span>
                         <span className="font-semibold">{fillTemplateNodes(template.subject, vars)}</span>
                       </p>
-                      <div className="rounded-xl bg-white border border-black/10 p-4 text-[15px] leading-relaxed whitespace-pre-wrap text-slate-800">
-                        {fillTemplateNodes(template.body, vars)}
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => flash("body", fillTemplate(template.body, vars))}
-                          className="rounded-md border border-black/15 bg-white px-3 py-1.5 text-sm hover:bg-slate-50"
-                        >
-                          {copied === "body" ? "Message copié" : "Copier le message"}
-                        </button>
-                        {current.company.website && <PersonalizeButton key={current.company.id} companyId={current.company.id} done={Object.keys(current.company.pitch).length > 0} />}
-                      </div>
                     </div>
                   ) : (
                     <p className="text-sm text-slate-500">
@@ -1525,6 +1514,24 @@ export function Cockpit({
                         if (r.warning) setToast({ ok: false, text: r.warning });
                       }}
                     />
+                  )}
+                  {/* Le texte du mail sous les boutons : l'aperçu de « Envoyer mail » le montre de toute façon avant l'envoi. */}
+                  {!replyTask && template && (
+                    <>
+                      <div className="rounded-xl bg-white border border-black/10 p-4 text-[15px] leading-relaxed whitespace-pre-wrap text-slate-800" data-testid="cockpit-mail-body">
+                        {fillTemplateNodes(template.body, vars)}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => flash("body", fillTemplate(template.body, vars))}
+                          className="rounded-md border border-black/15 bg-white px-3 py-1.5 text-sm hover:bg-slate-50"
+                        >
+                          {copied === "body" ? "Message copié" : "Copier le message"}
+                        </button>
+                        {current.company.website && <PersonalizeButton key={current.company.id} companyId={current.company.id} done={Object.keys(current.company.pitch).length > 0} />}
+                      </div>
+                    </>
                   )}
                 </section>
               )}
@@ -1702,7 +1709,7 @@ export function Cockpit({
  * Filtre de la session en menu déroulant (Tier, plateforme, pertinence) : la pastille montre le choix, le petit triangle ouvre la liste ;
  * choisir recharge la file avec ce filtre (les autres filtres restent).
  */
-function FilterMenu({ label, value, options, testId }: { label: string; value: string; options: { value: string; label: string; option: string; href: string }[]; testId?: string }) {
+export function FilterMenu({ label, value, options, testId }: { label: string; value: string; options: { value: string; label: string; option: string; href: string }[]; testId?: string }) {
   const router = useRouter();
   const current = options.find((o) => o.value === value) ?? options[0];
   return (

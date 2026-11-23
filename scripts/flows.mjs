@@ -2794,8 +2794,8 @@ async function main() {
     const bad = await page("&cms=N%27IMPORTE%20QUOI&rel=PEU,LOW");
     check(names(bad) === Object.keys(fx).sort().join(","), "valeurs de filtre inconnues : ignorées (pas de file vide)", names(bad));
     const chips = await page("&cms=PRESTASHOP&rel=EXTREMELY");
-    // Mails : la plateforme se choisit dans la colonne de gauche (comme les secteurs).
-    check(/aria-current="page"[^>]*data-cms="PRESTASHOP"|data-cms="PRESTASHOP"[^>]*aria-current="page"/.test(chips), "la plateforme choisie est mise en avant (colonne de gauche)");
+    // Mails : la plateforme se choisit dans un menu déroulant (comme le secteur).
+    check(/<option value="PRESTASHOP" selected="">PrestaShop \(\d+\)/.test(chips) && chips.includes('aria-label="Plateforme"'), "la plateforme choisie est celle du menu « Plateforme »");
     check(
       /<option value="EXTREMELY,VERY">Extrêmement \+ Très<\/option>/.test(chips) && chips.includes('aria-label="Pertinence"') && chips.includes("canal=LINKEDIN&amp;who=all&amp;cms=PRESTASHOP&amp;rel=EXTREMELY"),
       "pertinence en menu déroulant (dont « Extrêmement + Très ») ; changer de canal garde les filtres"
@@ -4042,7 +4042,12 @@ async function main() {
     check(board.includes('data-view="mails"') && colMail1.includes(`${PREFIX}Par Etape`) && board.includes(">Relance 1"), "Cycle de vente › Cycle des mails : une colonne par mail (Mail 1, Relance 1…)");
     const steps = await html(`/prospecter?canal=EMAIL&who=all&etape=MAIL_1`);
     check(steps.includes('data-testid="mail-steps"') && /data-step="MAIL_1"[^>]*>Mail 1/.test(steps) && steps.includes(`${PREFIX}Par Etape`), "Prospecter › Mails : envoi par étape (Mail 1, Relance 1…) et par secteur");
-    check(steps.includes('data-testid="mail-side"') && steps.includes('data-sector="Sport &amp; outdoor"') && steps.includes('data-cms="SHOPIFY"') && !steps.includes('data-filter="cms:'), "Prospecter › Mails : secteurs et plateformes dans la colonne de gauche (plus de puces « Plateforme »)");
+    check(
+      steps.includes('data-testid="mail-sector"') && /<option value="Sport &amp; outdoor">Sport &amp; outdoor \(\d+\)/.test(steps) && steps.includes('data-testid="mail-cms"') && /<option value="SHOPIFY">Shopify \(\d+\)/.test(steps) && !steps.includes('data-testid="mail-side"') && (steps.match(/aria-label="Plateforme"/g) ?? []).length === 1,
+      "Prospecter › Mails : secteur et plateforme en menus déroulants avec leurs comptes (plus de colonne à gauche, un seul menu « Plateforme »)"
+    );
+    const order = ['data-testid="cockpit-mail-subject"', ">Envoyer mail<", 'data-testid="cockpit-mail-body"'].map((s) => steps.indexOf(s));
+    check(order[0] >= 0 && order[0] < order[1] && order[1] < order[2], "Prospecter › Mails : l'objet, puis « Envoyer mail », puis le texte du mail", order.join(","));
     const otherCms = await html(`/prospecter?canal=EMAIL&who=all&etape=MAIL_1&cms=SHOPIFY`);
     check(!otherCms.includes(`${PREFIX}Par Etape</`), "Prospecter › Mails : la plateforme choisie à gauche filtre la file");
     const onlyRelance = await html(`/prospecter?canal=EMAIL&who=all&etape=MAIL_4`);
