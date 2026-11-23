@@ -10,7 +10,7 @@ import { LinkedText } from "@/components/LinkedText";
 import type { Prisma } from "@/generated/prisma";
 import { ENTRY_IN_PIPELINE } from "@/lib/companyFilters";
 import { isFollowStatus } from "@/lib/followUp";
-import { todayObjective } from "@/lib/weekly";
+import { LinkedinIcon, MailIcon, PhoneIcon, WhatsappIcon } from "@/components/ChannelIcons";
 
 /** Jour off (week-end, jour férié, congé, journée non travaillée chaque semaine) : ni prospection ni tâches ce jour-là. */
 export function OffDayNotice({ day, leave }: { day: Date; leave?: { end: string; weekly: boolean } | null }) {
@@ -34,7 +34,45 @@ export function OffDayNotice({ day, leave }: { day: Date; leave?: { end: string;
   );
 }
 
-/** « Quoi faire maintenant » : objectif du jour, démos, rappels promis et réponses de prospects à traiter (la prospection due se lance depuis « Prospecter »). */
+/** Canaux d'acquisition de la barre d'avancement du jour : types de tâches, libellé, icône à la couleur du canal (charte). */
+const CHANNELS = [
+  { key: "EMAIL", types: ["EMAIL", "FOLLOW_UP"], label: "Mails", done: "envoyés", Icon: MailIcon, tone: "text-red-600" },
+  { key: "CALL", types: ["CALL"], label: "Appels", done: "passés", Icon: PhoneIcon, tone: "text-violet-600" },
+  { key: "LINKEDIN", types: ["LINKEDIN"], label: "LinkedIn", done: "envoyés", Icon: LinkedinIcon, tone: "text-sky-600" },
+  { key: "WHATSAPP", types: ["WHATSAPP"], label: "WhatsApp", done: "envoyés", Icon: WhatsappIcon, tone: "text-emerald-600" },
+] as const;
+const PROSPECTING_TYPES = CHANNELS.flatMap((c) => c.types);
+
+/** Avancement d'un canal : fait aujourd'hui sur (fait + encore à faire aujourd'hui, retards compris) ; couleur selon l'avancement. */
+function ChannelProgress({ c, done, todo }: { c: (typeof CHANNELS)[number]; done: number; todo: number }) {
+  const total = done + todo;
+  const ratio = total ? done / total : 0;
+  const bar = !total ? "bg-slate-200" : ratio >= 1 ? "bg-emerald-500" : ratio >= 0.6 ? "bg-blue-600" : ratio > 0 ? "bg-amber-500" : "bg-red-400";
+  return (
+    <div className="flex flex-col gap-1.5" data-testid={`now-progress-${c.key}`} title={total ? `${done} ${c.done} sur ${total} à faire aujourd'hui` : "Rien de prévu aujourd'hui"}>
+      <div className="flex items-baseline justify-between gap-2 text-sm">
+        <span className="flex items-center gap-1.5 font-semibold text-slate-800">
+          <c.Icon className={`h-4 w-4 ${c.tone}`} />
+          {c.label}
+        </span>
+        <span className="tabular-nums text-slate-600">
+          {total ? (
+            <>
+              <strong className="text-slate-900">{done}</strong> / {total} {c.done}
+            </>
+          ) : (
+            "rien aujourd'hui"
+          )}
+        </span>
+      </div>
+      <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100" role="progressbar" aria-label={`${c.label} : ${done} sur ${total}`} aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}>
+        <div className={`h-full rounded-full ${bar}`} style={{ width: `${Math.round(ratio * 100)}%` }} />
+      </div>
+    </div>
+  );
+}
+
+/** « Quoi faire maintenant » : avancement du jour par canal, démos, rappels promis et réponses de prospects à traiter (la prospection due se lance depuis « Prospecter »). */
 export async function NowPanel({ userId, restricted = false }: { userId: string; restricted?: boolean }) {
   const now = new Date();
   const leave = await leaveOn(userId, now);
@@ -52,8 +90,10 @@ export async function NowPanel({ userId, restricted = false }: { userId: string;
   };
 
   const scoped = (scope: Prisma.CalendarEntryWhereInput): Prisma.CalendarEntryWhereInput => ({ ...mine, AND: [ENTRY_IN_PIPELINE, scope] });
-  const [goal, demosAll, repliesAll, timedAll] = await Promise.all([
-    prisma.user.findUnique({ where: { id: userId }, select: { displayName: true } }).then((u) => (u ? todayObjective({ uid: userId, displayName: u.displayName }).catch(() => null) : null)),
+  const [doneByType, todoByType, demosAll, repliesAll, timedAll] = await Promise.all([
+    // Avancement du jour : tâches de prospection faites aujourd'hui, et celles encore à faire aujourd'hui (retards compris).
+    prisma.calendarEntry.groupBy({ by: ["type"], where: scoped({ status: "DONE", type: { in: PROSPECTING_TYPES }, completedAt: { gte: start, lte: end } }), _count: true }),
+    prisma.calendarEntry.groupBy({ by: ["type"], where: scoped({ status: "PLANNED", type: { in: PROSPECTING_TYPES }, date: { lte: end } }), _count: true }),
     prisma.calendarEntry.findMany({
       where: { status: "PLANNED", type: "DEMO", date: { gte: start, lte: end }, ...mine },
       orderBy: { date: "asc" },
@@ -74,6 +114,7 @@ export async function NowPanel({ userId, restricted = false }: { userId: string;
     }),
   ]);
   const promised = timedAll.filter((e) => e.company && isFixedTime(e)).slice(0, 8);
+  const count = (rows: { type: string; _count: number }[], types: readonly string[]) => rows.filter((r) => types.includes(r.type)).reduce((n, r) => n + r._count, 0);
 
   // Démos et réponses de prospects sont toujours liées à une entreprise.
   const hasCompany = <T extends { company: { id: string; name: string } | null }>(e: T): e is T & { company: { id: string; name: string } } => e.company !== null;
@@ -90,18 +131,19 @@ export async function NowPanel({ userId, restricted = false }: { userId: string;
         <span className="text-sm text-slate-500 capitalize">{day}</span>
       </div>
 
-      {goal && goal.calls + goal.mails > 0 ? (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg bg-white px-4 py-2.5 text-sm ring-1 ring-inset ring-violet-100" data-testid="now-goal">
-          {goal && goal.calls + goal.mails > 0 && (
-            <span>
-              <strong>Objectif du jour :</strong> {goal.callsDone} / {goal.calls} appels · {goal.mailsDone} / {goal.mails} mails
-            </span>
-          )}
-          <Link href="/semaine" className="ml-auto text-sm font-semibold text-blue-800 hover:underline">
-            Pilotage →
+      <div className="flex flex-col gap-3 rounded-lg bg-white px-4 py-3 ring-1 ring-inset ring-slate-200" data-testid="now-progress">
+        <div className="flex items-baseline justify-between gap-2">
+          <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500">Avancement du jour</h3>
+          <Link href="/charge" className="text-sm font-semibold text-blue-800 hover:underline">
+            Charge →
           </Link>
         </div>
-      ) : null}
+        <div className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
+          {CHANNELS.map((c) => (
+            <ChannelProgress key={c.key} c={c} done={count(doneByType, c.types)} todo={count(todoByType, c.types)} />
+          ))}
+        </div>
+      </div>
 
       {demos.length > 0 && (
         <div className="flex flex-col gap-2">

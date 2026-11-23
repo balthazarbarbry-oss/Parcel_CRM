@@ -1152,6 +1152,21 @@ async function main() {
       await prisma.company.delete({ where: { id: w.id } });
       await pinOldDays();
     }
+    {
+      // Ma journée : une barre d'avancement par canal, « faits aujourd'hui / (faits + encore à faire aujourd'hui) ».
+      const read = async () => {
+        const html = await get("/");
+        const m = html.match(/aria-label="Mails : (\d+) sur (\d+)"/);
+        return { ok: ["EMAIL", "CALL", "LINKEDIN", "WHATSAPP"].every((k) => html.includes(`data-testid="now-progress-${k}"`)), done: Number(m?.[1] ?? -1), total: Number(m?.[2] ?? -1) };
+      };
+      const before = await read();
+      const a = await company("Avancement Jour", { contacts: [{ name: "Alma Jour", email: "alma@jour.test", isPrimary: true }] });
+      await task(a, "EMAIL", { cycleStage: "MAIL_1", status: "DONE", completedAt: new Date() });
+      await task(a, "EMAIL", { cycleStage: "MAIL_2" });
+      const after = await read();
+      check(after.ok && after.done === before.done + 1 && after.total === before.total + 2, "Ma journée : barres d'avancement par canal (mail fait et mail à faire aujourd'hui comptés)", JSON.stringify([before, after]));
+      await prisma.company.delete({ where: { id: a.id } });
+    }
 
     // Pas de numéro : le schéma part sur LinkedIn et le mail (appels sautés)
     const mailOnly = await company("Cycle Sans Numero", { status: "TO_CONTACT", sector: "ZZ Cycle", contacts: [{ name: "Mia Mail", email: "mia@cycle.test", isPrimary: true }] });
