@@ -1134,6 +1134,24 @@ async function main() {
       check(zeros(after) > zeros(before) && after.includes("Ancien appel sans réponse"), "nouveau départ : compteurs des canaux à zéro, ancien historique toujours affiché", JSON.stringify([zeros(before), zeros(after)]));
       await prisma.company.delete({ where: { id: z.id } });
     }
+    {
+      // Pilotage › Charge : une fiche qui part demain compte dans les départs, et la suite de sa séquence dans les jours d'après (Mail 2 à J+1,
+      // cadence par défaut).
+      await prisma.setting.deleteMany({ where: { key: "cycle:days" } });
+      const long = (d) => d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
+      const read = async () => {
+        const html = await get("/charge");
+        const num = (re) => Number(html.match(re)?.[1] ?? 0);
+        return { ok: html.includes('data-testid="workload"'), starts: num(new RegExp(`${long(workday(1))} : Fiches qui partent (\\d+)`)), mails: num(new RegExp(`${long(workday(2))} : Appels \\d+, Mails (\\d+)`)) };
+      };
+      const before = await read();
+      const w = await company("Charge Demain", { contacts: [{ name: "Wendy Charge", email: "wendy@charge.test", isPrimary: true }], cycleStartedAt: workday(1) });
+      await task(w, "EMAIL", { cycleStage: "MAIL_1", date: workday(1) });
+      const after = await read();
+      check(after.ok && after.starts === before.starts + 1 && after.mails === before.mails + 1, "Charge : la fiche qui part demain compte dans les départs, son Mail 2 le jour d'après", JSON.stringify([before, after]));
+      await prisma.company.delete({ where: { id: w.id } });
+      await pinOldDays();
+    }
 
     // Pas de numéro : le schéma part sur LinkedIn et le mail (appels sautés)
     const mailOnly = await company("Cycle Sans Numero", { status: "TO_CONTACT", sector: "ZZ Cycle", contacts: [{ name: "Mia Mail", email: "mia@cycle.test", isPrimary: true }] });

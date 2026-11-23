@@ -195,6 +195,7 @@ export function CommandPalette({ isAdmin }: { isAdmin: boolean }) {
       { title: "Prospecter — LinkedIn", keywords: "cockpit messages", href: "/prospecter?canal=LINKEDIN" },
       { title: "Clients — démo et étapes d'après", keywords: "suivi clients demo essai test attente pilote deploye deploiement", href: "/suivre" },
       { title: "Clients — tous par étape", keywords: "suivi clients vue ensemble", href: "/suivre?vue=etapes" },
+      { title: "Pilotage › Charge — départs, mails et appels à faire par jour", keywords: "charge plan de charge départs mails appels jour semaine prévision volume", href: "/charge" },
       { title: "Pilotage › Qualité des fiches — à trier, à contacter, statuts", keywords: "tableau de bord tri statistiques chiffres statuts pertinence plateforme suivi fiches", href: "/tableau-de-bord" },
       { title: "Tri — pertinence et contacts", keywords: "trier swipe pertinence contacts concurrent", href: "/tri" },
       { title: "Listes — À prospecter", keywords: "listes à prospecter secteurs tâches du jour niveau a b c", href: "/listes" },

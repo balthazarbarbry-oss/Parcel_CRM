@@ -252,7 +252,7 @@ export type ColumnPoint = { key: string; label: string; long: string; values: nu
  * Colonnes par jour (ou semaine), axe gradué, une infobulle par colonne avec toutes les séries. Empilées par défaut ; `grouped` : côte à côte,
  * pour des mesures qui ne s'additionnent pas (réponses et démos).
  */
-export function Columns({ points, series, height = 180, unit = "", grouped = false }: { points: ColumnPoint[]; series: Series[]; height?: number; unit?: string; grouped?: boolean }) {
+export function Columns({ points, series, height = 180, unit = "", grouped = false, format = fmt }: { points: ColumnPoint[]; series: Series[]; height?: number; unit?: string; grouped?: boolean; format?: (v: number) => string }) {
   const { tip, show, hide } = useTip();
   const totals = points.map((p) => p.values.reduce((a, b) => a + b, 0));
   const grid = ticks(Math.max(...(grouped ? points.flatMap((p) => p.values) : totals), 0));
@@ -262,8 +262,8 @@ export function Columns({ points, series, height = 180, unit = "", grouped = fal
   const content = (i: number) => ({
     title: points[i].long,
     rows: [
-      ...(series.length > 1 && !grouped ? [{ label: unit ? `${unit} au total` : "au total", value: fmt(totals[i]) }] : []),
-      ...series.map((s, j) => ({ label: s.label, value: fmt(points[i].values[j]), color: s.color })),
+      ...(series.length > 1 && !grouped ? [{ label: unit ? `${unit} au total` : "au total", value: format(totals[i]) }] : []),
+      ...series.map((s, j) => ({ label: s.label, value: format(points[i].values[j]), color: s.color })),
       ...(points[i].extra ?? []),
     ],
   });
@@ -271,9 +271,10 @@ export function Columns({ points, series, height = 180, unit = "", grouped = fal
     <div className="flex flex-col gap-1 pt-2" onPointerLeave={hide}>
       <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-2">
         <div className="relative text-right text-[11px] tabular-nums text-slate-400" style={{ height }} aria-hidden>
+          <span className="invisible whitespace-nowrap">{format(top)}</span>
           {grid.map((t) => (
-            <span key={t} className="absolute right-0 -translate-y-1/2" style={{ bottom: `${(t / top) * 100}%` }}>
-              {fmt(t)}
+            <span key={t} className="absolute right-0 -translate-y-1/2 whitespace-nowrap" style={{ bottom: `${(t / top) * 100}%` }}>
+              {format(t)}
             </span>
           ))}
         </div>
@@ -286,7 +287,7 @@ export function Columns({ points, series, height = 180, unit = "", grouped = fal
               <div
                 key={p.key}
                 tabIndex={0}
-                aria-label={`${p.long} : ${series.map((s, j) => `${s.label} ${fmt(p.values[j])}`).join(", ")}`}
+                aria-label={`${p.long} : ${series.map((s, j) => `${s.label} ${format(p.values[j])}`).join(", ")}`}
                 className={`flex h-full min-w-0 flex-1 gap-[2px] rounded-t-[4px] outline-none hover:bg-slate-100/60 focus-visible:bg-slate-100/60 ${grouped ? "items-end" : "flex-col-reverse"}`}
                 onPointerMove={(e) => show(e, content(i))}
                 onFocus={(e) => show(e, content(i))}
@@ -307,7 +308,7 @@ export function Columns({ points, series, height = 180, unit = "", grouped = fal
         </div>
       </div>
       <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-2" aria-hidden>
-        <span className="invisible text-[11px] tabular-nums">{fmt(top)}</span>
+        <span className="invisible whitespace-nowrap text-[11px] tabular-nums">{format(top)}</span>
         <div className={`flex ${gap}`}>
           {points.map((p, i) => (
             <span key={p.key} className="min-w-0 flex-1 overflow-visible whitespace-nowrap text-[11px] text-slate-400">
