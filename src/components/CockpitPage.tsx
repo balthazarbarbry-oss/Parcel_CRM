@@ -14,7 +14,7 @@ import { parsePains } from "@/lib/painPoints";
 import { companyRelevanceOrder, reachOf, statusKey } from "@/lib/labels";
 import { eligibleFor, pickForChannel, sortContacts } from "@/lib/contactPlan";
 import type { Prisma } from "@/generated/prisma";
-import { ENTRY_IN_PIPELINE, ENTRY_RATED, EXCHANGE_INTERACTION } from "@/lib/companyFilters";
+import { ENTRY_IN_PIPELINE, EXCHANGE_INTERACTION } from "@/lib/companyFilters";
 import { ENTRY_FOLLOW, ENTRY_PROSPECTING } from "@/lib/followUp";
 import { competitorsOf } from "@/lib/competitors";
 import { MAIL_UNKNOWN, mailRank } from "@/lib/mailKind";
@@ -30,18 +30,12 @@ import { conversationStages } from "@/lib/cycleEngine";
 import { isProspectStatus } from "@/lib/labels";
 import { contactedChannels } from "@/lib/contactHistory";
 import { COCKPIT_CMS, cockpitEntryWhere, parseCockpitFilters, type CockpitCms } from "@/lib/cockpitFilters";
-import { refreshTiers } from "@/lib/tier";
-import { rerouteDueFor } from "@/lib/reroute";
+import { QUEUE_CHANNELS, inChannel, notStopped, prepareQueue, queueCounts, queueDue } from "@/lib/prospectQueue";
 import { TIERS, isTier, tierRank, type Tier } from "@/lib/tierRules";
 import { TierChooser, type TierStats } from "@/components/TierChooser";
 import { pitchOf } from "@/lib/pitchTypes";
 import { hasRealName, isMobileNumber, phonesOf } from "@/lib/contactPlan";
 
-const CHANNELS = ["CALL", "EMAIL", "LINKEDIN", "WHATSAPP"] as const;
-
-/** File LinkedIn : jamais un contact arrêté sur LinkedIn (profil introuvable, pas intéressé, demande non acceptée en 2 semaines). */
-const notStopped = (channel: Channel): Prisma.CalendarEntryWhereInput =>
-  channel === "LINKEDIN" ? { NOT: { contact: { is: { stoppedChannels: { has: "LINKEDIN" } } } } } : {};
 
 const relevanceRank = (r: string | null) => {
   const i = companyRelevanceOrder.indexOf(r as (typeof companyRelevanceOrder)[number]);
@@ -89,30 +83,17 @@ export async function CockpitPage({
   const upTo = parsedDay && !Number.isNaN(parsedDay.getTime()) && parsedDay < startOfDay(new Date()) ? parsedDay : new Date();
   const futureDay = parsedDay && !Number.isNaN(parsedDay.getTime()) && parsedDay > endOfDay(new Date()) ? format(parsedDay, "yyyy-MM-dd") : null;
   const customDay = parsedDay && !Number.isNaN(parsedDay.getTime()) && format(upTo, "yyyy-MM-dd") !== format(new Date(), "yyyy-MM-dd") ? format(upTo, "yyyy-MM-dd") : null;
-  // Les entreprises de pertinence « Peu » sont hors pipeline : jamais dans la file de prospection.
-  // File de prospection : jamais d'entreprise « non classifiée » (à classer dans Tri) ; la tâche ouverte exprès (?focus=) reste accessible.
-  const queueAnd: Prisma.CalendarEntryWhereInput[] = [
-    ENTRY_IN_PIPELINE,
-    mode === "follow" ? ENTRY_FOLLOW : ENTRY_PROSPECTING,
-    ...(mode === "prospect" ? [{ OR: [ENTRY_RATED, ...(sp.focus ? [{ id: sp.focus }] : [])] }] : []),
-  ];
-  // Tiers à jour (fiches modifiées depuis le dernier calcul), puis journée préparée toute seule au premier passage (une fois par jour).
-  if (mode === "prospect") await refreshTiers();
-  // Jamais une fiche dans « Appels » sans numéro, ni dans « Mails » sans adresse : la tâche change de canal, ou sort de la file.
-  if (mode === "prospect") await rerouteDueFor(ownerFilter, upTo);
+  // Tiers à jour et étapes impossibles retirées (jamais d'appel sans numéro ni de mail sans adresse), puis journée préparée au premier passage.
+  if (mode === "prospect") await prepareQueue(ownerFilter, upTo);
   if (mode === "prospect" && !session && !customDay && who === "me" && !restricted) await ensureDayPlan(user);
-  const due = {
-    status: "PLANNED" as const,
-    date: { lte: endOfDay(upTo) },
-    AND: [...queueAnd, ...cockpitEntryWhere(filters)],
-    ...ownerFilter,
-    ...(session ? { companyId: { in: session.companyIds } } : {}),
-  };
+  // La file (même définition que les barres « Avancement du jour » de Ma journée) : hors « Peu », hors fiches non classées, filtres choisis.
+  const fileOf = (cms?: boolean) => queueDue({ mode, filters, owner: ownerFilter, upTo, focus: sp.focus, companyIds: session?.companyIds, cms });
+  const due = fileOf();
 
   // Prospecter ouvert sans rien de précis : on choisit d'abord son Tier (un lien vers un canal, une session ou une tâche y va directement).
   if (mode === "prospect" && !sp.canal && !filters.tier && !sp.focus && !session && !sp.owner && !sp.jour) {
     const rows = await prisma.calendarEntry.findMany({
-      where: { AND: [due, { OR: CHANNELS.map((c) => ({ type: { in: [...CHANNEL_ENTRY_TYPES[c]] }, ...notStopped(c) })) }] },
+      where: { OR: QUEUE_CHANNELS.map((c) => inChannel(due, c)) },
       select: { id: true, type: true, cycleStage: true, followUpNumber: true, notes: true, companyId: true, contactId: true, company: { select: { tier: true } } },
     });
     const steps = await conversationStages(rows.filter((e) => e.companyId && (isCycleStage(e.cycleStage) || !e.notes)).map((e) => ({ id: e.id, companyId: e.companyId!, contactId: e.contactId, stage: stageOfEntry(e) })));
@@ -124,7 +105,7 @@ export async function CockpitPage({
         continue;
       }
       const s = stats[e.company.tier];
-      const c = CHANNELS.find((x) => (CHANNEL_ENTRY_TYPES[x] as readonly string[]).includes(e.type))!;
+      const c = QUEUE_CHANNELS.find((x) => (CHANNEL_ENTRY_TYPES[x] as readonly string[]).includes(e.type))!;
       s[c]++;
       const step = steps.get(e.id) ?? stageOfEntry(e);
       if (c === "EMAIL" && step && step in s.mails) s.mails[step as keyof TierStats["mails"]]++;
@@ -134,13 +115,13 @@ export async function CockpitPage({
 
   // Mails : toutes les plateformes sont chargées, la plateforme choisie se filtre ensuite (la colonne de gauche compte chacune).
   const mailSide = channel === "EMAIL" && mode === "prospect";
-  const dueAnyCms = { ...due, AND: [...queueAnd, ...cockpitEntryWhere(filters, { cms: false })] };
+  const dueAnyCms = fileOf(false);
   const [rawEntries, counts, unratedHidden, templates, mailAccount, calendarAccount] = await Promise.all([
     prisma.calendarEntry.findMany({
       // La tâche ouverte exprès (« Traiter » depuis Aujourd'hui, la fiche ou le calendrier) est toujours là, même prévue plus tard ou chez un collègue.
       where: {
         OR: [
-          { ...(mailSide ? dueAnyCms : due), type: { in: [...CHANNEL_ENTRY_TYPES[channel]] }, ...notStopped(channel) },
+          inChannel(mailSide ? dueAnyCms : due, channel),
           // Seul le responsable est levé, et la date pour une tâche hors cycle (rappel promis, suite choisie) : une étape du cycle ne s'ouvre
           // jamais avant son jour. Les règles de la file (« Peu », contact arrêté, page Prospecter / Clients) restent.
           ...(sp.focus
@@ -172,11 +153,7 @@ export async function CockpitPage({
         },
       },
     }),
-    Promise.all(
-      CHANNELS.map((c) =>
-        prisma.calendarEntry.count({ where: { ...due, type: { in: [...CHANNEL_ENTRY_TYPES[c]] }, ...notStopped(c) } })
-      )
-    ),
+    queueCounts(due),
     // Tâches du jour d'entreprises « non classifiées » : hors file, on le dit pour qu'on aille les classer.
     mode === "prospect"
       ? prisma.calendarEntry.count({
@@ -418,7 +395,7 @@ export async function CockpitPage({
       channel={channel}
       who={who}
       canSeeAll={!restricted}
-      counts={{ CALL: counts[0], EMAIL: counts[1], LINKEDIN: counts[2], WHATSAPP: counts[3] }}
+      counts={counts}
       unratedHidden={unratedHidden}
       items={items}
       templates={

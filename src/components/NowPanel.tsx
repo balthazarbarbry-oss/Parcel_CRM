@@ -11,6 +11,7 @@ import type { Prisma } from "@/generated/prisma";
 import { ENTRY_IN_PIPELINE } from "@/lib/companyFilters";
 import { isFollowStatus } from "@/lib/followUp";
 import { LinkedinIcon, MailIcon, PhoneIcon, WhatsappIcon } from "@/components/ChannelIcons";
+import { myDayProgress, type ChannelProgress as ChannelProgressData } from "@/lib/prospectQueue";
 
 /** Jour off (week-end, jour férié, congé, journée non travaillée chaque semaine) : ni prospection ni tâches ce jour-là. */
 export function OffDayNotice({ day, leave }: { day: Date; leave?: { end: string; weekly: boolean } | null }) {
@@ -34,38 +35,48 @@ export function OffDayNotice({ day, leave }: { day: Date; leave?: { end: string;
   );
 }
 
-/** Canaux d'acquisition de la barre d'avancement du jour : types de tâches, libellé, icône à la couleur du canal (charte). */
+/** Canaux d'acquisition de la barre d'avancement du jour : libellé, icône à la couleur du canal (charte). */
 const CHANNELS = [
-  { key: "EMAIL", types: ["EMAIL", "FOLLOW_UP"], label: "Mails", done: "envoyés", Icon: MailIcon, tone: "text-red-600" },
-  { key: "CALL", types: ["CALL"], label: "Appels", done: "passés", Icon: PhoneIcon, tone: "text-violet-600" },
-  { key: "LINKEDIN", types: ["LINKEDIN"], label: "LinkedIn", done: "envoyés", Icon: LinkedinIcon, tone: "text-sky-600" },
-  { key: "WHATSAPP", types: ["WHATSAPP"], label: "WhatsApp", done: "envoyés", Icon: WhatsappIcon, tone: "text-emerald-600" },
+  { key: "EMAIL", label: "Mails", done: "envoyés", Icon: MailIcon, tone: "text-red-600" },
+  { key: "CALL", label: "Appels", done: "passés", Icon: PhoneIcon, tone: "text-violet-600" },
+  { key: "LINKEDIN", label: "LinkedIn", done: "envoyés", Icon: LinkedinIcon, tone: "text-sky-600" },
+  { key: "WHATSAPP", label: "WhatsApp", done: "envoyés", Icon: WhatsappIcon, tone: "text-emerald-600" },
 ] as const;
-const PROSPECTING_TYPES = CHANNELS.flatMap((c) => c.types);
 
-/** Avancement d'un canal : fait aujourd'hui sur (fait + encore à faire aujourd'hui, retards compris) ; couleur selon l'avancement. */
-function ChannelProgress({ c, done, todo }: { c: (typeof CHANNELS)[number]; done: number; todo: number }) {
-  const total = done + todo;
-  const ratio = total ? done / total : 0;
+const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? "s" : ""}`;
+
+/**
+ * Avancement d'un canal : X envois enregistrés aujourd'hui sur Y = X + ce qui reste dans la file de Prospecter.
+ * File vide : « X / X — Terminé » ; rien d'envoyé ni à faire : « Aucune action à traiter ». LinkedIn : invitations et messages détaillés.
+ */
+function ChannelProgress({ c, p }: { c: (typeof CHANNELS)[number]; p: ChannelProgressData }) {
+  const total = p.done + p.todo;
+  const ratio = total ? p.done / total : 0;
   const bar = !total ? "bg-slate-200" : ratio >= 1 ? "bg-emerald-500" : ratio >= 0.6 ? "bg-blue-600" : ratio > 0 ? "bg-amber-500" : "bg-red-400";
+  const detail = c.key === "LINKEDIN" && p.done ? `${plural(p.invites ?? 0, "invitation")} · ${plural(p.messages ?? 0, "message")}` : null;
   return (
-    <div className="flex flex-col gap-1.5" data-testid={`now-progress-${c.key}`} title={total ? `${done} ${c.done} sur ${total} à faire aujourd'hui` : "Rien de prévu aujourd'hui"}>
+    <div className="flex flex-col gap-1.5" data-testid={`now-progress-${c.key}`} title={total ? `${p.done} ${c.done} aujourd'hui, ${p.todo} encore dans la file` : "Aucune action à traiter"}>
       <div className="flex items-baseline justify-between gap-2 text-sm">
         <span className="flex items-center gap-1.5 font-semibold text-slate-800">
           <c.Icon className={`h-4 w-4 ${c.tone}`} />
           {c.label}
+          {detail && <span className="font-normal text-slate-500">· {detail}</span>}
         </span>
-        <span className="tabular-nums text-slate-600">
-          {total ? (
+        <span className="tabular-nums text-slate-600" data-testid={`now-progress-${c.key}-text`}>
+          {!total ? (
+            "Aucune action à traiter"
+          ) : p.todo === 0 ? (
             <>
-              <strong className="text-slate-900">{done}</strong> / {total} {c.done}
+              <strong className="text-slate-900">{p.done}</strong> / {p.done} — <span className="font-semibold text-emerald-700">Terminé</span>
             </>
           ) : (
-            "rien aujourd'hui"
+            <>
+              <strong className="text-slate-900">{p.done}</strong> / {total} {c.done}
+            </>
           )}
         </span>
       </div>
-      <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100" role="progressbar" aria-label={`${c.label} : ${done} sur ${total}`} aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}>
+      <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100" role="progressbar" aria-label={`${c.label} : ${p.done} sur ${total}`} aria-valuemin={0} aria-valuemax={total} aria-valuenow={p.done}>
         <div className={`h-full rounded-full ${bar}`} style={{ width: `${Math.round(ratio * 100)}%` }} />
       </div>
     </div>
@@ -90,10 +101,9 @@ export async function NowPanel({ userId, restricted = false }: { userId: string;
   };
 
   const scoped = (scope: Prisma.CalendarEntryWhereInput): Prisma.CalendarEntryWhereInput => ({ ...mine, AND: [ENTRY_IN_PIPELINE, scope] });
-  const [doneByType, todoByType, demosAll, repliesAll, timedAll] = await Promise.all([
-    // Avancement du jour : tâches de prospection faites aujourd'hui, et celles encore à faire aujourd'hui (retards compris).
-    prisma.calendarEntry.groupBy({ by: ["type"], where: scoped({ status: "DONE", type: { in: PROSPECTING_TYPES }, completedAt: { gte: start, lte: end } }), _count: true }),
-    prisma.calendarEntry.groupBy({ by: ["type"], where: scoped({ status: "PLANNED", type: { in: PROSPECTING_TYPES }, date: { lte: end } }), _count: true }),
+  const [progress, demosAll, repliesAll, timedAll] = await Promise.all([
+    // Avancement du jour : envois enregistrés aujourd'hui, et ce qui reste dans ma file de Prospecter (même sélection que la file).
+    myDayProgress(userId, restricted, now),
     prisma.calendarEntry.findMany({
       where: { status: "PLANNED", type: "DEMO", date: { gte: start, lte: end }, ...mine },
       orderBy: { date: "asc" },
@@ -114,7 +124,6 @@ export async function NowPanel({ userId, restricted = false }: { userId: string;
     }),
   ]);
   const promised = timedAll.filter((e) => e.company && isFixedTime(e)).slice(0, 8);
-  const count = (rows: { type: string; _count: number }[], types: readonly string[]) => rows.filter((r) => types.includes(r.type)).reduce((n, r) => n + r._count, 0);
 
   // Démos et réponses de prospects sont toujours liées à une entreprise.
   const hasCompany = <T extends { company: { id: string; name: string } | null }>(e: T): e is T & { company: { id: string; name: string } } => e.company !== null;
@@ -140,7 +149,7 @@ export async function NowPanel({ userId, restricted = false }: { userId: string;
         </div>
         <div className="flex flex-col gap-3">
           {CHANNELS.map((c) => (
-            <ChannelProgress key={c.key} c={c} done={count(doneByType, c.types)} todo={count(todoByType, c.types)} />
+            <ChannelProgress key={c.key} c={c} p={progress[c.key]} />
           ))}
         </div>
       </div>

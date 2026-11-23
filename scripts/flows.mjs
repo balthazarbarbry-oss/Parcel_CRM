@@ -1153,19 +1153,64 @@ async function main() {
       await pinOldDays();
     }
     {
-      // Ma journée : une barre d'avancement par canal, « faits aujourd'hui / (faits + encore à faire aujourd'hui) ».
+      // Ma journée : une barre par canal, X envois enregistrés aujourd'hui sur X + ce qui reste dans la file de Prospecter (la file fait foi).
+      const LABELS = { EMAIL: "Mails", CALL: "Appels", LINKEDIN: "LinkedIn", WHATSAPP: "WhatsApp" };
       const read = async () => {
         const html = await get("/");
-        const m = html.match(/aria-label="Mails : (\d+) sur (\d+)"/);
-        return { ok: ["EMAIL", "CALL", "LINKEDIN", "WHATSAPP"].every((k) => html.includes(`data-testid="now-progress-${k}"`)), done: Number(m?.[1] ?? -1), total: Number(m?.[2] ?? -1) };
+        const out = { ok: Object.keys(LABELS).every((k) => html.includes(`data-testid="now-progress-${k}"`)) };
+        for (const [k, label] of Object.entries(LABELS)) {
+          const m = html.match(new RegExp(`aria-label="${label} : (\\d+) sur (\\d+)"`));
+          const from = html.indexOf(`data-testid="now-progress-${k}"`);
+          const text = html.slice(from, html.indexOf('role="progressbar"', from)).replace(/<[^>]+>/g, "");
+          out[k] = { done: Number(m?.[1] ?? -1), total: Number(m?.[2] ?? -1), text };
+        }
+        return out;
+      };
+      const queue = async () => {
+        const html = await get("/prospecter?canal=EMAIL");
+        return Object.fromEntries(Object.entries(LABELS).map(([k, label]) => [k, Number(html.match(new RegExp(`>${label} <span class="opacity-60">(\\d+)<`))?.[1] ?? -1)]));
+      };
+      const rest = (s) => Object.fromEntries(Object.keys(LABELS).map((k) => [k, s[k].total - s[k].done]));
+      const mk = async (name, contact, type, extra = {}) => {
+        const c = await company(name, { contacts: [{ isPrimary: true, ...contact }] });
+        return { c, t: await task(c, type, extra) };
       };
       const before = await read();
-      const a = await company("Avancement Jour", { contacts: [{ name: "Alma Jour", email: "alma@jour.test", isPrimary: true }] });
-      await task(a, "EMAIL", { cycleStage: "MAIL_1", status: "DONE", completedAt: new Date() });
-      await task(a, "EMAIL", { cycleStage: "MAIL_2" });
+      const sent = await mk("Avancement Envoye", { name: "Alma Jour", email: "alma@avancement-envoye.test" }, "EMAIL", { cycleStage: "MAIL_1" });
+      const bounced = await mk("Avancement Invalide", { name: "Bob Jour", email: "bob@avancement-invalide.test" }, "EMAIL", { cycleStage: "MAIL_1" });
+      const later = await mk("Avancement Report", { name: "Cleo Jour", email: "cleo@avancement-report.test" }, "EMAIL", { cycleStage: "MAIL_1" });
+      const invite = await mk("Avancement Invitation", { name: "Dan Jour", linkedin: "https://www.linkedin.com/in/dan-avancement" }, "LINKEDIN", { cycleStage: "LINKEDIN_1", notes: "Envoyer la demande de connexion LinkedIn" });
+      // Une tâche hors file (fiche « non classifiée ») ne compte pas : la file de Prospecter fait foi.
+      const unrated = await company("Avancement Non Classee", { relevance: null, contacts: [{ name: "Eve Jour", email: "eve@avancement-nc.test", isPrimary: true }] });
+      await task(unrated, "EMAIL", { cycleStage: "MAIL_1" });
+      const mid = await read();
+      const q1 = await queue();
+      check(
+        mid.ok && mid.EMAIL.done === before.EMAIL.done && mid.EMAIL.total === before.EMAIL.total + 3 && mid.LINKEDIN.total === before.LINKEDIN.total + 1 && JSON.stringify(rest(mid)) === JSON.stringify(q1),
+        "Ma journée : le reste de chaque barre est exactement la file de Prospecter (fiche non classée hors file, non comptée)",
+        JSON.stringify({ before: rest(before), mid: rest(mid), q1 })
+      );
+      await act("skipEntry", sent.t.id);
+      const skipped = await read();
+      await act("recordProspectOutcome", sent.t.id, "SENT", form());
+      await act("recordProspectOutcome", bounced.t.id, "BOUNCED", form());
+      await act("postponeEntry", later.t.id);
+      await act("recordProspectOutcome", invite.t.id, "PENDING_ACCEPT", form());
       const after = await read();
-      check(after.ok && after.done === before.done + 1 && after.total === before.total + 2, "Ma journée : barres d'avancement par canal (mail fait et mail à faire aujourd'hui comptés)", JSON.stringify([before, after]));
-      await prisma.company.delete({ where: { id: a.id } });
+      const q2 = await queue();
+      check(skipped.EMAIL.done === mid.EMAIL.done && skipped.EMAIL.total === mid.EMAIL.total, "Ma journée : « Passer » ne compte pas comme un envoi", JSON.stringify([mid.EMAIL, skipped.EMAIL]));
+      check(
+        after.EMAIL.done === mid.EMAIL.done + 1 && after.EMAIL.total === mid.EMAIL.total - 2 && JSON.stringify(rest(after)) === JSON.stringify(q2),
+        "Ma journée : mail envoyé +1 envoyé ; adresse invalide et report retirent de la file sans compter d'envoi",
+        JSON.stringify({ mid: mid.EMAIL, after: after.EMAIL, q2 })
+      );
+      check(after.LINKEDIN.done === mid.LINKEDIN.done + 1 && after.LINKEDIN.total === mid.LINKEDIN.total && /\d+ invitations? · \d+ messages?/.test(after.LINKEDIN.text), "Ma journée : LinkedIn, invitation comptée et détaillée (invitations · messages)", JSON.stringify([mid.LINKEDIN, after.LINKEDIN]));
+      const shown = Object.keys(LABELS).map((k) => {
+        const s = after[k];
+        return s.total === 0 ? /Aucune action à traiter/.test(s.text) : s.total === s.done ? new RegExp(`${s.done} / ${s.done} — Terminé`).test(s.text) : new RegExp(`${s.done} / ${s.total} (envoyés|passés)`).test(s.text);
+      });
+      check(shown.every(Boolean), "Ma journée : « X / Y », « X / X — Terminé » quand la file est vide, « Aucune action à traiter » sans rien", JSON.stringify(Object.keys(LABELS).map((k) => after[k].text)));
+      await prisma.company.deleteMany({ where: { id: { in: [sent.c.id, bounced.c.id, later.c.id, invite.c.id, unrated.id] } } });
     }
 
     // Pas de numéro : le schéma part sur LinkedIn et le mail (appels sautés)
