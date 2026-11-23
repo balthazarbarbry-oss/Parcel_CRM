@@ -344,15 +344,15 @@ async function main() {
   }
   const entriesOf = () => prisma.calendarEntry.findMany({ where: { companyId: gco.id }, orderBy: [{ createdAt: "asc" }] });
 
-  // Onglet Mails : grand bouton « Envoyer mail », avec l'objet et le message en dessous
+  // Onglet Mails : l'objet, le grand bouton « Envoyer mail » juste dessous, puis le message
   const mailEntry = (await entriesOf()).find((e) => e.type === "EMAIL");
   const mailTab = await get(`/prospecter?canal=EMAIL&focus=${mailEntry.id}`, admin);
   const posSubject = mailTab.html.indexOf("Objet :");
-  const posBody = mailTab.html.indexOf("Bonjour", posSubject);
-  const posButton = mailTab.html.indexOf("Envoyer mail", posBody);
+  const posButton = mailTab.html.indexOf("Envoyer mail", posSubject);
+  const posBody = mailTab.html.indexOf("Bonjour", posButton);
   const posHistory = mailTab.html.indexOf("Historique", posSubject);
-  check(posSubject !== -1 && posBody > posSubject && posButton > posBody, "onglet Mails : l'objet, puis le message, puis le bouton « Envoyer mail » en dessous", `onglet Mails : ordre incorrect (${posSubject}/${posBody}/${posButton})`);
-  check(posButton !== -1 && posHistory > posButton, "onglet Mails : le bloc du mail est à droite, au-dessus de l'historique", `onglet Mails : bloc après l'historique (${posButton}/${posHistory})`);
+  check(posSubject !== -1 && posButton > posSubject && posBody > posButton, "onglet Mails : l'objet, puis le bouton « Envoyer mail », puis le message", `onglet Mails : ordre incorrect (${posSubject}/${posButton}/${posBody})`);
+  check(posBody !== -1 && posHistory > posBody, "onglet Mails : le bloc du mail est à droite, au-dessus de l'historique", `onglet Mails : bloc après l'historique (${posBody}/${posHistory})`);
 
   // 0. Sans signature dans Gmail : le brouillon reste en HTML (sinon Gmail l'ouvre en « texte brut » et la signature insérée à la main perd son image et sa mise en forme)
   await control("signature", { html: "" });
