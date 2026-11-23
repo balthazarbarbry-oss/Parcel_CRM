@@ -138,7 +138,7 @@ export async function NowPanel({ userId, restricted = false }: { userId: string;
             Charge →
           </Link>
         </div>
-        <div className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
+        <div className="flex flex-col gap-3">
           {CHANNELS.map((c) => (
             <ChannelProgress key={c.key} c={c} done={count(doneByType, c.types)} todo={count(todoByType, c.types)} />
           ))}
