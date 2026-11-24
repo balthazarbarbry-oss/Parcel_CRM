@@ -1827,18 +1827,21 @@ export async function updateCalendarEntryStatus(
 ) {
   await assertOwnEntries([entryId]);
   const existing = await prisma.calendarEntry.findUnique({ where: { id: entryId } });
+  const me = await currentUser();
   const entry = await prisma.calendarEntry.update({
     where: { id: entryId },
     data: {
       status,
       // Remise à faire (« Annuler » après un « Fait » par erreur) : plus de date de fin.
       completedAt: status === "DONE" ? (existing?.completedAt ?? new Date()) : status === "PLANNED" ? null : existing?.completedAt,
+      // Tâche sans responsable faite : elle est à celui qui l'a faite (l'historique dit qui).
+      ...(status === "DONE" && existing && !existing.ownerId && me ? { ownerId: me.uid } : {}),
     },
   });
   if (status === "CANCELLED") await removeEvent(entry.ownerId, entry.googleEventId, entry.id);
   if (entry.assignedTaskId && (status === "DONE" || status === "PLANNED"))
     await prisma.assignedTask.update({ where: { id: entry.assignedTaskId }, data: { done: status === "DONE" } }).catch(() => {});
-  if (status === "DONE" && existing?.status !== "DONE" && entry.companyId) fireRules({ trigger: "TASK_DONE", value: entry.type, companyId: entry.companyId, actorId: (await currentUser())?.uid ?? null });
+  if (status === "DONE" && existing?.status !== "DONE" && entry.companyId) fireRules({ trigger: "TASK_DONE", value: entry.type, companyId: entry.companyId, actorId: me?.uid ?? null });
   await settle();
 }
 
@@ -1855,8 +1858,9 @@ export async function markNoResponse(entryId: string) {
     await processOutcome(entryId, entry.type === "CALL" ? "NO_ANSWER" : "SENT", new FormData());
     return;
   }
-  await prisma.calendarEntry.update({ where: { id: entryId }, data: { status: "DONE", completedAt: entry.completedAt ?? new Date() } });
-  fireRules({ trigger: "TASK_DONE", value: entry.type, companyId: entry.companyId, actorId: (await currentUser())?.uid ?? null });
+  const me = await currentUser();
+  await prisma.calendarEntry.update({ where: { id: entryId }, data: { status: "DONE", completedAt: entry.completedAt ?? new Date(), ...(!entry.ownerId && me ? { ownerId: me.uid } : {}) } });
+  fireRules({ trigger: "TASK_DONE", value: entry.type, companyId: entry.companyId, actorId: me?.uid ?? null });
   await settle();
 }
 

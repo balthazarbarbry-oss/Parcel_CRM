@@ -133,7 +133,8 @@ export type CockpitItem = {
   };
   contact: CockpitContact | null;
   others: (CockpitContact & { stopped: boolean; /** Arrêté sur le canal de la file (pas de « Cibler »). */ stoppedHere: boolean })[];
-  history: { id: string; date: string; contactId?: string | null; type: InteractionType; subject: string | null; content: string; authorName: string | null }[];
+  /** `who` : qui a fait l'action, toujours renseigné (personne de l'équipe, « X (prospect) » ou « CRM (automatique) »). */
+  history: { id: string; date: string; contactId?: string | null; type: InteractionType; subject: string | null; content: string; who: string }[];
 };
 
 type Template = { id: string; name: string; subject: string; body: string; roles?: string[]; cms?: string[]; sectors?: string[]; tiers?: string[]; stage?: string | null };
@@ -1149,8 +1150,11 @@ export function Cockpit({
                         <li key={h.id} className="flex items-baseline gap-2 text-sm">
                           <span className="w-14 shrink-0 text-xs tabular-nums text-slate-500">{format(new Date(h.date), "d MMM", { locale: fr })}</span>
                           <span className="w-16 shrink-0 text-xs font-semibold text-slate-600">{exchangeLabel(h)}</span>
-                          <span className="min-w-0 truncate text-slate-800" title={h.content}>
+                          <span className="min-w-0 flex-1 truncate text-slate-800" title={h.content}>
                             {h.content}
+                          </span>
+                          <span className="max-w-[9rem] shrink-0 truncate text-xs text-slate-500" title={h.who} data-testid="last-action-who">
+                            {h.who}
                           </span>
                         </li>
                       ))}
@@ -1670,7 +1674,7 @@ export function Cockpit({
                       <li key={h.id} className="text-sm border-l-2 border-slate-200 pl-3">
                         <p className="text-xs text-slate-500">
                           {format(new Date(h.date), "d MMM yyyy", { locale: fr })} · {exchangeLabel(h)}
-                          {h.authorName ? ` · ${h.authorName}` : ""}
+                          {` · ${h.who}`}
                         </p>
                         <p className="text-slate-800 whitespace-pre-wrap">{h.content}</p>
                       </li>

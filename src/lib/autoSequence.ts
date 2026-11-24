@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { runAs } from "@/lib/currentUser";
 import { sendProspectMail } from "@/lib/mailDraft";
@@ -111,14 +112,17 @@ export async function runAutoSequence(now = new Date()): Promise<Report | "désa
     report.sent++;
     const next = step.gapDays ? workday(addWorkdays(now, step.gapDays)) : null;
     if (next) next.setHours(8, 0, 0, 0);
+    const entryId = randomUUID();
     await prisma.$transaction([
       prisma.company.update({
         where: { id: c.id },
         data: { autoStep: c.autoStep + 1, autoStartedAt: c.autoStartedAt ?? now, autoNextAt: next, firstContactDate: c.firstContactDate ?? now },
       }),
       prisma.calendarEntry.create({
-        data: { companyId: c.id, contactId: contact.id, ownerId: null, type: "EMAIL", date: now, status: "DONE", completedAt: now, outcome: "SENT", notes: AUTO_NOTE, volet: "SALES" },
+        data: { id: entryId, companyId: c.id, contactId: contact.id, ownerId: null, type: "EMAIL", date: now, status: "DONE", completedAt: now, outcome: "SENT", notes: AUTO_NOTE, volet: "SALES" },
       }),
+      // Historique : au nom de l'expéditeur (sa boîte), sans compter comme un envoi de sa main ; rattaché à sa tâche (pas de seconde ligne
+      // « Email fait » sans personne).
       prisma.interaction.create({
         data: {
           companyId: c.id,
@@ -127,6 +131,7 @@ export async function runAutoSequence(now = new Date()): Promise<Report | "désa
           subject: res.subject,
           content: `Mail automatique ${c.autoStep + 1}/${STEPS.length} (petits Shopify) envoyé à ${res.to} — « ${res.subject} »`,
           authorName: sender.displayName,
+          calendarEntryId: entryId,
           date: now,
         },
       }),

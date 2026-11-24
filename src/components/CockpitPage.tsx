@@ -31,6 +31,7 @@ import { isProspectStatus } from "@/lib/labels";
 import { contactedChannels } from "@/lib/contactHistory";
 import { COCKPIT_CMS, cockpitEntryWhere, parseCockpitFilters, type CockpitCms } from "@/lib/cockpitFilters";
 import { QUEUE_CHANNELS, inChannel, notStopped, prepareQueue, queueCounts, queueDue } from "@/lib/prospectQueue";
+import { interactionWho, whoLabel } from "@/lib/feedTypes";
 import { TIERS, isTier, tierRank, type Tier } from "@/lib/tierRules";
 import { TierChooser, type TierStats } from "@/components/TierChooser";
 import { pitchOf } from "@/lib/pitchTypes";
@@ -116,7 +117,7 @@ export async function CockpitPage({
   // Mails : toutes les plateformes sont chargées, la plateforme choisie se filtre ensuite (la colonne de gauche compte chacune).
   const mailSide = channel === "EMAIL" && mode === "prospect";
   const dueAnyCms = fileOf(false);
-  const [rawEntries, counts, unratedHidden, templates, mailAccount, calendarAccount] = await Promise.all([
+  const [rawEntries, counts, unratedHidden, templates, mailAccount, calendarAccount, team] = await Promise.all([
     prisma.calendarEntry.findMany({
       // La tâche ouverte exprès (« Traiter » depuis Aujourd'hui, la fiche ou le calendrier) est toujours là, même prévue plus tard ou chez un collègue.
       where: {
@@ -147,7 +148,7 @@ export async function CockpitPage({
           include: {
             // Tout l'historique récent de la fiche, toute l'équipe confondue (le reste : lien vers la fiche).
             // Historique du cockpit : les échanges seulement (envoyés, réponses, appels), pas les notes « Mail ouvert » ni les imports.
-            interactions: { where: EXCHANGE_INTERACTION, orderBy: { date: "desc" }, take: 30 },
+            interactions: { where: EXCHANGE_INTERACTION, orderBy: { date: "desc" }, take: 30, include: { author: { select: { id: true, displayName: true } } } },
             contacts: true,
           },
         },
@@ -163,6 +164,8 @@ export async function CockpitPage({
     prisma.emailTemplate.findMany({ orderBy: { createdAt: "desc" } }),
     user ? getGoogleAccount(user.uid, "MAIL") : null,
     user && isGoogleConfigured() ? getGoogleAccount(user.uid, "CALENDAR") : null,
+    // Historique : qui a fait chaque action (une personne de l'équipe se reconnaît aussi à son nom).
+    prisma.user.findMany({ select: { id: true, displayName: true } }).then((us) => new Map(us.map((u) => [u.displayName, u.id]))),
   ]);
 
   const entries = withCompany(rawEntries);
@@ -279,7 +282,7 @@ export async function CockpitPage({
           type: i.type,
           subject: i.subject,
           content: i.content,
-          authorName: i.authorName,
+          who: whoLabel(interactionWho(i, team)),
         })),
       };
     })

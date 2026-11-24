@@ -1227,6 +1227,33 @@ async function main() {
       check(shown.every(Boolean), "Ma journée : « X / Y », « X / X — Terminé » quand la file est vide, « Aucune action à traiter » sans rien", JSON.stringify(Object.keys(LABELS).map((k) => after[k].text)));
       await prisma.company.deleteMany({ where: { id: { in: [sent.c.id, bounced.c.id, later.c.id, invite.c.id, unrated.id] } } });
     }
+    {
+      // Historique : chaque action dit qui l'a faite (équipe, prospect, ou CRM automatique), dans le cockpit comme dans l'historique de la fiche.
+      const h = await company("Historique Qui", { contacts: [{ name: "Hugo Qui", email: "hugo@historique-qui.test", isPrimary: true }] });
+      const t = await task(h, "EMAIL", { cycleStage: "MAIL_1" });
+      const at = (min) => new Date(Date.now() - min * 60_000);
+      await prisma.interaction.createMany({
+        data: [
+          { companyId: h.id, type: "EMAIL", content: "Mail de la main", authorId: owner.id, authorName: owner.displayName, date: at(30) },
+          { companyId: h.id, type: "EMAIL", content: "Mail automatique ancien", authorName: owner.displayName, date: at(20) },
+          { companyId: h.id, type: "EMAIL", content: "Réponse du prospect", authorName: "Hugo Qui", date: at(10) },
+          { companyId: h.id, type: "NOTE", subject: "LinkedIn", content: "Synchro sans auteur", date: at(5) },
+        ],
+      });
+      const cockpit = await get(`/prospecter?canal=EMAIL&who=all&focus=${t.id}`);
+      const whos = [...cockpit.matchAll(/data-testid="last-action-who"[^>]*>([^<]+)</g)].map((m) => m[1]);
+      check(
+        whos.length >= 4 && whos.includes(owner.displayName) && whos.includes("Hugo Qui (prospect)") && whos.includes("CRM (automatique)") && whos.filter((w) => w === owner.displayName).length >= 2,
+        "Prospecter › Dernières actions : la personne de chaque action (équipe, même sans identifiant ; prospect ; CRM automatique)",
+        JSON.stringify(whos)
+      );
+      const fiche = await get(`/companies/${h.id}`);
+      check(!fiche.includes(`${owner.displayName} (prospect)`) && fiche.includes("Hugo Qui (prospect)"), "Historique de la fiche : un nom de l'équipe sans identifiant n'est jamais pris pour un prospect");
+      const free = await prisma.calendarEntry.create({ data: { companyId: h.id, type: "OTHER", date: day(0), title: "Tâche sans responsable" } });
+      await act("updateCalendarEntryStatus", free.id, "DONE");
+      check((await prisma.calendarEntry.findUnique({ where: { id: free.id } })).ownerId === owner.id, "tâche sans responsable faite : elle est à celui qui l'a faite (historique : sa personne)");
+      await prisma.company.delete({ where: { id: h.id } });
+    }
 
     // Pas de numéro : le schéma part sur LinkedIn et le mail (appels sautés)
     const mailOnly = await company("Cycle Sans Numero", { status: "TO_CONTACT", sector: "ZZ Cycle", contacts: [{ name: "Mia Mail", email: "mia@cycle.test", isPrimary: true }] });

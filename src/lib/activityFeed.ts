@@ -2,7 +2,7 @@ import type { Prisma } from "@/generated/prisma";
 import { prisma } from "@/lib/prisma";
 import { calendarEntryTypeLabels, interactionTypeLabels, pipelineStatusLabels } from "@/lib/labels";
 import type { Change } from "@/lib/activity";
-import type { FeedCategory, FeedChannel, FeedItem } from "@/lib/feedTypes";
+import { interactionWho, type FeedCategory, type FeedChannel, type FeedItem } from "@/lib/feedTypes";
 
 /**
  * Historique complet, tout le monde confondu : échanges (appels, mails, rendez-vous, LinkedIn, WhatsApp…), notes, changements de statut,
@@ -55,7 +55,8 @@ export async function activityFeed(f: FeedFilters): Promise<{ items: FeedItem[];
 
   const activityKinds = [...(want("task") ? ["task"] : []), ...(want("record") ? ["company", "contact", "history"] : [])];
 
-  const [interactions, statuses, activities, doneTasks] = await Promise.all([
+  const [team, interactions, statuses, activities, doneTasks] = await Promise.all([
+    prisma.user.findMany({ select: { id: true, displayName: true } }).then((us) => new Map(us.map((u) => [u.displayName, u.id]))),
     interactionKind
       ? prisma.interaction.findMany({
           where: { AND: [interactionWhere, interactionKind] },
@@ -122,7 +123,7 @@ export async function activityFeed(f: FeedFilters): Promise<{ items: FeedItem[];
         detail: i.content,
         changes: null,
         deleted: false,
-        who: i.author ? { id: i.author.id, name: i.author.displayName, kind: "team" } : i.authorName ? { id: null, name: i.authorName, kind: "prospect" } : { id: null, name: "CRM (automatique)", kind: "auto" },
+        who: interactionWho(i, team),
         company: { id: i.company.id, name: i.company.name },
         contactName: i.contact?.name ?? null,
         interactionId: i.id,

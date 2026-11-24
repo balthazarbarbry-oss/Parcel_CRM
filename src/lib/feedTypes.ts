@@ -30,6 +30,18 @@ export type FeedItem = {
   entryId: string | null;
 };
 
+/**
+ * Qui a fait une entrée d'historique : la personne de l'équipe (reconnue aussi à son nom quand l'identifiant manque : anciens mails automatiques,
+ * adresses invalides), sinon le prospect (mail reçu, rendez-vous pris), sinon le CRM tout seul. `team` : nom affiché → identifiant.
+ */
+export function interactionWho(i: { author?: { id: string; displayName: string } | null; authorName: string | null }, team: Map<string, string>): FeedItem["who"] {
+  if (i.author) return { id: i.author.id, name: i.author.displayName, kind: "team" };
+  const id = i.authorName ? team.get(i.authorName) : undefined;
+  if (i.authorName) return id ? { id, name: i.authorName, kind: "team" } : { id: null, name: i.authorName, kind: "prospect" };
+  return { id: null, name: "CRM (automatique)", kind: "auto" };
+}
+export const whoLabel = (w: FeedItem["who"]) => (w.kind === "prospect" ? `${w.name} (prospect)` : w.name);
+
 /** Ce qui compte comme une action : les échanges et les modifications de fiche (ni les notes, ni les statuts, ni les tâches). */
 export const countsAsAction = (i: Pick<FeedItem, "category">) => i.category === "exchange" || i.category === "record";
 
