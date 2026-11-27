@@ -5332,10 +5332,11 @@ export async function deleteRelation(id: string) {
 // ---------- Séance de cold call ----------
 
 /**
- * « Numéro suivant » de la séance de cold call : un numéro tiré au hasard dans le secteur choisi (« » : tous), jamais deux fois dans la journée.
- * Ouvre la séance sur ce numéro ; plus rien à appeler : la séance le dit.
+ * « Lancer la session » / « Numéro suivant » de la séance de cold call : un numéro tiré au hasard dans le secteur choisi (« » : tous),
+ * jamais deux fois dans la journée. Renvoie la page de la séance sur ce numéro et le numéro à composer : le navigateur lance l'appel
+ * avant même d'afficher la fiche. Plus rien à appeler : la page le dit (`tel` vide).
  */
-export async function nextColdCall(sector: string) {
+export async function nextColdCall(sector: string): Promise<{ url: string; tel: string | null }> {
   const me = await currentUser();
   if (!me) throw new Error("Connecte-toi d'abord");
   const pick = await pickColdCall(me.uid, me.role === "RESTRICTED", sector || null);
@@ -5344,5 +5345,5 @@ export async function nextColdCall(sector: string) {
     q.set("contact", pick.contactId);
     q.set("num", pick.key);
   } else q.set("fin", "1");
-  redirect(`/prospecter/cold-call?${q}`);
+  return { url: `/prospecter/cold-call?${q}`, tel: pick ? pick.phone.replace(/[^\d+]/g, "") : null };
 }

@@ -27,7 +27,8 @@ async function servedToday(now: Date): Promise<Set<string>> {
   return new Set(row ? (JSON.parse(row.value) as string[]) : []);
 }
 
-export type ColdNumber = { key: string; companyId: string; contactId: string; sector: string };
+/** `phone` : le numéro tel qu'il est noté sur la fiche (à composer) ; `key` : sa forme comparable. */
+export type ColdNumber = { key: string; phone: string; companyId: string; contactId: string; sector: string };
 
 /** Mes fiches en prospection (pipeline, classées, pas en pause) et leurs numéros encore libres aujourd'hui, un par numéro (le meilleur contact). */
 export async function coldCallNumbers(userId: string, restricted: boolean, now = new Date()): Promise<ColdNumber[]> {
@@ -61,7 +62,7 @@ export async function coldCallNumbers(userId: string, restricted: boolean, now =
         const key = phoneKey(p);
         if (key.length < 9 || taken.has(key) || seen.has(key)) continue;
         seen.add(key);
-        out.push({ key, companyId: co.id, contactId: c.id, sector });
+        out.push({ key, phone: p, companyId: co.id, contactId: c.id, sector });
       }
     }
   }

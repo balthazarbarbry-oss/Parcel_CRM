@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { currentUser } from "@/lib/currentUser";
 import { prisma } from "@/lib/prisma";
-import { nextColdCall } from "@/app/actions";
+import { Play } from "lucide-react";
+import { ColdCallLauncher } from "@/components/ColdCallLauncher";
 import { coldCallNumbers, phoneKey } from "@/lib/coldCall";
 import { phonesOf } from "@/lib/contactPlan";
 import { activityFeed } from "@/lib/activityFeed";
@@ -22,7 +23,7 @@ const sectorRow = "flex w-full items-center justify-between gap-3 rounded-lg bor
 /**
  * Prospecter › Séance de cold call : on choisit un secteur, puis les numéros arrivent un par un, au hasard, jamais deux fois dans la journée.
  * Chaque numéro : la fiche, le contact, l'historique (avec qui a fait quoi) et les résultats d'appel (même automatisation que la fiche).
- * L'appel part du téléphone (lien tel:) ; « Numéro suivant » en tire un autre.
+ * « Lancer la session » et « Numéro suivant » (ou la flèche →) tirent un numéro et le composent aussitôt (lien tel:), avant même d'afficher la fiche.
  */
 export default async function ColdCallPage({ searchParams }: { searchParams: Promise<{ secteur?: string; contact?: string; num?: string; fin?: string }> }) {
   // Pas de redirect() ici : le loading.tsx de Prospecter couvre cette page (la connexion est vérifiée en amont).
@@ -54,7 +55,7 @@ export default async function ColdCallPage({ searchParams }: { searchParams: Pro
               <strong className="text-slate-900">{sectorLabel}</strong> · {left.toLocaleString("fr-FR")} numéro{left > 1 ? "s" : ""} encore à appeler aujourd&apos;hui
             </>
           ) : (
-            "Choisis un secteur : les numéros arrivent au hasard, jamais deux fois dans la journée."
+            "Lance la session sur un secteur : chaque numéro, tiré au hasard, est composé dès qu'il sort (jamais deux fois dans la journée)."
           )}
         </p>
       </div>
@@ -82,11 +83,20 @@ export default async function ColdCallPage({ searchParams }: { searchParams: Pro
         ) : (
           <section className={`${card} flex flex-col gap-2 p-4`} data-testid="cold-sectors">
             {[["", "Tous les secteurs", numbers.length] as const, ...counts.map(([name, n]) => [name, name, n] as const)].map(([value, label, n]) => (
-              <form key={value || "tous"} action={nextColdCall.bind(null, value)}>
-                <button className={sectorRow} data-sector={value}>
-                  {label} <span className="tabular-nums text-slate-500">{n.toLocaleString("fr-FR")}</span>
-                </button>
-              </form>
+              <ColdCallLauncher key={value || "tous"} sector={value} className={sectorRow} testId={`cold-launch-${value || "tous"}`}>
+                <span className="flex min-w-0 items-center gap-3">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand text-on-brand" aria-hidden>
+                    <Play className="h-4 w-4 translate-x-px fill-current" />
+                  </span>
+                  <span className="truncate">{label}</span>
+                </span>
+                <span className="flex shrink-0 items-center gap-3">
+                  <span className="tabular-nums font-normal text-slate-500">
+                    {n.toLocaleString("fr-FR")} numéro{n > 1 ? "s" : ""}
+                  </span>
+                  <span className="text-slate-900">Lancer la session</span>
+                </span>
+              </ColdCallLauncher>
             ))}
           </section>
         )}
@@ -103,9 +113,9 @@ export default async function ColdCallPage({ searchParams }: { searchParams: Pro
           {sp.fin || left === 0 ? (
             <p className="text-sm text-slate-700">Plus aucun numéro à appeler aujourd&apos;hui dans ce secteur.</p>
           ) : (
-            <form action={nextColdCall.bind(null, sector)}>
-              <button className={btn("primary")}>Commencer · premier numéro</button>
-            </form>
+            <ColdCallLauncher sector={sector} className={btn("primary")}>
+              <Play aria-hidden className="h-4 w-4 fill-current" /> Lancer la session
+            </ColdCallLauncher>
           )}
         </section>
       </div>
@@ -139,8 +149,9 @@ export default async function ColdCallPage({ searchParams }: { searchParams: Pro
               {contact.isDecisionMaker && <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-xs font-semibold text-slate-700">Décideur</span>}
             </p>
             {contact.role && <p className="text-sm text-slate-500">{contact.role}</p>}
-            <a href={`tel:${phone.replace(/\s/g, "")}`} className={`${btn("primary", "lg")} mt-2 self-start`} data-testid="cold-phone">
-              <PhoneIcon className="h-5 w-5" /> {formatPhone(phone)}
+            {/* L'appel est déjà lancé au tirage : ce bouton le relance (occupé, coupé…). */}
+            <a href={`tel:${phone.replace(/\s/g, "")}`} className={`${btn("secondary", "lg")} mt-2 self-start`} data-testid="cold-phone" title="Relancer l'appel">
+              <PhoneIcon className="h-5 w-5 text-violet-600" /> {formatPhone(phone)}
             </a>
           </div>
           <OutcomePicker
@@ -153,11 +164,9 @@ export default async function ColdCallPage({ searchParams }: { searchParams: Pro
             tier={co.tier}
             contactId={contact.id}
           />
-          <form action={nextColdCall.bind(null, sector)}>
-            <button className={`${btn("secondary", "lg")} w-full`} data-testid="cold-next">
-              Numéro suivant →
-            </button>
-          </form>
+          <ColdCallLauncher sector={sector} shortcut className={`${btn("primary", "lg")} w-full`} testId="cold-next">
+            Numéro suivant · appel immédiat <span className="font-normal opacity-75">(touche →)</span>
+          </ColdCallLauncher>
         </section>
         <section className={`${card} flex flex-col gap-3 p-5`}>
           <div className="flex items-center justify-between gap-2">
