@@ -280,10 +280,7 @@ function stageList(status: StageStatus, channel: Channel): StageOutcomeDef[] {
       const next = (type: "CALL" | "EMAIL" | "LINKEDIN" | "WHATSAPP", days: number, note: string): StageEffect => ({ next: { type, days, note } });
       return [
         ...(call
-          ? [
-              o("ST_TEST_FOLLOWUP", label, "info", "Prochain appel à la date choisie", next("CALL", 4, "Suivi de l'essai"), "callback"),
-              o("ST_TEST_FOLLOWUP_MAIL", "Point fait, envoyer un mail", "info", "Mail de suivi à la date choisie", next("EMAIL", 1, "Envoyer un mail après le point sur l'essai"), "callback"),
-            ]
+          ? [o("ST_TEST_FOLLOWUP", label, "info", "Prochain appel à la date choisie", next("CALL", 4, "Suivi de l'essai"), "callback")]
           : [
               reply(label, "Prochain contact à la date choisie", "info", "ST_TEST_FOLLOWUP", next(T, 4, "Suivi de l'essai")),
               reply("Documentation envoyée", "Prochain contact à la date choisie", "info", "ST_TEST_DOCS", next(T, 4, "Suivi de l'essai après l'envoi de la documentation")),

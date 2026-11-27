@@ -15,3 +15,10 @@ export const ENTRY_PROSPECTING: Prisma.CalendarEntryWhereInput = {
 
 /** Tâches des clients en suivi. */
 export const ENTRY_FOLLOW: Prisma.CalendarEntryWhereInput = { company: { is: { status: { in: FOLLOW_STATUSES } } } };
+
+/**
+ * Clients (de « Call de démo planifié » au déploiement, et en pause) : plus de mail de suivi automatique, le prochain contact prévu
+ * se fait par téléphone. Les mails choisis à la main (« Et ensuite », date de reprise de contact), la confirmation et le récap de la démo
+ * et les réponses aux mails reçus ne sont pas concernés.
+ */
+export const clientFollowUpType = <T extends string>(status: PipelineStatus, type: T): T | "CALL" => (isFollowStatus(status) && type === "EMAIL" ? "CALL" : type);

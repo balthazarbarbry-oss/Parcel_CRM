@@ -40,7 +40,7 @@ import { isSmallShop, isTier, tierFor } from "@/lib/tierRules";
 import { STAGE_INFO, TEST_DAYS, TEST_END_NOTE, TIMED_STAGES, clientCycle, clientTaskLabel, planFields, planOf, ymdOf, type ClientPlan, type StageSettings } from "@/lib/clientCycle";
 import { clientBoard, cycleInputs } from "@/lib/clientBoard";
 import { activityFeed } from "@/lib/activityFeed";
-import { isFollowStatus } from "@/lib/followUp";
+import { clientFollowUpType, isFollowStatus } from "@/lib/followUp";
 import { treatHref } from "@/lib/treat";
 import { setTier } from "@/lib/tier";
 import { findDecider } from "@/lib/decider";
@@ -3276,7 +3276,8 @@ async function processStageOutcome(
   }
 
   if (effect.next) {
-    const n = effect.next;
+    // Client : plus de mail de suivi automatique, le prochain contact devient un appel.
+    const n = { ...effect.next, type: clientFollowUpType(effect.status ?? entry.company.status, effect.next.type) };
     if (n.relance && entry.followUpNumber >= MAX_STAGE_RELANCES) {
       summary.push(`${MAX_STAGE_RELANCES} relances faites : plus de relance prévue`);
     } else if (
@@ -3848,7 +3849,8 @@ async function applyMailEvent(ev: MailEvent, me: NonNullable<Awaited<ReturnType<
       if (verdict?.category === "NOT_NOW") {
         const later = verdict.returnDate ? workday(new Date(`${verdict.returnDate}T09:00`)) : dayAt(63);
         await prisma.calendarEntry.create({
-          data: { companyId: company.id, contactId: replierId, ownerId: me.uid, volet: "SALES", type: "EMAIL", date: later, notes: `Recontacter (pas maintenant) : ${verdict.summary}` },
+          // Client : on le rappelle plutôt que de lui écrire un mail de suivi.
+          data: { companyId: company.id, contactId: replierId, ownerId: me.uid, volet: "SALES", type: clientFollowUpType(company.status, "EMAIL"), date: later, notes: `Recontacter (pas maintenant) : ${verdict.summary}` },
         });
       }
       // Mauvaise personne : la personne indiquée rejoint les contacts de l'entreprise.

@@ -313,6 +313,19 @@ async function main() {
     );
   }
 
+  console.log("Clients : plus de mail de suivi automatique (le prochain contact devient un appel)");
+  {
+    const c = await company("Client Sans Mail", { status: "TESTING", contacts: [{ name: "Cléa Client", email: "clea@client-sans-mail.test", phone: "06 12 00 00 01", isPrimary: true }] });
+    const mailTask = await task(c, "EMAIL");
+    const r = await act("recordProspectOutcome", mailTask.id, "ST_TEST_FOLLOWUP", form({}));
+    const next = await planned(c.id);
+    check(r.ok && next.length === 1 && next[0].type === "CALL" && next[0].notes === "Suivi de l'essai", "client en test : « Mail de suivi envoyé » → le prochain contact est un appel, pas un mail", JSON.stringify([r.error, next.map((e) => [e.type, e.notes])]));
+    const callTask = await task(c, "CALL");
+    const gone = await act("recordProspectOutcome", callTask.id, "ST_TEST_FOLLOWUP_MAIL", form({ date: ymd(workday(2)), time: "10:00" }));
+    check(!gone.ok || gone.result?.ok === false, "client en test : plus de résultat « Point fait, envoyer un mail »", JSON.stringify(gone));
+    await prisma.company.delete({ where: { id: c.id } });
+  }
+
   console.log("« En test » : étape flottante, prochain contact choisi à chaque action, puis Pilote 1 → Pilote 2 → Déployé");
   {
     const c = await company("EnTest", { status: "TESTING", contacts: [{ name: "Léa Test", email: "lea@entest.test", phone: "06 12 12 12 12", isPrimary: true }] });
