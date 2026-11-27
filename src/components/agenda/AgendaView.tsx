@@ -43,7 +43,8 @@ type Props = {
   nav: { prev: string; next: string; today: string; day: string; week: string; month: string; agenda: string; weekends: string; dayBase: string };
   focusId: string | null;
   /** Agendas cochables (une personne chacun), comme « Mes agendas » de Google Agenda ; absent pour un profil restreint. */
-  calendars: { id: string; label: string; color: string; checked: boolean; href: string }[] | null;
+  /** `google` : son Google Agenda est connecté, pas connecté, ou en erreur (accès expiré, Google ne répond pas : ses rendez-vous Google ne s'affichent pas). */
+  calendars: { id: string; label: string; color: string; checked: boolean; href: string; google?: "ok" | "off" | "expired" }[] | null;
   /** Colonne de gauche : mini-calendrier, puis le reste (prochains rendez-vous, créneaux conseillés, légende). */
   miniMonth: React.ReactNode;
   sidebar: React.ReactNode;
@@ -431,6 +432,16 @@ export function AgendaView(p: Props) {
                       {c.checked && <Check aria-hidden className="h-3 w-3 text-white" strokeWidth={3} />}
                     </span>
                     <span className="truncate">{c.label}</span>
+                    {c.google && (
+                      <span
+                        className={`ml-auto shrink-0 text-[11px] ${c.google === "ok" ? "text-emerald-700" : c.google === "expired" ? "font-semibold text-red-600" : "text-slate-400"}`}
+                        title={c.google === "ok" ? "Ses rendez-vous Google Agenda s'affichent ici" : c.google === "expired" ? "Son Google Agenda ne répond pas ou son accès a expiré (détail en haut de la page)" : "Google Agenda pas connecté : ses rendez-vous Google ne s'affichent pas"}
+                        data-google={c.google}
+                        aria-label={c.google === "ok" ? "Google Agenda connecté" : c.google === "expired" ? "Google Agenda en erreur" : "Google Agenda pas connecté"}
+                      >
+                        {c.google === "ok" ? "Google ✓" : c.google === "expired" ? "Google ⚠" : "Google ✗"}
+                      </span>
+                    )}
                   </Link>
                 </li>
               ))}

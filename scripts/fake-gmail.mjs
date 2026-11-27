@@ -200,7 +200,7 @@ export function createFakeGmail() {
       if (req.method === "PATCH" && id) {
         const ev = state.events.find((e) => e.id === id);
         if (!ev) return json({ error: { message: "Not Found" } }, 404);
-        Object.assign(ev, raw ? JSON.parse(raw) : {});
+        Object.assign(ev, raw ? JSON.parse(raw) : {}, url.searchParams.get("sendUpdates") ? { sendUpdates: url.searchParams.get("sendUpdates") } : {});
         // Comme le vrai Google : la visio ajoutée à un événement est souvent encore « en attente » dans la réponse, prête à la relecture.
         return json(ev.conferenceData ? { ...ev, conferenceData: { createRequest: { status: { statusCode: "pending" } } } } : ev);
       }

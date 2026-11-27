@@ -356,6 +356,19 @@ export async function removeEvent(userId: string | null, googleEventId: string |
   if (entryId) await prisma.calendarEntry.updateMany({ where: { id: entryId }, data: { googleEventId: null } });
 }
 
+/**
+ * Ajoute une personne (son adresse) aux invités d'un événement de l'agenda principal de `ownerId` : Google lui envoie l'invitation et
+ * l'événement arrive dans son propre agenda. Rien à faire si elle y est déjà.
+ */
+export async function addAttendee(ownerId: string, googleEventId: string, email: string): Promise<"added" | "already"> {
+  const path = `/${encodeURIComponent(googleEventId)}`;
+  const ev = await api(ownerId, path);
+  const attendees: { email: string }[] = ev?.attendees ?? [];
+  if (attendees.some((a) => a.email?.toLowerCase() === email.toLowerCase())) return "already";
+  await api(ownerId, `${path}?sendUpdates=all`, { method: "PATCH", body: JSON.stringify({ attendees: [...attendees, { email }] }) });
+  return "added";
+}
+
 export type ExternalEvent = { id: string; title: string; start: string; end?: string; allDay: boolean; ownerName: string; ownerId?: string; meetUrl?: string | null; calendarName?: string };
 
 // ---------- Autres agendas lus (en plus du principal) ----------

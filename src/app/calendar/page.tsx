@@ -292,7 +292,14 @@ export default async function CalendarPage({
         calendars={
           restricted
             ? null
-            : people.map((u) => ({ id: u.id, label: u.id === user?.uid ? `${u.name} (moi)` : u.name, color: u.color, checked: shownIds.includes(u.id), href: toggleWho(u.id) }))
+            : people.map((u) => ({
+                id: u.id,
+                label: u.id === user?.uid ? `${u.name} (moi)` : u.name,
+                color: u.color,
+                checked: shownIds.includes(u.id),
+                href: toggleWho(u.id),
+                google: sync.errors.some((e) => e.userId === u.id) ? ("expired" as const) : connected.some((c) => c.userId === u.id) ? ("ok" as const) : ("off" as const),
+              }))
         }
         miniMonth={<MiniMonth anchor={anchor} rangeStart={rangeStart} rangeEnd={rangeEnd} hrefOf={(d) => `/calendar?view=day&date=${format(d, "yyyy-MM-dd")}${whoParam}`} />}
         sidebar={

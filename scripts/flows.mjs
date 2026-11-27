@@ -4430,6 +4430,43 @@ async function main() {
     await prisma.company.deleteMany({ where: { id: { in: [never, recent, waiting, stalled, queued, warm, byMe].map((c) => c.id) } } });
   }
 
+  console.log("Agenda partagé : connexion Google de chacun visible, « M'ajouter » sur le rendez-vous d'un collègue (CRM et Google)");
+  {
+    const FAKE = "http://localhost:54330/calendar/events";
+    const vianney = await prisma.user.findUniqueOrThrow({ where: { name: "vianney" } });
+    const created = [];
+    const ensureCal = async (u, email) => {
+      const has = await prisma.googleAccount.findUnique({ where: { userId_purpose: { userId: u.id, purpose: "CALENDAR" } } });
+      if (has) return has.email;
+      created.push((await prisma.googleAccount.create({ data: { userId: u.id, purpose: "CALENDAR", email, refreshToken: "fake-refresh", accessToken: "fake-access", expiresAt: new Date(Date.now() + 3600_000) } })).id);
+      return email;
+    };
+    await ensureCal(vianney, "vianney@agenda.test");
+    await ensureCal(owner, "balthazar@agenda.test");
+    // Même adresse que l'action : Google Agenda, sinon Gmail, sinon le profil.
+    const acc = (purpose) => prisma.googleAccount.findUnique({ where: { userId_purpose: { userId: owner.id, purpose } } });
+    const myEmail = (await acc("CALENDAR"))?.email || (await acc("MAIL"))?.email || (await prisma.user.findUnique({ where: { id: owner.id } })).email;
+    const gEvent = await fetch(FAKE, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ summary: "Rendez-vous de Vianney", start: { dateTime: day(1, 15).toISOString() } }) }).then((r) => r.json());
+    const g = await act("joinAgendaEvent", `g:${gEvent.id}`, vianney.id);
+    const gAfter = await fetch(`${FAKE}/${gEvent.id}`).then((r) => r.json());
+    check(g.result?.ok && gAfter.attendees?.some((a) => a.email === myEmail) && gAfter.sendUpdates === "all", "Agenda : « M'ajouter » sur un rendez-vous Google d'un collègue → invité (Google envoie l'invitation)", JSON.stringify([g.result, gAfter.attendees, gAfter.sendUpdates]));
+    const again = await act("joinAgendaEvent", `g:${gEvent.id}`, vianney.id);
+    check(again.result?.ok && /déjà invité/.test(again.result.text), "Agenda : déjà invité, rien n'est ajouté deux fois", JSON.stringify(again.result));
+    const crmG = await fetch(FAKE, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ summary: "Démo de Vianney" }) }).then((r) => r.json());
+    const co = await company("Agenda Partage");
+    const demo = await prisma.calendarEntry.create({ data: { companyId: co.id, ownerId: vianney.id, type: "DEMO", date: day(1, 11), googleEventId: crmG.id } });
+    const c = await act("joinAgendaEvent", demo.id, vianney.id);
+    const withMe = await prisma.calendarEntry.findUnique({ where: { id: demo.id }, include: { participants: { select: { id: true } } } });
+    const crmAfter = await fetch(`${FAKE}/${crmG.id}`).then((r) => r.json());
+    check(c.result?.ok && withMe.participants.some((p) => p.id === owner.id) && crmAfter.attendees?.some((a) => a.email === myEmail), "Agenda : « M'ajouter » sur une démo d'un collègue → « avec aussi » dans le CRM et invité dans son Google Agenda", JSON.stringify([c.result, crmAfter.attendees]));
+    const mine = await act("joinAgendaEvent", (await prisma.calendarEntry.create({ data: { companyId: co.id, ownerId: owner.id, type: "DEMO", date: day(1, 9) } })).id, owner.id);
+    check(mine.result?.ok === false, "Agenda : pas de « M'ajouter » sur son propre rendez-vous", JSON.stringify(mine.result));
+    const agenda = (await fetch(`${BASE}/calendar`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    check(agenda.includes('data-google="ok"') && /Vianney[\s\S]{0,400}data-google="(ok|expired)"/.test(agenda), "Agenda : la connexion Google Agenda de chacun est affichée à côté de son nom");
+    await prisma.company.delete({ where: { id: co.id } });
+    await prisma.googleAccount.deleteMany({ where: { id: { in: created } } });
+  }
+
   console.log("Clients : vue par statut (date et ligne d'avancement, chaleur, notes), « En attente de production » et « En veille »");
   {
     const page = async () => (await fetch(`${BASE}/suivre`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");

@@ -6,7 +6,7 @@ import { addDays, format } from "date-fns";
 import { fr } from "date-fns/locale";
 import { CalendarClock, Check, ExternalLink, Mail, MapPin, Pencil, Phone, RotateCcw, Video, X } from "lucide-react";
 import { askConfirm } from "@/components/ConfirmDialog";
-import { createEntryMeet, createGoogleEventMeet, saveEntryNotes, saveGoogleLook, scheduleEntry, updateCalendarEntryStatus } from "@/app/actions";
+import { createEntryMeet, createGoogleEventMeet, joinAgendaEvent, saveEntryNotes, saveGoogleLook, scheduleEntry, updateCalendarEntryStatus } from "@/app/actions";
 import { ShareButton } from "@/components/ShareButton";
 import type { AgendaEvent } from "@/lib/agendaData";
 import { cleanHref, formatPhone, shortUrl, errorText } from "@/lib/format";
@@ -120,6 +120,17 @@ export function EventDrawer({
     });
   }
 
+  // Rendez-vous d'un collègue : « M'ajouter » (tâche du CRM : « avec aussi » et invitation Google ; événement Google : invitation).
+  const [joined, setJoined] = useState(false);
+  const canJoin = !!meId && !!event.ownerId && event.ownerId !== meId && !event.participantIds.includes(meId) && event.status !== "CANCELLED" && !event.otherCalendar && !joined;
+  function join() {
+    start(async () => {
+      const r = await joinAgendaEvent(event.id, event.ownerId);
+      if (r.ok) setJoined(true);
+      onToast(r.ok ? r.text : r.error);
+    });
+  }
+
   function setStatus(status: "DONE" | "CANCELLED") {
     start(async () => {
       await updateCalendarEntryStatus(event.id, status);
@@ -228,8 +239,15 @@ export function EventDrawer({
                 </div>
               )}
               {event.ownerName && (
-                <p className="text-slate-500">
-                  {event.source === "google" ? "Agenda de" : "Avec"} {[event.ownerName, ...event.participantNames].join(", ")}
+                <p className="flex flex-wrap items-center gap-2 text-slate-500">
+                  <span>
+                    {event.source === "google" ? "Agenda de" : "Avec"} {[event.ownerName, ...event.participantNames].join(", ")}
+                  </span>
+                  {canJoin && (
+                    <button type="button" onClick={join} disabled={pending} className="rounded-md bg-white px-2 py-0.5 text-xs font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-60" data-testid="event-join">
+                      + M&apos;ajouter
+                    </button>
+                  )}
                 </p>
               )}
             </div>

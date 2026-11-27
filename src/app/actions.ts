@@ -54,7 +54,7 @@ import { ARCHIVED, calendarEntryTypeLabels, companyCmsLabels, hasTime, interacti
 import { askClaude } from "@/lib/ai";
 import { interactionWho, whoLabel } from "@/lib/feedTypes";
 import { TEAM, deleteMessage, dmConv, markRead, sendMessage, type MessageRef } from "@/lib/messages";
-import { addMeetToEvent, createMeetEvent, createMeetInvite, disconnectGoogleAccount, ensureEntryMeet, getGoogleAccount, hasGmailAccess, isGoogleConfigured, listCalendars, pushEntry, removeEvent, saveReadCalendars } from "@/lib/google";
+import { addAttendee, addMeetToEvent, createMeetEvent, createMeetInvite, disconnectGoogleAccount, ensureEntryMeet, getGoogleAccount, hasGmailAccess, isGoogleConfigured, listCalendars, pushEntry, removeEvent, saveReadCalendars } from "@/lib/google";
 import { GmailAuthError, getMessages, listMessageIds, sendMessage as sendGmail } from "@/lib/gmail";
 import { buildDirectory, classifyMessages, type MailEvent } from "@/lib/mailEvents";
 import { deleteProductTaskFile, isStorageConfigured, uploadProductTaskFile } from "@/lib/supabaseStorage";
@@ -5397,4 +5397,43 @@ export async function nextColdCall(sector: string): Promise<{ url: string; tel: 
     q.set("num", pick.key);
   } else q.set("fin", "1");
   return { url: `/prospecter/cold-call?${q}`, tel: pick ? pick.phone.replace(/[^\d+]/g, "") : null };
+}
+
+// ---------- Agenda partagé ----------
+
+/**
+ * « M'ajouter » sur le rendez-vous d'un collègue. Tâche du CRM : je deviens « avec aussi » (elle s'affiche dans mon agenda), et s'il est
+ * dans son Google Agenda, j'y suis invité. Événement Google d'un collègue (son agenda principal) : j'y suis invité, Google m'envoie l'invitation.
+ */
+export async function joinAgendaEvent(eventId: string, ownerId: string | null): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
+  const me = await currentUser();
+  if (!me) return { ok: false, error: "Non connecté" };
+  // Mon adresse pour l'invitation Google : celle de mon Google Agenda, sinon de ma boîte Gmail, sinon de mon profil.
+  const [cal, mail, profile] = await Promise.all([getGoogleAccount(me.uid, "CALENDAR"), getGoogleAccount(me.uid, "MAIL"), prisma.user.findUnique({ where: { id: me.uid }, select: { email: true } })]);
+  const email = cal?.email || mail?.email || profile?.email || null;
+  const invite = async (owner: string, googleId: string) => {
+    if (!email) return "sans invitation Google (connecte ton Google Agenda pour la recevoir)";
+    try {
+      return (await addAttendee(owner, googleId, email)) === "already" ? "déjà invité dans Google Agenda" : `invitation Google envoyée à ${email}`;
+    } catch (e) {
+      return `invitation Google impossible (${(e as Error).message})`;
+    }
+  };
+  if (eventId.startsWith("g:")) {
+    if (!ownerId || ownerId === me.uid) return { ok: false, error: "C'est déjà ton rendez-vous." };
+    if (!email) return { ok: false, error: "Connecte ton Google Agenda (ou ta boîte Gmail) pour être invité à ce rendez-vous." };
+    try {
+      const r = await addAttendee(ownerId, eventId.slice(2), email);
+      return { ok: true, text: r === "already" ? "Tu es déjà invité à ce rendez-vous." : `Ajouté : l'invitation arrive dans ton Google Agenda (${email}).` };
+    } catch (e) {
+      return { ok: false, error: `Google refuse l'ajout : ${(e as Error).message}` };
+    }
+  }
+  const entry = await prisma.calendarEntry.findUnique({ where: { id: eventId }, include: { participants: { select: { id: true } } } });
+  if (!entry) return { ok: false, error: "Rendez-vous introuvable" };
+  if (entry.ownerId === me.uid) return { ok: false, error: "C'est déjà ton rendez-vous." };
+  if (!entry.participants.some((p) => p.id === me.uid)) await prisma.calendarEntry.update({ where: { id: entry.id }, data: { participants: { connect: { id: me.uid } } } });
+  const google = entry.googleEventId && entry.ownerId && entry.googleEventId !== NO_GOOGLE_EVENT ? await invite(entry.ownerId, entry.googleEventId) : null;
+  refreshAll();
+  return { ok: true, text: `Ajouté au rendez-vous${google ? ` · ${google}` : ""}.` };
 }

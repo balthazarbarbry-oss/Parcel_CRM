@@ -37,6 +37,8 @@ export type AgendaEvent = {
   /** Autres personnes sur la tâche (« Avec aussi »). */
   participantIds: string[];
   participantNames: string[];
+  /** Événement Google d'un autre agenda que le principal (agenda partagé…) : on ne peut pas s'y ajouter depuis le CRM. */
+  otherCalendar?: boolean;
   notes: string | null;
   status: CalendarEntryStatus;
   synced: boolean;
@@ -199,6 +201,7 @@ export function agendaEvents(
       ownerName: x.ownerName,
       participantIds: [],
       participantNames: [],
+      otherCalendar: !!x.calendarName,
       notes: null,
       // Coché « fait » dans le CRM : barré comme un événement du CRM fait.
       status: look?.done.includes(x.id) ? "DONE" : "PLANNED",
