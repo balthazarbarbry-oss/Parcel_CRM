@@ -1,6 +1,7 @@
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { TierPill } from "@/components/TierPill";
+import { PhoneIcon } from "@/components/ChannelIcons";
 import { btn, pageTitle } from "@/lib/ui";
 import { MAIL_STEPS, MAIL_STEP_LABELS } from "@/lib/salesCycle";
 import { NO_TIER_LABEL, TIER_BLOCKS, TIER_HINTS, TIER_LABELS, TIERS, type Tier } from "@/lib/tierRules";
@@ -66,6 +67,9 @@ export function TierChooser({ stats, noTier }: { stats: Record<Tier, TierStats>;
           );
         })}
       </div>
+      <Link href="/prospecter/cold-call" className={`${btn("secondary", "lg")} self-start`} data-testid="cold-call-link" title="Choisis un secteur : les numéros arrivent au hasard, jamais deux fois dans la journée">
+        <PhoneIcon className="h-5 w-5 text-violet-600" /> Séance de cold call
+      </Link>
       {total === 0 && <p className="text-sm text-slate-600">Rien à prospecter aujourd&apos;hui. Les prochaines tâches sont dans <Link href="/listes" className="font-medium underline hover:text-slate-900">À prospecter</Link>.</p>}
       {noTier > 0 && (
         <p className="text-sm text-slate-600">

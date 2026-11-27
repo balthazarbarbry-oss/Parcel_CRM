@@ -60,6 +60,7 @@ import { RATED, buildWhere, pickFilters, statusWhere, type BulkTarget } from "@/
 import { FOLLOW_STATUSES } from "@/lib/followUp";
 import { cleanEmail, cleanPhone, parseEmail, parsePhone } from "@/lib/contactInput";
 import { currentUser } from "@/lib/currentUser";
+import { pickColdCall } from "@/lib/coldCall";
 import { hasQueue } from "@/lib/session";
 import { addWorkdays, workday } from "@/lib/dates";
 import { restoreFromTrash, trashCompanies } from "@/lib/trash";
@@ -5326,4 +5327,22 @@ export async function deleteRelation(id: string) {
   await prisma.relation.delete({ where: { id } });
   refreshAll();
   redirect("/relations");
+}
+
+// ---------- Séance de cold call ----------
+
+/**
+ * « Numéro suivant » de la séance de cold call : un numéro tiré au hasard dans le secteur choisi (« » : tous), jamais deux fois dans la journée.
+ * Ouvre la séance sur ce numéro ; plus rien à appeler : la séance le dit.
+ */
+export async function nextColdCall(sector: string) {
+  const me = await currentUser();
+  if (!me) throw new Error("Connecte-toi d'abord");
+  const pick = await pickColdCall(me.uid, me.role === "RESTRICTED", sector || null);
+  const q = new URLSearchParams({ secteur: sector || "tous" });
+  if (pick) {
+    q.set("contact", pick.contactId);
+    q.set("num", pick.key);
+  } else q.set("fin", "1");
+  redirect(`/prospecter/cold-call?${q}`);
 }

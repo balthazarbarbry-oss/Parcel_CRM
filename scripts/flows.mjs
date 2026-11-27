@@ -1254,6 +1254,38 @@ async function main() {
       check((await prisma.calendarEntry.findUnique({ where: { id: free.id } })).ownerId === owner.id, "tâche sans responsable faite : elle est à celui qui l'a faite (historique : sa personne)");
       await prisma.company.delete({ where: { id: h.id } });
     }
+    {
+      // Séance de cold call : un secteur, des numéros au hasard, jamais deux fois le même dans la journée (ni un numéro déjà appelé aujourd'hui).
+      const servedKey = `coldcall:${ymd(new Date())}`;
+      await prisma.setting.deleteMany({ where: { key: servedKey } });
+      const chooser = await get("/prospecter");
+      check(chooser.includes('href="/prospecter/cold-call"') && chooser.includes("Séance de cold call"), "Prospecter : bouton « Séance de cold call » sous les Tiers");
+      const SECTOR = "Animaux";
+      const a = await company("Cold Animalerie", { sector: SECTOR, contacts: [{ name: "Ana Cold", phone: "06 91 00 00 01", phone2: "+33 1 91 00 00 02", isPrimary: true, isDecisionMaker: true }, { name: "Standard", phone: "01 91 00 00 02" }] });
+      const b = await company("Cold Croquettes", { sector: SECTOR, contacts: [{ name: "Ben Cold", phone: "06 91 00 00 03", isPrimary: true }] });
+      const called = await company("Cold Deja Appelee", { sector: SECTOR, contacts: [{ name: "Cid Cold", phone: "06 91 00 00 04", isPrimary: true }] });
+      await prisma.interaction.create({ data: { companyId: called.id, contactId: called.contacts[0].id, type: "CALL", content: "Appel du matin", authorId: owner.id, authorName: owner.displayName } });
+      const sectors = await get("/prospecter/cold-call");
+      check(new RegExp(`data-sector="${SECTOR}"[^>]*>${SECTOR} <span[^>]*>(\\d+)<`).test(sectors), "Séance de cold call : choix du secteur, avec ses numéros libres", sectors.match(new RegExp(`data-sector="${SECTOR}"[^<]*<span[^>]*>\\d+<`))?.[0] ?? "secteur absent");
+      const picks = [];
+      for (let i = 0; i < 10; i++) {
+        const r = await act("nextColdCall", SECTOR);
+        const q = new URLSearchParams((r.redirect ?? "").split("?")[1] ?? "");
+        if (q.get("fin")) break;
+        picks.push(q.get("num"));
+      }
+      const again = await act("nextColdCall", SECTOR);
+      check(
+        picks.length === 3 && new Set(picks).size === 3 && ["0691000001", "0191000002", "0691000003"].every((n) => picks.includes(n)) && !picks.includes("0691000004") && (again.redirect ?? "").includes("fin=1"),
+        "Séance de cold call : chaque numéro une seule fois dans la journée (standard partagé compris), jamais un numéro déjà appelé aujourd'hui, puis « plus aucun numéro »",
+        JSON.stringify({ picks, again: again.redirect })
+      );
+      const first = await act("nextColdCall", "");
+      const view = picks.length ? await get(`/prospecter/cold-call?secteur=${encodeURIComponent(SECTOR)}&contact=${a.contacts[0].id}&num=0691000001`) : "";
+      check(view.includes('data-testid="cold-call"') && view.includes('href="tel:0691000001"') && view.includes("Pas de réponse") && view.includes("Historique") && (first.redirect ?? "").startsWith("/prospecter/cold-call?secteur=tous"), "Séance de cold call : la fiche, le numéro à appeler, les résultats d'appel et l'historique");
+      await prisma.company.deleteMany({ where: { id: { in: [a.id, b.id, called.id] } } });
+      await prisma.setting.deleteMany({ where: { key: servedKey } });
+    }
 
     // Pas de numéro : le schéma part sur LinkedIn et le mail (appels sautés)
     const mailOnly = await company("Cycle Sans Numero", { status: "TO_CONTACT", sector: "ZZ Cycle", contacts: [{ name: "Mia Mail", email: "mia@cycle.test", isPrimary: true }] });
