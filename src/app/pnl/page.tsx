@@ -8,7 +8,7 @@ import { PnlSimulator } from "@/components/PnlSimulator";
 import { SpaceNav } from "@/components/SpaceNav";
 
 
-/** Clients qui peuvent payer : ceux en suivi, sauf « En veille » (client chaud mais pas le moment, rien à facturer). */
+/** Clients qui peuvent payer : ceux en suivi, sauf « À recontacter » (client intéressé mais pas le moment, rien à facturer). */
 const PNL_STATUSES = FOLLOW_STATUSES.filter((s) => s !== "STANDBY");
 export const metadata = { title: "P&L" };
 

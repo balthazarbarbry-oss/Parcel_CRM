@@ -78,7 +78,7 @@ export async function clientBoard(scope: Prisma.CompanyWhereInput) {
     const entry = c.calendarEntries[0] ?? null;
     const overdue = entry ? entry.date < today : false;
     const due = entry ? entry.date <= endOfDay(now) : false;
-    const what = entry ? (standby ? "Réveil" : clientTaskLabel(entry)) : "";
+    const what = entry ? (standby ? "Recontacter" : clientTaskLabel(entry)) : "";
     const lastAt = c.interactions[0]?.date ?? c.updatedAt;
     const idleDays = Math.floor((now.getTime() - lastAt.getTime()) / 86_400_000);
     const testing = c.status === "TESTING";
@@ -100,7 +100,7 @@ export async function clientBoard(scope: Prisma.CompanyWhereInput) {
               : stale
                 ? { level: "watch", text: `Sans nouvelles depuis ${idleDays} jours` }
                 : !entry && !deployed
-                  ? { level: "watch", text: standby ? "Pas de date de réveil" : "Aucune action prévue" }
+                  ? { level: "watch", text: standby ? "Pas de date pour recontacter" : "Aucune action prévue" }
                   : testing && !cycle.testCallConfirmed
                     ? { level: "watch", text: "Call de fin de test à dater" }
                     : null;
@@ -128,6 +128,9 @@ export async function clientBoard(scope: Prisma.CompanyWhereInput) {
       owner: c.assignedTo ? { id: c.assignedTo.id, name: c.assignedTo.displayName } : null,
       price: c.monthlyPrice,
       note: plan.note ?? null,
+      /** À recontacter : chaleur (1 à 5) et résumé. */
+      warmth: c.warmth,
+      recontactSummary: c.recontactSummary,
       customized: Object.keys(plan).length > 0,
       label: cycle.label,
       position: cycle.position,

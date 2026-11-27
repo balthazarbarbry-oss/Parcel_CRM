@@ -400,10 +400,10 @@ export async function buildWeekReport(anchor: Date): Promise<WeekReport> {
       },
       {
         kind: "table",
-        title: "Reculs (perdus, en veille)",
+        title: "Reculs (perdus, à recontacter)",
         head: ["Entreprise", "Avant", "Après", "Le"],
         rows: setbacks.map((m) => [m.name, m.from ? pipelineStatusLabels[m.from] : "—", pipelineStatusLabels[m.to], day(m.at)]),
-        empty: "Aucun client perdu ni mis en veille cette semaine.",
+        empty: "Aucun client perdu ni passé « À recontacter » cette semaine.",
       },
       {
         kind: "table",

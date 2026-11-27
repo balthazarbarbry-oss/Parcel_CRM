@@ -238,6 +238,11 @@ export function createFakeGmail() {
         const name = prompt.match(/Entreprise : ([^\n]+)/)?.[1]?.trim() ?? "?";
         return reply(JSON.stringify({ univers: `l'univers de ${name}`, categorie: "les chaussures de trail", casUsage: "le choix d'une chaussure selon le terrain", questionClient: "Je débute le trail, quelle chaussure pour des sentiers caillouteux ?", typeProduits: "chaussures et sacs", produit: "chaussure de trail", besoin: "une paire pour un premier trail", produitA: "", produitB: "" }));
       }
+      // Résumé « À recontacter » (actions.ts, summarizeForRecontact) : reprend l'entreprise et compte les échanges reçus.
+      if (/« À recontacter »/.test(String(body.system))) {
+        const name = prompt.match(/Entreprise : ([^\n]+)/)?.[1]?.trim() ?? "?";
+        return reply(`Résumé de ${name} : ${prompt.split("\n").filter((l) => l.startsWith("- ")).length} échange(s), intéressé mais pas le moment.`);
+      }
       if (/brief/i.test(String(body.system))) {
         const name = prompt.match(/Entreprise : ([^\n(]+)/)?.[1]?.trim() ?? "?";
         return reply(`Brief de ${name}\n- Où en est-on : premier échange à faire\n- À creuser : leur catalogue`);

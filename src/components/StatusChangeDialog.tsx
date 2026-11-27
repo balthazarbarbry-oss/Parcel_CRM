@@ -3,7 +3,7 @@
 import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import { changeStatusWithDetails, statusDialogData } from "@/app/actions";
+import { changeStatusWithDetails, statusDialogData, summarizeForRecontact } from "@/app/actions";
 import { DateField, TimeInput } from "@/components/DateFields";
 import type { PipelineStatus } from "@/generated/prisma";
 import { pipelineStatusLabels } from "@/lib/labels";
@@ -36,14 +36,14 @@ const SUBTITLE: Partial<Record<PipelineStatus, string>> = {
   TESTING: "dates du test (1 semaine par défaut), documentation et notes ; appel facultatif",
   PILOT_1: "fin du test, avis sur la solution et suite",
   PILOT_2: "début et paramétrage du pilote",
-  STANDBY: "client chaud, pas le moment : date de réveil et notes",
+  STANDBY: "client intéressé, pas le moment : date pour recontacter, chaleur de 1 à 5, résumé des échanges",
   LOST: "la cause de la perte",
 };
 
 /**
  * Pop-up affiché quand une entreprise change d'étape : on y recueille ce qui compte pour cette étape (dates, paramétrage, documentation,
  * avis, cause de la perte…), puis tout est créé d'un coup (statut, tâches, historique). Une date d'appel n'est imposée que pour la démo
- * et la mise en veille ; ailleurs, on la pose seulement si on le veut.
+ * et le passage en « À recontacter » ; ailleurs, on la pose seulement si on le veut.
  */
 export function StatusChangeDialog({
   companyId,
@@ -63,7 +63,7 @@ export function StatusChangeDialog({
     const [agenda, setAgenda] = useState(true);
   const [invite, setInvite] = useState(true);
   const isDemo = status === "DEMO_SCHEDULED";
-  // En veille : client chaud, pas un sujet tout de suite ; on choisit la date de réveil (un mois par défaut).
+  // À recontacter : client intéressé, pas le moment ; date de reprise de contact (un mois par défaut), chaleur de 1 à 5 et résumé.
   const isStandby = status === "STANDBY";
   const isLost = status === "LOST";
   // Appel ou mail à une date : facultatif après la démo (coché à la demande).
@@ -200,8 +200,8 @@ export function StatusChangeDialog({
               <>
                 <div className="grid grid-cols-2 gap-3">
                     <label className={`${label} col-span-2`}>
-                      <span className={labelText}>{isStandby ? "Réveil : reprendre contact le" : "Le"}</span>
-                      <DateField name="date" required offsetDays={isStandby ? 30 : 2} className={field} />
+                      <span className={labelText}>Recontacter le</span>
+                      <DateField name="date" required offsetDays={30} className={field} />
                     </label>
                     <label className={label}>
                       <span className={labelText}>Heure</span>
@@ -218,10 +218,9 @@ export function StatusChangeDialog({
                       </label>
                     )}
                   </div>
-                <label className={label}>
-                  <span className={labelText}>Pourquoi ce n&apos;est pas le moment</span>
-                  <textarea name="trialNotes" rows={3} placeholder="Budget l'an prochain, refonte du site en cours, attend la saison… et ce qui le fera bouger" className={field} />
-                </label>
+                <Warmth defaultValue={data.warmth} />
+                <RecontactSummary companyId={companyId} defaultValue={data.recontactSummary ?? ""} />
+                <MailExchanges mails={data.mails} />
                 <label className={label}>
                   <span className={labelText}>Assigné à</span>
                   <select name="assigneeId" defaultValue={data.assignedToId ?? data.meId} className={field}>
@@ -232,7 +231,7 @@ export function StatusChangeDialog({
                     ))}
                   </select>
                 </label>
-                <p className="text-xs text-slate-500">Les relances et la démo prévues s&apos;arrêtent. Le client reste dans Clients, sans alerte, et revient en tête le jour du réveil.</p>
+                <p className="text-xs text-slate-500">Les relances et la démo prévues s&apos;arrêtent. Le client reste dans Clients (« À recontacter »), sans alerte, et revient en tête le jour prévu.</p>
               </>
             ) : isLost ? (
               <>
@@ -338,7 +337,7 @@ export function StatusChangeDialog({
                 {withCall && (
                   <div className="grid grid-cols-2 gap-3">
                     <label className={`${label} col-span-2`}>
-                      <span className={labelText}>{isStandby ? "Réveil : reprendre contact le" : "Le"}</span>
+                      <span className={labelText}>Le</span>
                       <DateField name="date" required offsetDays={isStandby ? 30 : 2} className={field} />
                     </label>
                     <label className={label}>
@@ -384,5 +383,85 @@ export function StatusChangeDialog({
       </div>
     </div>,
     document.body
+  );
+}
+
+/** Chaleur du client à recontacter : de 1 (tiède) à 5 (très chaud), obligatoire. */
+export const WARMTH_LABELS = ["Tiède", "Curieux", "Intéressé", "Chaud", "Très chaud"] as const;
+function Warmth({ defaultValue }: { defaultValue: number | null }) {
+  return (
+    <fieldset className={label}>
+      <legend className={`${labelText} mb-1`}>Chaleur du client</legend>
+      <div className="grid grid-cols-5 gap-1.5" data-testid="warmth">
+        {WARMTH_LABELS.map((l, i) => (
+          <label key={l} className="flex cursor-pointer flex-col items-center gap-0.5 rounded-lg border border-slate-300 bg-white px-1 py-2 text-center has-[:checked]:border-brand has-[:checked]:bg-brand has-[:checked]:text-on-brand">
+            <input type="radio" name="warmth" value={i + 1} required defaultChecked={defaultValue === i + 1} className="sr-only" />
+            <span className="text-base font-bold tabular-nums">{i + 1}</span>
+            <span className="text-[11px] leading-tight">{l}</span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+/** Résumé de la situation, à écrire ou à faire rédiger par l'IA d'après les échanges (mails, appels, notes). */
+function RecontactSummary({ companyId, defaultValue }: { companyId: string; defaultValue: string }) {
+  const [text, setText] = useState(defaultValue);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  return (
+    <label className={label}>
+      <span className="flex items-center justify-between gap-2">
+        <span className={labelText}>Résumé</span>
+        <button
+          type="button"
+          disabled={pending}
+          onClick={() =>
+            startTransition(async () => {
+              setError(null);
+              try {
+                setText(await summarizeForRecontact(companyId));
+              } catch (e) {
+                setError(errorText(e, "Résumé IA impossible"));
+              }
+            })
+          }
+          className="rounded-md bg-white px-2 py-1 text-xs font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-60"
+        >
+          {pending ? "Résumé en cours…" : "Résumer les échanges avec l'IA"}
+        </button>
+      </span>
+      <textarea
+        name="summary"
+        rows={4}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        placeholder="Où on en est, pourquoi ce n'est pas le moment (budget l'an prochain, refonte du site…), ce qui le fera bouger"
+        className={field}
+      />
+      {error && <span className="text-xs text-red-700">{error}</span>}
+    </label>
+  );
+}
+
+/** Derniers échanges de mails avec l'entreprise (envoyés et reçus), pour écrire le résumé sans quitter le pop-up. */
+function MailExchanges({ mails }: { mails: Data["mails"] }) {
+  if (!mails.length) return <p className="text-xs text-slate-500">Aucun échange de mail avec cette entreprise.</p>;
+  return (
+    <details className="rounded-lg border border-slate-200 px-3 py-2 text-sm" data-testid="recontact-mails">
+      <summary className="cursor-pointer text-xs font-bold uppercase tracking-wide text-slate-500">Échanges de mails ({mails.length})</summary>
+      <ol className="mt-2 flex max-h-56 flex-col gap-2 overflow-y-auto">
+        {mails.map((m) => (
+          <li key={m.id} className="border-l-2 border-red-200 pl-2">
+            <p className="text-xs text-slate-500">
+              {m.day} · {m.who}
+            </p>
+            {m.subject && <p className="text-xs font-semibold text-slate-700">{m.subject}</p>}
+            <p className="line-clamp-3 whitespace-pre-wrap text-xs text-slate-700">{m.content}</p>
+          </li>
+        ))}
+      </ol>
+    </details>
   );
 }

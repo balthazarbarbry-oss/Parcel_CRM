@@ -50,7 +50,9 @@ import { isSmtpConfigured, sendMail } from "@/lib/mail";
 import { CALL_SLOTS_KEY, formatSlots, parseSlots } from "@/lib/callSlots";
 import { AUTO_SENDER_KEY, AUTO_SEQUENCE_KEY } from "@/lib/autoSequence";
 import { connectCalendly, disconnectCalendly } from "@/lib/calendly";
-import { ARCHIVED, calendarEntryTypeLabels, companyCmsLabels, hasTime, isFilterStatus, isProspectStatus, leadSourceOrder, reachOf, RELATION_CIRCLES, statusName } from "@/lib/labels";
+import { ARCHIVED, calendarEntryTypeLabels, companyCmsLabels, hasTime, interactionTypeLabels, isFilterStatus, isProspectStatus, leadSourceOrder, reachOf, RELATION_CIRCLES, statusName } from "@/lib/labels";
+import { askClaude } from "@/lib/ai";
+import { interactionWho, whoLabel } from "@/lib/feedTypes";
 import { TEAM, deleteMessage, dmConv, markRead, sendMessage, type MessageRef } from "@/lib/messages";
 import { addMeetToEvent, createMeetEvent, createMeetInvite, disconnectGoogleAccount, ensureEntryMeet, getGoogleAccount, hasGmailAccess, isGoogleConfigured, listCalendars, pushEntry, removeEvent, saveReadCalendars } from "@/lib/google";
 import { GmailAuthError, getMessages, listMessageIds, sendMessage as sendGmail } from "@/lib/gmail";
@@ -945,13 +947,15 @@ const STATUS_DIALOG: PipelineStatus[] = ["DEMO_SCHEDULED", "AWAITING_TEST", "TES
 export async function statusDialogData(companyId: string) {
   const me = await currentUser();
   if (!me) throw new Error("Non connecté");
-  const [company, users, demo] = await Promise.all([
+  const [company, users, demo, mails] = await Promise.all([
     prisma.company.findUnique({ where: { id: companyId }, include: { contacts: true } }),
     prisma.user.findMany({ orderBy: { createdAt: "asc" }, select: { id: true, displayName: true } }),
     // Le dernier call de démo (fait ou prévu) : jour de début d'attente du test par défaut.
     prisma.calendarEntry.findFirst({ where: { companyId, type: "DEMO", status: { not: "CANCELLED" }, date: { lte: endOfDay(new Date()) } }, orderBy: { date: "desc" }, select: { date: true } }),
+    prisma.interaction.findMany({ where: { companyId, type: "EMAIL" }, orderBy: { date: "desc" }, take: 10, include: { author: { select: { id: true, displayName: true } } } }),
   ]);
   if (!company) throw new Error("Entreprise introuvable");
+  const team = new Map(users.map((u) => [u.displayName, u.id]));
   return {
     tier: tierFor(company),
     demoDay: demo ? format(demo.date, "yyyy-MM-dd") : null,
@@ -965,7 +969,39 @@ export async function statusDialogData(companyId: string) {
     assignedToId: company.assignedToId,
     meId: me.uid,
     googleReady: await googleReady(me.uid),
+    // À recontacter : chaleur et résumé déjà notés (pour les reprendre), et les derniers échanges de mails.
+    warmth: company.warmth,
+    recontactSummary: company.recontactSummary,
+    mails: mails.map((m) => ({ id: m.id, day: format(m.date, "d MMM yyyy", { locale: fr }), who: whoLabel(interactionWho(m, team)), subject: m.subject, content: m.content })),
   };
+}
+
+/**
+ * « À recontacter » : résumé de la relation rédigé par l'IA d'après les derniers échanges (mails, appels, notes, rendez-vous), pour le pop-up.
+ * Rien d'inventé : seulement ce que disent les échanges.
+ */
+export async function summarizeForRecontact(companyId: string): Promise<string> {
+  const me = await currentUser();
+  if (!me) throw new Error("Non connecté");
+  const [company, items, users] = await Promise.all([
+    prisma.company.findUnique({ where: { id: companyId }, select: { name: true, status: true } }),
+    prisma.interaction.findMany({ where: { companyId }, orderBy: { date: "desc" }, take: 25, include: { author: { select: { id: true, displayName: true } } } }),
+    prisma.user.findMany({ select: { id: true, displayName: true } }),
+  ]);
+  if (!company) throw new Error("Entreprise introuvable");
+  if (!items.length) throw new Error("Aucun échange à résumer pour l'instant");
+  const team = new Map(users.map((u) => [u.displayName, u.id]));
+  const lines = items
+    .reverse()
+    .map((i) => `- ${format(i.date, "d MMM yyyy", { locale: fr })} · ${interactionTypeLabels[i.type]}${i.subject ? ` (${i.subject})` : ""} · ${whoLabel(interactionWho(i, team))} : ${i.content.replace(/\s+/g, " ").slice(0, 600)}`)
+    .join("\n");
+  return askClaude({
+    system:
+      "Tu rédiges, en français, le résumé d'une relation commerciale pour un client « À recontacter » : intéressé, mais ce n'est pas le moment. 3 à 5 phrases courtes et factuelles : où on en est, pourquoi ce n'est pas le moment, ce qui le fera bouger, quand et comment reprendre contact. N'invente rien : seulement ce que disent les échanges. Texte brut, sans titre ni puces.",
+    prompt: `Entreprise : ${company.name}\nÉchanges (du plus ancien au plus récent) :\n${lines}`,
+    maxTokens: 800,
+    effort: "low",
+  });
 }
 
 /** Veille d'une date (heure fixée), en sautant le week-end : un mail de confirmation « la veille » d'une démo du lundi part le vendredi. */
@@ -1071,10 +1107,14 @@ export async function changeStatusWithDetails(companyId: string, status: string,
     const notes = text("demoNotes");
     await note(`Démo planifiée le ${dayLabel(at)} à ${format(at, "HH:mm")}${notes ? ` — ${notes}` : ""}`);
   } else if (status === "STANDBY") {
-    // Client chaud mis en veille : tout ce qui était prévu (relances, démo) s'arrête ; une seule tâche de réveil, à la date choisie.
+    // À recontacter : client intéressé, pas le moment. Tout ce qui était prévu (relances, démo) s'arrête ; une seule tâche, à la date choisie,
+    // avec la chaleur (1 à 5) et le résumé, gardés aussi sur la fiche.
     const at = dateFromForm(formData, 30, 10);
     const nextType = (["CALL", "EMAIL", "LINKEDIN"] as const).find((t) => t === text("nextType")) ?? "CALL";
-    const notes = text("trialNotes");
+    const warmth = Number(text("warmth"));
+    if (!Number.isInteger(warmth) || warmth < 1 || warmth > 5) throw new Error("Note la chaleur du client, de 1 à 5");
+    const notes = text("summary");
+    await prisma.company.update({ where: { id: companyId }, data: { warmth, recontactSummary: notes || null } });
     const open = await prisma.calendarEntry.findMany({
       where: { companyId, status: "PLANNED", type: { in: ["CALL", "EMAIL", "FOLLOW_UP", "LINKEDIN", "DEMO"] } },
       select: { id: true, ownerId: true, googleEventId: true, type: true },
@@ -1084,13 +1124,13 @@ export async function changeStatusWithDetails(companyId: string, status: string,
       for (const e of open.filter((x) => x.type === "DEMO")) await removeEvent(e.ownerId, e.googleEventId, e.id);
       summary.push(`${open.length} tâche${open.length > 1 ? "s" : ""} prévue${open.length > 1 ? "s" : ""} arrêtée${open.length > 1 ? "s" : ""}`);
     }
-    await addTask(nextType, at, `Réveil : reprendre contact (client en veille)${notes ? `\n${notes}` : ""}`);
-    summary.push(`réveil le ${dayLabel(at)}`);
+    await addTask(nextType, at, `Recontacter (chaleur ${warmth}/5)${notes ? `\n${notes}` : ""}`);
+    summary.push(`à recontacter le ${dayLabel(at)}, chaleur ${warmth}/5`);
     if (assignee !== company.assignedToId) {
       await prisma.company.update({ where: { id: companyId }, data: { assignedToId: assignee } });
       summary.push("responsable mis à jour");
     }
-    await note(`En veille jusqu'au ${dayLabel(at)}${notes ? ` — ${notes}` : ""}`);
+    await note(`À recontacter le ${dayLabel(at)} · chaleur ${warmth}/5${notes ? ` — ${notes}` : ""}`);
   } else if (status === "LOST") {
     // Perdu : pas de date, mais la cause (motif en un clic et précisions) ; tout ce qui était prévu s'arrête.
     const reason = REFUSAL_REASONS.find((r) => r.key === text("reason") && r.key !== "WRONG_PERSON");

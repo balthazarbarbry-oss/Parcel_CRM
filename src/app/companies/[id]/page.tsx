@@ -8,6 +8,9 @@ import { prisma } from "@/lib/prisma";
 import { activityFeed } from "@/lib/activityFeed";
 import { getFavoriteTemplate } from "@/lib/mailAssets";
 import { CompanyHistory } from "@/components/CompanyHistory";
+import { HistoryTimeline } from "@/components/HistoryTimeline";
+import { WarmthDots } from "@/components/WarmthDots";
+import { RecontactEditButton } from "@/components/RecontactEditButton";
 import {
   createCalendarEntry,
   createContact,
@@ -184,6 +187,7 @@ export default async function CompanyDetailPage({
   const linkedins = company.contacts.map((c) => c.linkedin).filter((l): l is string => !!l?.trim());
   // Historique de la fiche : échanges, notes et statuts, toute l'équipe confondue (les tâches et les modifications sont dans /historique).
   const history = await activityFeed({ companyId: company.id, limit: 150, categories: ["exchange", "note", "status"] });
+  const mailItems = history.items.filter((i) => i.channel === "mail");
   const [mailAccount, calendarAccount, elsewhere, sectorClients, discussions, painGrid, mailsSent] = await Promise.all([
     user ? getGoogleAccount(user.uid, "MAIL") : null,
     user && isGoogleConfigured() ? getGoogleAccount(user.uid, "CALENDAR") : null,
@@ -557,6 +561,34 @@ export default async function CompanyDetailPage({
             </div>
           </ContactSlider>
         </section>
+
+        {/* À recontacter : client intéressé mais pas le moment ; chaleur, résumé et échanges de mails (la date est la prochaine étape). */}
+        {company.status === "STANDBY" && (
+          <section id="a-recontacter" className={`${block} ring-1 ring-pink-200`} data-testid="recontact">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className={sectionTitle}>À recontacter</h2>
+              <span className="flex items-center gap-3">
+                <WarmthDots value={company.warmth} />
+                <RecontactEditButton companyId={company.id} companyName={company.name} label={company.warmth ? "Modifier" : "Noter la chaleur et le résumé"} />
+              </span>
+            </div>
+            {company.recontactSummary ? (
+              <p className="whitespace-pre-wrap text-sm text-slate-800" data-testid="recontact-summary">
+                {company.recontactSummary}
+              </p>
+            ) : (
+              <p className="text-sm text-slate-500">Pas encore de résumé.</p>
+            )}
+            <details>
+              <summary className="cursor-pointer text-xs font-semibold text-slate-500 hover:text-slate-900">
+                Échanges de mails ({mailItems.length})
+              </summary>
+              <div className="mt-2">
+                <HistoryTimeline items={mailItems} empty="Aucun échange de mail avec cette entreprise." />
+              </div>
+            </details>
+          </section>
+        )}
 
         {/* Historique : les échanges, les notes et les statuts (ni les tâches, ni les modifications de fiche). */}
         <section id="historique" className={block}>

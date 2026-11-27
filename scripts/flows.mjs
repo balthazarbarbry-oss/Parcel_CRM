@@ -247,10 +247,10 @@ async function main() {
     const back = workday(10);
     const rt = await act("recordProspectOutcome", laterTask.id, "ST_DEMO_LATER", form({ date: ymd(back), time: "09:30" }));
     const laterPlanned = await planned(laterCo.id);
-    check(rt.ok && (await prisma.company.findUnique({ where: { id: laterCo.id } })).status === "STANDBY" && laterPlanned.length === 1 && ymd(laterPlanned[0].date) === ymd(back), "démo faite, chaud mais pas le moment : « En veille (chaud) » + réveil à la date choisie", rt.error);
+    check(rt.ok && (await prisma.company.findUnique({ where: { id: laterCo.id } })).status === "STANDBY" && laterPlanned.length === 1 && ymd(laterPlanned[0].date) === ymd(back), "démo faite, chaud mais pas le moment : « À recontacter » + reprise de contact à la date choisie", rt.error);
     // Au réveil : il veut tester → « En attente de test ».
     const wake = await act("recordProspectOutcome", laterPlanned[0].id, "ST_WAKE_TEST", form({ date: ymd(workday(12)), time: "10:00" }));
-    check(wake.ok && (await prisma.company.findUnique({ where: { id: laterCo.id } })).status === "AWAITING_TEST", "réveil d'un client en veille : « On reprend : veut tester » → En attente de test", wake.error);
+    check(wake.ok && (await prisma.company.findUnique({ where: { id: laterCo.id } })).status === "AWAITING_TEST", "reprise de contact d'un client à recontacter : « On reprend : veut tester » → En attente de test", wake.error);
 
     // No show : seule la démo passée est close (sans compter comme faite), la fiche reste en « Call de démo planifié », relance pour un nouveau créneau.
     const ns = await company("DemoNoShow", { status: "DEMO_SCHEDULED" });
@@ -272,21 +272,45 @@ async function main() {
       JSON.stringify([rn.error, rn.result?.summary, nsPlanned.map((e) => [e.type, e.date, e.notes])])
     );
 
-    // Mis en veille depuis la fiche : relances et démo prévues arrêtées, une seule tâche de réveil, une note ; ni « à relancer » ni Prospecter.
-    const sb = await company("Veille", { status: "DEMO_SCHEDULED" });
+    // « À recontacter » depuis la fiche : relances et démo prévues arrêtées, une seule tâche à la date choisie, chaleur (1 à 5) et résumé
+    // gardés sur la fiche, une note ; ni « à relancer » ni Prospecter.
+    const sb = await company("Veille", { status: "DEMO_SCHEDULED", contacts: [{ name: "Vera Veille", email: "vera@veille.test", isPrimary: true }] });
     await task(sb, "DEMO", { date: day(1, 14) });
     await task(sb, "EMAIL", { date: day(1) });
+    await prisma.interaction.createMany({
+      data: [
+        { companyId: sb.id, contactId: sb.contacts[0].id, type: "EMAIL", subject: "Votre boutique", content: "Mail envoyé depuis le CRM — « Votre boutique »", authorId: owner.id, authorName: owner.displayName, date: day(-6) },
+        { companyId: sb.id, contactId: sb.contacts[0].id, type: "EMAIL", subject: "Re: Votre boutique", content: "Intéressée, mais on refait le site, recontactez-moi en mars.", authorName: "Vera Veille", date: day(-5) },
+      ],
+    });
+    const dlgData = await act("statusDialogData", sb.id);
+    check(dlgData.result?.mails?.length === 2 && dlgData.result.mails.some((m) => m.who === "Vera Veille (prospect)") && dlgData.result.mails.some((m) => m.who === owner.displayName), "À recontacter : le pop-up montre les échanges de mails (qui a écrit quoi)", JSON.stringify(dlgData.result?.mails));
+    const ai = await act("summarizeForRecontact", sb.id);
+    check(ai.ok && ai.result === `Résumé de ${PREFIX}Veille : 2 échange(s), intéressé mais pas le moment.`, "À recontacter : résumé des échanges rédigé par l'IA", JSON.stringify(ai));
     const wakeDay = workday(25);
-    const put = await act("changeStatusWithDetails", sb.id, "STANDBY", form({ date: ymd(wakeDay), time: "09:30", nextType: "CALL", trialNotes: "Budget l'an prochain", assigneeId: owner.id }));
+    const noWarmth = await act("changeStatusWithDetails", sb.id, "STANDBY", form({ date: ymd(wakeDay), time: "09:30", nextType: "CALL", summary: "x", assigneeId: owner.id }));
+    check(!noWarmth.ok && /chaleur/.test(noWarmth.error ?? "") && (await prisma.company.findUnique({ where: { id: sb.id } })).status === "DEMO_SCHEDULED", "À recontacter : la chaleur (1 à 5) est obligatoire", JSON.stringify(noWarmth));
+    const put = await act("changeStatusWithDetails", sb.id, "STANDBY", form({ date: ymd(wakeDay), time: "09:30", nextType: "CALL", warmth: "4", summary: "Refonte du site en cours, budget en mars", assigneeId: owner.id }));
     const sbPlanned = await planned(sb.id);
-    const sbNote = await prisma.interaction.findFirst({ where: { companyId: sb.id, content: { startsWith: "En veille jusqu'au" } } });
+    const sbNote = await prisma.interaction.findFirst({ where: { companyId: sb.id, content: { startsWith: "À recontacter le" } } });
+    const sbCo = await prisma.company.findUnique({ where: { id: sb.id } });
     check(
-      put.ok && (await prisma.company.findUnique({ where: { id: sb.id } })).status === "STANDBY" && sbPlanned.length === 1 && sbPlanned[0].type === "CALL" && ymd(sbPlanned[0].date) === ymd(wakeDay) && sbPlanned[0].notes.includes("Budget l'an prochain") && !!sbNote,
-      "« En veille » depuis la fiche : tâches prévues arrêtées, un seul réveil à la date choisie, note dans l'historique",
-      JSON.stringify([put, sbPlanned.map((e) => [e.type, ymd(e.date)])])
+      put.ok && sbCo.status === "STANDBY" && sbCo.warmth === 4 && sbCo.recontactSummary === "Refonte du site en cours, budget en mars" && sbPlanned.length === 1 && sbPlanned[0].type === "CALL" && ymd(sbPlanned[0].date) === ymd(wakeDay) && sbPlanned[0].notes.includes("chaleur 4/5") && sbPlanned[0].notes.includes("budget en mars") && sbNote?.content.includes("chaleur 4/5"),
+      "« À recontacter » depuis la fiche : tâches prévues arrêtées, une seule tâche à la date choisie, chaleur et résumé gardés, note dans l'historique",
+      JSON.stringify([put, sbPlanned.map((e) => [e.type, ymd(e.date), e.notes]), sbCo.warmth, sbCo.recontactSummary])
     );
-    const clients = (await fetch(`${BASE}/suivre?vue=etapes`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
-    check(clients.includes("En veille") && clients.includes(`${PREFIX}Veille`), "page Clients : colonne « En veille » avec le client");
+    const fiche = (await fetch(`${BASE}/companies/${sb.id}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    check(fiche.includes('data-testid="recontact"') && fiche.includes('data-warmth="4"') && fiche.includes("Refonte du site en cours, budget en mars") && fiche.includes("Échanges de mails (2)"), "fiche : bloc « À recontacter » (chaleur, résumé, échanges de mails)");
+    const clientsPage = async (q) => (await fetch(`${BASE}/suivre${q}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    const board = await clientsPage("");
+    const group = board.slice(Math.max(0, board.indexOf('data-testid="clients-standby"')));
+    const stages = await clientsPage("?vue=etapes");
+    const card = stages.slice(Math.max(0, stages.indexOf(`data-stage-card="${sb.id}"`)), stages.indexOf(`data-stage-card="${sb.id}"`) + 3000);
+    check(
+      board.includes('data-testid="clients-standby"') && group.includes(`${PREFIX}Veille`) && group.includes('data-warmth="4"') && group.includes("budget en mars") && stages.includes("À recontacter") && card.includes('data-warmth="4"'),
+      "page Clients : « À recontacter » avec la chaleur et le résumé du client (vue d'ensemble et par étape)",
+      JSON.stringify({ group: board.includes('data-testid="clients-standby"'), stageCard: stages.includes(`data-stage-card="${sb.id}"`) })
+    );
   }
 
   console.log("« En test » : étape flottante, prochain contact choisi à chaque action, puis Pilote 1 → Pilote 2 → Déployé");

@@ -109,7 +109,7 @@ const STAGE_PLAYS_BASE: Record<StageStatus, Record<Exclude<Channel, "WHATSAPP">,
     LINKEDIN: stage("Message de suivi", "Envoyer un message LinkedIn de suivi", "Message LinkedIn de suivi", "DEPLOYMENT"),
   },
   STANDBY: {
-    CALL: stage("Appel de réveil", "Reprendre contact par téléphone", "Réveil du client en veille", "REACTIVATION"),
+    CALL: stage("Appel de réveil", "Reprendre contact par téléphone", "Reprise de contact du client à recontacter", "REACTIVATION"),
     EMAIL: stage("Mail de réveil", "Reprendre contact par mail", "Réveil du client par mail", "REACTIVATION", "Envoyer le mail"),
     LINKEDIN: stage("Message de réveil", "Reprendre contact sur LinkedIn", "Réveil du client sur LinkedIn", "REACTIVATION"),
   },
@@ -130,7 +130,7 @@ export const STAGE_GOALS: Record<StageStatus, string> = {
   PILOT_1: "En attente de pilote : le test est fini. Recueille son avis, puis lance le « Pilote » ou passe directement en « Déployé ».",
   PILOT_2: "Pilote : suis le pilote (part du trafic, catégorie, point d'entrée), planifie les points, puis note « Déployé » quand il passe en production.",
   DEPLOYMENT: "Déployé : garde le contact et planifie le prochain point.",
-  STANDBY: "En veille : client chaud, mais ce n'est pas le moment pour lui. Au réveil, reprends contact : nouvelle démo, essai, ou nouvelle date de réveil.",
+  STANDBY: "À recontacter : client intéressé, mais ce n'est pas le moment pour lui. À la date prévue, reprends contact : nouvelle démo, essai, ou nouvelle date.",
   LOST: "Perdu : tu peux tenter une réactivation. S'il redevient intéressé, une démo est planifiée.",
 };
 
@@ -185,9 +185,9 @@ const noAnswer = (note: string, days = 2) =>
   o("ST_NO_ANSWER", "Pas de réponse", "warning", `Rappel dans ${days} jour${days > 1 ? "s" : ""}`, { next: { type: "CALL", days, note } });
 const lost = (label = "Plus intéressé") => o("ST_LOST", label, "negative", "Passe en « Perdu » (tâches restantes annulées)", { status: "LOST", closing: true }, "reason");
 const deployed = () => o("ST_DEPLOYED", "Déployé", "positive", "Passe en « Déployé » (tâches restantes annulées)", { status: "DEPLOYMENT", closing: true });
-/** Client chaud, mais pas un sujet tout de suite : « En veille », réveil à la date choisie (il reste dans Clients, sans alerte). */
+/** Client chaud, mais pas un sujet tout de suite : « À recontacter », reprise de contact à la date choisie (il reste dans Clients, sans alerte). */
 const onHold = (T: "CALL" | "EMAIL" | "LINKEDIN" | "WHATSAPP", note: string) =>
-  o("ST_LATER_HOLD", "Pas le moment : en veille", "warning", "Passe en « En veille » + réveil à la date choisie", { status: "STANDBY", next: { type: T, days: 30, note } }, "callback");
+  o("ST_LATER_HOLD", "Pas le moment : à recontacter", "warning", "Passe en « À recontacter » + reprise de contact à la date choisie", { status: "STANDBY", next: { type: T, days: 30, note } }, "callback");
 
 /**
  * Scénarios de chaque étape, dans l'ordre où ils arrivent : proposer, relancer, préciser, confirmer, décaler ou annuler, conclure.
@@ -241,7 +241,7 @@ function stageList(status: StageStatus, channel: Channel): StageOutcomeDef[] {
           "ST_DEMO_LATER",
           "Démo réalisée : chaud, mais pas le moment",
           "warning",
-          "Passe en « En veille » + réveil à la date choisie",
+          "Passe en « À recontacter » + reprise de contact à la date choisie",
           { demo: "done", status: "STANDBY", next: { type: T, days: 30, note: "Réveil : reprendre contact après la démo" } },
           "callback"
         ),
@@ -302,13 +302,13 @@ function stageList(status: StageStatus, channel: Channel): StageOutcomeDef[] {
         o("ST_LIVE", "Tout est en place", "positive", "Noté sur la fiche"),
       ];
     case "STANDBY":
-      // Réveil d'un client chaud mis en veille : on reprend (démo ou essai), on repousse, ou c'est fini.
+      // Reprise de contact d'un client à recontacter : on reprend (démo ou essai), on repousse, ou c'est fini.
       return [
         reply(call ? "Appel de réveil fait" : channel === "EMAIL" ? "Mail de réveil envoyé" : "Message de réveil envoyé", "Noté sur la fiche", "info", "ST_WAKE_SENT"),
         o("ST_WAKE_DEMO", "On reprend : nouvelle démo", "positive", "Passe en « Call de démo planifié » + démo", { demo: "schedule", status: "DEMO_SCHEDULED" }, "demo"),
         o("ST_WAKE_TEST", "On reprend : veut tester", "positive", "Passe en « En attente de test » + prochain contact à la date choisie", { status: "AWAITING_TEST", next: { type: T, days: 2, note: "Lancer l'essai" } }, "callback"),
-        o("ST_STILL_LATER", "Toujours pas le moment", "warning", "Reste en veille + réveil à la date choisie", { next: { type: T, days: 30, note: "Réveil : reprendre contact" } }, "callback"),
-        ...(call ? [noAnswer("Rappeler (client en veille)", 2)] : []),
+        o("ST_STILL_LATER", "Toujours pas le moment", "warning", "Reste à recontacter + nouvelle date de reprise de contact", { next: { type: T, days: 30, note: "Réveil : reprendre contact" } }, "callback"),
+        ...(call ? [noAnswer("Rappeler (client à recontacter)", 2)] : []),
         lost(),
       ];
     case "LOST":

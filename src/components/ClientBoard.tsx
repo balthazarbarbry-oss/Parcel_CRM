@@ -5,6 +5,7 @@ import { useState, useTransition, type DragEvent } from "react";
 import Link from "next/link";
 import { updateCompanyStatus } from "@/app/actions";
 import { StatusChangeDialog, needsStatusDialog } from "@/components/StatusChangeDialog";
+import { WarmthDots } from "@/components/WarmthDots";
 import { TierPill } from "@/components/TierPill";
 import type { PipelineStatus } from "@/generated/prisma";
 import { STAGE_INFO, friseOf } from "@/lib/clientCycle";
@@ -145,7 +146,7 @@ function TierSection({ tier, clients }: { tier: Tier | null; clients: BoardClien
   );
 }
 
-/** Déployés et clients en veille : hors de la frise, une petite carte suffit. */
+/** Déployés et clients à recontacter : hors de la frise, une petite carte suffit. */
 function CompactGroup({ title, hint, clients, testId, showPrice }: { title: string; hint?: string; clients: BoardClient[]; testId: string; showPrice: boolean }) {
   if (!clients.length) return null;
   return (
@@ -164,8 +165,22 @@ function CompactGroup({ title, hint, clients, testId, showPrice }: { title: stri
                 {showPrice && c.price ? <span className="shrink-0 font-semibold tabular-nums text-slate-700">{euros(c.price)}/mois</span> : null}
                 <TierPill tier={c.tier} />
               </span>
-              <span className="w-full truncate text-slate-500">{c.status === "STANDBY" ? (c.next?.text ?? c.alert?.text) : c.label}</span>
-              <span className="w-full truncate text-slate-500">{c.status === "STANDBY" ? c.lastExchange : (c.next?.text ?? c.lastExchange)}</span>
+              {c.status === "STANDBY" ? (
+                <>
+                  <span className="flex w-full items-center justify-between gap-2 text-slate-500">
+                    <span className="truncate">{c.next?.text ?? c.alert?.text}</span>
+                    <WarmthDots value={c.warmth} />
+                  </span>
+                  <span className="line-clamp-2 w-full text-slate-600" title={c.recontactSummary ?? undefined}>
+                    {c.recontactSummary ?? c.lastExchange}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span className="w-full truncate text-slate-500">{c.label}</span>
+                  <span className="w-full truncate text-slate-500">{c.next?.text ?? c.lastExchange}</span>
+                </>
+              )}
             </Link>
           </div>
         ))}
@@ -282,6 +297,16 @@ function StageCard({ c }: { c: BoardClient }) {
         </span>
         <span className={`w-full truncate ${c.lateDays > 0 ? "font-semibold text-red-600" : "text-slate-800"}`}>{c.label}</span>
         {c.alert ? <span className={`w-full truncate ${LEVELS[c.alert.level].text}`}>{c.alert.text}</span> : c.next && <span className="w-full truncate text-slate-500">{c.next.text}</span>}
+        {c.status === "STANDBY" && (
+          <>
+            <WarmthDots value={c.warmth} />
+            {c.recontactSummary && (
+              <span className="line-clamp-2 w-full text-slate-600" title={c.recontactSummary}>
+                {c.recontactSummary}
+              </span>
+            )}
+          </>
+        )}
       </Link>
     </div>
   );
@@ -394,7 +419,7 @@ export function ClientBoard({ clients, canEdit }: { clients: BoardClient[]; canE
         {canEdit ? (
           <Tile label="Revenu mensuel" value={euros(signed)} hint={`${plural(deployed.length, "déployé")}${potential ? ` · ${euros(potential)} en cycle` : ""}`} testId="tile-revenue" />
         ) : (
-          <Tile label="Déployés" value={deployed.length} hint={`${standby.length} en veille`} testId="tile-deployed" />
+          <Tile label="Déployés" value={deployed.length} hint={`${standby.length} à recontacter`} testId="tile-deployed" />
         )}
       </div>
 
@@ -448,7 +473,7 @@ export function ClientBoard({ clients, canEdit }: { clients: BoardClient[]; canE
               <TierSection key={t ?? "none"} tier={t} clients={inTier(t)} />
             ))}
             <CompactGroup title="Déployés" hint={canEdit && signed ? `${euros(signed)}/mois` : undefined} clients={deployed} testId="clients-deployed" showPrice={canEdit} />
-            <CompactGroup title="En veille" clients={standby} testId="clients-standby" showPrice={canEdit} />
+            <CompactGroup title="À recontacter" clients={standby} testId="clients-standby" showPrice={canEdit} />
             <div className="xl:hidden">
               <UpcomingCard clients={shown} />
             </div>

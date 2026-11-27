@@ -35,7 +35,7 @@ export const metadata = { title: "Ma journée" };
 export const dynamic = "force-dynamic";
 
 /** Frise du parcours : « En attente » et « Perdu » n'y figurent pas, seulement dans la liste des entreprises. */
-// « En veille » n'est pas une étape de la ligne : c'est une pause (sa tuile est à gauche).
+// « À recontacter » n'est pas une étape de la ligne : c'est une pause (sa tuile est à gauche).
 const mainSteps = pipelineStatusOrder.filter((s) => s !== "ON_HOLD" && s !== "LOST" && s !== "STANDBY");
 
 const circleColors: Partial<Record<PipelineStatus, string>> = {

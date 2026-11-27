@@ -21,7 +21,7 @@ enum PipelineStatus {
   PILOT_1
   PILOT_2
   DEPLOYMENT
-  /// Client chaud mis en veille : pas un sujet tout de suite, on reprend contact à la date choisie (reste dans Clients).
+  /// « À recontacter » : client intéressé mais pas le moment ; date de reprise de contact, chaleur (1 à 5) et résumé (reste dans Clients).
   STANDBY
   ON_HOLD
   LOST
@@ -160,6 +160,10 @@ model Company {
   trafficRank      Int?
   /// Pause du cycle de vente (« pas intéressé », fin de cycle) : cachée des listes et du tableau jusqu'à cette date, puis de retour en Cold call.
   snoozedUntil     DateTime?
+  /// À recontacter (statut STANDBY) : chaleur du client, de 1 (tiède) à 5 (très chaud).
+  warmth           Int?
+  /// À recontacter : résumé de la situation et des échanges (pourquoi pas maintenant, ce qui le fera bouger).
+  recontactSummary String?
   /// J0 du schéma de prospection en cours : chaque étape est datée depuis ce jour (salesCycle.ts).
   cycleStartedAt   DateTime?
   /// Clients : dates du cycle modifiées pour ce client (test, pilotes, raison du décalage), voir clientCycle.ts. Vide : cycle standard de son Tier.
