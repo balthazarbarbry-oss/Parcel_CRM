@@ -35,8 +35,8 @@ export const metadata = { title: "Ma journée" };
 export const dynamic = "force-dynamic";
 
 /** Frise du parcours : « En attente » et « Perdu » n'y figurent pas, seulement dans la liste des entreprises. */
-// « À recontacter » n'est pas une étape de la ligne : c'est une pause (sa tuile est à gauche).
-const mainSteps = pipelineStatusOrder.filter((s) => s !== "ON_HOLD" && s !== "LOST" && s !== "STANDBY");
+// « Chaud à recontacter » et « En veille » ne sont pas des étapes de la ligne : ce sont des pauses.
+const mainSteps = pipelineStatusOrder.filter((s) => s !== "ON_HOLD" && s !== "LOST" && s !== "STANDBY" && s !== "DORMANT");
 
 const circleColors: Partial<Record<PipelineStatus, string>> = {
   TO_CONTACT: "bg-red-100 border-red-300 text-red-700",
@@ -46,6 +46,7 @@ const circleColors: Partial<Record<PipelineStatus, string>> = {
   TESTING: "bg-sky-100 border-sky-300 text-sky-700",
   PILOT_1: "bg-yellow-100 border-yellow-400 text-yellow-800",
   PILOT_2: "bg-emerald-100 border-emerald-300 text-emerald-700",
+  AWAITING_PRODUCTION: "bg-lime-100 border-lime-300 text-lime-800",
   DEPLOYMENT: "bg-teal-100 border-teal-300 text-teal-700",
 };
 
@@ -252,7 +253,7 @@ async function TodayKpis({ userId }: { userId: string }) {
 async function HomeAside({ userId }: { userId: string }) {
   const [me, inProgress, pilots, demos, recent] = await Promise.all([
     prisma.user.findUnique({ where: { id: userId }, select: { displayName: true, role: true, prospects: true } }),
-    prisma.company.count({ where: { status: { in: ["DEMO_SCHEDULED", "AWAITING_TEST", "TESTING", "PILOT_1", "PILOT_2", "DEPLOYMENT"] } } }),
+    prisma.company.count({ where: { status: { in: ["DEMO_SCHEDULED", "AWAITING_TEST", "TESTING", "PILOT_1", "PILOT_2", "AWAITING_PRODUCTION", "DEPLOYMENT"] } } }),
     prisma.company.count({ where: { status: { in: ["PILOT_1", "PILOT_2"] } } }),
     prisma.statusChange.count({ where: { status: "DEMO_SCHEDULED", createdAt: { gte: startOfWeek(new Date(), { weekStartsOn: 1 }) } } }),
     prisma.activity.findMany({ where: { userId }, orderBy: { at: "desc" }, take: 4, select: { id: true, at: true, summary: true, companyName: true, companyId: true } }),

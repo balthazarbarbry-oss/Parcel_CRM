@@ -346,9 +346,9 @@ export async function buildWeekReport(anchor: Date): Promise<WeekReport> {
     lastStatus.set(s.companyId, s.status);
     if (inWeek(s.createdAt) && (isClient(s.status) || (s.status === "LOST" && from && isClient(from)))) moves.push({ name: s.company.name, from, to: s.status, at: s.createdAt, by: s.user?.displayName ?? "CRM" });
   }
-  const STEP = ["DEMO_SCHEDULED", "AWAITING_TEST", "TESTING", "PILOT_1", "PILOT_2", "DEPLOYMENT"];
+  const STEP = ["DEMO_SCHEDULED", "AWAITING_TEST", "TESTING", "PILOT_1", "PILOT_2", "AWAITING_PRODUCTION", "DEPLOYMENT"];
   const forward = moves.filter((m) => STEP.includes(m.to) && (!m.from || !STEP.includes(m.from) || STEP.indexOf(m.to) > STEP.indexOf(m.from)));
-  const setbacks = moves.filter((m) => m.to === "LOST" || m.to === "STANDBY");
+  const setbacks = moves.filter((m) => m.to === "LOST" || m.to === "STANDBY" || m.to === "DORMANT");
   const moved = dateLogs
     .map((a) => ({ at: a.at, name: a.companyName ?? "—", change: ((a.changes as { field: string; before: string | null; after: string | null }[] | null) ?? []).find((c) => c.field === "Date") }))
     .filter((r) => r.change);
@@ -400,10 +400,10 @@ export async function buildWeekReport(anchor: Date): Promise<WeekReport> {
       },
       {
         kind: "table",
-        title: "Reculs (perdus, à recontacter)",
+        title: "Reculs (perdus, à recontacter, en veille)",
         head: ["Entreprise", "Avant", "Après", "Le"],
         rows: setbacks.map((m) => [m.name, m.from ? pipelineStatusLabels[m.from] : "—", pipelineStatusLabels[m.to], day(m.at)]),
-        empty: "Aucun client perdu ni passé « À recontacter » cette semaine.",
+        empty: "Aucun client perdu, à recontacter ou en veille cette semaine.",
       },
       {
         kind: "table",

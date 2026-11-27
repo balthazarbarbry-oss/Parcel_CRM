@@ -72,15 +72,15 @@ export const TIER_PROFILES: Record<Tier, { cms: string; profile: string; decider
 
 /**
  * Parcours propre à chaque Tier : les étapes après la démo qui existent pour ce Tier (mêmes noms pour tous : En test, En attente de pilote,
- * Pilote, Déployé). Les pilotes n'existent pas en Tier 3.
+ * Pilote, En attente de production, Déployé). Les pilotes et l'attente de production n'existent pas en Tier 3.
  */
 export const TIER_STAGES: Record<Tier, Partial<Record<PipelineStatus, string>>> = {
-  T1: { PILOT_1: "En attente de pilote", PILOT_2: "Pilote" },
-  T2: { PILOT_1: "En attente de pilote", PILOT_2: "Pilote" },
+  T1: { PILOT_1: "En attente de pilote", PILOT_2: "Pilote", AWAITING_PRODUCTION: "En attente de production" },
+  T2: { PILOT_1: "En attente de pilote", PILOT_2: "Pilote", AWAITING_PRODUCTION: "En attente de production" },
   T3: {},
 };
 /** Une étape après la démo qui n'existe pas pour ce Tier (les pilotes pour un Tier 3) : cachée du choix de statut. */
-export const skippedStage = (tier: Tier | null, status: PipelineStatus) => !!tier && (status === "PILOT_1" || status === "PILOT_2") && !TIER_STAGES[tier][status];
+export const skippedStage = (tier: Tier | null, status: PipelineStatus) => !!tier && (status === "PILOT_1" || status === "PILOT_2" || status === "AWAITING_PRODUCTION") && !TIER_STAGES[tier][status];
 
 /** Plafonds de CA (€) : au-dessous du premier Tier 3, jusqu'au second Tier 2, au-delà Tier 1. */
 export const TIER_3_MAX = 1_000_000;

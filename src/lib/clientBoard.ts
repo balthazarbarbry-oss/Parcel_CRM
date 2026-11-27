@@ -72,7 +72,8 @@ export async function clientBoard(scope: Prisma.CompanyWhereInput) {
     const plan = planOf(c.clientPlan);
     const input = inputs.get(c.id);
     const cycle = clientCycle({ tier, status: c.status, plan, ...input, now });
-    const standby = c.status === "STANDBY";
+    // Pauses (chaud à recontacter, en veille) : la seule tâche est la reprise de contact.
+    const standby = c.status === "STANDBY" || c.status === "DORMANT";
     const deployed = c.status === "DEPLOYMENT";
 
     const entry = c.calendarEntries[0] ?? null;
@@ -119,9 +120,60 @@ export async function clientBoard(scope: Prisma.CompanyWhereInput) {
         }
       : null;
 
+    // Vue par statut : ce qui compte à cette étape (date et ligne d'avancement, notes, paramétrage), déjà mis en forme.
+    const bar = (start: Date, end: Date): StatusBar => {
+      const total = Math.max(1, differenceInCalendarDays(end, start));
+      const day = Math.max(0, differenceInCalendarDays(now, start));
+      const over = differenceInCalendarDays(now, end);
+      return { ratio: Math.min(1, day / total), late: over > 0, text: over > 0 ? `dépassé de ${over} j` : `jour ${Math.min(day, total)} sur ${total}` };
+    };
+    const settingsLines = (k: "PILOT_2" | "DEPLOYMENT") => {
+      const st = plan.settings?.[k];
+      return st ? [st.traffic != null ? `${st.traffic.toLocaleString("fr-FR")} % du trafic` : null, st.scope ? `catégorie : ${st.scope}` : null, st.entry ? `point d'entrée : ${st.entry}` : null].filter((x): x is string => !!x) : [];
+    };
+    const since = input.entered[c.status];
+    const sinceText = since ? `depuis le ${shortDay(since)} (${Math.max(0, differenceInCalendarDays(now, since))} j)` : null;
+    let detail: { primary: string; bar: StatusBar | null; lines: string[] };
+    if (c.status === "DEMO_SCHEDULED") {
+      const at = input.demoAt;
+      const left = at ? differenceInCalendarDays(at, now) : null;
+      // Depuis le passage en « Call de démo planifié » (une semaine avant la démo à défaut) jusqu'au jour de la démo.
+      const from = since ?? addDays(at ?? now, -7);
+      detail = {
+        primary: at ? `Démo le ${longDay(at)} à ${hour(at)}` : "Call de démo à dater",
+        bar: at
+          ? {
+              ratio: at > from ? Math.min(1, Math.max(0, (now.getTime() - from.getTime()) / (at.getTime() - from.getTime()))) : 1,
+              late: left! < 0,
+              text: left! > 1 ? `dans ${left} jours` : left === 1 ? "demain" : left === 0 ? "aujourd'hui" : `passée de ${-left!} j`,
+            }
+          : null,
+        lines: [],
+      };
+    } else if (c.status === "AWAITING_TEST") {
+      detail = { primary: input.demoAt ? `Démo faite le ${longDay(input.demoAt)}` : "Démo faite", bar: null, lines: [plan.awaitingSince ? `en attente depuis le ${shortDay(new Date(`${plan.awaitingSince}T12:00`))}` : sinceText].filter((x): x is string => !!x) };
+    } else if (c.status === "TESTING" || c.status === "PILOT_1" || c.status === "PILOT_2") {
+      const { start, end } = cycle.dates[c.status];
+      detail = {
+        primary: `Du ${shortDay(start)} au ${shortDay(end)}`,
+        bar: bar(start, end),
+        lines: [
+          ...(c.status === "TESTING" ? [input.testCallAt ? `call de fin de test le ${longDay(input.testCallAt)}` : "call de fin de test à dater", ...(plan.testNotes ? [plan.testNotes] : [])] : []),
+          ...(c.status === "PILOT_2" ? settingsLines("PILOT_2") : []),
+        ],
+      };
+    } else if (c.status === "AWAITING_PRODUCTION") {
+      detail = { primary: sinceText ? `En attente ${sinceText}` : "En attente de production", bar: null, lines: settingsLines("PILOT_2") };
+    } else if (c.status === "DEPLOYMENT") {
+      detail = { primary: since ? `Déployé le ${longDay(since)}` : "Déployé", bar: null, lines: settingsLines("DEPLOYMENT") };
+    } else {
+      detail = { primary: entry ? `Recontacter le ${longDay(entry.date)}` : "Date de reprise de contact à fixer", bar: null, lines: c.recontactSummary ? [c.recontactSummary] : [] };
+    }
+
     return {
       id: c.id,
       name: c.name,
+      detail,
       tier,
       status: c.status,
       contact: c.contacts[0] ? { name: c.contacts[0].name, role: c.contacts[0].role } : null,
@@ -176,3 +228,5 @@ export async function clientBoard(scope: Prisma.CompanyWhereInput) {
 }
 
 export type BoardClient = Awaited<ReturnType<typeof clientBoard>>[number];
+/** Ligne d'avancement d'un client dans son étape (démo qui approche, test ou pilote en cours). */
+export type StatusBar = { ratio: number; late: boolean; text: string };

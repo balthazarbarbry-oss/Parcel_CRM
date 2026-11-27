@@ -11,7 +11,7 @@ import { REFUSAL_REASONS } from "@/lib/outcomes";
 import { errorText } from "@/lib/format";
 
 /** Statuts qui ouvrent un pop-up quand on y déplace une entreprise (tous ceux qui se choisissent, sauf « Prospect »). */
-export const DIALOG_STATUSES: PipelineStatus[] = ["DEMO_SCHEDULED", "AWAITING_TEST", "TESTING", "PILOT_1", "PILOT_2", "DEPLOYMENT", "STANDBY", "LOST"];
+export const DIALOG_STATUSES: PipelineStatus[] = ["DEMO_SCHEDULED", "AWAITING_TEST", "TESTING", "PILOT_1", "PILOT_2", "AWAITING_PRODUCTION", "DEPLOYMENT", "STANDBY", "DORMANT", "LOST"];
 export const needsStatusDialog = (status: PipelineStatus) => DIALOG_STATUSES.includes(status);
 
 type Data = Awaited<ReturnType<typeof statusDialogData>>;
@@ -32,11 +32,13 @@ function Check({ name, children, defaultChecked }: { name: string; children: Rea
 /** Ce que le pop-up recueille pour chaque statut (sous le titre). */
 const SUBTITLE: Partial<Record<PipelineStatus, string>> = {
   DEMO_SCHEDULED: "date, notes et actions à planifier pour la démo",
-  AWAITING_TEST: "début de l'attente, documentation et notes ; appel facultatif",
+  AWAITING_TEST: "début de l'attente, chaleur de 1 à 5, documentation et notes ; appel facultatif",
   TESTING: "dates du test (1 semaine par défaut), documentation et notes ; appel facultatif",
   PILOT_1: "fin du test, avis sur la solution et suite",
   PILOT_2: "début et paramétrage du pilote",
-  STANDBY: "client intéressé, pas le moment : date pour recontacter, chaleur de 1 à 5, résumé des échanges",
+  AWAITING_PRODUCTION: "pilote concluant : notes et prochain point",
+  STANDBY: "client intéressé, pas le moment : date pour recontacter, chaleur de 1 à 5, raisons",
+  DORMANT: "pas un sujet pour l'instant : date pour recontacter et raisons",
   LOST: "la cause de la perte",
 };
 
@@ -64,7 +66,8 @@ export function StatusChangeDialog({
   const [invite, setInvite] = useState(true);
   const isDemo = status === "DEMO_SCHEDULED";
   // À recontacter : client intéressé, pas le moment ; date de reprise de contact (un mois par défaut), chaleur de 1 à 5 et résumé.
-  const isStandby = status === "STANDBY";
+  // Chaud à recontacter (avec la chaleur) ou En veille : même formulaire, date de reprise de contact et raisons.
+  const isStandby = status === "STANDBY" || status === "DORMANT";
   const isLost = status === "LOST";
   // Appel ou mail à une date : facultatif après la démo (coché à la demande).
   const [withCall, setWithCall] = useState(false);
@@ -104,7 +107,7 @@ export function StatusChangeDialog({
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4 sm:p-8" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div role="dialog" aria-modal="true" aria-label="Changement de statut" className="w-full max-w-xl rounded-xl bg-white shadow-2xl">
-        <div className={`rounded-t-xl border-b px-6 py-4 ${isDemo ? "border-blue-200 bg-blue-50" : isStandby ? "border-pink-200 bg-pink-50" : isLost ? "border-red-200 bg-red-50" : "border-cyan-200 bg-cyan-50"}`}>
+        <div className={`rounded-t-xl border-b px-6 py-4 ${isDemo ? "border-blue-200 bg-blue-50" : status === "DORMANT" ? "border-stone-200 bg-stone-50" : isStandby ? "border-pink-200 bg-pink-50" : isLost ? "border-red-200 bg-red-50" : "border-cyan-200 bg-cyan-50"}`}>
           <h2 className="text-lg font-bold text-slate-900">{pipelineStatusLabels[status]}</h2>
           <p className="text-sm text-slate-600">
             {companyName} · {SUBTITLE[status] ?? (full ? "paramétrage du déploiement, documentation et notes" : "documentation et notes")}
@@ -201,7 +204,7 @@ export function StatusChangeDialog({
                 <div className="grid grid-cols-2 gap-3">
                     <label className={`${label} col-span-2`}>
                       <span className={labelText}>Recontacter le</span>
-                      <DateField name="date" required offsetDays={30} className={field} />
+                      <DateField name="date" required offsetDays={status === "DORMANT" ? 90 : 30} className={field} />
                     </label>
                     <label className={label}>
                       <span className={labelText}>Heure</span>
@@ -218,7 +221,7 @@ export function StatusChangeDialog({
                       </label>
                     )}
                   </div>
-                <Warmth defaultValue={data.warmth} />
+                {status === "STANDBY" && <Warmth defaultValue={data.warmth} />}
                 <RecontactSummary companyId={companyId} defaultValue={data.recontactSummary ?? ""} />
                 <MailExchanges mails={data.mails} />
                 <label className={label}>
@@ -231,7 +234,7 @@ export function StatusChangeDialog({
                     ))}
                   </select>
                 </label>
-                <p className="text-xs text-slate-500">Les relances et la démo prévues s&apos;arrêtent. Le client reste dans Clients (« À recontacter »), sans alerte, et revient en tête le jour prévu.</p>
+                <p className="text-xs text-slate-500">Les relances et la démo prévues s&apos;arrêtent. Le client reste dans Clients (« {pipelineStatusLabels[status]} »), sans alerte, et revient en tête le jour prévu.</p>
               </>
             ) : isLost ? (
               <>
@@ -257,11 +260,14 @@ export function StatusChangeDialog({
             ) : (
               <>
                 {status === "AWAITING_TEST" && (
-                  <label className={label}>
-                    <span className={labelText}>En attente depuis le</span>
-                    <DateField name="since" defaultValue={data.demoDay ?? undefined} className={field} />
-                    <span className="text-xs text-slate-500">Par défaut, le jour du call de démo.</span>
-                  </label>
+                  <>
+                    <label className={label}>
+                      <span className={labelText}>En attente depuis le</span>
+                      <DateField name="since" defaultValue={data.demoDay ?? undefined} className={field} />
+                      <span className="text-xs text-slate-500">Par défaut, le jour du call de démo.</span>
+                    </label>
+                    <Warmth defaultValue={data.warmth} />
+                  </>
                 )}
                 {status === "TESTING" && (
                   <div className="grid grid-cols-2 gap-3">
@@ -413,7 +419,7 @@ function RecontactSummary({ companyId, defaultValue }: { companyId: string; defa
   return (
     <label className={label}>
       <span className="flex items-center justify-between gap-2">
-        <span className={labelText}>Résumé</span>
+        <span className={labelText}>Raisons et résumé</span>
         <button
           type="button"
           disabled={pending}

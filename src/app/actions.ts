@@ -175,8 +175,8 @@ function parseVolet(value: FormDataEntryValue | null): Volet {
   return (VOLETS as string[]).includes(raw) ? (raw as Volet) : "SALES";
 }
 
-/** Déjà clients : en pilote ou déployés. */
-const CLIENT_STATUSES: PipelineStatus[] = ["PILOT_1", "PILOT_2", "DEPLOYMENT"];
+/** Déjà clients : en pilote, en attente de production ou déployés. */
+const CLIENT_STATUSES: PipelineStatus[] = ["PILOT_1", "PILOT_2", "AWAITING_PRODUCTION", "DEPLOYMENT"];
 
 const STATUSES: PipelineStatus[] = [
   "TO_CONTACT",
@@ -186,8 +186,10 @@ const STATUSES: PipelineStatus[] = [
   "TESTING",
   "PILOT_1",
   "PILOT_2",
+  "AWAITING_PRODUCTION",
   "DEPLOYMENT",
   "STANDBY",
+  "DORMANT",
   "ON_HOLD",
   "LOST",
 ];
@@ -941,7 +943,7 @@ export async function sendWeekReport(week: string, formData: FormData) {
 // ---------- Changement de statut avec pop-up (démo planifiée, attente de test, test, pilotes) ----------
 
 /** Statuts pour lesquels le changement de statut ouvre un pop-up (dates, notes, paramétrage, actions à planifier). */
-const STATUS_DIALOG: PipelineStatus[] = ["DEMO_SCHEDULED", "AWAITING_TEST", "TESTING", "PILOT_1", "PILOT_2", "DEPLOYMENT", "STANDBY", "LOST"];
+const STATUS_DIALOG: PipelineStatus[] = ["DEMO_SCHEDULED", "AWAITING_TEST", "TESTING", "PILOT_1", "PILOT_2", "AWAITING_PRODUCTION", "DEPLOYMENT", "STANDBY", "DORMANT", "LOST"];
 
 /** Ce que le pop-up propose de choisir : contacts de l'entreprise (adresses d'envoi), équipe, et Google Agenda pour la visio. */
 export async function statusDialogData(companyId: string) {
@@ -1106,15 +1108,16 @@ export async function changeStatusWithDetails(companyId: string, status: string,
     }
     const notes = text("demoNotes");
     await note(`Démo planifiée le ${dayLabel(at)} à ${format(at, "HH:mm")}${notes ? ` — ${notes}` : ""}`);
-  } else if (status === "STANDBY") {
-    // À recontacter : client intéressé, pas le moment. Tout ce qui était prévu (relances, démo) s'arrête ; une seule tâche, à la date choisie,
+  } else if (status === "STANDBY" || status === "DORMANT") {
+    // Chaud à recontacter (chaleur de 1 à 5 obligatoire) ou En veille : pas le moment. Tout ce qui était prévu (relances, démo) s'arrête ; une seule tâche, à la date choisie,
     // avec la chaleur (1 à 5) et le résumé, gardés aussi sur la fiche.
     const at = dateFromForm(formData, 30, 10);
     const nextType = (["CALL", "EMAIL", "LINKEDIN"] as const).find((t) => t === text("nextType")) ?? "CALL";
+    const warm = status === "STANDBY";
     const warmth = Number(text("warmth"));
-    if (!Number.isInteger(warmth) || warmth < 1 || warmth > 5) throw new Error("Note la chaleur du client, de 1 à 5");
+    if (warm && (!Number.isInteger(warmth) || warmth < 1 || warmth > 5)) throw new Error("Note la chaleur du client, de 1 à 5");
     const notes = text("summary");
-    await prisma.company.update({ where: { id: companyId }, data: { warmth, recontactSummary: notes || null } });
+    await prisma.company.update({ where: { id: companyId }, data: { ...(warm ? { warmth } : {}), recontactSummary: notes || null } });
     const open = await prisma.calendarEntry.findMany({
       where: { companyId, status: "PLANNED", type: { in: ["CALL", "EMAIL", "FOLLOW_UP", "LINKEDIN", "DEMO"] } },
       select: { id: true, ownerId: true, googleEventId: true, type: true },
@@ -1124,13 +1127,13 @@ export async function changeStatusWithDetails(companyId: string, status: string,
       for (const e of open.filter((x) => x.type === "DEMO")) await removeEvent(e.ownerId, e.googleEventId, e.id);
       summary.push(`${open.length} tâche${open.length > 1 ? "s" : ""} prévue${open.length > 1 ? "s" : ""} arrêtée${open.length > 1 ? "s" : ""}`);
     }
-    await addTask(nextType, at, `Recontacter (chaleur ${warmth}/5)${notes ? `\n${notes}` : ""}`);
-    summary.push(`à recontacter le ${dayLabel(at)}, chaleur ${warmth}/5`);
+    await addTask(nextType, at, `${warm ? `Recontacter (chaleur ${warmth}/5)` : "Reprendre contact (client en veille)"}${notes ? `\n${notes}` : ""}`);
+    summary.push(warm ? `à recontacter le ${dayLabel(at)}, chaleur ${warmth}/5` : `en veille, reprise de contact le ${dayLabel(at)}`);
     if (assignee !== company.assignedToId) {
       await prisma.company.update({ where: { id: companyId }, data: { assignedToId: assignee } });
       summary.push("responsable mis à jour");
     }
-    await note(`À recontacter le ${dayLabel(at)} · chaleur ${warmth}/5${notes ? ` — ${notes}` : ""}`);
+    await note(`${warm ? `Chaud à recontacter le ${dayLabel(at)} · chaleur ${warmth}/5` : `En veille, reprise de contact le ${dayLabel(at)}`}${notes ? ` — ${notes}` : ""}`);
   } else if (status === "LOST") {
     // Perdu : pas de date, mais la cause (motif en un clic et précisions) ; tout ce qui était prévu s'arrête.
     const reason = REFUSAL_REASONS.find((r) => r.key === text("reason") && r.key !== "WRONG_PERSON");
@@ -1159,11 +1162,19 @@ export async function changeStatusWithDetails(companyId: string, status: string,
     if (status === "AWAITING_TEST") {
       plan.awaitingSince = dayOf("since", today);
       lines.push(`en attente depuis le ${day(plan.awaitingSince)}`);
+      // Chaleur de 1 à 5 (à quel point il est intéressé), gardée sur la fiche.
+      const warmth = Number(text("warmth"));
+      if (Number.isInteger(warmth) && warmth >= 1 && warmth <= 5) {
+        await prisma.company.update({ where: { id: companyId }, data: { warmth } });
+        lines.push(`chaleur ${warmth}/5`);
+      }
     } else if (status === "TESTING") {
       const start = dayOf("start", today);
       const end = dayOf("end", format(addDays(new Date(`${start}T12:00`), TEST_DAYS), "yyyy-MM-dd"));
       if (end < start) throw new Error("La fin du test doit suivre son début");
       plan.TESTING = { start, end };
+      // Notes du test, affichées dans Clients (« En test »).
+      if (text("trialNotes")) plan.testNotes = text("trialNotes").slice(0, 600);
       // Nouveau test : un ancien call de fin de test encore prévu ne fixe plus la fin (elle se rallonge dans Clients).
       await prisma.calendarEntry.updateMany({ where: { companyId, status: "PLANNED", notes: TEST_END_NOTE }, data: { status: "CANCELLED" } });
       lines.push(`test du ${day(start)} au ${day(end)}`);

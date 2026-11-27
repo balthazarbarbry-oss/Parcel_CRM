@@ -8,8 +8,8 @@ import { PnlSimulator } from "@/components/PnlSimulator";
 import { SpaceNav } from "@/components/SpaceNav";
 
 
-/** Clients qui peuvent payer : ceux en suivi, sauf « À recontacter » (client intéressé mais pas le moment, rien à facturer). */
-const PNL_STATUSES = FOLLOW_STATUSES.filter((s) => s !== "STANDBY");
+/** Clients qui peuvent payer : ceux en suivi, sauf « Chaud à recontacter » et « En veille » (pas le moment, rien à facturer). */
+const PNL_STATUSES = FOLLOW_STATUSES.filter((s) => s !== "STANDBY" && s !== "DORMANT");
 export const metadata = { title: "P&L" };
 
 export const dynamic = "force-dynamic";

@@ -20,6 +20,8 @@ export type ClientPlan = { [K in TimedStage]?: { start?: string; end?: string } 
   note?: string;
   /** En attente de test depuis ce jour (le call de démo par défaut). */
   awaitingSince?: string;
+  /** Notes du test (ce qu'il teste, qui l'utilise, ce qui reste à voir). */
+  testNotes?: string;
   settings?: Partial<Record<"PILOT_2" | "DEPLOYMENT", StageSettings>>;
 };
 
@@ -58,7 +60,7 @@ const FRISES: Record<"short" | "full", { key: StageKey; width: number }[]> = {
 };
 export const friseOf = (tier: Tier | null) => FRISES[tier === "T3" ? "short" : "full"];
 
-const ORDER: PipelineStatus[] = ["DEMO_SCHEDULED", "AWAITING_TEST", "TESTING", "PILOT_1", "PILOT_2", "DEPLOYMENT"];
+const ORDER: PipelineStatus[] = ["DEMO_SCHEDULED", "AWAITING_TEST", "TESTING", "PILOT_1", "PILOT_2", "AWAITING_PRODUCTION", "DEPLOYMENT"];
 const rank = (s: PipelineStatus) => ORDER.indexOf(s);
 const ymd = (d: Date) => format(d, "yyyy-MM-dd");
 const later = (a: Date, b: Date) => (a > b ? a : b);
@@ -108,6 +110,14 @@ export function clientCycle({ tier, status, plan, demoAt, testCallAt, entered, n
     current = "DEPLOYMENT";
     position = 100;
     label = entered.DEPLOYMENT ? `Déployé le ${short(entered.DEPLOYMENT)}` : "Déployé";
+  } else if (status === "AWAITING_PRODUCTION") {
+    // Pilote fini, mise en production à venir : au seuil du déploiement.
+    current = "DEPLOYMENT";
+    position = place("DEPLOYMENT", 0);
+    label = entered.AWAITING_PRODUCTION ? `En attente de production depuis le ${short(entered.AWAITING_PRODUCTION)}` : "En attente de production";
+  } else if (status === "STANDBY" || status === "DORMANT") {
+    // Pauses : hors de la frise (la date de reprise de contact est la prochaine tâche).
+    label = pipelineStatusLabels[status];
   } else if (status === "AWAITING_TEST") {
     position = place("DEMO", 1);
     label = plan.awaitingSince ? `En attente de test depuis le ${short(parseISO(plan.awaitingSince))}` : "Démo faite, test à lancer";

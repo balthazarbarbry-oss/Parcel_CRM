@@ -78,7 +78,7 @@ export function reasonOf(e: Classifiable): string {
  * Étape de l'entreprise : l'action mise en avant suit l'avancement, le deal le plus avancé d'abord — Pilote 2, Pilote 1, test, avant test, démo,
  * puis les déployés, puis la prospection (et tout le reste). Même ordre pour les appels, les mails et LinkedIn.
  */
-const STAGE_PRIORITY = ["PILOT_2", "PILOT_1", "TESTING", "AWAITING_TEST", "DEMO_SCHEDULED", "DEPLOYMENT"];
+const STAGE_PRIORITY = ["AWAITING_PRODUCTION", "PILOT_2", "PILOT_1", "TESTING", "AWAITING_TEST", "DEMO_SCHEDULED", "DEPLOYMENT"];
 export const stageRank = (status: string | null | undefined) => {
   const i = STAGE_PRIORITY.indexOf(status ?? "");
   return i === -1 ? STAGE_PRIORITY.length : i;

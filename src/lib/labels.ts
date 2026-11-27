@@ -29,8 +29,10 @@ export const pipelineStatusLabels: Record<PipelineStatus, string> = {
   TESTING: "En test",
   PILOT_1: "En attente de pilote",
   PILOT_2: "Pilote",
+  AWAITING_PRODUCTION: "En attente de production",
   DEPLOYMENT: "Déployé",
-  STANDBY: "À recontacter",
+  STANDBY: "Chaud à recontacter",
+  DORMANT: "En veille",
   ON_HOLD: "En attente",
   LOST: "Perdu",
 };
@@ -47,7 +49,7 @@ export const isProspectStatus = (status: PipelineStatus) => PRE_DEMO_STATUSES.in
 
 /** Étapes à partir du call de démo, et « Perdu » : les statuts qui se choisissent. */
 export type StageStatus = Exclude<PipelineStatus, "TO_CONTACT" | "TO_CALL" | "ON_HOLD">;
-export const STAGE_STATUSES: StageStatus[] = ["DEMO_SCHEDULED", "AWAITING_TEST", "TESTING", "PILOT_1", "PILOT_2", "DEPLOYMENT", "STANDBY", "LOST"];
+export const STAGE_STATUSES: StageStatus[] = ["DEMO_SCHEDULED", "AWAITING_TEST", "TESTING", "PILOT_1", "PILOT_2", "AWAITING_PRODUCTION", "DEPLOYMENT", "STANDBY", "DORMANT", "LOST"];
 
 /**
  * Catégorie « Archivée » : les entreprises de pertinence « Peu » (hors pipeline). Ce n'est pas un statut enregistré : le statut d'origine
@@ -94,8 +96,10 @@ export const pipelineStatusOrder: PipelineStatus[] = [
   "TESTING",
   "PILOT_1",
   "PILOT_2",
+  "AWAITING_PRODUCTION",
   "DEPLOYMENT",
   "STANDBY",
+  "DORMANT",
   "ON_HOLD",
   "LOST",
 ];
@@ -110,8 +114,10 @@ export const pipelineStatusSolid: Record<PipelineStatus, { bg: string; text: str
   TESTING: { bg: "bg-sky-100", text: "text-sky-900" },
   PILOT_1: { bg: "bg-yellow-100", text: "text-yellow-900" },
   PILOT_2: { bg: "bg-emerald-100", text: "text-emerald-900" },
+  AWAITING_PRODUCTION: { bg: "bg-lime-100", text: "text-lime-900" },
   DEPLOYMENT: { bg: "bg-teal-100", text: "text-teal-900" },
   STANDBY: { bg: "bg-pink-100", text: "text-pink-900" },
+  DORMANT: { bg: "bg-stone-200", text: "text-stone-800" },
   ON_HOLD: { bg: "bg-orange-100", text: "text-orange-900" },
   LOST: { bg: "bg-slate-200", text: "text-slate-800" },
 };
@@ -124,8 +130,10 @@ export const pipelineStatusColors: Record<PipelineStatus, string> = {
   TESTING: "bg-amber-50 text-amber-700 border-amber-300",
   PILOT_1: "bg-cyan-50 text-cyan-700 border-cyan-300",
   PILOT_2: "bg-emerald-50 text-emerald-700 border-emerald-300",
+  AWAITING_PRODUCTION: "bg-lime-50 text-lime-800 border-lime-300",
   DEPLOYMENT: "bg-teal-50 text-teal-700 border-teal-300",
   STANDBY: "bg-pink-50 text-pink-700 border-pink-300",
+  DORMANT: "bg-stone-100 text-stone-700 border-stone-300",
   ON_HOLD: "bg-orange-50 text-orange-700 border-orange-300",
   LOST: "bg-red-50 text-red-700 border-red-300",
 };
@@ -139,8 +147,10 @@ export const pipelineStatusChip: Record<PipelineStatus, string> = {
   TESTING: "bg-sky-50 text-sky-700 border-sky-200 hover:bg-sky-100",
   PILOT_1: "bg-yellow-50 text-yellow-800 border-yellow-300 hover:bg-yellow-100",
   PILOT_2: "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100",
+  AWAITING_PRODUCTION: "bg-lime-50 text-lime-800 border-lime-200 hover:bg-lime-100",
   DEPLOYMENT: "bg-teal-50 text-teal-700 border-teal-200 hover:bg-teal-100",
   STANDBY: "bg-pink-50 text-pink-700 border-pink-200 hover:bg-pink-100",
+  DORMANT: "bg-stone-100 text-stone-700 border-stone-300 hover:bg-stone-200",
   ON_HOLD: "bg-orange-50 text-orange-700 border-orange-200 hover:bg-orange-100",
   LOST: "bg-slate-100 text-slate-600 border-slate-300 hover:bg-slate-200",
 };
@@ -160,8 +170,10 @@ export const pipelineStatusTone: Record<PipelineStatus, string> = {
   TESTING: "bg-cyan-50 text-cyan-800 ring-1 ring-inset ring-cyan-200",
   PILOT_1: "bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-200",
   PILOT_2: "bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200",
+  AWAITING_PRODUCTION: "bg-lime-50 text-lime-800 ring-1 ring-inset ring-lime-200",
   DEPLOYMENT: "bg-teal-50 text-teal-700 ring-1 ring-inset ring-teal-200",
   STANDBY: "bg-pink-50 text-pink-700 ring-1 ring-inset ring-pink-200",
+  DORMANT: "bg-stone-100 text-stone-700 ring-1 ring-inset ring-stone-300",
   ON_HOLD: "bg-orange-50 text-orange-700 ring-1 ring-inset ring-orange-200",
   LOST: "bg-slate-100 text-slate-600 ring-1 ring-inset ring-slate-300",
 };

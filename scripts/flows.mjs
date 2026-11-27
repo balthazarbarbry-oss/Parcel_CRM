@@ -247,10 +247,10 @@ async function main() {
     const back = workday(10);
     const rt = await act("recordProspectOutcome", laterTask.id, "ST_DEMO_LATER", form({ date: ymd(back), time: "09:30" }));
     const laterPlanned = await planned(laterCo.id);
-    check(rt.ok && (await prisma.company.findUnique({ where: { id: laterCo.id } })).status === "STANDBY" && laterPlanned.length === 1 && ymd(laterPlanned[0].date) === ymd(back), "démo faite, chaud mais pas le moment : « À recontacter » + reprise de contact à la date choisie", rt.error);
+    check(rt.ok && (await prisma.company.findUnique({ where: { id: laterCo.id } })).status === "STANDBY" && laterPlanned.length === 1 && ymd(laterPlanned[0].date) === ymd(back), "démo faite, chaud mais pas le moment : « Chaud à recontacter » + reprise de contact à la date choisie", rt.error);
     // Au réveil : il veut tester → « En attente de test ».
     const wake = await act("recordProspectOutcome", laterPlanned[0].id, "ST_WAKE_TEST", form({ date: ymd(workday(12)), time: "10:00" }));
-    check(wake.ok && (await prisma.company.findUnique({ where: { id: laterCo.id } })).status === "AWAITING_TEST", "reprise de contact d'un client à recontacter : « On reprend : veut tester » → En attente de test", wake.error);
+    check(wake.ok && (await prisma.company.findUnique({ where: { id: laterCo.id } })).status === "AWAITING_TEST", "reprise de contact d'un client chaud à recontacter : « On reprend : veut tester » → En attente de test", wake.error);
 
     // No show : seule la démo passée est close (sans compter comme faite), la fiche reste en « Call de démo planifié », relance pour un nouveau créneau.
     const ns = await company("DemoNoShow", { status: "DEMO_SCHEDULED" });
@@ -292,7 +292,7 @@ async function main() {
     check(!noWarmth.ok && /chaleur/.test(noWarmth.error ?? "") && (await prisma.company.findUnique({ where: { id: sb.id } })).status === "DEMO_SCHEDULED", "À recontacter : la chaleur (1 à 5) est obligatoire", JSON.stringify(noWarmth));
     const put = await act("changeStatusWithDetails", sb.id, "STANDBY", form({ date: ymd(wakeDay), time: "09:30", nextType: "CALL", warmth: "4", summary: "Refonte du site en cours, budget en mars", assigneeId: owner.id }));
     const sbPlanned = await planned(sb.id);
-    const sbNote = await prisma.interaction.findFirst({ where: { companyId: sb.id, content: { startsWith: "À recontacter le" } } });
+    const sbNote = await prisma.interaction.findFirst({ where: { companyId: sb.id, content: { startsWith: "Chaud à recontacter le" } } });
     const sbCo = await prisma.company.findUnique({ where: { id: sb.id } });
     check(
       put.ok && sbCo.status === "STANDBY" && sbCo.warmth === 4 && sbCo.recontactSummary === "Refonte du site en cours, budget en mars" && sbPlanned.length === 1 && sbPlanned[0].type === "CALL" && ymd(sbPlanned[0].date) === ymd(wakeDay) && sbPlanned[0].notes.includes("chaleur 4/5") && sbPlanned[0].notes.includes("budget en mars") && sbNote?.content.includes("chaleur 4/5"),
@@ -303,13 +303,13 @@ async function main() {
     check(fiche.includes('data-testid="recontact"') && fiche.includes('data-warmth="4"') && fiche.includes("Refonte du site en cours, budget en mars") && fiche.includes("Échanges de mails (2)"), "fiche : bloc « À recontacter » (chaleur, résumé, échanges de mails)");
     const clientsPage = async (q) => (await fetch(`${BASE}/suivre${q}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
     const board = await clientsPage("");
-    const group = board.slice(Math.max(0, board.indexOf('data-testid="clients-standby"')));
+    const group = board.split('data-testid="clients-status-STANDBY"')[1]?.split('data-testid="clients-status-')[0] ?? "";
     const stages = await clientsPage("?vue=etapes");
     const card = stages.slice(Math.max(0, stages.indexOf(`data-stage-card="${sb.id}"`)), stages.indexOf(`data-stage-card="${sb.id}"`) + 3000);
     check(
-      board.includes('data-testid="clients-standby"') && group.includes(`${PREFIX}Veille`) && group.includes('data-warmth="4"') && group.includes("budget en mars") && stages.includes("À recontacter") && card.includes('data-warmth="4"'),
+      group.includes(`${PREFIX}Veille`) && group.includes('data-warmth="4"') && group.includes("budget en mars") && stages.includes("Chaud à recontacter") && card.includes('data-warmth="4"'),
       "page Clients : « À recontacter » avec la chaleur et le résumé du client (vue d'ensemble et par étape)",
-      JSON.stringify({ group: board.includes('data-testid="clients-standby"'), stageCard: stages.includes(`data-stage-card="${sb.id}"`) })
+      JSON.stringify({ group: group.length, stageCard: stages.includes(`data-stage-card="${sb.id}"`) })
     );
   }
 
@@ -4430,9 +4430,53 @@ async function main() {
     await prisma.company.deleteMany({ where: { id: { in: [never, recent, waiting, stalled, queued, warm, byMe].map((c) => c.id) } } });
   }
 
+  console.log("Clients : vue par statut (date et ligne d'avancement, chaleur, notes), « En attente de production » et « En veille »");
+  {
+    const page = async () => (await fetch(`${BASE}/suivre`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    const rowOf = (html, c) => { const i = html.indexOf(`data-company="${c.id}"`); return i < 0 ? "" : html.slice(i, html.indexOf("</article>", i)); };
+    const sectionOf = (html, st) => html.split(`data-testid="clients-status-${st}"`)[1]?.split('data-testid="clients-status-')[0] ?? "";
+    const flat = (h) => h.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+    // Démo dans 4 jours, planifiée il y a 4 jours : à mi-chemin.
+    const demo = await company("Statut Demo", { status: "DEMO_SCHEDULED" });
+    await prisma.statusChange.create({ data: { companyId: demo.id, status: "DEMO_SCHEDULED", createdAt: day(-4) } });
+    await task(demo, "DEMO", { date: day(4, 10) });
+    // En attente de test, chaleur 3 (pop-up).
+    const wait = await company("Statut Attente", { status: "DEMO_SCHEDULED" });
+    const w = await act("changeStatusWithDetails", wait.id, "AWAITING_TEST", form({ since: ymd(day(-1)), warmth: "3", assigneeId: owner.id }));
+    // En test depuis 2 jours, fin dans 5 jours, avec ses notes.
+    const test = await company("Statut Test", { status: "AWAITING_TEST" });
+    const t = await act("changeStatusWithDetails", test.id, "TESTING", form({ start: ymd(day(-2)), end: ymd(day(5)), trialNotes: "Teste la recherche sur 3 catégories", assigneeId: owner.id }));
+    // Pilote concluant (Tier 1) : « En attente de production ».
+    const pil = await company("Statut Pilote", { status: "PILOT_2", revenue: 40_000_000 });
+    await prisma.statusChange.create({ data: { companyId: pil.id, status: "PILOT_2", createdAt: day(-20) } });
+    const pilTask = await task(pil, "CALL");
+    const prod = await act("recordProspectOutcome", pilTask.id, "ST_AWAITING_PRODUCTION", form({ date: ymd(workday(10)), time: "10:00" }));
+    // En veille : date et raisons, sans chaleur.
+    const dor = await company("Statut Veille", { status: "DEMO_SCHEDULED" });
+    const d = await act("changeStatusWithDetails", dor.id, "DORMANT", form({ date: ymd(workday(60)), time: "10:00", nextType: "EMAIL", summary: "Pas de budget avant septembre", assigneeId: owner.id }));
+    const dorPlanned = await planned(dor.id);
+    check(
+      w.ok && (await prisma.company.findUnique({ where: { id: wait.id } })).warmth === 3 && t.ok && prod.ok && (await prisma.company.findUnique({ where: { id: pil.id } })).status === "AWAITING_PRODUCTION" && d.ok && (await prisma.company.findUnique({ where: { id: dor.id } })).status === "DORMANT" && dorPlanned.length === 1 && dorPlanned[0].type === "EMAIL" && dorPlanned[0].notes.startsWith("Reprendre contact (client en veille)"),
+      "statuts : chaleur en attente de test, pilote concluant → « En attente de production », « En veille » sans chaleur (reprise de contact datée)",
+      JSON.stringify([w, t, prod, d, dorPlanned.map((e) => e.notes)])
+    );
+    const html = await page();
+    const demoRow = flat(rowOf(html, demo));
+    const ratio = Number(rowOf(html, demo).match(/data-ratio="(\d+)"/)?.[1] ?? -1);
+    check(html.includes('data-testid="clients-by-status"') && sectionOf(html, "DEMO_SCHEDULED").includes(`${PREFIX}Statut Demo`) && /Démo le .* à 10h00/.test(demoRow) && demoRow.includes("dans 4 jours") && ratio >= 40 && ratio <= 60, "vue par statut : démo planifiée avec sa date et la ligne jusqu'au jour J", JSON.stringify({ demoRow: demoRow.slice(0, 160), ratio }));
+    const waitRow = rowOf(html, wait);
+    check(sectionOf(html, "AWAITING_TEST").includes(`${PREFIX}Statut Attente`) && waitRow.includes('data-warmth="3"') && flat(waitRow).includes("en attente depuis"), "vue par statut : en attente de test, avec la chaleur (1 à 5)", flat(waitRow).slice(0, 160));
+    const testRow = flat(rowOf(html, test));
+    check(sectionOf(html, "TESTING").includes(`${PREFIX}Statut Test`) && /Du .+ au .+/.test(testRow) && testRow.includes("jour 2 sur 7") && testRow.includes("Teste la recherche sur 3 catégories") && rowOf(html, test).includes('data-testid="status-bar"'), "vue par statut : en test, du début à la fin avec la ligne d'avancement et les notes du test", testRow.slice(0, 200));
+    check(sectionOf(html, "AWAITING_PRODUCTION").includes(`${PREFIX}Statut Pilote`) && sectionOf(html, "PILOT_1").includes("Tier 1 et 2"), "vue par statut : « En attente de production » (Tier 1 et 2)");
+    const dorRow = rowOf(html, dor);
+    check(sectionOf(html, "DORMANT").includes(`${PREFIX}Statut Veille`) && flat(dorRow).includes("Recontacter le") && flat(dorRow).includes("Pas de budget avant septembre") && !dorRow.includes("data-warmth"), "vue par statut : « En veille » avec la date de reprise de contact et les raisons (sans chaleur)", flat(dorRow).slice(0, 160));
+    await prisma.company.deleteMany({ where: { id: { in: [demo.id, wait.id, test.id, pil.id, dor.id] } } });
+  }
+
   console.log("Clients : une frise par Tier, chaque client placé selon l'avancement de son étape, dates modifiables");
   {
-    const clients = async () => (await fetch(`${BASE}/suivre`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    const clients = async () => (await fetch(`${BASE}/suivre?vue=frises`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
     const positionOf = (html, c) => html.split(`data-company="${c.id}"`)[1]?.match(/data-position="(\d+)"/)?.[1];
     const client = async (name, tier, status, started) => {
       const c = await company(name);

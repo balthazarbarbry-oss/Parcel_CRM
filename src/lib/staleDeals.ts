@@ -8,7 +8,7 @@ export const STALE_DAYS = 7;
 export const TRIAL_STALE_DAYS = 14;
 /** En test depuis ce nombre de jours : il faut trancher (attente de pilote, relance ou perdu). */
 export const TRIAL_DECIDE_DAYS = 21;
-const DEAL_STAGES = ["DEMO_SCHEDULED", "AWAITING_TEST", "PILOT_1", "PILOT_2"] as const;
+const DEAL_STAGES = ["DEMO_SCHEDULED", "AWAITING_TEST", "PILOT_1", "PILOT_2", "AWAITING_PRODUCTION"] as const;
 
 /** Jours ouvrés sans nouvelle avant l'alerte de stagnation, selon l'étape. */
 export const staleDaysOf = (status: string) => (status === "TESTING" ? TRIAL_STALE_DAYS : STALE_DAYS);

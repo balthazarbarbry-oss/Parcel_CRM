@@ -24,8 +24,8 @@ export const FAMILY_PATTERN: Record<TemplateFamily, RegExp> = {
   REACTIVATION: /r[ée]activ|reprise de contact|des nouvelles/i,
 };
 
-export type StageStatus = Extract<PipelineStatus, "DEMO_SCHEDULED" | "AWAITING_TEST" | "TESTING" | "PILOT_1" | "PILOT_2" | "DEPLOYMENT" | "STANDBY" | "LOST">;
-const STAGE_STATUSES: PipelineStatus[] = ["DEMO_SCHEDULED", "AWAITING_TEST", "TESTING", "PILOT_1", "PILOT_2", "DEPLOYMENT", "STANDBY", "LOST"];
+export type StageStatus = Extract<PipelineStatus, "DEMO_SCHEDULED" | "AWAITING_TEST" | "TESTING" | "PILOT_1" | "PILOT_2" | "AWAITING_PRODUCTION" | "DEPLOYMENT" | "STANDBY" | "DORMANT" | "LOST">;
+const STAGE_STATUSES: PipelineStatus[] = ["DEMO_SCHEDULED", "AWAITING_TEST", "TESTING", "PILOT_1", "PILOT_2", "AWAITING_PRODUCTION", "DEPLOYMENT", "STANDBY", "DORMANT", "LOST"];
 
 /** Étape après la prospection : les boutons et les résultats ne sont plus ceux de la prospection. */
 export const isStageStatus = (status: PipelineStatus): status is StageStatus => STAGE_STATUSES.includes(status);
@@ -103,6 +103,11 @@ const STAGE_PLAYS_BASE: Record<StageStatus, Record<Exclude<Channel, "WHATSAPP">,
     EMAIL: stage("Suivi du pilote", "Envoyer un mail de suivi du pilote", "Suivi du pilote 2 par mail", "PILOT", "Envoyer le suivi"),
     LINKEDIN: stage("Message de suivi", "Envoyer un message LinkedIn de suivi du pilote", "Message LinkedIn de suivi du pilote", "PILOT"),
   },
+  AWAITING_PRODUCTION: {
+    CALL: stage("Point mise en production", "Faire le point sur la mise en production", "Point sur la mise en production", "DEPLOYMENT"),
+    EMAIL: stage("Suivi mise en production", "Envoyer un mail de suivi de la mise en production", "Suivi de la mise en production", "DEPLOYMENT", "Envoyer le suivi"),
+    LINKEDIN: stage("Message de suivi", "Envoyer un message LinkedIn de suivi", "Message LinkedIn de suivi", "DEPLOYMENT"),
+  },
   DEPLOYMENT: {
     CALL: stage("Point de déploiement", "Appeler pour le point de déploiement", "Point de déploiement", "DEPLOYMENT"),
     EMAIL: stage("Suivi de déploiement", "Envoyer un mail de suivi du déploiement", "Suivi du déploiement", "DEPLOYMENT", "Envoyer le suivi", true),
@@ -112,6 +117,11 @@ const STAGE_PLAYS_BASE: Record<StageStatus, Record<Exclude<Channel, "WHATSAPP">,
     CALL: stage("Appel de réveil", "Reprendre contact par téléphone", "Reprise de contact du client à recontacter", "REACTIVATION"),
     EMAIL: stage("Mail de réveil", "Reprendre contact par mail", "Réveil du client par mail", "REACTIVATION", "Envoyer le mail"),
     LINKEDIN: stage("Message de réveil", "Reprendre contact sur LinkedIn", "Réveil du client sur LinkedIn", "REACTIVATION"),
+  },
+  DORMANT: {
+    CALL: stage("Reprise de contact", "Reprendre contact par téléphone", "Reprise de contact du client en veille", "REACTIVATION"),
+    EMAIL: stage("Mail de reprise", "Reprendre contact par mail", "Reprise de contact par mail", "REACTIVATION", "Envoyer le mail"),
+    LINKEDIN: stage("Message de reprise", "Reprendre contact sur LinkedIn", "Reprise de contact sur LinkedIn", "REACTIVATION"),
   },
   LOST: {
     CALL: stage("Appel de réactivation", "Rappeler pour réactiver le contact", "Réactivation par téléphone", "REACTIVATION"),
@@ -128,9 +138,11 @@ export const STAGE_GOALS: Record<StageStatus, string> = {
   AWAITING_TEST: "En attente de test : il a dit oui pour essayer. Relance jusqu'au lancement, puis note « Essai lancé » pour passer « En test ».",
   TESTING: "Le prospect teste le produit : appelle, écris, relance quand il le faut, et choisis le prochain contact à chaque action. Le test fini, passe-le « En attente de pilote ».",
   PILOT_1: "En attente de pilote : le test est fini. Recueille son avis, puis lance le « Pilote » ou passe directement en « Déployé ».",
-  PILOT_2: "Pilote : suis le pilote (part du trafic, catégorie, point d'entrée), planifie les points, puis note « Déployé » quand il passe en production.",
+  PILOT_2: "Pilote : suis le pilote (part du trafic, catégorie, point d'entrée), planifie les points ; concluant, passe-le « En attente de production ».",
+  AWAITING_PRODUCTION: "En attente de production : le pilote est concluant. Suis la mise en production, puis note « Déployé ».",
   DEPLOYMENT: "Déployé : garde le contact et planifie le prochain point.",
-  STANDBY: "À recontacter : client intéressé, mais ce n'est pas le moment pour lui. À la date prévue, reprends contact : nouvelle démo, essai, ou nouvelle date.",
+  STANDBY: "Chaud à recontacter : client intéressé, mais ce n'est pas le moment pour lui. À la date prévue, reprends contact : nouvelle démo, essai, ou nouvelle date.",
+  DORMANT: "En veille : pas un sujet pour lui en ce moment. À la date prévue, reprends contact ; s'il se réchauffe, passe-le « Chaud à recontacter » ou planifie une démo.",
   LOST: "Perdu : tu peux tenter une réactivation. S'il redevient intéressé, une démo est planifiée.",
 };
 
@@ -185,9 +197,12 @@ const noAnswer = (note: string, days = 2) =>
   o("ST_NO_ANSWER", "Pas de réponse", "warning", `Rappel dans ${days} jour${days > 1 ? "s" : ""}`, { next: { type: "CALL", days, note } });
 const lost = (label = "Plus intéressé") => o("ST_LOST", label, "negative", "Passe en « Perdu » (tâches restantes annulées)", { status: "LOST", closing: true }, "reason");
 const deployed = () => o("ST_DEPLOYED", "Déployé", "positive", "Passe en « Déployé » (tâches restantes annulées)", { status: "DEPLOYMENT", closing: true });
-/** Client chaud, mais pas un sujet tout de suite : « À recontacter », reprise de contact à la date choisie (il reste dans Clients, sans alerte). */
+/** Client chaud, mais pas un sujet tout de suite : « Chaud à recontacter », reprise de contact à la date choisie (il reste dans Clients, sans alerte). */
 const onHold = (T: "CALL" | "EMAIL" | "LINKEDIN" | "WHATSAPP", note: string) =>
-  o("ST_LATER_HOLD", "Pas le moment : à recontacter", "warning", "Passe en « À recontacter » + reprise de contact à la date choisie", { status: "STANDBY", next: { type: T, days: 30, note } }, "callback");
+  o("ST_LATER_HOLD", "Pas le moment : chaud à recontacter", "warning", "Passe en « Chaud à recontacter » + reprise de contact à la date choisie", { status: "STANDBY", next: { type: T, days: 30, note } }, "callback");
+/** Refroidi, pas un sujet pour l'instant : « En veille », reprise de contact plus lointaine (3 mois par défaut). */
+const dormant = (T: "CALL" | "EMAIL" | "LINKEDIN" | "WHATSAPP", note: string) =>
+  o("ST_DORMANT", "Refroidi : en veille", "waiting", "Passe en « En veille » + reprise de contact à la date choisie", { status: "DORMANT", next: { type: T, days: 90, note } }, "callback");
 
 /**
  * Scénarios de chaque étape, dans l'ordre où ils arrivent : proposer, relancer, préciser, confirmer, décaler ou annuler, conclure.
@@ -241,8 +256,8 @@ function stageList(status: StageStatus, channel: Channel): StageOutcomeDef[] {
           "ST_DEMO_LATER",
           "Démo réalisée : chaud, mais pas le moment",
           "warning",
-          "Passe en « À recontacter » + reprise de contact à la date choisie",
-          { demo: "done", status: "STANDBY", next: { type: T, days: 30, note: "Réveil : reprendre contact après la démo" } },
+          "Passe en « Chaud à recontacter » + reprise de contact à la date choisie",
+          { demo: "done", status: "STANDBY", next: { type: T, days: 30, note: "Recontacter après la démo" } },
           "callback"
         ),
         lost(),
@@ -288,9 +303,27 @@ function stageList(status: StageStatus, channel: Channel): StageOutcomeDef[] {
         ...(call ? [noAnswer("Rappeler pour le pilote")] : []),
         ...(status === "PILOT_1"
           ? [o("ST_PILOT_2", "Pilote lancé", "positive", "Passe en « Pilote » + point à la date choisie", { status: "PILOT_2", next: { type: "CALL", days: 7, note: "Point pilote" } }, "callback")]
-          : []),
+          : [
+              o(
+                "ST_AWAITING_PRODUCTION",
+                "Pilote concluant : attente de production",
+                "positive",
+                "Passe « En attente de production » + point à la date choisie",
+                { status: "AWAITING_PRODUCTION", next: { type: "CALL", days: 14, note: "Point mise en production" } },
+                "callback"
+              ),
+            ]),
         deployed(),
         onHold(T, "Recontacter après le pilote"),
+        lost(),
+      ];
+    case "AWAITING_PRODUCTION":
+      return [
+        reply(call ? "Point fait" : channel === "EMAIL" ? "Suivi envoyé" : "Message envoyé", "Prochain point à la date choisie", "info", "ST_PRODUCTION_FOLLOWUP", { next: { type: T, days: 7, note: "Point mise en production" } }),
+        o("ST_BLOCKER", "Blocage signalé", "warning", "Tâche « Traiter le blocage » demain", { next: { type: "CALL", days: 1, note: "Traiter le blocage de la mise en production" } }),
+        ...(call ? [noAnswer("Rappeler pour la mise en production")] : []),
+        o("ST_DEPLOYED", "En production : déployé", "positive", "Passe en « Déployé » (tâches restantes annulées)", { status: "DEPLOYMENT", closing: true }),
+        onHold(T, "Recontacter pour la mise en production"),
         lost(),
       ];
     case "DEPLOYMENT":
@@ -307,8 +340,19 @@ function stageList(status: StageStatus, channel: Channel): StageOutcomeDef[] {
         reply(call ? "Appel de réveil fait" : channel === "EMAIL" ? "Mail de réveil envoyé" : "Message de réveil envoyé", "Noté sur la fiche", "info", "ST_WAKE_SENT"),
         o("ST_WAKE_DEMO", "On reprend : nouvelle démo", "positive", "Passe en « Call de démo planifié » + démo", { demo: "schedule", status: "DEMO_SCHEDULED" }, "demo"),
         o("ST_WAKE_TEST", "On reprend : veut tester", "positive", "Passe en « En attente de test » + prochain contact à la date choisie", { status: "AWAITING_TEST", next: { type: T, days: 2, note: "Lancer l'essai" } }, "callback"),
-        o("ST_STILL_LATER", "Toujours pas le moment", "warning", "Reste à recontacter + nouvelle date de reprise de contact", { next: { type: T, days: 30, note: "Réveil : reprendre contact" } }, "callback"),
+        o("ST_STILL_LATER", "Toujours pas le moment", "warning", "Reste « Chaud à recontacter » + nouvelle date de reprise de contact", { next: { type: T, days: 30, note: "Recontacter" } }, "callback"),
+        dormant(T, "Reprendre contact (client en veille)"),
         ...(call ? [noAnswer("Rappeler (client à recontacter)", 2)] : []),
+        lost(),
+      ];
+    case "DORMANT":
+      // Reprise de contact d'un client en veille : il se réchauffe (démo, essai, chaud à recontacter), on repousse, ou c'est fini.
+      return [
+        reply(call ? "Appel de reprise fait" : channel === "EMAIL" ? "Mail de reprise envoyé" : "Message de reprise envoyé", "Noté sur la fiche", "info", "ST_WAKE_SENT"),
+        o("ST_WAKE_DEMO", "On reprend : nouvelle démo", "positive", "Passe en « Call de démo planifié » + démo", { demo: "schedule", status: "DEMO_SCHEDULED" }, "demo"),
+        onHold(T, "Recontacter (client réchauffé)"),
+        o("ST_STILL_LATER", "Toujours pas un sujet", "waiting", "Reste « En veille » + nouvelle date de reprise de contact", { next: { type: T, days: 90, note: "Reprendre contact (client en veille)" } }, "callback"),
+        ...(call ? [noAnswer("Rappeler (client en veille)", 2)] : []),
         lost(),
       ];
     case "LOST":

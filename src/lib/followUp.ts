@@ -4,7 +4,7 @@ import type { PipelineStatus, Prisma } from "@/generated/prisma";
  * Clients à SUIVRE : de « Call de démo planifié » jusqu'au déploiement. Ils ne sont plus des prospects : leurs tâches quittent
  * « Prospecter » et vivent dans la page « Suivre ».
  */
-export const FOLLOW_STATUSES: PipelineStatus[] = ["DEMO_SCHEDULED", "AWAITING_TEST", "TESTING", "PILOT_1", "PILOT_2", "DEPLOYMENT", "STANDBY"];
+export const FOLLOW_STATUSES: PipelineStatus[] = ["DEMO_SCHEDULED", "AWAITING_TEST", "TESTING", "PILOT_1", "PILOT_2", "AWAITING_PRODUCTION", "DEPLOYMENT", "STANDBY", "DORMANT"];
 
 export const isFollowStatus = (status: PipelineStatus) => FOLLOW_STATUSES.includes(status);
 

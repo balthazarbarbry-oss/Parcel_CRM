@@ -146,7 +146,7 @@ function Panel({ id, hint, onClose, onStep }: { id: string; hint: string | null;
     });
 
   const c = data?.client ?? null;
-  const flow = data ? STAGE_STATUSES.filter((s) => s !== "STANDBY" && s !== "LOST" && !skippedStage(data.tier, s)) : [];
+  const flow = data ? STAGE_STATUSES.filter((s) => s !== "STANDBY" && s !== "DORMANT" && s !== "LOST" && !skippedStage(data.tier, s)) : [];
   const here = data ? (flow as PipelineStatus[]).indexOf(data.status) : -1;
   const upcoming = here >= 0 ? flow[here + 1] : undefined;
   const advance = () => {

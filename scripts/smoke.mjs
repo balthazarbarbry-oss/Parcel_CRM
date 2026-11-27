@@ -1049,7 +1049,7 @@ async function main() {
   check((await poolList("status=ARCHIVED")) === "E", "liste « Archivée » : uniquement l'entreprise « Peu »", `status=ARCHIVED : ${await poolList("status=ARCHIVED")}`);
   check((await poolList("status=DEMO_SCHEDULED")) === "C", "liste « Call de démo planifié » : C (statut enregistré)", `status=DEMO_SCHEDULED : ${await poolList("status=DEMO_SCHEDULED")}`);
   const poolPanel = flatHtml((await get("/companies?q=SmokePool", admin)).html);
-  check(/À trier[^<]*<span[^>]*tabular-nums[^>]*>1</.test(poolPanel) && /Archivée[^<]*<span[^>]*tabular-nums[^>]*>1</.test(poolPanel) && !/En attente(?! de test| de pilote)/.test(poolPanel), "filtres : pastilles « Sans statut » et « Archivée » avec leur effectif, plus de « En attente » (prospect)", "filtres : pastilles de statut incorrectes");
+  check(/À trier[^<]*<span[^>]*tabular-nums[^>]*>1</.test(poolPanel) && /Archivée[^<]*<span[^>]*tabular-nums[^>]*>1</.test(poolPanel) && !/En attente(?! de test| de pilote| de production)/.test(poolPanel), "filtres : pastilles « Sans statut » et « Archivée » avec leur effectif, plus de « En attente » (prospect)", "filtres : pastilles de statut incorrectes");
   const rowOf = async (letter) => {
     const co = await prisma.company.findFirstOrThrow({ where: { name: { startsWith: `SmokePool ${letter}` } } });
     return { co, html: flatHtml((await get(`/companies?q=${encodeURIComponent(co.name)}`, admin)).html) };

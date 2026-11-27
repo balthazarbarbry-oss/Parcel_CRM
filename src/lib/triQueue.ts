@@ -72,6 +72,7 @@ const STATUS_SQL: Record<string, string> = {
   AWAITING_TEST: `c."status" = 'AWAITING_TEST'`,
   PILOT_1: `c."status" = 'PILOT_1'`,
   PILOT_2: `c."status" = 'PILOT_2'`,
+  AWAITING_PRODUCTION: `c."status" = 'AWAITING_PRODUCTION'`,
   DEPLOYMENT: `c."status" = 'DEPLOYMENT'`,
   LOST: `c."status" = 'LOST'`,
 };

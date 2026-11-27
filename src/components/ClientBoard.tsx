@@ -9,7 +9,7 @@ import { WarmthDots } from "@/components/WarmthDots";
 import { TierPill } from "@/components/TierPill";
 import type { PipelineStatus } from "@/generated/prisma";
 import { STAGE_INFO, friseOf } from "@/lib/clientCycle";
-import type { AlertLevel, BoardClient } from "@/lib/clientBoard";
+import type { AlertLevel, BoardClient, StatusBar } from "@/lib/clientBoard";
 import { FOLLOW_STATUSES } from "@/lib/followUp";
 import { euros } from "@/lib/format";
 import { pipelineStatusLabels, pipelineStatusSolid } from "@/lib/labels";
@@ -146,6 +146,101 @@ function TierSection({ tier, clients }: { tier: Tier | null; clients: BoardClien
   );
 }
 
+/** Vue par statut : une section par statut, dans l'ordre du cycle (les pilotes et l'attente de production n'existent qu'en Tier 1 et 2). */
+const STATUS_SECTIONS: { status: PipelineStatus; hint?: string }[] = [
+  { status: "DEMO_SCHEDULED" },
+  { status: "AWAITING_TEST" },
+  { status: "TESTING" },
+  { status: "PILOT_1", hint: "Tier 1 et 2" },
+  { status: "PILOT_2", hint: "Tier 1 et 2" },
+  { status: "AWAITING_PRODUCTION", hint: "Tier 1 et 2" },
+  { status: "DEPLOYMENT" },
+  { status: "STANDBY" },
+  { status: "DORMANT" },
+];
+
+/** Ligne d'avancement dans l'étape : démo qui approche, test ou pilote en cours (rouge une fois la date dépassée). */
+function ProgressLine({ bar }: { bar: StatusBar }) {
+  return (
+    <div className="flex items-center gap-2" data-testid="status-bar" data-ratio={Math.round(bar.ratio * 100)}>
+      <div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-slate-200">
+        <div className={`h-full rounded-full ${bar.late ? "bg-red-500" : "bg-gradient-to-r from-orange-500 to-amber-400"}`} style={{ width: `${Math.round(bar.ratio * 100)}%` }} />
+      </div>
+      <span className={`shrink-0 text-xs tabular-nums ${bar.late ? "font-semibold text-red-600" : "text-slate-500"}`}>{bar.text}</span>
+    </div>
+  );
+}
+
+/** Un client dans la vue par statut : qui, ce qui compte à son étape (date, avancement, chaleur, notes), la suite. */
+function StatusRow({ c }: { c: BoardClient }) {
+  const warm = c.status === "AWAITING_TEST" || c.status === "STANDBY";
+  return (
+    <article
+      onClick={(e) => {
+        if (!(e.target as Element).closest("a")) e.currentTarget.querySelector("a")?.click();
+      }}
+      className="grid cursor-pointer grid-cols-1 items-center gap-x-5 gap-y-2 border-t border-black/5 px-4 py-2.5 transition-colors hover:bg-slate-50 lg:grid-cols-[16rem_minmax(0,1fr)_14rem]"
+      data-company={c.id}
+    >
+      <div className="flex min-w-0 items-center gap-2.5">
+        {c.owner ? <Owner name={c.owner.name} /> : <span className="h-7 w-7 shrink-0 rounded-full border border-dashed border-slate-300" title="Sans responsable" />}
+        <div className="min-w-0">
+          <span className="flex items-center gap-1.5">
+            <Link href={`/companies/${c.id}`} className="min-w-0 truncate text-left text-sm font-semibold text-slate-900">
+              {c.alert && <span className={`mr-1.5 inline-block h-2 w-2 rounded-full align-middle ${LEVELS[c.alert.level].dot}`} title={c.alert.text} />}
+              {c.name}
+            </Link>
+            <TierPill tier={c.tier} />
+          </span>
+          <p className="truncate text-xs text-slate-500">{c.contact?.name ?? "Aucun contact"}</p>
+        </div>
+      </div>
+      <div className="flex min-w-0 flex-col gap-1 text-xs" data-testid="status-detail">
+        <span className="flex items-center justify-between gap-2">
+          <span className="truncate text-sm font-medium text-slate-800">{c.detail.primary}</span>
+          {warm && <WarmthDots value={c.warmth} />}
+        </span>
+        {c.detail.bar && <ProgressLine bar={c.detail.bar} />}
+        {c.detail.lines.map((l) => (
+          <span key={l} className="line-clamp-2 text-slate-600" title={l}>
+            {l}
+          </span>
+        ))}
+        {c.note && <span className="truncate italic text-slate-500">{c.note}</span>}
+      </div>
+      <div className="min-w-0 text-xs">
+        <NextLine c={c} />
+      </div>
+    </article>
+  );
+}
+
+function StatusSection({ status, hint, clients }: { status: PipelineStatus; hint?: string; clients: BoardClient[] }) {
+  const solid = pipelineStatusSolid[status];
+  const head = (
+    <h2 className="flex flex-wrap items-center gap-2">
+      <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${solid.bg} ${solid.text}`}>{pipelineStatusLabels[status]}</span>
+      <span className="text-sm tabular-nums text-slate-500">{clients.length}</span>
+      {hint && <span className="text-xs text-slate-500">· {hint}</span>}
+    </h2>
+  );
+  if (!clients.length) {
+    return (
+      <div className={`${card} flex items-center gap-3 px-4 py-2.5`} data-testid={`clients-status-${status}`}>
+        {head}
+      </div>
+    );
+  }
+  return (
+    <section className={`${card} overflow-hidden`} data-testid={`clients-status-${status}`}>
+      <header className="px-4 pb-2 pt-3">{head}</header>
+      {[...clients].sort((a, b) => b.position - a.position || a.name.localeCompare(b.name, "fr")).map((c) => (
+        <StatusRow key={c.id} c={c} />
+      ))}
+    </section>
+  );
+}
+
 /** Déployés et clients à recontacter : hors de la frise, une petite carte suffit. */
 function CompactGroup({ title, hint, clients, testId, showPrice }: { title: string; hint?: string; clients: BoardClient[]; testId: string; showPrice: boolean }) {
   if (!clients.length) return null;
@@ -165,11 +260,11 @@ function CompactGroup({ title, hint, clients, testId, showPrice }: { title: stri
                 {showPrice && c.price ? <span className="shrink-0 font-semibold tabular-nums text-slate-700">{euros(c.price)}/mois</span> : null}
                 <TierPill tier={c.tier} />
               </span>
-              {c.status === "STANDBY" ? (
+              {c.status === "STANDBY" || c.status === "DORMANT" ? (
                 <>
                   <span className="flex w-full items-center justify-between gap-2 text-slate-500">
                     <span className="truncate">{c.next?.text ?? c.alert?.text}</span>
-                    <WarmthDots value={c.warmth} />
+                    {c.status === "STANDBY" && <WarmthDots value={c.warmth} />}
                   </span>
                   <span className="line-clamp-2 w-full text-slate-600" title={c.recontactSummary ?? undefined}>
                     {c.recontactSummary ?? c.lastExchange}
@@ -297,9 +392,9 @@ function StageCard({ c }: { c: BoardClient }) {
         </span>
         <span className={`w-full truncate ${c.lateDays > 0 ? "font-semibold text-red-600" : "text-slate-800"}`}>{c.label}</span>
         {c.alert ? <span className={`w-full truncate ${LEVELS[c.alert.level].text}`}>{c.alert.text}</span> : c.next && <span className="w-full truncate text-slate-500">{c.next.text}</span>}
-        {c.status === "STANDBY" && (
+        {(c.status === "STANDBY" || c.status === "DORMANT") && (
           <>
-            <WarmthDots value={c.warmth} />
+            {c.status === "STANDBY" && <WarmthDots value={c.warmth} />}
             {c.recontactSummary && (
               <span className="line-clamp-2 w-full text-slate-600" title={c.recontactSummary}>
                 {c.recontactSummary}
@@ -359,6 +454,7 @@ export function ClientBoard({ clients, canEdit }: { clients: BoardClient[]; canE
   const [moving, setMoving] = useState<{ id: string; name: string; status: PipelineStatus } | null>(null);
   const [, start] = useTransition();
   const byStage = vue === "etapes";
+  const byTier = vue === "frises";
   const todoOnly = only === "a-traiter";
 
   const owners = [...new Map(clients.flatMap((c) => (c.owner ? [[c.owner.id, c.owner.name] as const] : []))).entries()];
@@ -366,9 +462,10 @@ export function ClientBoard({ clients, canEdit }: { clients: BoardClient[]; canE
   const shown = clients.filter(
     (c) => (!who || c.owner?.id === who) && (!todoOnly || c.alert) && (!needle || c.name.toLowerCase().includes(needle) || c.contact?.name.toLowerCase().includes(needle))
   );
-  const inCycle = shown.filter((c) => c.status !== "DEPLOYMENT" && c.status !== "STANDBY");
+  const inCycle = shown.filter((c) => c.status !== "DEPLOYMENT" && c.status !== "STANDBY" && c.status !== "DORMANT");
   const deployed = shown.filter((c) => c.status === "DEPLOYMENT");
   const standby = shown.filter((c) => c.status === "STANDBY");
+  const dormant = shown.filter((c) => c.status === "DORMANT");
   const groups: (Tier | null)[] = [...TIERS, ...(inCycle.some((c) => !c.tier) ? [null] : [])];
   const inTier = (t: Tier | null) => inCycle.filter((c) => c.tier === t);
 
@@ -394,18 +491,22 @@ export function ClientBoard({ clients, canEdit }: { clients: BoardClient[]; canE
         <h1 className={pageTitle}>Clients</h1>
         <nav aria-label="Vue" className="inline-flex gap-1 rounded-xl border border-black/10 bg-slate-50 p-1 text-sm font-semibold" data-testid="clients-view">
           {[
-            { key: null, label: "Frises par Tier" },
-            { key: "etapes", label: "Par étape" },
-          ].map((v) => (
-            <button key={v.label} type="button" onClick={() => setVue(v.key)} aria-pressed={vue === v.key || (!byStage && !v.key)} className={`rounded-lg px-3 py-1.5 ${(v.key === "etapes") === byStage ? "bg-brand text-on-brand" : "text-slate-600 hover:text-slate-900"}`}>
-              {v.label}
-            </button>
-          ))}
+            { key: null, label: "Par statut" },
+            { key: "frises", label: "Frises par Tier" },
+            { key: "etapes", label: "Colonnes" },
+          ].map((v) => {
+            const on = v.key === "etapes" ? byStage : v.key === "frises" ? byTier : !byStage && !byTier;
+            return (
+              <button key={v.label} type="button" onClick={() => setVue(v.key)} aria-pressed={on} className={`rounded-lg px-3 py-1.5 ${on ? "bg-brand text-on-brand" : "text-slate-600 hover:text-slate-900"}`}>
+                {v.label}
+              </button>
+            );
+          })}
         </nav>
       </header>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Tile label="En cours" value={inCycle.length} hint={`${count("DEMO_SCHEDULED", "AWAITING_TEST")} démo · ${count("TESTING")} test · ${count("PILOT_1", "PILOT_2")} pilote`} testId="tile-cycle" />
+        <Tile label="En cours" value={inCycle.length} hint={`${count("DEMO_SCHEDULED", "AWAITING_TEST")} démo · ${count("TESTING")} test · ${count("PILOT_1", "PILOT_2", "AWAITING_PRODUCTION")} pilote`} testId="tile-cycle" />
         <Tile
           label="À traiter"
           value={todo.length}
@@ -419,7 +520,7 @@ export function ClientBoard({ clients, canEdit }: { clients: BoardClient[]; canE
         {canEdit ? (
           <Tile label="Revenu mensuel" value={euros(signed)} hint={`${plural(deployed.length, "déployé")}${potential ? ` · ${euros(potential)} en cycle` : ""}`} testId="tile-revenue" />
         ) : (
-          <Tile label="Déployés" value={deployed.length} hint={`${standby.length} à recontacter`} testId="tile-deployed" />
+          <Tile label="Déployés" value={deployed.length} hint={`${standby.length} chaud${standby.length > 1 ? "s" : ""} à recontacter · ${dormant.length} en veille`} testId="tile-deployed" />
         )}
       </div>
 
@@ -460,6 +561,20 @@ export function ClientBoard({ clients, canEdit }: { clients: BoardClient[]; canE
         <p className={`${card} p-8 text-center text-slate-500`}>Aucun client pour ces filtres.</p>
       ) : byStage ? (
         <StageBoard clients={shown} onMove={move} />
+      ) : !byTier ? (
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_19rem]">
+          <aside className="flex min-w-0 flex-col gap-4 xl:sticky xl:top-20 xl:order-2 xl:max-h-[calc(100dvh-6rem)] xl:self-start xl:overflow-y-auto">
+            <TodoCard clients={todo} />
+            <div className="hidden xl:block">
+              <UpcomingCard clients={shown} />
+            </div>
+          </aside>
+          <div className="flex min-w-0 flex-col gap-3" data-testid="clients-by-status">
+            {STATUS_SECTIONS.map(({ status, hint }) => (
+              <StatusSection key={status} status={status} hint={hint} clients={shown.filter((c) => c.status === status)} />
+            ))}
+          </div>
+        </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_19rem]">
           <aside className="flex min-w-0 flex-col gap-4 xl:sticky xl:top-20 xl:order-2 xl:max-h-[calc(100dvh-6rem)] xl:self-start xl:overflow-y-auto">
@@ -473,7 +588,8 @@ export function ClientBoard({ clients, canEdit }: { clients: BoardClient[]; canE
               <TierSection key={t ?? "none"} tier={t} clients={inTier(t)} />
             ))}
             <CompactGroup title="Déployés" hint={canEdit && signed ? `${euros(signed)}/mois` : undefined} clients={deployed} testId="clients-deployed" showPrice={canEdit} />
-            <CompactGroup title="À recontacter" clients={standby} testId="clients-standby" showPrice={canEdit} />
+            <CompactGroup title="Chaud à recontacter" clients={standby} testId="clients-standby" showPrice={canEdit} />
+            <CompactGroup title="En veille" clients={dormant} testId="clients-dormant" showPrice={canEdit} />
             <div className="xl:hidden">
               <UpcomingCard clients={shown} />
             </div>

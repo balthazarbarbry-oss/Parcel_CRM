@@ -203,7 +203,7 @@ export default async function CompanyDetailPage({
       : [],
     company.sector
       ? prisma.company.findMany({
-          where: { id: { not: company.id }, sector: { equals: company.sector, mode: "insensitive" }, status: { in: ["PILOT_1", "PILOT_2", "DEPLOYMENT"] } },
+          where: { id: { not: company.id }, sector: { equals: company.sector, mode: "insensitive" }, status: { in: ["PILOT_1", "PILOT_2", "AWAITING_PRODUCTION", "DEPLOYMENT"] } },
           select: { id: true, name: true, city: true, status: true },
           orderBy: { updatedAt: "desc" },
           take: 5,
@@ -562,14 +562,19 @@ export default async function CompanyDetailPage({
           </ContactSlider>
         </section>
 
-        {/* À recontacter : client intéressé mais pas le moment ; chaleur, résumé et échanges de mails (la date est la prochaine étape). */}
-        {company.status === "STANDBY" && (
+        {/* Chaud à recontacter (avec la chaleur) ou En veille : raisons et échanges de mails (la date est la prochaine étape). */}
+        {(company.status === "STANDBY" || company.status === "DORMANT") && (
           <section id="a-recontacter" className={`${block} ring-1 ring-pink-200`} data-testid="recontact">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className={sectionTitle}>À recontacter</h2>
+              <h2 className={sectionTitle}>{pipelineStatusLabels[company.status]}</h2>
               <span className="flex items-center gap-3">
-                <WarmthDots value={company.warmth} />
-                <RecontactEditButton companyId={company.id} companyName={company.name} label={company.warmth ? "Modifier" : "Noter la chaleur et le résumé"} />
+                {company.status === "STANDBY" && <WarmthDots value={company.warmth} />}
+                <RecontactEditButton
+                  companyId={company.id}
+                  companyName={company.name}
+                  status={company.status}
+                  label={company.status === "STANDBY" && !company.warmth ? "Noter la chaleur et les raisons" : company.recontactSummary ? "Modifier" : "Noter les raisons"}
+                />
               </span>
             </div>
             {company.recontactSummary ? (
@@ -577,7 +582,7 @@ export default async function CompanyDetailPage({
                 {company.recontactSummary}
               </p>
             ) : (
-              <p className="text-sm text-slate-500">Pas encore de résumé.</p>
+              <p className="text-sm text-slate-500">Pas encore de raisons notées.</p>
             )}
             <details>
               <summary className="cursor-pointer text-xs font-semibold text-slate-500 hover:text-slate-900">
