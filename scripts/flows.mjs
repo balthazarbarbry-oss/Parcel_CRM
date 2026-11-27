@@ -4508,6 +4508,12 @@ async function main() {
     check(sectionOf(html, "AWAITING_PRODUCTION").includes(`${PREFIX}Statut Pilote`) && sectionOf(html, "PILOT_1").includes("Tier 1 et 2"), "vue par statut : « En attente de production » (Tier 1 et 2)");
     const dorRow = rowOf(html, dor);
     check(sectionOf(html, "DORMANT").includes(`${PREFIX}Statut Veille`) && flat(dorRow).includes("Recontacter le") && flat(dorRow).includes("Pas de budget avant septembre") && !dorRow.includes("data-warmth"), "vue par statut : « En veille » avec la date de reprise de contact et les raisons (sans chaleur)", flat(dorRow).slice(0, 160));
+    const carousel = (await fetch(`${BASE}/suivre?vue=carrousel&statut=DORMANT`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    const panel = carousel.split('data-panel="DORMANT"')[1] ?? "";
+    check(
+      carousel.includes('data-testid="clients-carousel"') && (carousel.match(/role="tab"/g) ?? []).length === 9 && /aria-selected="true"[^>]*data-tab="DORMANT"/.test(carousel) && panel.includes(`${PREFIX}Statut Veille`) && !panel.includes(`${PREFIX}Statut Demo`),
+      "vue carrousel : un onglet par statut, le statut choisi (dans l'adresse) en grande carte avec ses clients"
+    );
     await prisma.company.deleteMany({ where: { id: { in: [demo.id, wait.id, test.id, pil.id, dor.id] } } });
   }
 

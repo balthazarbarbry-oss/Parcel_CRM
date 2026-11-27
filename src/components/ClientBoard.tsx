@@ -1,7 +1,7 @@
 "use client";
 
-import { Search } from "lucide-react";
-import { useState, useTransition, type DragEvent } from "react";
+import { ChevronLeft, ChevronRight, Search } from "lucide-react";
+import { useEffect, useState, useTransition, type DragEvent } from "react";
 import Link from "next/link";
 import { updateCompanyStatus } from "@/app/actions";
 import { StatusChangeDialog, needsStatusDialog } from "@/components/StatusChangeDialog";
@@ -241,6 +241,85 @@ function StatusSection({ status, hint, clients }: { status: PipelineStatus; hint
   );
 }
 
+/**
+ * Carrousel : un onglet par statut (même style que la page d'accueil du site), le statut choisi dans une grande carte de verre.
+ * Flèches (ou ← → au clavier) pour passer au statut voisin ; le statut choisi reste dans l'adresse (?statut=).
+ */
+function StatusCarousel({ clients }: { clients: BoardClient[] }) {
+  const [param, setParam] = useUrlParam("statut");
+  const counts = STATUS_SECTIONS.map(({ status }) => clients.filter((c) => c.status === status).length);
+  const chosen = STATUS_SECTIONS.findIndex((s) => s.status === param);
+  const i = chosen >= 0 ? chosen : Math.max(0, counts.findIndex((n) => n > 0));
+  const n = STATUS_SECTIONS.length;
+  const go = (k: number) => setParam(STATUS_SECTIONS[(k + n) % n].status);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if ((e.key !== "ArrowLeft" && e.key !== "ArrowRight") || e.metaKey || e.ctrlKey || e.altKey || t?.closest("input, textarea, select, [contenteditable]")) return;
+      e.preventDefault();
+      const k = (i + (e.key === "ArrowRight" ? 1 : -1) + n) % n;
+      setParam(STATUS_SECTIONS[k].status);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+  const { status, hint } = STATUS_SECTIONS[i];
+  const list = clients.filter((c) => c.status === status).sort((a, b) => b.position - a.position || a.name.localeCompare(b.name, "fr"));
+  const solid = pipelineStatusSolid[status];
+  const label = (k: number) => pipelineStatusLabels[STATUS_SECTIONS[(k + n) % n].status];
+  return (
+    <div className="flex flex-col gap-4" data-testid="clients-carousel">
+      <div role="tablist" aria-label="Statuts" className="flex snap-x gap-1 overflow-x-auto border-b border-slate-200">
+        {STATUS_SECTIONS.map((s, k) => (
+          <button
+            key={s.status}
+            type="button"
+            role="tab"
+            id={`carousel-tab-${s.status}`}
+            aria-selected={k === i}
+            aria-controls="carousel-panel"
+            onClick={() => go(k)}
+            className={`relative shrink-0 snap-start whitespace-nowrap px-4 pb-3 pt-1 text-sm font-semibold transition-colors ${k === i ? "text-slate-900" : "text-slate-500 hover:text-slate-800"}`}
+            data-tab={s.status}
+          >
+            {pipelineStatusLabels[s.status]} <span className="text-xs font-normal tabular-nums opacity-70">{counts[k]}</span>
+            {k === i && <span aria-hidden className="absolute inset-x-3 -bottom-px h-0.5 rounded-full bg-brand" />}
+          </button>
+        ))}
+      </div>
+      <div className="rounded-[1.75rem] bg-white/50 p-2 ring-1 ring-black/5 backdrop-blur-sm">
+        <section
+          key={status}
+          id="carousel-panel"
+          role="tabpanel"
+          aria-labelledby={`carousel-tab-${status}`}
+          className="overflow-hidden rounded-3xl bg-white shadow-sm ring-1 ring-black/5 motion-safe:animate-[slideUp_.25s_ease-out]"
+          data-panel={status}
+        >
+          <header className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+            <h2 className="flex flex-wrap items-center gap-2">
+              <span className={`rounded-full px-3 py-1 text-sm font-bold ${solid.bg} ${solid.text}`}>{pipelineStatusLabels[status]}</span>
+              <span className="text-sm tabular-nums text-slate-500">
+                {list.length} client{list.length > 1 ? "s" : ""}
+              </span>
+              {hint && <span className="text-xs text-slate-500">· {hint}</span>}
+            </h2>
+            <span className="flex items-center gap-1">
+              <button type="button" onClick={() => go(i - 1)} className="rounded-full p-2 text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50" aria-label={`Statut précédent : ${label(i - 1)}`} title={label(i - 1)}>
+                <ChevronLeft aria-hidden className="h-4 w-4" />
+              </button>
+              <button type="button" onClick={() => go(i + 1)} className="rounded-full p-2 text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50" aria-label={`Statut suivant : ${label(i + 1)}`} title={label(i + 1)}>
+                <ChevronRight aria-hidden className="h-4 w-4" />
+              </button>
+            </span>
+          </header>
+          {list.length ? list.map((c) => <StatusRow key={c.id} c={c} />) : <p className="border-t border-black/5 px-5 py-8 text-center text-sm text-slate-500">Aucun client à ce statut.</p>}
+        </section>
+      </div>
+    </div>
+  );
+}
+
 /** Déployés et clients à recontacter : hors de la frise, une petite carte suffit. */
 function CompactGroup({ title, hint, clients, testId, showPrice }: { title: string; hint?: string; clients: BoardClient[]; testId: string; showPrice: boolean }) {
   if (!clients.length) return null;
@@ -455,6 +534,7 @@ export function ClientBoard({ clients, canEdit }: { clients: BoardClient[]; canE
   const [, start] = useTransition();
   const byStage = vue === "etapes";
   const byTier = vue === "frises";
+  const byCarousel = vue === "carrousel";
   const todoOnly = only === "a-traiter";
 
   const owners = [...new Map(clients.flatMap((c) => (c.owner ? [[c.owner.id, c.owner.name] as const] : []))).entries()];
@@ -492,10 +572,11 @@ export function ClientBoard({ clients, canEdit }: { clients: BoardClient[]; canE
         <nav aria-label="Vue" className="inline-flex gap-1 rounded-xl border border-black/10 bg-slate-50 p-1 text-sm font-semibold" data-testid="clients-view">
           {[
             { key: null, label: "Par statut" },
+            { key: "carrousel", label: "Carrousel" },
             { key: "frises", label: "Frises par Tier" },
             { key: "etapes", label: "Colonnes" },
           ].map((v) => {
-            const on = v.key === "etapes" ? byStage : v.key === "frises" ? byTier : !byStage && !byTier;
+            const on = v.key === "etapes" ? byStage : v.key === "frises" ? byTier : v.key === "carrousel" ? byCarousel : !byStage && !byTier && !byCarousel;
             return (
               <button key={v.label} type="button" onClick={() => setVue(v.key)} aria-pressed={on} className={`rounded-lg px-3 py-1.5 ${on ? "bg-brand text-on-brand" : "text-slate-600 hover:text-slate-900"}`}>
                 {v.label}
@@ -561,6 +642,8 @@ export function ClientBoard({ clients, canEdit }: { clients: BoardClient[]; canE
         <p className={`${card} p-8 text-center text-slate-500`}>Aucun client pour ces filtres.</p>
       ) : byStage ? (
         <StageBoard clients={shown} onMove={move} />
+      ) : byCarousel ? (
+        <StatusCarousel clients={shown} />
       ) : !byTier ? (
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_19rem]">
           <aside className="flex min-w-0 flex-col gap-4 xl:sticky xl:top-20 xl:order-2 xl:max-h-[calc(100dvh-6rem)] xl:self-start xl:overflow-y-auto">
