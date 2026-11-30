@@ -4,6 +4,8 @@ import { prisma } from "@/lib/prisma";
 import { Play } from "lucide-react";
 import { ColdCallLauncher } from "@/components/ColdCallLauncher";
 import { coldCallNumbers, phoneKey } from "@/lib/coldCall";
+import { callsToday } from "@/lib/prospectQueue";
+import { CallCounter } from "@/components/CallCounter";
 import { phonesOf } from "@/lib/contactPlan";
 import { activityFeed } from "@/lib/activityFeed";
 import { getGoogleAccount, isGoogleConfigured } from "@/lib/google";
@@ -30,7 +32,7 @@ export default async function ColdCallPage({ searchParams }: { searchParams: Pro
   const me = await currentUser();
   if (!me) return null;
   const sp = await searchParams;
-  const numbers = await coldCallNumbers(me.uid, me.role === "RESTRICTED");
+  const [numbers, calls] = await Promise.all([coldCallNumbers(me.uid, me.role === "RESTRICTED"), callsToday(me.uid, me.role === "RESTRICTED")]);
   const all = sp.secteur === "tous";
   const sector = all ? "" : (sp.secteur ?? null);
   const left = sector === null ? numbers.length : numbers.filter((n) => all || n.sector === sector).length;
@@ -59,7 +61,9 @@ export default async function ColdCallPage({ searchParams }: { searchParams: Pro
           )}
         </p>
       </div>
-      <nav className="flex items-center gap-3 text-sm">
+      <nav className="flex flex-wrap items-center gap-3 text-sm">
+        {/* Session : depuis « Lancer la session » sur ce secteur ; au choix du secteur, la session repart à zéro. */}
+        {sector !== null ? <CallCounter today={calls} sessionKey={`coldcall:${sectorLabel}:${new Date().toDateString()}`} /> : <CallCounter today={calls} clear="coldcall:" />}
         {sector !== null && (
           <Link href="/prospecter/cold-call" className="font-semibold text-slate-700 hover:underline">
             Changer de secteur

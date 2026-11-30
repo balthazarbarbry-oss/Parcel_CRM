@@ -30,7 +30,7 @@ import { conversationStages } from "@/lib/cycleEngine";
 import { isProspectStatus } from "@/lib/labels";
 import { contactedChannels } from "@/lib/contactHistory";
 import { COCKPIT_CMS, cockpitEntryWhere, parseCockpitFilters, type CockpitCms } from "@/lib/cockpitFilters";
-import { QUEUE_CHANNELS, inChannel, notStopped, prepareQueue, queueCounts, queueDue } from "@/lib/prospectQueue";
+import { QUEUE_CHANNELS, callsToday, inChannel, notStopped, prepareQueue, queueCounts, queueDue } from "@/lib/prospectQueue";
 import { interactionWho, whoLabel } from "@/lib/feedTypes";
 import { TIERS, isTier, tierRank, type Tier } from "@/lib/tierRules";
 import { TierChooser, type TierStats } from "@/components/TierChooser";
@@ -425,6 +425,7 @@ export async function CockpitPage({
       myVars={await getMyVars(user?.uid)}
       painGrid={await getPainGrid()}
       favoriteTemplateId={user ? await getFavoriteTemplate(user.uid) : null}
+      callsToday={user && channel === "CALL" ? await callsToday(user.uid, restricted) : null}
       session={session ? { id: sp.session!, total: session.companyIds.length, skipped: session.skipped, fromLists: !!session.fromLists } : null}
     />
   );

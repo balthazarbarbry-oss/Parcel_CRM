@@ -77,12 +77,20 @@ export type ChannelProgress = { done: number; todo: number; invites?: number; me
  * Avancement du jour de ma file, par canal : `done` = envois enregistrés aujourd'hui, `todo` = tâches restant dans la file (celle que montre
  * Prospecter, sans filtre). Même périmètre pour les deux ; une tâche sans responsable compte pour celui qui l'a traitée.
  */
+/** Tâches faites par moi : les miennes, et celles sans responsable dont j'ai noté le résultat. */
+const doneByMe = (userId: string, restricted: boolean): Prisma.CalendarEntryWhereInput =>
+  restricted ? { ownerId: userId } : { OR: [{ ownerId: userId }, { ownerId: null, interactions: { some: { authorId: userId } } }] };
+
+/** Appels notés aujourd'hui (un résultat d'appel enregistré), prospects et clients confondus : le compteur des sessions de prospection. */
+export const callsToday = (userId: string, restricted: boolean, now = new Date()) =>
+  prisma.calendarEntry.count({
+    where: { status: "DONE", type: "CALL", outcome: { not: null }, completedAt: { gte: startOfDay(now), lte: endOfDay(now) }, AND: [doneByMe(userId, restricted)] },
+  });
+
 export async function myDayProgress(userId: string, restricted: boolean, now = new Date()): Promise<Record<Channel, ChannelProgress>> {
   const owner = myQueueOwner(userId, restricted);
   await prepareQueue(owner, now);
-  const doneBy: Prisma.CalendarEntryWhereInput = restricted
-    ? { ownerId: userId }
-    : { OR: [{ ownerId: userId }, { ownerId: null, interactions: { some: { authorId: userId } } }] };
+  const doneBy = doneByMe(userId, restricted);
   const sentToday = (c: Channel, extra: Prisma.CalendarEntryWhereInput) =>
     prisma.calendarEntry.count({
       where: { status: "DONE", completedAt: { gte: startOfDay(now), lte: endOfDay(now) }, type: { in: [...CHANNEL_ENTRY_TYPES[c]] }, AND: [...queueScope("prospect", NO_FILTERS), doneBy, extra] },

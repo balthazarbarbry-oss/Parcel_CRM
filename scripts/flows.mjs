@@ -1292,6 +1292,19 @@ async function main() {
       await prisma.company.delete({ where: { id: h.id } });
     }
     {
+      // Compteur d'appels : appels notés aujourd'hui (et depuis le début de la session, dans le navigateur), file d'appels et séance de cold call.
+      const callsOn = async (path) => Number((await get(path)).match(/data-testid="calls-today"[^>]*>(\d+)</)?.[1] ?? -1);
+      const before = await callsOn("/prospecter?canal=CALL");
+      const cc = await company("Compteur Appels", { contacts: [{ name: "Carl Compteur", phone: "06 93 00 00 01", isPrimary: true }] });
+      const ct = await task(cc, "CALL");
+      await act("recordProspectOutcome", ct.id, "NO_ANSWER", form());
+      const after = await callsOn("/prospecter?canal=CALL");
+      const cold = await callsOn("/prospecter/cold-call");
+      const mailTab = await get("/prospecter?canal=EMAIL");
+      check(before >= 0 && after === before + 1 && cold === after && !mailTab.includes('data-testid="call-counter"'), "compteur d'appels : un appel noté compte dans la journée (file d'appels et séance de cold call)", JSON.stringify({ before, after, cold }));
+      await prisma.company.delete({ where: { id: cc.id } });
+    }
+    {
       // Séance de cold call : un secteur, des numéros au hasard, jamais deux fois le même dans la journée (ni un numéro déjà appelé aujourd'hui).
       const servedKey = `coldcall:${ymd(new Date())}`;
       await prisma.setting.deleteMany({ where: { key: servedKey } });
