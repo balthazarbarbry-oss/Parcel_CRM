@@ -23,7 +23,8 @@ export const dynamic = "force-dynamic";
 const sectorRow = "flex w-full items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-left text-sm font-semibold text-slate-800 hover:bg-slate-50";
 
 /**
- * Prospecter › Séance de cold call : on choisit un secteur, puis les numéros arrivent un par un, au hasard, jamais deux fois dans la journée.
+ * Prospecter › Séance de cold call : on choisit un secteur, puis les numéros de toute l'équipe (fiches jamais passées en call de démo) arrivent
+ * un par un, au hasard, jamais deux fois dans la journée.
  * Chaque numéro : la fiche, le contact, l'historique (avec qui a fait quoi) et les résultats d'appel (même automatisation que la fiche).
  * « Lancer la session » et « Numéro suivant » (ou la flèche →) tirent un numéro et le composent aussitôt (lien tel:), avant même d'afficher la fiche.
  */
@@ -83,7 +84,7 @@ export default async function ColdCallPage({ searchParams }: { searchParams: Pro
       <div className="mx-auto flex max-w-[900px] flex-col gap-5">
         {header}
         {counts.length === 0 ? (
-          <p className={`${card} p-5 text-sm text-slate-600`}>Aucun numéro à appeler aujourd&apos;hui dans tes fiches en prospection.</p>
+          <p className={`${card} p-5 text-sm text-slate-600`}>Aucun numéro à appeler aujourd&apos;hui : toutes les fiches jamais passées en call de démo ont été appelées.</p>
         ) : (
           <section className={`${card} flex flex-col gap-2 p-4`} data-testid="cold-sectors">
             {[["", "Tous les secteurs", numbers.length] as const, ...counts.map(([name, n]) => [name, name, n] as const)].map(([value, label, n]) => (

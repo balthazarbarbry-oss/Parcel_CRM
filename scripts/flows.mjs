@@ -1315,12 +1315,20 @@ async function main() {
       const b = await company("Cold Croquettes", { sector: SECTOR, contacts: [{ name: "Ben Cold", phone: "06 91 00 00 03", isPrimary: true }] });
       const called = await company("Cold Deja Appelee", { sector: SECTOR, contacts: [{ name: "Cid Cold", phone: "06 91 00 00 04", isPrimary: true }] });
       await prisma.interaction.create({ data: { companyId: called.id, contactId: called.contacts[0].id, type: "CALL", content: "Appel du matin", authorId: owner.id, authorName: owner.displayName } });
+      // Toute l'équipe et toutes les fiches jamais passées en call de démo : celle de Vianney, une non classée ; pas une ancienne démo, ni une perdue.
+      const vianneyUser = await prisma.user.findUniqueOrThrow({ where: { name: "vianney" } });
+      const ofVianney = await company("Cold Vianney", { sector: SECTOR, assignedToId: vianneyUser.id, contacts: [{ name: "Vic Cold", phone: "06 91 00 00 07", isPrimary: true }] });
+      const unrated = await company("Cold Non Classee", { sector: SECTOR, relevance: null, contacts: [{ name: "Uma Cold", phone: "06 91 00 00 08", isPrimary: true }] });
+      const hadDemo = await company("Cold Deja Demo", { sector: SECTOR, status: "ON_HOLD", contacts: [{ name: "Dan Cold", phone: "06 91 00 00 05", isPrimary: true }] });
+      await prisma.statusChange.create({ data: { companyId: hadDemo.id, status: "DEMO_SCHEDULED", createdAt: day(-10) } });
+      const lostCo = await company("Cold Perdue", { sector: SECTOR, status: "LOST", contacts: [{ name: "Lou Cold", phone: "06 91 00 00 06", isPrimary: true }] });
       const sectors = await get("/prospecter/cold-call");
       const row = sectors.slice(sectors.indexOf(`data-testid="cold-launch-${SECTOR}"`), sectors.indexOf(`data-testid="cold-launch-${SECTOR}"`) + 1500).replace(/<[^>]+>/g, " ");
-      check(sectors.includes(`data-testid="cold-launch-${SECTOR}"`) && /3 numéros\s+Lancer la session/.test(row), "Séance de cold call : chaque secteur avec ses numéros libres et « Lancer la session »", row.replace(/\s+/g, " ").slice(0, 120));
+      const free = Number(row.match(/(\d+) numéros?\s+Lancer la session/)?.[1] ?? 0);
+      check(sectors.includes(`data-testid="cold-launch-${SECTOR}"`) && free >= 5, "Séance de cold call : chaque secteur avec ses numéros libres et « Lancer la session »", row.replace(/\s+/g, " ").slice(0, 120));
       const picks = [];
       const tels = [];
-      for (let i = 0; i < 10; i++) {
+      for (let i = 0; i < free + 3; i++) {
         const r = await act("nextColdCall", SECTOR);
         const q = new URLSearchParams((r.result?.url ?? "").split("?")[1] ?? "");
         if (q.get("fin")) break;
@@ -1329,14 +1337,14 @@ async function main() {
       }
       const again = await act("nextColdCall", SECTOR);
       check(
-        picks.length === 3 && new Set(picks).size === 3 && ["0691000001", "0191000002", "0691000003"].every((n) => picks.includes(n)) && !picks.includes("0691000004") && (again.result?.url ?? "").includes("fin=1") && again.result?.tel === null && tels.every((t) => /^(\+33|0)\d{9}$/.test(t)),
-        "Séance de cold call : chaque numéro une seule fois dans la journée (standard partagé compris), composé dès le tirage, jamais un numéro déjà appelé aujourd'hui, puis « plus aucun numéro »",
+        picks.length === free && new Set(picks).size === free && ["0691000001", "0191000002", "0691000003", "0691000007", "0691000008"].every((n) => picks.includes(n)) && !["0691000004", "0691000005", "0691000006"].some((n) => picks.includes(n)) && (again.result?.url ?? "").includes("fin=1") && again.result?.tel === null && tels.every((t) => /^(\+33|0)\d{9}$/.test(t)),
+        "Séance de cold call : toute l'équipe (fiches de Vianney, non classées), jamais une fiche déjà passée en démo ni perdue ; chaque numéro une seule fois dans la journée, composé dès le tirage, puis « plus aucun numéro »",
         JSON.stringify({ picks, tels, again: again.result })
       );
       const first = await act("nextColdCall", "");
       const view = picks.length ? await get(`/prospecter/cold-call?secteur=${encodeURIComponent(SECTOR)}&contact=${a.contacts[0].id}&num=0691000001`) : "";
       check(view.includes('data-testid="cold-call"') && view.includes('href="tel:0691000001"') && view.includes("Pas de réponse") && view.includes("Historique") && (first.result?.url ?? "").startsWith("/prospecter/cold-call?secteur=tous") && view.includes("Numéro suivant · appel immédiat"), "Séance de cold call : la fiche, le numéro à appeler, les résultats d'appel et l'historique");
-      await prisma.company.deleteMany({ where: { id: { in: [a.id, b.id, called.id] } } });
+      await prisma.company.deleteMany({ where: { id: { in: [a.id, b.id, called.id, ofVianney.id, unrated.id, hadDemo.id, lostCo.id] } } });
       await prisma.setting.deleteMany({ where: { key: servedKey } });
     }
 

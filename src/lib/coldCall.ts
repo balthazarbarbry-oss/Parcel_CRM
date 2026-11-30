@@ -1,7 +1,6 @@
 import { format, startOfDay } from "date-fns";
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma";
-import { IN_PIPELINE, RATED } from "@/lib/companyFilters";
 import { SEQUENCE_STATUSES } from "@/lib/cycleEngine";
 import { eligibleFor, phonesOf, sortContacts } from "@/lib/contactPlan";
 import { categoryOf } from "@/lib/shopCategory";
@@ -9,7 +8,7 @@ import { sectorNames } from "@/lib/sectors";
 import { getSectorExtras } from "@/lib/sectorSettings";
 
 /**
- * Séance de cold call : les numéros joignables de mes fiches en prospection, tirés au hasard dans un secteur.
+ * Séance de cold call : les numéros joignables de toutes les fiches jamais passées en call de démo, tirés au hasard dans un secteur.
  * Un numéro ne sort jamais deux fois dans la même journée (toute l'équipe confondue) : ni s'il a déjà été tiré dans une séance,
  * ni si son contact (ou, sans contact précis, l'entreprise) a déjà eu un appel noté aujourd'hui.
  */
@@ -30,12 +29,16 @@ async function servedToday(now: Date): Promise<Set<string>> {
 /** `phone` : le numéro tel qu'il est noté sur la fiche (à composer) ; `key` : sa forme comparable. */
 export type ColdNumber = { key: string; phone: string; companyId: string; contactId: string; sector: string };
 
-/** Mes fiches en prospection (pipeline, classées, pas en pause) et leurs numéros encore libres aujourd'hui, un par numéro (le meilleur contact). */
+/**
+ * Toutes les fiches qui n'ont jamais eu de call de démo planifié (prospects, quel que soit le responsable, la pertinence, le classement ou une pause),
+ * et leurs numéros encore libres aujourd'hui, un par numéro (le meilleur contact). Pas les « Perdu » (ils ont dit non), ni un contact dont
+ * les appels sont arrêtés (mauvais numéro, ne plus être contacté). Un profil restreint garde ses propres fiches.
+ */
 export async function coldCallNumbers(userId: string, restricted: boolean, now = new Date()): Promise<ColdNumber[]> {
-  const owner: Prisma.CompanyWhereInput = restricted ? { assignedToId: userId } : { OR: [{ assignedToId: userId }, { assignedToId: null }] };
+  const neverDemo: Prisma.CompanyWhereInput = { statusChanges: { none: { status: "DEMO_SCHEDULED" } }, calendarEntries: { none: { type: "DEMO" } } };
   const [companies, served, calls, extras] = await Promise.all([
     prisma.company.findMany({
-      where: { AND: [IN_PIPELINE, RATED, owner, { status: { in: SEQUENCE_STATUSES } }, { OR: [{ snoozedUntil: null }, { snoozedUntil: { lte: now } }] }] },
+      where: { AND: [{ status: { in: SEQUENCE_STATUSES } }, neverDemo, ...(restricted ? [{ assignedToId: userId }] : [])] },
       select: {
         id: true, name: true, website: true, tags: true, sector: true, shopCategory: true,
         contacts: { select: { id: true, name: true, email: true, email2: true, phone: true, phone2: true, linkedin: true, isPrimary: true, isDecisionMaker: true, stoppedChannels: true, createdAt: true } },
