@@ -1292,6 +1292,24 @@ async function main() {
       await prisma.company.delete({ where: { id: h.id } });
     }
     {
+      // Fiche ou séance de cold call : appel noté alors que la prochaine étape d'appel de la cadence est prévue plus tard (erreur vue en production :
+      // « Cette étape est prévue le … : le cycle ne s'avance pas »). L'appel est noté « hors cadence », la cadence garde ses dates.
+      const oc = await company("Hors Cadence", { cycleStartedAt: day(-8), contacts: [{ name: "Hugo Cadence", phone: "06 94 00 00 01", isPrimary: true }] });
+      const step = await task(oc, "CALL", { cycleStage: "COLD_CALL_4", date: workday(10) });
+      const plannedBefore = (await planned(oc.id)).length;
+      const r = await act("recordCompanyOutcome", oc.id, "CALL", "NO_ANSWER", form());
+      const stepAfter = await prisma.calendarEntry.findUnique({ where: { id: step.id } });
+      const done = await prisma.calendarEntry.findFirst({ where: { companyId: oc.id, type: "CALL", status: "DONE" } });
+      check(
+        r.ok && !r.error && stepAfter.status === "PLANNED" && ymd(stepAfter.date) === ymd(workday(10)) && done?.notes?.startsWith("Hors cadence") && done.outcome === "NO_ANSWER" && (await planned(oc.id)).length === plannedBefore,
+        "fiche / séance : un appel noté avant la prochaine étape de la cadence est enregistré « hors cadence » (plus d'échec), la cadence garde ses dates",
+        JSON.stringify([r.error, stepAfter?.status, done?.notes])
+      );
+      const hot = await act("recordCompanyOutcome", oc.id, "CALL", "INTERESTED", form({ next: "later" }));
+      check(hot.ok && !hot.error && (await prisma.company.findUnique({ where: { id: oc.id } })).status === "ON_HOLD", "fiche / séance : « Intéressé » noté hors cadence s'applique (passage en attente)", JSON.stringify(hot.error));
+      await prisma.company.delete({ where: { id: oc.id } });
+    }
+    {
       // Barre de stats d'appels : appels, discussions et réponses positives du jour, d'où qu'ils viennent (Prospecter, séance, fiche).
       const statsOn = async (path) => {
         const html = await get(path);

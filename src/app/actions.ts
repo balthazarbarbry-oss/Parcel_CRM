@@ -3357,6 +3357,9 @@ export async function recordStageOutcome(companyId: string, channel: string, out
  * Résultat enregistré depuis la fiche client (sans passer par la file du cockpit) : utilise la tâche prévue sur ce canal
  * si elle existe, sinon en crée une pour l'occasion, puis applique exactement la même automatisation que le cockpit.
  */
+/** Action notée depuis la fiche ou la séance de cold call alors que la prochaine étape de la cadence est prévue plus tard. */
+const OFF_CYCLE_NOTE = "Hors cadence";
+
 export async function recordCompanyOutcome(companyId: string, channel: string, outcome: string, formData: FormData): Promise<ActionResult> {
   if (!isChannel(channel)) throw new Error("Canal invalide");
   const plannedAll = await prisma.calendarEntry.findMany({
@@ -3370,9 +3373,14 @@ export async function recordCompanyOutcome(companyId: string, channel: string, o
   const preferred = chosen ?? pickForChannel(contacts, channel);
   // Une tâche sans contact précis compte pour le contact de tête.
   const leadId = sortContacts(contacts)[0]?.id;
+  // Une étape de la cadence prévue plus tard ne se fait jamais avant son jour : l'appel passé aujourd'hui (séance de cold call, appel à la main
+  // noté depuis la fiche) n'est pas cette étape. Il est noté à part, « hors cadence », et la cadence garde ses dates.
+  const endToday = endOfDay(new Date());
+  const later = plannedAll.filter((e) => isCycleStage(e.cycleStage) && e.date > endToday);
+  const usable = plannedAll.filter((e) => !later.includes(e));
   const planned = chosen
-    ? plannedAll.find((e) => e.contactId === chosen.id || (e.contactId === null && chosen.id === leadId))
-    : (plannedAll.find((e) => e.contactId === preferred?.id) ?? plannedAll[0]);
+    ? usable.find((e) => e.contactId === chosen.id || (e.contactId === null && chosen.id === leadId))
+    : (usable.find((e) => e.contactId === preferred?.id) ?? usable[0]);
   if (planned) return recordProspectOutcome(planned.id, outcome, formData);
 
   const [company, me] = await Promise.all([prisma.company.findUnique({ where: { id: companyId }, select: { assignedToId: true } }), currentUser()]);
@@ -3380,7 +3388,15 @@ export async function recordCompanyOutcome(companyId: string, channel: string, o
   const allContacts = contacts;
   const target = chosen ?? pickForChannel(allContacts, channel) ?? sortContacts(allContacts)[0] ?? null;
   const adHoc = await prisma.calendarEntry.create({
-    data: { companyId, contactId: target?.id ?? null, ownerId: me?.uid ?? company.assignedToId, type: channel, date: new Date() },
+    data: {
+      companyId,
+      contactId: target?.id ?? null,
+      ownerId: me?.uid ?? company.assignedToId,
+      type: channel,
+      date: new Date(),
+      // Avec une consigne, la tâche n'est pas prise pour une étape du schéma : son résultat ne fait pas avancer le canal.
+      ...(later.length ? { notes: `${OFF_CYCLE_NOTE} (prochaine étape le ${dayLabel(later[0].date)})` } : {}),
+    },
   });
   try {
     const result = await recordProspectOutcome(adHoc.id, outcome, formData);
