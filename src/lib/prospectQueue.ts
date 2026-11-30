@@ -81,11 +81,31 @@ export type ChannelProgress = { done: number; todo: number; invites?: number; me
 const doneByMe = (userId: string, restricted: boolean): Prisma.CalendarEntryWhereInput =>
   restricted ? { ownerId: userId } : { OR: [{ ownerId: userId }, { ownerId: null, interactions: { some: { authorId: userId } } }] };
 
-/** Appels notés aujourd'hui (un résultat d'appel enregistré), prospects et clients confondus : le compteur des sessions de prospection. */
-export const callsToday = (userId: string, restricted: boolean, now = new Date()) =>
-  prisma.calendarEntry.count({
+/**
+ * Résultats d'appel qui sont une discussion (la personne a décroché et on a parlé) et ceux qui sont une réponse positive.
+ * Prospects : discussion = intéressé, veut un mail, rappel demandé, décroché à suivre, pas intéressé, en cours ; positive = intéressé
+ * (démo, ou en attente sans date). Clients (résultats d'étape « ST_… ») : tout sauf pas de réponse, no show, relance ou invitation ;
+ * positifs : ceux qui font avancer (démo séduit, essai lancé, pilote, production, déployé, on reprend…).
+ */
+const PROSPECT_TALKS = new Set(["INTERESTED", "WANTS_MAIL", "CALLBACK", "TALKED", "NOT_INTERESTED", "IN_TALKS"]);
+const STAGE_NOT_TALKED = new Set(["ST_NO_ANSWER", "ST_NO_SHOW", "ST_RELANCE", "ST_INVITE_SENT"]);
+const STAGE_POSITIVE = new Set(["ST_DEMO_DONE", "ST_TEST_STARTED", "ST_PILOT_1", "ST_PILOT_2", "ST_AWAITING_PRODUCTION", "ST_DEPLOYED", "ST_WAKE_DEMO", "ST_WAKE_TEST", "ST_REVIVED", "ST_CONFIRMED"]);
+export const isTalk = (outcome: string) => (outcome.startsWith("ST_") ? !STAGE_NOT_TALKED.has(outcome) : PROSPECT_TALKS.has(outcome));
+export const isPositive = (outcome: string) => outcome === "INTERESTED" || STAGE_POSITIVE.has(outcome);
+
+export type CallStats = { calls: number; talks: number; positives: number };
+
+/**
+ * Appels notés aujourd'hui par moi (un résultat d'appel enregistré, d'où qu'il vienne : Prospecter, séance de cold call, fiche),
+ * prospects et clients confondus, avec les discussions et les réponses positives : la barre de stats des sessions de prospection.
+ */
+export async function callStatsToday(userId: string, restricted: boolean, now = new Date()): Promise<CallStats> {
+  const rows = await prisma.calendarEntry.findMany({
     where: { status: "DONE", type: "CALL", outcome: { not: null }, completedAt: { gte: startOfDay(now), lte: endOfDay(now) }, AND: [doneByMe(userId, restricted)] },
+    select: { outcome: true },
   });
+  return { calls: rows.length, talks: rows.filter((r) => isTalk(r.outcome!)).length, positives: rows.filter((r) => isPositive(r.outcome!)).length };
+}
 
 export async function myDayProgress(userId: string, restricted: boolean, now = new Date()): Promise<Record<Channel, ChannelProgress>> {
   const owner = myQueueOwner(userId, restricted);

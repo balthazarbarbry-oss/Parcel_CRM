@@ -1292,17 +1292,36 @@ async function main() {
       await prisma.company.delete({ where: { id: h.id } });
     }
     {
-      // Compteur d'appels : appels notés aujourd'hui (et depuis le début de la session, dans le navigateur), file d'appels et séance de cold call.
-      const callsOn = async (path) => Number((await get(path)).match(/data-testid="calls-today"[^>]*>(\d+)</)?.[1] ?? -1);
-      const before = await callsOn("/prospecter?canal=CALL");
-      const cc = await company("Compteur Appels", { contacts: [{ name: "Carl Compteur", phone: "06 93 00 00 01", isPrimary: true }] });
-      const ct = await task(cc, "CALL");
-      await act("recordProspectOutcome", ct.id, "NO_ANSWER", form());
-      const after = await callsOn("/prospecter?canal=CALL");
-      const cold = await callsOn("/prospecter/cold-call");
-      const mailTab = await get("/prospecter?canal=EMAIL");
-      check(before >= 0 && after === before + 1 && cold === after && !mailTab.includes('data-testid="call-counter"'), "compteur d'appels : un appel noté compte dans la journée (file d'appels et séance de cold call)", JSON.stringify({ before, after, cold }));
-      await prisma.company.delete({ where: { id: cc.id } });
+      // Barre de stats d'appels : appels, discussions et réponses positives du jour, d'où qu'ils viennent (Prospecter, séance, fiche).
+      const statsOn = async (path) => {
+        const html = await get(path);
+        const block = html.split('data-testid="call-stats-today"')[1] ?? "";
+        const n = (k) => Number(block.match(new RegExp(`data-stat="${k}"[^>]*>(\\d+)<`))?.[1] ?? -1);
+        return { calls: n("calls"), talks: n("talks"), positives: n("positives") };
+      };
+      const before = await statsOn("/prospecter?canal=CALL");
+      const mk = async (name, phone) => {
+        const c = await company(name, { contacts: [{ name: `${name} Contact`, phone, isPrimary: true }] });
+        return { c, t: await task(c, "CALL") };
+      };
+      const a = await mk("Stats Sans Reponse", "06 93 00 00 01");
+      const b = await mk("Stats Rappel", "06 93 00 00 02");
+      const c = await mk("Stats Interesse", "06 93 00 00 03");
+      const fiche = await company("Stats Fiche", { contacts: [{ name: "Fiona Fiche", phone: "06 93 00 00 04", isPrimary: true }] });
+      await act("recordProspectOutcome", a.t.id, "NO_ANSWER", form());
+      await act("recordProspectOutcome", b.t.id, "CALLBACK", form({ date: ymd(workday(2)), time: "10:00" }));
+      await act("recordProspectOutcome", c.t.id, "INTERESTED", form({ next: "later" }));
+      // Appel passé à la main, noté depuis la fiche (sans tâche prévue).
+      await act("recordCompanyOutcome", fiche.id, "CALL", "NO_ANSWER", form());
+      const after = await statsOn("/prospecter?canal=CALL");
+      const cold = await statsOn("/prospecter/cold-call");
+      const landing = await get("/prospecter");
+      check(
+        before.calls >= 0 && after.calls === before.calls + 4 && after.talks === before.talks + 2 && after.positives === before.positives + 1 && cold.calls === after.calls && landing.includes('data-testid="call-stats"'),
+        "barre de stats : appels de Prospecter et de la fiche comptés, discussions (rappel, intéressé) et réponses positives (intéressé) ; aussi dans la séance de cold call et sur Prospecter",
+        JSON.stringify({ before, after, cold })
+      );
+      await prisma.company.deleteMany({ where: { id: { in: [a.c.id, b.c.id, c.c.id, fiche.id] } } });
     }
     {
       // Séance de cold call : un secteur, des numéros au hasard, jamais deux fois le même dans la journée (ni un numéro déjà appelé aujourd'hui).

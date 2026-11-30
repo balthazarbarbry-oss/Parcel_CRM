@@ -43,7 +43,8 @@ import { isMobileNumber, phonesOf, whatsappUrl } from "@/lib/contactPlan";
 import { LinkedText } from "@/components/LinkedText";
 import { OutcomeForm, OutcomeGrid } from "@/components/OutcomePicker";
 import { RelevanceSelect } from "@/components/RelevanceSelect";
-import { CallCounter } from "@/components/CallCounter";
+import { CallStatsBar } from "@/components/CallStatsBar";
+import type { CallStats } from "@/lib/prospectQueue";
 import { LastCompaniesLink } from "@/components/CompaniesListMemory";
 import { CmsSelect } from "@/components/CmsSelect";
 import { fillTemplate, fillTemplateNodes, lastTouchOf, templateVarsFrom } from "@/lib/templateVars";
@@ -232,7 +233,7 @@ export function Cockpit({
   laterDay = null,
   subNav = null,
   extraFilters = null,
-  callsToday = null,
+  callStats = null,
   hideCmsFilter = false,
   owner = null,
   filters = { cms: null, rel: [], tier: null },
@@ -246,8 +247,8 @@ export function Cockpit({
   laterDay?: string | null;
   /** Sous-navigation sous l'en-tête (Mails : étapes Mail 1, Relance 1…). */
   subNav?: React.ReactNode;
-  /** File d'appels : appels notés aujourd'hui (compteur de la session et de la journée). */
-  callsToday?: number | null;
+  /** Prospecter : appels, discussions et réponses positives du jour (barre de stats en bas, avec la session en cours). */
+  callStats?: CallStats | null;
   /** Menus de filtre en tête de la barre des filtres (Mails : secteur et plateforme, qui gardent l'étape choisie). */
   extraFilters?: React.ReactNode;
   /** La plateforme vient d'`extraFilters` : pas de second menu « Plateforme ». */
@@ -888,7 +889,6 @@ export function Cockpit({
                 ↻ Gmail
               </button>
             )}
-            {callsToday !== null && <CallCounter today={callsToday} sessionKey={`cockpit:${startedAt}`} />}
             <span className="font-mono text-slate-700" title="Durée de la session">{timer}</span>
           </div>
         </header>
@@ -1709,6 +1709,8 @@ export function Cockpit({
             </div>
           </div>
         )}
+        {/* Stats d'appels de la journée et de la session : en bas de Prospecter (collées en bas de l'écran quand la page défile). */}
+        {callStats && <CallStatsBar today={callStats} sessionKey={`cockpit:${startedAt}`} className="shrink-0 lg:sticky lg:bottom-3 lg:z-10" />}
       </div>
     </div>
   );

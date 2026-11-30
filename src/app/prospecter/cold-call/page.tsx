@@ -4,8 +4,8 @@ import { prisma } from "@/lib/prisma";
 import { Play } from "lucide-react";
 import { ColdCallLauncher } from "@/components/ColdCallLauncher";
 import { coldCallNumbers, phoneKey } from "@/lib/coldCall";
-import { callsToday } from "@/lib/prospectQueue";
-import { CallCounter } from "@/components/CallCounter";
+import { callStatsToday } from "@/lib/prospectQueue";
+import { CallStatsBar } from "@/components/CallStatsBar";
 import { phonesOf } from "@/lib/contactPlan";
 import { activityFeed } from "@/lib/activityFeed";
 import { getGoogleAccount, isGoogleConfigured } from "@/lib/google";
@@ -33,7 +33,7 @@ export default async function ColdCallPage({ searchParams }: { searchParams: Pro
   const me = await currentUser();
   if (!me) return null;
   const sp = await searchParams;
-  const [numbers, calls] = await Promise.all([coldCallNumbers(me.uid, me.role === "RESTRICTED"), callsToday(me.uid, me.role === "RESTRICTED")]);
+  const [numbers, calls] = await Promise.all([coldCallNumbers(me.uid, me.role === "RESTRICTED"), callStatsToday(me.uid, me.role === "RESTRICTED")]);
   const all = sp.secteur === "tous";
   const sector = all ? "" : (sp.secteur ?? null);
   const left = sector === null ? numbers.length : numbers.filter((n) => all || n.sector === sector).length;
@@ -48,6 +48,9 @@ export default async function ColdCallPage({ searchParams }: { searchParams: Pro
     : [null, null];
   const phone = contact ? (phonesOf(contact).find((p) => phoneKey(p) === sp.num) ?? phonesOf(contact)[0] ?? null) : null;
 
+  // Barre de stats tout en haut : la journée, et la session (depuis « Lancer la session » sur ce secteur ; au choix du secteur, elle repart à zéro).
+  const statsBar =
+    sector !== null ? <CallStatsBar today={calls} sessionKey={`coldcall:${sectorLabel}:${new Date().toDateString()}`} /> : <CallStatsBar today={calls} clear="coldcall:" />;
   const header = (
     <header className="flex flex-wrap items-center justify-between gap-3">
       <div className="flex flex-col gap-0.5">
@@ -63,8 +66,6 @@ export default async function ColdCallPage({ searchParams }: { searchParams: Pro
         </p>
       </div>
       <nav className="flex flex-wrap items-center gap-3 text-sm">
-        {/* Session : depuis « Lancer la session » sur ce secteur ; au choix du secteur, la session repart à zéro. */}
-        {sector !== null ? <CallCounter today={calls} sessionKey={`coldcall:${sectorLabel}:${new Date().toDateString()}`} /> : <CallCounter today={calls} clear="coldcall:" />}
         {sector !== null && (
           <Link href="/prospecter/cold-call" className="font-semibold text-slate-700 hover:underline">
             Changer de secteur
@@ -82,6 +83,7 @@ export default async function ColdCallPage({ searchParams }: { searchParams: Pro
     const counts = [...numbers.reduce((m, n) => m.set(n.sector, (m.get(n.sector) ?? 0) + 1), new Map<string, number>())].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "fr"));
     return (
       <div className="mx-auto flex max-w-[900px] flex-col gap-5">
+        {statsBar}
         {header}
         {counts.length === 0 ? (
           <p className={`${card} p-5 text-sm text-slate-600`}>Aucun numéro à appeler aujourd&apos;hui : toutes les fiches jamais passées en call de démo ont été appelées.</p>
@@ -113,6 +115,7 @@ export default async function ColdCallPage({ searchParams }: { searchParams: Pro
   if (!contact || !phone) {
     return (
       <div className="mx-auto flex max-w-[900px] flex-col gap-5">
+        {statsBar}
         {header}
         <section className={`${card} flex flex-col items-start gap-3 p-5`} data-testid="cold-empty">
           {sp.fin || left === 0 ? (
@@ -131,6 +134,7 @@ export default async function ColdCallPage({ searchParams }: { searchParams: Pro
   const co = contact.company;
   return (
     <div className="mx-auto flex max-w-[1200px] flex-col gap-5">
+      {statsBar}
       {header}
       <div className="grid items-start gap-5 lg:grid-cols-2">
         <section className={`${card} flex flex-col gap-4 p-5`} data-testid="cold-call">

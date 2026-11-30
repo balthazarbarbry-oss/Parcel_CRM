@@ -2,6 +2,8 @@ import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { TierPill } from "@/components/TierPill";
 import { PhoneIcon } from "@/components/ChannelIcons";
+import { CallStatsBar } from "@/components/CallStatsBar";
+import type { CallStats } from "@/lib/prospectQueue";
 import { btn, pageTitle } from "@/lib/ui";
 import { MAIL_STEPS, MAIL_STEP_LABELS } from "@/lib/salesCycle";
 import { NO_TIER_LABEL, TIER_BLOCKS, TIER_HINTS, TIER_LABELS, TIERS, type Tier } from "@/lib/tierRules";
@@ -17,7 +19,7 @@ const ROWS: [Channel, string][] = [
 ];
 
 /** Prospecter : avant le cockpit, on choisit son Tier. Un bloc par Tier, à sa couleur, avec ce qu'il y a à faire aujourd'hui sur chaque canal. */
-export function TierChooser({ stats, noTier }: { stats: Record<Tier, TierStats>; noTier: number }) {
+export function TierChooser({ stats, noTier, callStats = null }: { stats: Record<Tier, TierStats>; noTier: number; callStats?: CallStats | null }) {
   const open = (t: Tier, c: Channel) => `/prospecter?tier=${t}&canal=${c}`;
   const totals = ROWS.map(([c]) => ({ channel: c, n: TIERS.reduce((sum, t) => sum + stats[t][c], 0) }));
   const total = totals.reduce((sum, x) => sum + x.n, 0);
@@ -78,6 +80,8 @@ export function TierChooser({ stats, noTier }: { stats: Record<Tier, TierStats>;
           </Link>
         </p>
       )}
+      {/* Stats d'appels de la journée, en bas de Prospecter. */}
+      {callStats && <CallStatsBar today={callStats} />}
     </div>
   );
 }
