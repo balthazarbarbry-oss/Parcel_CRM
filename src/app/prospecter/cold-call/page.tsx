@@ -18,6 +18,9 @@ import { PhoneIcon } from "@/components/ChannelIcons";
 
 export const metadata = { title: "Séance de cold call" };
 
+// Résultat d'appel noté depuis la séance, puis la page recalculée (tous les numéros de l'équipe) : jusqu'à 60 secondes.
+export const maxDuration = 60;
+
 export const dynamic = "force-dynamic";
 
 const sectorRow = "flex w-full items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-left text-sm font-semibold text-slate-800 hover:bg-slate-50";

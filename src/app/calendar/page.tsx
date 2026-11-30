@@ -41,6 +41,9 @@ import { blockedSlots, dueByChannel, getCapacity, prospectingWindow } from "@/li
 
 export const metadata = { title: "Agenda" };
 
+// Agenda : synchro Google de toute l'équipe, et actions depuis l'agenda : jusqu'à 60 secondes.
+export const maxDuration = 60;
+
 export const dynamic = "force-dynamic";
 
 /** Vue Planning : les jours à venir sous forme de liste (comme le « Planning » de Google Agenda). */

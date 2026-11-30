@@ -22,6 +22,9 @@ import { field } from "@/lib/ui";
 
 export const metadata = { title: "À prospecter" };
 
+// Listes : Tiers recalculés et étapes impossibles retirées à l'ouverture, actions en lot : jusqu'à 60 secondes.
+export const maxDuration = 60;
+
 export const dynamic = "force-dynamic";
 
 /** Fiches fraîchement sorties du Tri › À contacter (NEW_DAYS derniers jours), les dernières d'abord. */

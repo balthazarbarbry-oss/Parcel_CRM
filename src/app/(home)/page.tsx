@@ -32,6 +32,9 @@ import { isTodoCategory, type TodoItem } from "@/lib/todos";
 
 export const metadata = { title: "Ma journée" };
 
+// Ma journée recalcule la file (Tiers, étapes impossibles) à chaque passage, et après chaque action : jusqu'à 60 secondes.
+export const maxDuration = 60;
+
 export const dynamic = "force-dynamic";
 
 /** Frise du parcours : « En attente » et « Perdu » n'y figurent pas, seulement dans la liste des entreprises. */
