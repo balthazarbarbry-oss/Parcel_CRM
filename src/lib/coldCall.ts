@@ -1,6 +1,7 @@
 import { format, startOfDay } from "date-fns";
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma";
+import { IN_PIPELINE } from "@/lib/companyFilters";
 import { SEQUENCE_STATUSES } from "@/lib/cycleEngine";
 import { eligibleFor, phonesOf, sortContacts } from "@/lib/contactPlan";
 import { categoryOf } from "@/lib/shopCategory";
@@ -30,15 +31,15 @@ async function servedToday(now: Date): Promise<Set<string>> {
 export type ColdNumber = { key: string; phone: string; companyId: string; contactId: string; sector: string };
 
 /**
- * Toutes les fiches qui n'ont jamais eu de call de démo planifié (prospects, quel que soit le responsable, la pertinence, le classement ou une pause),
- * et leurs numéros encore libres aujourd'hui, un par numéro (le meilleur contact). Pas les « Perdu » (ils ont dit non), ni un contact dont
- * les appels sont arrêtés (mauvais numéro, ne plus être contacté). Un profil restreint garde ses propres fiches.
+ * Toutes les fiches qui n'ont jamais eu de call de démo planifié (prospects, quel que soit le responsable ou le classement), et leurs numéros
+ * encore libres aujourd'hui, un par numéro (le meilleur contact). Pas les « Perdu » (ils ont dit non), ni la pertinence « Peu » (hors pipeline),
+ * ni une fiche en pause, ni un contact dont les appels sont arrêtés (mauvais numéro, ne plus être contacté). Un profil restreint garde ses propres fiches.
  */
 export async function coldCallNumbers(userId: string, restricted: boolean, now = new Date()): Promise<ColdNumber[]> {
   const neverDemo: Prisma.CompanyWhereInput = { statusChanges: { none: { status: "DEMO_SCHEDULED" } }, calendarEntries: { none: { type: "DEMO" } } };
   const [companies, served, calls, extras] = await Promise.all([
     prisma.company.findMany({
-      where: { AND: [{ status: { in: SEQUENCE_STATUSES } }, neverDemo, ...(restricted ? [{ assignedToId: userId }] : [])] },
+      where: { AND: [{ status: { in: SEQUENCE_STATUSES } }, neverDemo, IN_PIPELINE, { OR: [{ snoozedUntil: null }, { snoozedUntil: { lte: now } }] }, ...(restricted ? [{ assignedToId: userId }] : [])] },
       select: {
         id: true, name: true, website: true, tags: true, sector: true, shopCategory: true,
         contacts: { select: { id: true, name: true, email: true, email2: true, phone: true, phone2: true, linkedin: true, isPrimary: true, isDecisionMaker: true, stoppedChannels: true, createdAt: true } },
