@@ -286,6 +286,8 @@ export function Cockpit({
   const [doneIds, setDoneIds] = useState<Set<string>>(new Set());
   const [skipped, setSkipped] = useState<string[]>([]);
   const [processed, setProcessed] = useState(0);
+  // Entreprise qu'on vient de traiter : ses autres tâches (autre contact…) passent derrière, la fiche suivante est toujours une autre entreprise.
+  const [lastCompanyId, setLastCompanyId] = useState<string | null>(null);
   // Une démo décrochée (ou un pilote, un déploiement) se fête d'un message à l'écran.
   const [celebration, setCelebration] = useState<{ id: number; text: string } | null>(null);
   const fxSeq = useRef(0);
@@ -315,8 +317,9 @@ export function Cockpit({
   const queue = useMemo(() => {
     const open = items.filter((i) => !doneIds.has(i.id));
     const rank = (id: string) => skipped.indexOf(id);
-    return [...open].sort((a, b) => rank(a.id) - rank(b.id));
-  }, [items, doneIds, skipped]);
+    const again = (i: CockpitItem) => Number(!!lastCompanyId && i.company.id === lastCompanyId);
+    return [...open].sort((a, b) => again(a) - again(b) || rank(a.id) - rank(b.id));
+  }, [items, doneIds, skipped, lastCompanyId]);
   const current = queue[0] ?? null;
   const replyTask = !!current && isReplyTask(current.notes);
   const outcomes = outcomesForTask(channel, current?.notes, current?.company.status, current?.company.tier);
@@ -468,6 +471,7 @@ export function Cockpit({
     if (!fd.has("note")) fd.set("note", note);
     if (!fd.has("then") && steps.length) fd.set("then", serializeSteps(steps));
     setDoneIds((s) => new Set(s).add(id));
+    setLastCompanyId(company.id);
     dialArmed.current = true;
     resetForNext();
     startTransition(async () => {

@@ -1367,17 +1367,25 @@ async function main() {
       check(sectors.includes(`data-testid="cold-launch-${SECTOR}"`) && free >= 5, "Séance de cold call : chaque secteur avec ses numéros libres et « Lancer la session »", row.replace(/\s+/g, " ").slice(0, 120));
       const picks = [];
       const tels = [];
+      const pickedContacts = [];
       for (let i = 0; i < free + 3; i++) {
         const r = await act("nextColdCall", SECTOR);
         const q = new URLSearchParams((r.result?.url ?? "").split("?")[1] ?? "");
         if (q.get("fin")) break;
         picks.push(q.get("num"));
         tels.push(r.result.tel);
+        pickedContacts.push(q.get("contact"));
       }
+      const pickedCompanies = (await prisma.contact.findMany({ where: { id: { in: pickedContacts } }, select: { companyId: true } })).map((c) => c.companyId);
       const again = await act("nextColdCall", SECTOR);
       check(
-        picks.length === free && new Set(picks).size === free && ["0691000001", "0191000002", "0691000003", "0691000007", "0691000008"].every((n) => picks.includes(n)) && !["0691000004", "0691000005", "0691000006", "0691000009", "0691000010"].some((n) => picks.includes(n)) && (again.result?.url ?? "").includes("fin=1") && again.result?.tel === null && tels.every((t) => /^(\+33|0)\d{9}$/.test(t)),
-        "Séance de cold call : toute l'équipe (fiches de Vianney, non classées), jamais une fiche déjà passée en démo, perdue, « Peu » ou en pause ; chaque numéro une seule fois dans la journée, composé dès le tirage, puis « plus aucun numéro »",
+        new Set(picks).size === picks.length &&
+          new Set(pickedCompanies).size === pickedCompanies.length &&
+          ["0691000003", "0691000007", "0691000008"].every((n) => picks.includes(n)) &&
+          ["0691000001", "0191000002"].filter((n) => picks.includes(n)).length === 1 &&
+          !["0691000004", "0691000005", "0691000006", "0691000009", "0691000010"].some((n) => picks.includes(n)) &&
+          (again.result?.url ?? "").includes("fin=1") && again.result?.tel === null && tels.every((t) => /^(\+33|0)\d{9}$/.test(t)),
+        "Séance de cold call : toute l'équipe (fiches de Vianney, non classées), jamais une fiche déjà passée en démo, perdue, « Peu » ou en pause ; une entreprise une seule fois par jour (un seul de ses numéros), composé dès le tirage, puis « plus aucun numéro »",
         JSON.stringify({ picks, tels, again: again.result })
       );
       const first = await act("nextColdCall", "");

@@ -10,8 +10,8 @@ import { getSectorExtras } from "@/lib/sectorSettings";
 
 /**
  * Séance de cold call : les numéros joignables de toutes les fiches jamais passées en call de démo, tirés au hasard dans un secteur.
- * Un numéro ne sort jamais deux fois dans la même journée (toute l'équipe confondue) : ni s'il a déjà été tiré dans une séance,
- * ni si son contact (ou, sans contact précis, l'entreprise) a déjà eu un appel noté aujourd'hui.
+ * Une entreprise ne sort qu'une fois par jour (toute l'équipe confondue) : dès qu'un de ses numéros a été tiré dans une séance, ou que l'un
+ * de ses contacts (ou, sans contact précis, l'entreprise) a eu un appel noté aujourd'hui, ses autres numéros ne sortent plus.
  */
 
 /** Numéro comparable : chiffres seuls, +33 ramené à 0 (« 06 12… », « +33 6 12… » et « 0612… » sont le même numéro). */
@@ -56,9 +56,12 @@ export async function coldCallNumbers(userId: string, restricted: boolean, now =
   const taken = new Set(served);
   for (const co of companies)
     for (const c of co.contacts) if (calledContacts.has(c.id) || calledCompanies.has(co.id)) for (const p of phonesOf(c)) taken.add(phoneKey(p));
+  // Une entreprise par jour : dès qu'un de ses numéros est pris (tiré ou appelé), ses autres numéros ne sortent plus aujourd'hui.
+  const doneCompanies = new Set(companies.filter((co) => co.contacts.some((c) => phonesOf(c).some((p) => taken.has(phoneKey(p))))).map((co) => co.id));
   const out: ColdNumber[] = [];
   const seen = new Set<string>();
   for (const co of companies) {
+    if (doneCompanies.has(co.id)) continue;
     const sector = categoryOf({ name: co.name, website: co.website, tags: co.tags, sector: co.sector, shopCategory: co.shopCategory }, names).category;
     for (const c of sortContacts(co.contacts)) {
       if (!eligibleFor(c, "CALL")) continue;

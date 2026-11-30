@@ -667,11 +667,14 @@ export function OutcomePicker({
   status,
   tier,
   contactId,
+  onRecorded,
 }: {
   companyId: string;
   channel: Channel;
   email: string | null;
   googleReady: boolean;
+  /** Après un résultat bien enregistré (séance de cold call : on passe aussitôt à l'entreprise suivante). */
+  onRecorded?: (r: { summary: string; undo: UndoToken; meetLink?: string | null }) => void;
   tier?: string | null;
   /** Contact ciblé (choisi dans la fiche) : le résultat, les relances et l'historique le concernent lui. */
   contactId?: string | null;
@@ -698,6 +701,11 @@ export function OutcomePicker({
     startTransition(async () => {
       try {
         const r = await record(companyId, channel, def.key, fd);
+        if (onRecorded) {
+          if (r.meetLink) navigator.clipboard?.writeText(r.meetLink).catch(() => {});
+          onRecorded(r);
+          return;
+        }
         if (r.meetLink) navigator.clipboard?.writeText(r.meetLink).catch(() => {});
         setNote("");
         setResult({ ok: true, text: r.summary, undo: r.undo, meetLink: r.meetLink });

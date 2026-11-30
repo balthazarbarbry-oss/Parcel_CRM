@@ -2,7 +2,7 @@ import Link from "next/link";
 import { currentUser } from "@/lib/currentUser";
 import { prisma } from "@/lib/prisma";
 import { Play } from "lucide-react";
-import { ColdCallLauncher } from "@/components/ColdCallLauncher";
+import { ColdCallLauncher, ColdCallOutcome, LastColdCallAction } from "@/components/ColdCallLauncher";
 import { coldCallNumbers, phoneKey } from "@/lib/coldCall";
 import { callStatsToday } from "@/lib/prospectQueue";
 import { CallStatsBar } from "@/components/CallStatsBar";
@@ -12,7 +12,6 @@ import { getGoogleAccount, isGoogleConfigured } from "@/lib/google";
 import { cleanHref, formatPhone, shortUrl } from "@/lib/format";
 import { btn, card, pageTitle } from "@/lib/ui";
 import { HistoryTimeline } from "@/components/HistoryTimeline";
-import { OutcomePicker } from "@/components/OutcomePicker";
 import { TierPill } from "@/components/TierPill";
 import { PhoneIcon } from "@/components/ChannelIcons";
 
@@ -119,6 +118,7 @@ export default async function ColdCallPage({ searchParams }: { searchParams: Pro
     return (
       <div className="mx-auto flex max-w-[900px] flex-col gap-5">
         {statsBar}
+        <LastColdCallAction />
         {header}
         <section className={`${card} flex flex-col items-start gap-3 p-5`} data-testid="cold-empty">
           {sp.fin || left === 0 ? (
@@ -138,6 +138,7 @@ export default async function ColdCallPage({ searchParams }: { searchParams: Pro
   return (
     <div className="mx-auto flex max-w-[1200px] flex-col gap-5">
       {statsBar}
+      <LastColdCallAction />
       {header}
       <div className="grid items-start gap-5 lg:grid-cols-2">
         <section className={`${card} flex flex-col gap-4 p-5`} data-testid="cold-call">
@@ -166,7 +167,10 @@ export default async function ColdCallPage({ searchParams }: { searchParams: Pro
               <PhoneIcon className="h-5 w-5 text-violet-600" /> {formatPhone(phone)}
             </a>
           </div>
-          <OutcomePicker
+          {/* Un clic sur une réponse l'enregistre et passe aussitôt à l'entreprise suivante (numéro composé). */}
+          <ColdCallOutcome
+            sector={sector}
+            companyName={co.name}
             key={`${contact.id}-${sp.num}`}
             companyId={co.id}
             channel="CALL"
