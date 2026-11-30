@@ -30,15 +30,17 @@ const sectorRow = "flex w-full items-center justify-between gap-3 rounded-lg bor
  * Chaque numéro : la fiche, le contact, l'historique (avec qui a fait quoi) et les résultats d'appel (même automatisation que la fiche).
  * « Lancer la session » et « Numéro suivant » (ou la flèche →) tirent un numéro et le composent aussitôt (lien tel:), avant même d'afficher la fiche.
  */
-export default async function ColdCallPage({ searchParams }: { searchParams: Promise<{ secteur?: string; contact?: string; num?: string; fin?: string }> }) {
+export default async function ColdCallPage({ searchParams }: { searchParams: Promise<{ secteur?: string; contact?: string; num?: string; fin?: string; reste?: string }> }) {
   // Pas de redirect() ici : le loading.tsx de Prospecter couvre cette page (la connexion est vérifiée en amont).
   const me = await currentUser();
   if (!me) return null;
   const sp = await searchParams;
-  const [numbers, calls] = await Promise.all([coldCallNumbers(me.uid, me.role === "RESTRICTED"), callStatsToday(me.uid, me.role === "RESTRICTED")]);
   const all = sp.secteur === "tous";
   const sector = all ? "" : (sp.secteur ?? null);
-  const left = sector === null ? numbers.length : numbers.filter((n) => all || n.sector === sector).length;
+  // Pendant la séance (un numéro tiré), pas de relecture de tous les numéros : le tirage a déjà compté ceux qui restent (`reste`).
+  const inSession = sector !== null && !!sp.contact;
+  const [numbers, calls] = await Promise.all([inSession ? null : coldCallNumbers(me.uid, me.role === "RESTRICTED"), callStatsToday(me.uid, me.role === "RESTRICTED")]);
+  const left = numbers ? numbers.filter((n) => sector === null || all || n.sector === sector).length : Number(sp.reste) || 0;
   const sectorLabel = all ? "Tous les secteurs" : sector;
 
   const contact = sector !== null && sp.contact ? await prisma.contact.findUnique({ where: { id: sp.contact }, include: { company: true } }) : null;
@@ -82,7 +84,8 @@ export default async function ColdCallPage({ searchParams }: { searchParams: Pro
 
   // 1. Choix du secteur, avec les numéros libres de chacun.
   if (sector === null) {
-    const counts = [...numbers.reduce((m, n) => m.set(n.sector, (m.get(n.sector) ?? 0) + 1), new Map<string, number>())].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "fr"));
+    const pool = numbers ?? [];
+    const counts = [...pool.reduce((m, n) => m.set(n.sector, (m.get(n.sector) ?? 0) + 1), new Map<string, number>())].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "fr"));
     return (
       <div className="mx-auto flex max-w-[900px] flex-col gap-5">
         {statsBar}
@@ -91,7 +94,7 @@ export default async function ColdCallPage({ searchParams }: { searchParams: Pro
           <p className={`${card} p-5 text-sm text-slate-600`}>Aucun numéro à appeler aujourd&apos;hui : toutes les fiches jamais passées en call de démo ont été appelées.</p>
         ) : (
           <section className={`${card} flex flex-col gap-2 p-4`} data-testid="cold-sectors">
-            {[["", "Tous les secteurs", numbers.length] as const, ...counts.map(([name, n]) => [name, name, n] as const)].map(([value, label, n]) => (
+            {[["", "Tous les secteurs", pool.length] as const, ...counts.map(([name, n]) => [name, name, n] as const)].map(([value, label, n]) => (
               <ColdCallLauncher key={value || "tous"} sector={value} className={sectorRow} testId={`cold-launch-${value || "tous"}`}>
                 <span className="flex min-w-0 items-center gap-3">
                   <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand text-on-brand" aria-hidden>

@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma";
 import { IN_PIPELINE } from "@/lib/companyFilters";
 import { SEQUENCE_STATUSES } from "@/lib/cycleEngine";
-import { eligibleFor, phonesOf, sortContacts } from "@/lib/contactPlan";
+import { phonesOf, sortContacts } from "@/lib/contactPlan";
 import { categoryOf } from "@/lib/shopCategory";
 import { sectorNames } from "@/lib/sectors";
 import { getSectorExtras } from "@/lib/sectorSettings";
@@ -40,9 +40,10 @@ export async function coldCallNumbers(userId: string, restricted: boolean, now =
   const [companies, served, calls, extras] = await Promise.all([
     prisma.company.findMany({
       where: { AND: [{ status: { in: SEQUENCE_STATUSES } }, neverDemo, IN_PIPELINE, { OR: [{ snoozedUntil: null }, { snoozedUntil: { lte: now } }] }, ...(restricted ? [{ assignedToId: userId }] : [])] },
+      // Le strict nécessaire, contacts avec numéro seulement : cette liste est relue à chaque numéro tiré (trafic de la base).
       select: {
         id: true, name: true, website: true, tags: true, sector: true, shopCategory: true,
-        contacts: { select: { id: true, name: true, email: true, email2: true, phone: true, phone2: true, linkedin: true, isPrimary: true, isDecisionMaker: true, stoppedChannels: true, createdAt: true } },
+        contacts: { where: { OR: [{ phone: { not: null } }, { phone2: { not: null } }] }, select: { id: true, phone: true, phone2: true, isPrimary: true, isDecisionMaker: true, stoppedChannels: true, createdAt: true } },
       },
     }),
     servedToday(now),
@@ -64,7 +65,7 @@ export async function coldCallNumbers(userId: string, restricted: boolean, now =
     if (doneCompanies.has(co.id)) continue;
     const sector = categoryOf({ name: co.name, website: co.website, tags: co.tags, sector: co.sector, shopCategory: co.shopCategory }, names).category;
     for (const c of sortContacts(co.contacts)) {
-      if (!eligibleFor(c, "CALL")) continue;
+      if (c.stoppedChannels.includes("CALL")) continue;
       for (const p of phonesOf(c)) {
         const key = phoneKey(p);
         if (key.length < 9 || taken.has(key) || seen.has(key)) continue;
@@ -76,8 +77,8 @@ export async function coldCallNumbers(userId: string, restricted: boolean, now =
   return out;
 }
 
-/** Tire un numéro au hasard (dans un secteur, ou tous secteurs si `sector` est vide) et le marque pris pour la journée. */
-export async function pickColdCall(userId: string, restricted: boolean, sector: string | null, now = new Date()): Promise<ColdNumber | null> {
+/** Tire un numéro au hasard (dans un secteur, ou tous secteurs si `sector` est vide) et le marque pris pour la journée ; `left` : les autres numéros encore libres. */
+export async function pickColdCall(userId: string, restricted: boolean, sector: string | null, now = new Date()): Promise<(ColdNumber & { left: number }) | null> {
   const pool = (await coldCallNumbers(userId, restricted, now)).filter((n) => !sector || n.sector === sector);
   if (!pool.length) return null;
   const pick = pool[Math.floor(Math.random() * pool.length)];
@@ -85,5 +86,6 @@ export async function pickColdCall(userId: string, restricted: boolean, sector: 
   const served = [...(await servedToday(now)), pick.key];
   await prisma.setting.upsert({ where: { key }, create: { key, value: JSON.stringify(served) }, update: { value: JSON.stringify(served) } });
   await prisma.setting.deleteMany({ where: { key: { startsWith: "coldcall:", lt: key } } });
-  return pick;
+  // Les autres numéros de la même entreprise ne sortent plus aujourd'hui.
+  return { ...pick, left: pool.filter((n) => n.companyId !== pick.companyId).length };
 }

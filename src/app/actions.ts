@@ -5413,6 +5413,7 @@ export async function nextColdCall(sector: string): Promise<{ url: string; tel: 
   if (pick) {
     q.set("contact", pick.contactId);
     q.set("num", pick.key);
+    q.set("reste", String(pick.left));
   } else q.set("fin", "1");
   return { url: `/prospecter/cold-call?${q}`, tel: pick ? pick.phone.replace(/[^\d+]/g, "") : null };
 }
