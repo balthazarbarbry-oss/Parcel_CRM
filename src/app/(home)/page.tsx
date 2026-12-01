@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { goalsWithProgress } from "@/lib/goals";
 import { GoalBars } from "@/components/GoalBars";
 import { NowPanel } from "@/components/NowPanel";
+import { RelancePanel, type RelanceItem } from "@/components/RelancePanel";
 import { VoletBadge } from "@/components/VoletBadge";
 import { currentUser } from "@/lib/currentUser";
 import { completeAssignedTask, createCrmSuggestion } from "@/app/actions";
@@ -146,7 +147,7 @@ export default async function Home() {
 
   return (
     // Comme la maquette : la page à gauche, une colonne à droite (profil, actions rapides, carte, dernières activités).
-    <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_300px]">
+    <div className="home-grid grid gap-8">
     <div className="flex min-w-0 flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold tracking-tight">Ma journée</h1>
@@ -158,7 +159,13 @@ export default async function Home() {
         {user && <DayTimeline userId={user.uid} />}
         <div className="flex flex-col gap-6 lg:col-span-2">
           {user && <NowPanel userId={user.uid} />}
-          {user && <TodoList userId={user.uid} />}
+          {user && (
+            // À faire à gauche, Relance à droite.
+            <div className="grid gap-6 md:grid-cols-2 md:items-start">
+              <TodoList userId={user.uid} />
+              <RelanceList userId={user.uid} />
+            </div>
+          )}
         </div>
       </div>
 
@@ -268,7 +275,7 @@ async function HomeAside({ userId }: { userId: string }) {
     { href: "/calendar", label: "Agenda", icon: <CalendarDays aria-hidden className="h-4 w-4" /> },
   ].filter((a) => me?.prospects !== false || !a.href.startsWith("/prospecter"));
   return (
-    <aside className="flex flex-col gap-6 xl:border-l xl:border-black/10 xl:pl-6" data-testid="home-aside">
+    <aside className="home-aside flex-col gap-6 xl:border-l xl:border-black/10 xl:pl-6" data-testid="home-aside">
       <div className="flex flex-col items-center gap-2 pt-2 text-center">
         <span className="flex h-16 w-16 items-center justify-center rounded-full bg-brand text-2xl font-semibold text-on-brand ring-4 ring-brand-soft/30">
           {me?.displayName.charAt(0).toUpperCase()}
@@ -346,6 +353,18 @@ function startOfToday() {
  * « À faire » à droite de l'agenda : tâches pas faites prévues jusqu'à aujourd'hui (les reportées comprises), celles à venir, et celles
  * cochées aujourd'hui. Toute l'équipe est chargée (quelques dizaines de tâches) : « Moi » / « Équipe » filtre à l'écran.
  */
+/** Relances choisies à la main par la personne connectée : pas faites, ou faites aujourd'hui. */
+async function RelanceList({ userId }: { userId: string }) {
+  const rows = await prisma.relance.findMany({
+    where: { createdById: userId, OR: [{ doneAt: null }, { doneAt: { gte: startOfToday() } }] },
+    orderBy: [{ day: "asc" }, { createdAt: "asc" }],
+    take: 200,
+    include: { company: { select: { id: true, name: true } }, contacts: { select: { id: true, name: true }, orderBy: { name: "asc" } } },
+  });
+  const items: RelanceItem[] = rows.map((r) => ({ id: r.id, day: r.day, note: r.note, doneAt: r.doneAt?.toISOString() ?? null, company: r.company, contacts: r.contacts }));
+  return <RelancePanel items={items} today={format(new Date(), "yyyy-MM-dd")} />;
+}
+
 async function TodoList({ userId }: { userId: string }) {
   const [rows, users] = await Promise.all([
     prisma.todo.findMany({

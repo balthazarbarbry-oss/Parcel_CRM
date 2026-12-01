@@ -18,6 +18,7 @@ import { ENTRY_IN_PIPELINE } from "@/lib/companyFilters";
 import { ENTRY_FOLLOW, ENTRY_PROSPECTING } from "@/lib/followUp";
 import { endOfDay } from "date-fns";
 import { ShortcutsHelp } from "@/components/ShortcutsHelp";
+import { ProfileToggle } from "@/components/ProfileToggle";
 import { ThemeToggle } from "@/components/ThemeToggle";
 
 // Barre d'icônes (maquette « verre fumé ») : Ma journée, Listes (prospection, pipeline, liste), Prospecter, Tri, Clients,
@@ -152,12 +153,7 @@ export async function NavBar() {
             <NotificationCenter />
             <MessagesLink className={iconLink} />
             <ThemeToggle className={iconLink} />
-            <span className="ml-2 flex items-center gap-2 whitespace-nowrap text-sm font-medium text-slate-600">
-              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-brand text-xs font-bold text-on-brand ring-2 ring-brand-soft/40" aria-hidden>
-                {session.displayName.charAt(0).toUpperCase()}
-              </span>
-              <span className="hidden lg:inline">{session.displayName}</span>
-            </span>
+            <ProfileToggle name={session.displayName} />
           </div>
         </div>
       </header>

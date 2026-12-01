@@ -434,3 +434,12 @@ html[data-theme="dark"] .viz {
   --viz-good: #3fcf5a;
   --viz-bad: #f07272;
 }
+
+/* Ma journée : colonne de droite (profil, actions, dernières activités) repliée ; la pastille du profil (barre du haut) la déplie. */
+.home-aside { display: none; }
+html[data-aside="open"] .home-aside { display: flex; animation: home-aside-in 0.25s ease-out; }
+@media (min-width: 1280px) {
+  html[data-aside="open"] .home-grid { grid-template-columns: minmax(0, 1fr) 300px; }
+}
+@keyframes home-aside-in { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { html[data-aside="open"] .home-aside { animation: none; } }

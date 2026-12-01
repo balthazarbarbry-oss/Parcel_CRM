@@ -227,6 +227,7 @@ model Company {
   statusChanges   StatusChange[]
   activities      Activity[]
   todos           Todo[]
+  relances        Relance[]
 
   @@index([status, score])
   @@index([score])
@@ -267,6 +268,7 @@ model Contact {
 
   @@index([companyId, isPrimary])
   @@index([email])
+  relances        Relance[]       @relation("RelanceContacts")
 }
 
 model Interaction {
@@ -598,6 +600,7 @@ model User {
   todos                Todo[]          @relation("TodoAssignees")
   todosCreated         Todo[]          @relation("TodoCreatedBy")
   todosDone            Todo[]          @relation("TodoDoneBy")
+  relancesCreated      Relance[]       @relation("RelanceCreatedBy")
   seenNotices          SeenNotice[]
 }
 
@@ -795,4 +798,23 @@ model SeenNotice {
 
   @@id([userId, noticeId])
   @@index([at])
+}
+
+/// Ma journée › « Relance » : les personnes d'une entreprise à relancer, choisies à la main (une ou plusieurs), pour un jour donné.
+/// À part des séquences automatiques de prospection : rien ici ne fait avancer ni ne coupe une cadence.
+model Relance {
+  id          String    @id @default(cuid())
+  companyId   String
+  /// Jour prévu (aaaa-mm-jj, heure de Paris).
+  day         String
+  note        String?
+  createdById String?
+  doneAt      DateTime?
+  createdAt   DateTime  @default(now())
+
+  company   Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  contacts  Contact[] @relation("RelanceContacts")
+  createdBy User?     @relation("RelanceCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([createdById, doneAt])
 }

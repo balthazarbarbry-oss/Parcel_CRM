@@ -54,29 +54,30 @@ function ChannelProgress({ c, p }: { c: (typeof CHANNELS)[number]; p: ChannelPro
   const ratio = total ? p.done / total : 0;
   const bar = !total ? "bg-slate-200" : ratio >= 1 ? "bg-emerald-500" : ratio >= 0.6 ? "bg-blue-600" : ratio > 0 ? "bg-amber-500" : "bg-red-400";
   const detail = c.key === "LINKEDIN" && p.done ? `${plural(p.invites ?? 0, "invitation")} · ${plural(p.messages ?? 0, "message")}` : null;
+  // Icône seule (le nom du canal est dans l'infobulle et pour les lecteurs d'écran) : les quatre canaux tiennent sur une ligne.
+  const tip = `${c.label} : ${total ? `${p.done} ${c.done} aujourd'hui, ${p.todo} encore dans la file` : "aucune action à traiter"}${detail ? ` (${detail})` : ""}`;
   return (
-    <div className="flex flex-col gap-1.5" data-testid={`now-progress-${c.key}`} title={total ? `${p.done} ${c.done} aujourd'hui, ${p.todo} encore dans la file` : "Aucune action à traiter"}>
-      <div className="flex items-baseline justify-between gap-2 text-sm">
-        <span className="flex items-center gap-1.5 font-semibold text-slate-800">
+    <div className="flex min-w-0 flex-col gap-1.5" data-testid={`now-progress-${c.key}`} title={tip}>
+      <div className="flex items-center justify-between gap-2 text-sm">
+        <span className="flex shrink-0 items-center">
           <c.Icon className={`h-4 w-4 ${c.tone}`} />
-          {c.label}
-          {detail && <span className="font-normal text-slate-500">· {detail}</span>}
+          <span className="sr-only">{c.label}</span>
         </span>
         <span className="tabular-nums text-slate-600" data-testid={`now-progress-${c.key}-text`}>
           {!total ? (
-            "Aucune action à traiter"
+            "—"
           ) : p.todo === 0 ? (
             <>
-              <strong className="text-slate-900">{p.done}</strong> / {p.done} — <span className="font-semibold text-emerald-700">Terminé</span>
+              <strong className="text-slate-900">{p.done}</strong> <span className="font-semibold text-emerald-700">✓</span>
             </>
           ) : (
             <>
-              <strong className="text-slate-900">{p.done}</strong> / {total} {c.done}
+              <strong className="text-slate-900">{p.done}</strong> / {total}
             </>
           )}
         </span>
       </div>
-      <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100" role="progressbar" aria-label={`${c.label} : ${p.done} sur ${total}`} aria-valuemin={0} aria-valuemax={total} aria-valuenow={p.done}>
+      <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100" role="progressbar" aria-label={`${c.label} : ${p.done} sur ${total}`} aria-valuemin={0} aria-valuemax={total} aria-valuenow={p.done}>
         <div className={`h-full rounded-full ${bar}`} style={{ width: `${Math.round(ratio * 100)}%` }} />
       </div>
     </div>
@@ -134,24 +135,21 @@ export async function NowPanel({ userId, restricted = false }: { userId: string;
   const day = format(now, "EEEE d MMMM", { locale: fr });
 
   return (
-    <section className="rounded-xl border border-slate-200 bg-white p-5 flex flex-col gap-4">
+    <section className="rounded-xl border border-slate-200 bg-white p-4 flex flex-col gap-3">
       <div className="flex items-baseline justify-between flex-wrap gap-2">
         <h2 className="font-semibold text-lg">À faire maintenant</h2>
         <span className="text-sm text-slate-500 capitalize">{day}</span>
       </div>
 
-      <div className="flex flex-col gap-3 rounded-lg bg-white px-4 py-3 ring-1 ring-inset ring-slate-200" data-testid="now-progress">
-        <div className="flex items-baseline justify-between gap-2">
-          <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500">Avancement du jour</h3>
-          <Link href="/charge" className="text-sm font-semibold text-blue-800 hover:underline">
-            Charge →
-          </Link>
-        </div>
-        <div className="flex flex-col gap-3">
+      <div className="flex items-center gap-4 rounded-lg bg-white px-4 py-2.5 ring-1 ring-inset ring-slate-200" data-testid="now-progress">
+        <div className="grid min-w-0 flex-1 grid-cols-2 gap-x-5 gap-y-2 sm:grid-cols-4">
           {CHANNELS.map((c) => (
             <ChannelProgress key={c.key} c={c} p={progress[c.key]} />
           ))}
         </div>
+        <Link href="/charge" className="shrink-0 text-sm font-semibold text-blue-800 hover:underline" title="Avancement du jour en détail">
+          Charge →
+        </Link>
       </div>
 
       {demos.length > 0 && (
