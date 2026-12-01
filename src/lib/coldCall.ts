@@ -39,7 +39,7 @@ export async function coldCallNumbers(userId: string, restricted: boolean, now =
   const neverDemo: Prisma.CompanyWhereInput = { statusChanges: { none: { status: "DEMO_SCHEDULED" } }, calendarEntries: { none: { type: "DEMO" } } };
   const [companies, served, calls, extras] = await Promise.all([
     prisma.company.findMany({
-      where: { AND: [{ status: { in: SEQUENCE_STATUSES } }, neverDemo, IN_PIPELINE, { OR: [{ snoozedUntil: null }, { snoozedUntil: { lte: now } }] }, ...(restricted ? [{ assignedToId: userId }] : [])] },
+      where: { AND: [{ status: { in: SEQUENCE_STATUSES.filter((s) => s !== "ON_HOLD") } }, neverDemo, IN_PIPELINE, { OR: [{ snoozedUntil: null }, { snoozedUntil: { lte: now } }] }, ...(restricted ? [{ assignedToId: userId }] : [])] },
       // Le strict nécessaire, contacts avec numéro seulement : cette liste est relue à chaque numéro tiré (trafic de la base).
       select: {
         id: true, name: true, website: true, tags: true, sector: true, shopCategory: true,

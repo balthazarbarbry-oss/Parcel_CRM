@@ -87,7 +87,7 @@ const doneByMe = (userId: string, restricted: boolean): Prisma.CalendarEntryWher
  * (démo, ou en attente sans date). Clients (résultats d'étape « ST_… ») : tout sauf pas de réponse, no show, relance ou invitation ;
  * positifs : ceux qui font avancer (démo séduit, essai lancé, pilote, production, déployé, on reprend…).
  */
-const PROSPECT_TALKS = new Set(["INTERESTED", "WANTS_MAIL", "CALLBACK", "TALKED", "NOT_INTERESTED", "IN_TALKS"]);
+const PROSPECT_TALKS = new Set(["INTERESTED", "WANTS_MAIL", "CALLBACK", "TALKED", "NOT_INTERESTED", "IN_TALKS", "CLIENT", "PAUSED"]);
 const STAGE_NOT_TALKED = new Set(["ST_NO_ANSWER", "ST_NO_SHOW", "ST_RELANCE", "ST_INVITE_SENT"]);
 const STAGE_POSITIVE = new Set(["ST_DEMO_DONE", "ST_TEST_STARTED", "ST_PILOT_1", "ST_PILOT_2", "ST_AWAITING_PRODUCTION", "ST_DEPLOYED", "ST_WAKE_DEMO", "ST_WAKE_TEST", "ST_REVIVED", "ST_CONFIRMED"]);
 export const isTalk = (outcome: string) => (outcome.startsWith("ST_") ? !STAGE_NOT_TALKED.has(outcome) : PROSPECT_TALKS.has(outcome));

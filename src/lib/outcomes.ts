@@ -21,7 +21,9 @@ export type OutcomeKey =
   | "FALSE_ALARM"
   | "TALKED"
   | "WANTS_MAIL"
-  | "IN_TALKS";
+  | "IN_TALKS"
+  | "CLIENT"
+  | "PAUSED";
 
 /** Ce que l'écran doit demander avant d'enregistrer le résultat. */
 export type OutcomeInput = "demo" | "callback" | "reason" | "next";
@@ -48,6 +50,8 @@ const IN_TALKS: OutcomeDef = { key: "IN_TALKS", label: "En cours", tone: "progre
 export const OUTCOMES: Record<Channel, OutcomeDef[]> = {
   CALL: [
     { key: "INTERESTED", label: "Intéressé", tone: "positive", input: "demo", hint: "Démo planifiée, ou « En attente » 4 jours sans date" },
+    { key: "CLIENT", label: "Passer en client", tone: "positive", hint: "Statut « En attente de test » ; prospection arrêtée" },
+    { key: "PAUSED", label: "En pause", tone: "progress", input: "callback", hint: "En discussion : on attend sa réponse pour la démo, relance à la date choisie" },
     { key: "WANTS_MAIL", label: "Veut un mail", tone: "info", hint: "Mail « après appel » aujourd'hui, rappel à J+4 ; mails et LinkedIn arrêtés" },
     { key: "CALLBACK", label: "Rappel demandé", tone: "neutral", input: "callback", hint: "Rappel à la date choisie ; mails et LinkedIn arrêtés" },
     { key: "NO_ANSWER", label: "Pas de réponse", tone: "warning", hint: "Appel suivant du schéma (J+1, J+3)" },

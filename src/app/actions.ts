@@ -3078,6 +3078,28 @@ async function processOutcome(
       await continueSequence(ctx, summary);
       break;
     }
+    case "CLIENT": {
+      // Le prospect devient client : premier statut du cycle client (« En attente de test »), plus aucune étape de prospection.
+      const cancelled = await cancelProspecting(ctx);
+      if (await trackStatus(ctx, "AWAITING_TEST")) summary.push("passe en client (« En attente de test »)");
+      if (cancelled) summary.push(`${cancelled} étape(s) de prospection arrêtée(s)`);
+      break;
+    }
+    case "PAUSED": {
+      // En discussion, on attend son retour pour confirmer la démo : statut « En attente », plus de prospection automatique,
+      // une seule relance à la date choisie (par téléphone si on a son numéro, sinon par mail).
+      const cancelled = await cancelProspecting(ctx);
+      const date = withFixedTime(dateFromForm(formData, 3, 10));
+      const byPhone = cycleReach(entry.company, ctx.contacts).CALL;
+      const relance = await prisma.calendarEntry.create({
+        data: { ...ctx.base, ownerId: ctx.me?.uid ?? ctx.base.ownerId, type: byPhone ? "CALL" : "EMAIL", date, notes: note || "En pause : relancer pour confirmer la démo" },
+      });
+      ctx.undo.createdEntryIds.push(relance.id);
+      if (await trackStatus(ctx, "ON_HOLD")) summary.push("en pause (« En attente »)");
+      summary.push(`${byPhone ? "rappel" : "relance par mail"} le ${dayLabel(date)} à ${format(date, "HH:mm")}`);
+      if (cancelled) summary.push(`${cancelled} étape(s) de prospection arrêtée(s)`);
+      break;
+    }
     case "INTERESTED": {
       // Intéressé sans date de démo : stand-by de 4 jours en « En attente », les autres canaux s'arrêtent, puis relance pour caler la démo
       // (avec la documentation par mail aujourd'hui s'il l'a demandée).

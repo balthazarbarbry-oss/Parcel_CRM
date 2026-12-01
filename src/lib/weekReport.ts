@@ -68,7 +68,7 @@ const count = <K extends string>(list: K[]) => list.reduce((m, k) => m.set(k, (m
 const channelOf = (type: string): Channel | null =>
   type === "CALL" ? "CALL" : type === "EMAIL" || type === "FOLLOW_UP" ? "EMAIL" : type === "LINKEDIN" ? "LINKEDIN" : type === "WHATSAPP" ? "WHATSAPP" : null;
 /** Appel où l'on a parlé à quelqu'un. */
-const REACHED = new Set(["INTERESTED", "WANTS_MAIL", "CALLBACK", "TALKED", "NOT_INTERESTED"]);
+const REACHED = new Set(["INTERESTED", "WANTS_MAIL", "CALLBACK", "TALKED", "NOT_INTERESTED", "CLIENT", "PAUSED"]);
 const NO_ANSWER = new Set(["NO_ANSWER", "VOICEMAIL", "GATEKEEPER"]);
 /** Message (LinkedIn, WhatsApp, mail noté) qui a reçu une réponse. */
 const ANSWERED = new Set(["INTERESTED", "TALKED", "NOT_INTERESTED"]);

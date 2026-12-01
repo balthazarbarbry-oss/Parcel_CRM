@@ -28,7 +28,7 @@ const sectorRow = "flex w-full items-center justify-between gap-3 rounded-lg bor
  * Prospecter › Séance de cold call : on choisit un secteur, puis les numéros de toute l'équipe (fiches jamais passées en call de démo) arrivent
  * un par un, au hasard, jamais deux fois dans la journée.
  * Chaque numéro : la fiche, le contact, l'historique (avec qui a fait quoi) et les résultats d'appel (même automatisation que la fiche).
- * « Lancer la session » et « Numéro suivant » (ou la flèche →) tirent un numéro et le composent aussitôt (lien tel:), avant même d'afficher la fiche.
+ * « Lancer la session » et « Client suivant » (ou la flèche →) tirent un numéro et affichent la fiche ; l'appel se lance avec le bouton du numéro.
  */
 export default async function ColdCallPage({ searchParams }: { searchParams: Promise<{ secteur?: string; contact?: string; num?: string; fin?: string; reste?: string }> }) {
   // Pas de redirect() ici : le loading.tsx de Prospecter couvre cette page (la connexion est vérifiée en amont).
@@ -65,7 +65,7 @@ export default async function ColdCallPage({ searchParams }: { searchParams: Pro
               <strong className="text-slate-900">{sectorLabel}</strong> · {left.toLocaleString("fr-FR")} numéro{left > 1 ? "s" : ""} encore à appeler aujourd&apos;hui
             </>
           ) : (
-            "Lance la session sur un secteur : chaque numéro, tiré au hasard, est composé dès qu'il sort (jamais deux fois dans la journée)."
+            "Lance la session sur un secteur : les clients arrivent un par un, au hasard (jamais deux fois dans la journée) ; tu appelles avec le bouton du numéro."
           )}
         </p>
       </div>
@@ -165,12 +165,12 @@ export default async function ColdCallPage({ searchParams }: { searchParams: Pro
               {contact.isDecisionMaker && <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-xs font-semibold text-slate-700">Décideur</span>}
             </p>
             {contact.role && <p className="text-sm text-slate-500">{contact.role}</p>}
-            {/* L'appel est déjà lancé au tirage : ce bouton le relance (occupé, coupé…). */}
-            <a href={`tel:${phone.replace(/\s/g, "")}`} className={`${btn("secondary", "lg")} mt-2 self-start`} data-testid="cold-phone" title="Relancer l'appel">
+            {/* L'appel ne part jamais tout seul : ce bouton le lance (et le relance si occupé, coupé…). */}
+            <a href={`tel:${phone.replace(/\s/g, "")}`} className={`${btn("secondary", "lg")} mt-2 self-start`} data-testid="cold-phone" title="Appeler">
               <PhoneIcon className="h-5 w-5 text-violet-600" /> {formatPhone(phone)}
             </a>
           </div>
-          {/* Un clic sur une réponse l'enregistre et passe aussitôt à l'entreprise suivante (numéro composé). */}
+          {/* Un clic sur une réponse l'enregistre et affiche aussitôt l'entreprise suivante (sans l'appeler). */}
           <ColdCallOutcome
             sector={sector}
             companyName={co.name}
@@ -184,7 +184,7 @@ export default async function ColdCallPage({ searchParams }: { searchParams: Pro
             contactId={contact.id}
           />
           <ColdCallLauncher sector={sector} shortcut className={`${btn("primary", "lg")} w-full`} testId="cold-next">
-            Numéro suivant · appel immédiat <span className="font-normal opacity-75">(touche →)</span>
+            Client suivant <span className="font-normal opacity-75">(touche →)</span>
           </ColdCallLauncher>
         </section>
         <section className={`${card} flex flex-col gap-3 p-5`}>

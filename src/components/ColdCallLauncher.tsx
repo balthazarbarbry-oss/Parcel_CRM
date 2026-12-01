@@ -7,7 +7,7 @@ import { OutcomePicker } from "@/components/OutcomePicker";
 import { errorText } from "@/lib/format";
 import type { UndoToken } from "@/lib/outcomes";
 
-/** Tire le numéro suivant du secteur, lance l'appel tout de suite (lien tel:), puis affiche la fiche pendant que ça sonne. */
+/** Tire le client suivant du secteur et affiche sa fiche ; l'appel se lance à la main (bouton du numéro). */
 function useColdCallNext(sector: string) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -18,7 +18,6 @@ function useColdCallNext(sector: string) {
     startTransition(async () => {
       try {
         const r = await nextColdCall(sector);
-        if (r.tel) window.location.assign(`tel:${r.tel}`);
         router.push(r.url);
       } catch (e) {
         setError(errorText(e, "Impossible de tirer un numéro, réessaie"));
@@ -29,8 +28,8 @@ function useColdCallNext(sector: string) {
 }
 
 /**
- * Séance de cold call : un clic tire le numéro suivant du secteur et lance l'appel tout de suite (lien tel:), puis affiche la fiche pendant
- * que ça sonne. `shortcut` : la flèche → fait la même chose (hors saisie de texte), pour enchaîner sans souris.
+ * Séance de cold call : un clic tire le client suivant du secteur et affiche sa fiche, sans lancer l'appel.
+ * `shortcut` : la flèche → fait la même chose (hors saisie de texte), pour enchaîner sans souris.
  */
 export function ColdCallLauncher({ sector, className, children, shortcut = false, testId }: { sector: string; className: string; children: React.ReactNode; shortcut?: boolean; testId?: string }) {
   const { launch, pending, error } = useColdCallNext(sector);
@@ -50,7 +49,7 @@ export function ColdCallLauncher({ sector, className, children, shortcut = false
   return (
     <>
       <button type="button" onClick={launch} disabled={pending} aria-busy={pending} className={className} data-testid={testId}>
-        {pending ? "Numéro en cours de tirage…" : children}
+        {pending ? "Client suivant…" : children}
       </button>
       {error && <p className="text-sm text-red-700">{error}</p>}
     </>
@@ -83,7 +82,7 @@ const writeLast = (value: string | null) => {
 };
 
 /**
- * Résultats d'appel de la séance : un clic sur une réponse l'enregistre, puis passe aussitôt à l'entreprise suivante (numéro composé).
+ * Résultats d'appel de la séance : un clic sur une réponse l'enregistre, puis affiche aussitôt l'entreprise suivante (sans l'appeler).
  * Le résultat reste annulable depuis la fiche suivante (bandeau en haut).
  */
 export function ColdCallOutcome({ sector, companyName, ...picker }: Omit<ComponentProps<typeof OutcomePicker>, "onRecorded"> & { sector: string; companyName: string }) {

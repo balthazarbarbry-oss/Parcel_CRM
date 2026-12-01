@@ -219,8 +219,52 @@ export function agendaEvents(
       hue: look?.hue ?? (category ? colors[category] : null),
     });
   }
-  events.sort((a, b) => a.dayKey.localeCompare(b.dayKey) || a.startMin - b.startMin);
-  return { events, allDay };
+  const merged = mergeDuplicates(events);
+  merged.sort((a, b) => a.dayKey.localeCompare(b.dayKey) || a.startMin - b.startMin);
+  return { events: merged, allDay };
+}
+
+const norm = (s: string | null | undefined) => (s ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+
+/** Même rendez-vous vu deux fois : même jour, même heure de début, et même visio, même titre, même événement Google, ou nom de l'entreprise dans le titre Google. */
+export function isSameMeeting(a: AgendaEvent, b: AgendaEvent) {
+  if (a.dayKey !== b.dayKey || a.startMin !== b.startMin || a.session || b.session) return false;
+  if (a.kind === "callback" || b.kind === "callback") return false;
+  if (a.meetUrl && a.meetUrl === b.meetUrl) return true;
+  if (a.source === "google" && b.source === "google" && a.id === b.id) return true;
+  const ta = norm(a.title), tb = norm(b.title);
+  if (ta && ta === tb) return true;
+  const [crm, ext] = a.source === "crm" ? [a, b] : [b, a];
+  if (crm.source === "crm" && ext.source === "google") {
+    const name = norm(crm.title);
+    return name.length >= 3 && norm(ext.title).includes(name);
+  }
+  return false;
+}
+
+/**
+ * Doublons fusionnés à l'affichage (rien n'est supprimé) : le même rendez-vous dans l'agenda de deux personnes de l'équipe, l'invitation Google
+ * d'un rendez-vous du CRM vue chez un invité, ou une réservation Calendly présente dans le CRM et dans Google. Un seul bloc reste : celui du CRM
+ * s'il existe (plus complet), sinon celui de l'agenda principal ; les personnes des doublons s'ajoutent aux participants.
+ */
+export function mergeDuplicates(events: AgendaEvent[]): AgendaEvent[] {
+  const rank = (e: AgendaEvent) => (e.source === "crm" ? 0 : e.otherCalendar ? 2 : 1);
+  const out: AgendaEvent[] = [];
+  for (const e of [...events].sort((a, b) => rank(a) - rank(b))) {
+    const keep = out.find((k) => isSameMeeting(k, e));
+    if (!keep) {
+      out.push({ ...e, participantIds: [...e.participantIds], participantNames: [...e.participantNames] });
+      continue;
+    }
+    keep.endMin = Math.max(keep.endMin, e.endMin);
+    keep.endTime = hhmm(keep.endMin);
+    keep.meetUrl ??= e.meetUrl;
+    if (e.ownerId && e.ownerId !== keep.ownerId && !keep.participantIds.includes(e.ownerId)) {
+      keep.participantIds.push(e.ownerId);
+      if (e.ownerName && !keep.participantNames.includes(e.ownerName)) keep.participantNames.push(e.ownerName);
+    }
+  }
+  return out;
 }
 
 /**
