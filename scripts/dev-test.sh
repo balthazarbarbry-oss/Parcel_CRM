@@ -21,6 +21,9 @@ export GMAIL_API_BASE="http://localhost:54330/gmail/v1" GOOGLE_TOKEN_URL="http:/
 export ENTREPRISES_API_BASE="http://localhost:54331" PAPPERS_API_BASE="http://localhost:54331/v2" PAPPERS_API_KEY="fake-pappers" ALLOW_PRIVATE_FETCH_PORTS="54331,54332,54333,54334,54335"
 export SESSION_SECRET="${SESSION_SECRET_TEST:-local-test-secret-not-for-production}"
 # Les tests enchaînent des centaines de pages : sans plus de mémoire, le serveur de développement redémarre de lui-même en pleine suite
-# (« approaching the used memory threshold ») et coupe la requête en cours.
-export NODE_OPTIONS="${NODE_OPTIONS:-} --max-old-space-size=8192"
+# (« approaching the used memory threshold ») et coupe la requête en cours. 3 Go : assez pour les tests, sans saturer un Mac de 8 Go.
+export NODE_OPTIONS="${NODE_OPTIONS:-} --max-old-space-size=3072"
+# Le cache de développement de Turbopack grossit sans fin (14 Go constatés, disque plein) : au-delà de 3 Go, il repart de zéro.
+DIST="${NEXT_DIST_DIR:-.next}"
+[ -d "$DIST/dev" ] && [ "$(du -sk "$DIST/dev" | cut -f1)" -gt 3000000 ] && rm -rf "$DIST/dev" && echo "Cache de développement trop gros : vidé."
 exec npx next dev -p "${PORT:-3100}"
