@@ -1585,6 +1585,15 @@ export async function setPrimaryContact(contactId: string) {
   refreshAll();
 }
 
+/** Ma journée › « À appeler » : met ce contact dans ma liste d'appels (on = true) ou l'en retire. Rejouer la même action ne change rien. */
+export async function setCallList(contactId: string, on: boolean) {
+  const me = await currentUser();
+  if (!me) throw new Error("Connecte-toi d'abord");
+  if (on) await prisma.callListItem.createMany({ data: [{ userId: me.uid, contactId }], skipDuplicates: true });
+  else await prisma.callListItem.deleteMany({ where: { userId: me.uid, contactId } });
+  refreshAll();
+}
+
 export async function updateContact(contactId: string, formData: FormData) {
   const name = String(formData.get("name") ?? "").trim();
   if (!name) throw new Error("Le nom du contact est obligatoire");

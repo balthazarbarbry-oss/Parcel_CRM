@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { CalendarClock, ChevronLeft, ExternalLink, Pencil, Trash2, X } from "lucide-react";
+import { CalendarClock, ChevronLeft, ExternalLink, ListChecks, ListPlus, Pencil, Trash2, X } from "lucide-react";
 import { btn, card, field, iconBtn, pageTitle, sectionTitle, textarea } from "@/lib/ui";
 import type { CalendarEntryType } from "@/generated/prisma";
 import { format, formatDistanceToNowStrict, startOfDay } from "date-fns";
@@ -19,6 +19,7 @@ import {
   deleteCompany,
   deleteContact,
   setPrimaryContact,
+  setCallList,
   updateCalendarEntryStatus,
   updateCompany,
   updateContact,
@@ -177,6 +178,12 @@ export default async function CompanyDetailPage({
   ]);
 
   if (!company) notFound();
+  // Contacts de la fiche déjà dans ma liste « À appeler » (Ma journée).
+  const toCall = new Set(
+    user
+      ? (await prisma.callListItem.findMany({ where: { userId: user.uid, contactId: { in: company.contacts.map((c) => c.id) } }, select: { contactId: true } })).map((r) => r.contactId)
+      : [],
+  );
   // Message WhatsApp de prospection : le tien écrit pour la fonction du contact (et le CMS), sinon celui par défaut.
   const waContact = sortContacts(company.contacts).find((c) => isMobileNumber(c.phone) || isMobileNumber(c.phone2));
   const whatsappTemplate = (bestTemplate(whatsappTemplates, roleFamilyOf(waContact?.role), company.cms, !!company.demoUrl, company.sector, company.tier) ?? WHATSAPP_TEMPLATE).body;
@@ -435,6 +442,19 @@ export default async function CompanyDetailPage({
                       </p>
                       {contact.role && <p className="text-xs text-slate-500">{contact.role}</p>}
                     </div>
+                    <form action={setCallList.bind(null, contact.id, !toCall.has(contact.id))}>
+                      {/* Texte en écran large ; l'icône seule quand la colonne est étroite (le nom du contact garde sa place). */}
+                      <button
+                        aria-label="À appeler"
+                        aria-pressed={toCall.has(contact.id)}
+                        title={toCall.has(contact.id) ? "Dans ta liste « À appeler » (Ma journée) : clic pour l'en retirer" : "Ajouter à ta liste « À appeler » (Ma journée)"}
+                        className={`flex h-9 min-w-9 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-semibold ring-1 ring-inset ${toCall.has(contact.id) ? "bg-violet-50 text-violet-800 ring-violet-300" : "bg-white text-slate-700 ring-slate-300 hover:bg-slate-50"}`}
+                        data-testid="call-list-toggle"
+                      >
+                        {toCall.has(contact.id) ? <ListChecks aria-hidden className="h-4 w-4 text-violet-600" /> : <ListPlus aria-hidden className="h-4 w-4 text-violet-600" />}
+                        <span className="hidden xl:inline">À appeler</span>
+                      </button>
+                    </form>
                     <MoreMenu>
                       {!contact.isPrimary && (
                         <form action={setPrimaryContact.bind(null, contact.id)}>

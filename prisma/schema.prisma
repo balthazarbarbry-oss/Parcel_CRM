@@ -265,6 +265,7 @@ model Contact {
   company         Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
   interactions    Interaction[]
   calendarEntries CalendarEntry[]
+  callList        CallListItem[]
 
   @@index([companyId, isPrimary])
   @@index([email])
@@ -602,6 +603,7 @@ model User {
   todosDone            Todo[]          @relation("TodoDoneBy")
   relancesCreated      Relance[]       @relation("RelanceCreatedBy")
   seenNotices          SeenNotice[]
+  callList             CallListItem[]
 }
 
 /// Congés et indisponibilités d'une personne (dates incluses, AAAA-MM-JJ).
@@ -817,4 +819,18 @@ model Relance {
   createdBy User?     @relation("RelanceCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
 
   @@index([createdById, doneAt])
+}
+
+/// Ma journée › « À appeler » : contacts mis de côté à la main depuis la fiche entreprise, pour les appeler (liste de chaque personne).
+/// À part des séquences de prospection : retiré à la main une fois l'appel passé.
+model CallListItem {
+  userId    String
+  contactId String
+  createdAt DateTime @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  contact Contact @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  @@id([userId, contactId])
+  @@index([contactId])
 }

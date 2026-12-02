@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { format, startOfWeek } from "date-fns";
-import { CalendarCheck, CalendarDays, Mail, PhoneCall, Plus } from "lucide-react";
+import { CalendarCheck, CalendarDays, Check, Mail, PhoneCall, Plus } from "lucide-react";
+import { formatPhone } from "@/lib/format";
+import { phonesOf } from "@/lib/contactPlan";
 import { fr } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
 import { goalsWithProgress } from "@/lib/goals";
@@ -9,7 +11,7 @@ import { NowPanel } from "@/components/NowPanel";
 import { RelancePanel, type RelanceItem } from "@/components/RelancePanel";
 import { VoletBadge } from "@/components/VoletBadge";
 import { currentUser } from "@/lib/currentUser";
-import { completeAssignedTask, createCrmSuggestion, moveDemoToLastWeek } from "@/app/actions";
+import { completeAssignedTask, createCrmSuggestion, moveDemoToLastWeek, setCallList } from "@/app/actions";
 import {
   pipelineStatusLabels,
   pipelineStatusOrder,
@@ -150,7 +152,10 @@ export default async function Home() {
     <div className="home-grid grid gap-8">
     <div className="flex min-w-0 flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold tracking-tight">Ma journée</h1>
+        <div className="flex items-center gap-3">
+          <h1 className="text-2xl font-semibold tracking-tight">Ma journée</h1>
+          {user && <CallList userId={user.uid} />}
+        </div>
         {user && <TodayKpis userId={user.uid} />}
       </div>
 
@@ -290,6 +295,57 @@ async function TodayKpis({ userId }: { userId: string }) {
         </div>
       </details>
     </div>
+  );
+}
+
+/** Bouton « À appeler » : ouvre la liste des contacts mis de côté depuis leur fiche entreprise (les plus anciens d'abord). */
+async function CallList({ userId }: { userId: string }) {
+  const rows = await prisma.callListItem.findMany({
+    where: { userId },
+    orderBy: { createdAt: "asc" },
+    take: 200,
+    select: { contact: { select: { id: true, name: true, role: true, phone: true, phone2: true, company: { select: { id: true, name: true } } } } },
+  });
+  return (
+    <details className="relative">
+      <summary className="flex cursor-pointer list-none items-center gap-2 rounded-lg bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 ring-1 ring-inset ring-slate-300 hover:bg-slate-50" data-testid="call-list">
+        <PhoneCall aria-hidden className="h-4 w-4 text-violet-600" />
+        À appeler
+        <span className="rounded-full bg-violet-50 px-2 text-xs tabular-nums text-violet-800">{rows.length}</span>
+      </summary>
+      <div className="absolute left-0 z-30 mt-2 flex w-[24rem] max-w-[calc(100vw-2rem)] flex-col gap-1 rounded-xl border border-slate-200 bg-white p-3 text-sm shadow-lg" data-testid="call-list-panel">
+        <p className="px-1 pb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Contacts à appeler</p>
+        {rows.length === 0 && <p className="px-1 text-slate-600">Personne pour l&apos;instant. Sur une fiche entreprise, « À appeler » sur un contact l&apos;ajoute ici.</p>}
+        {rows.map(({ contact: c }) => {
+          const phone = phonesOf(c)[0];
+          return (
+            <div key={c.id} className="flex items-center gap-2 rounded-lg px-1 py-1.5 hover:bg-slate-50">
+              <span className="flex min-w-0 flex-1 flex-col leading-tight">
+                <Link href={`/companies/${c.company.id}#contacts`} className="truncate font-semibold text-slate-900 hover:underline">
+                  {c.name}
+                </Link>
+                <span className="truncate text-xs text-slate-500">
+                  {c.company.name}
+                  {c.role ? ` · ${c.role}` : ""}
+                </span>
+              </span>
+              {phone ? (
+                <a href={`tel:${phone.replace(/\s/g, "")}`} className="shrink-0 rounded-md px-2 py-1 text-xs font-semibold tabular-nums text-violet-800 ring-1 ring-inset ring-violet-300 hover:bg-violet-50">
+                  {formatPhone(phone)}
+                </a>
+              ) : (
+                <span className="shrink-0 text-xs text-slate-500">Aucun numéro</span>
+              )}
+              <form action={setCallList.bind(null, c.id, false)}>
+                <button type="submit" className="flex h-7 w-7 items-center justify-center rounded-md text-slate-600 ring-1 ring-inset ring-slate-300 hover:bg-slate-100" title="Appelé : retirer de la liste" aria-label={`Retirer ${c.name} de la liste À appeler`}>
+                  <Check aria-hidden className="h-4 w-4" />
+                </button>
+              </form>
+            </div>
+          );
+        })}
+      </div>
+    </details>
   );
 }
 
@@ -494,7 +550,10 @@ async function RestrictedDashboard({ userId, now }: { userId: string; now: Date 
 
   return (
     <div className="flex flex-col gap-8">
-      <h1 className="text-2xl font-semibold tracking-tight">Ma journée</h1>
+      <div className="flex items-center gap-3">
+        <h1 className="text-2xl font-semibold tracking-tight">Ma journée</h1>
+        <CallList userId={userId} />
+      </div>
 
       <NowPanel userId={userId} restricted />
 

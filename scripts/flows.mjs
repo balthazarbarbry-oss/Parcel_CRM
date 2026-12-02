@@ -175,6 +175,21 @@ async function main() {
     check(moved.ok && after.createdAt < monday && !(await demosList()).includes(`${PREFIX}DemoCetteSemaine`), "« Semaine dernière » : une démo notée par erreur cette semaine passe dans la semaine dernière", JSON.stringify([moved.error, after.createdAt]));
   }
 
+  console.log("À appeler : un contact mis de côté depuis sa fiche apparaît dans la liste de Ma journée, puis en sort");
+  {
+    const c = await company("AAppeler", { contacts: [{ name: "Noé Appel", phone: "0612345678", isPrimary: true }] });
+    const contact = await prisma.contact.findFirst({ where: { companyId: c.id } });
+    const page = async (path) => (await fetch(`${BASE}${path}`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+    const panel = async () => (await page("/")).split('data-testid="call-list-panel"')[1]?.split("</details>")[0] ?? "";
+    const added = await act("setCallList", contact.id, true);
+    await act("setCallList", contact.id, true);
+    const fiche = await page(`/companies/${c.id}`);
+    check(added.ok && (await panel()).includes("Noé Appel") && (await prisma.callListItem.count({ where: { contactId: contact.id } })) === 1, "ajouté une seule fois, visible dans Ma journée › À appeler", added.error);
+    check(/aria-pressed="true"[^>]*data-testid="call-list-toggle"/.test(fiche), "fiche entreprise : le bouton « À appeler » du contact est enfoncé");
+    const removed = await act("setCallList", contact.id, false);
+    check(removed.ok && !(await panel()).includes("Noé Appel"), "« Appelé » : retiré de la liste", removed.error);
+  }
+
   console.log("Appel : intéressé, documentation → mail du jour, « En attente », rappel à J+4");
   {
     const c = await company("Docs");
