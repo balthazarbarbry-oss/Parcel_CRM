@@ -1,5 +1,6 @@
 "use client";
 
+import { BookedWeekField } from "@/components/BookedWeekField";
 import Link from "next/link";
 import { useEffect, useState, useTransition, type RefObject } from "react";
 import { createPortal } from "react-dom";
@@ -237,6 +238,7 @@ function DemoFields({ email, googleReady, onMeetNow }: { email: string | null; g
         </select>
       </div>
       <input name="email" type="email" defaultValue={email ?? ""} placeholder="Email du prospect (pour l'invitation)" className={field} />
+      <BookedWeekField />
       {googleReady ? (
         <div className="flex flex-col gap-2 text-sm">
           <input type="hidden" name="agendaForm" value="1" />

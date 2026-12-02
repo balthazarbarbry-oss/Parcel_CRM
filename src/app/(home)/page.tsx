@@ -9,7 +9,7 @@ import { NowPanel } from "@/components/NowPanel";
 import { RelancePanel, type RelanceItem } from "@/components/RelancePanel";
 import { VoletBadge } from "@/components/VoletBadge";
 import { currentUser } from "@/lib/currentUser";
-import { completeAssignedTask, createCrmSuggestion } from "@/app/actions";
+import { completeAssignedTask, createCrmSuggestion, moveDemoToLastWeek } from "@/app/actions";
 import {
   pipelineStatusLabels,
   pipelineStatusOrder,
@@ -234,24 +234,61 @@ async function TodayKpis({ userId }: { userId: string }) {
   const [calls, mails, demos] = await Promise.all([
     done(["CALL"]),
     done(["EMAIL", "FOLLOW_UP"], "SENT"),
-    prisma.statusChange.count({ where: { status: "DEMO_SCHEDULED", createdAt: { gte: startOfWeek(new Date(), { weekStartsOn: 1 }) } } }),
+    // Démos décrochées cette semaine (toute l'équipe) : passage en « Call de démo planifié » daté de la semaine où elle a été décrochée.
+    prisma.statusChange.findMany({
+      where: { status: "DEMO_SCHEDULED", createdAt: { gte: startOfWeek(new Date(), { weekStartsOn: 1 }) } },
+      orderBy: { createdAt: "desc" },
+      select: { id: true, createdAt: true, user: { select: { displayName: true } }, company: { select: { id: true, name: true } } },
+    }),
   ]);
   const items = [
     { label: "Appels faits", value: calls, icon: <PhoneCall aria-hidden className="h-3.5 w-3.5" /> },
     { label: "Mails envoyés", value: mails, icon: <Mail aria-hidden className="h-3.5 w-3.5" /> },
-    { label: "Démos (semaine)", value: demos, icon: <CalendarCheck aria-hidden className="h-3.5 w-3.5" /> },
   ];
+  const kpi = (label: string, value: number, icon: React.ReactNode) => (
+    <>
+      <span className="flex h-7 w-7 items-center justify-center rounded-full bg-slate-100 text-slate-600">{icon}</span>
+      <span className="flex flex-col leading-tight">
+        <span className="text-[11px] text-slate-500">{label}</span>
+        <span className="text-sm font-semibold tabular-nums text-slate-900">{value}</span>
+      </span>
+    </>
+  );
   return (
     <div className={kpiPill} data-testid="today-kpis">
       {items.map((it) => (
         <div key={it.label} className="flex items-center gap-2 px-3 first:pl-1.5">
-          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-slate-100 text-slate-600">{it.icon}</span>
-          <span className="flex flex-col leading-tight">
-            <span className="text-[11px] text-slate-500">{it.label}</span>
-            <span className="text-sm font-semibold tabular-nums text-slate-900">{it.value}</span>
-          </span>
+          {kpi(it.label, it.value, it.icon)}
         </div>
       ))}
+      {/* Clic sur le chiffre : les démos décrochées cette semaine ; une démo notée en retard passe dans la semaine dernière. */}
+      <details className="relative px-3">
+        <summary className="flex cursor-pointer list-none items-center gap-2 rounded-full hover:opacity-80" data-testid="kpi-demos" title="Voir les démos décrochées cette semaine">
+          {kpi("Démos (semaine)", demos.length, <CalendarCheck aria-hidden className="h-3.5 w-3.5" />)}
+        </summary>
+        <div className="absolute right-0 z-30 mt-3 flex w-[22rem] max-w-[calc(100vw-2rem)] flex-col gap-1 rounded-xl border border-slate-200 bg-white p-3 text-sm shadow-lg" data-testid="kpi-demos-list">
+          <p className="px-1 pb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Démos décrochées cette semaine</p>
+          {demos.length === 0 && <p className="px-1 text-slate-600">Aucune pour l&apos;instant.</p>}
+          {demos.map((d) => (
+            <div key={d.id} className="flex items-center gap-2 rounded-lg px-1 py-1.5 hover:bg-slate-50">
+              <span className="flex min-w-0 flex-1 flex-col leading-tight">
+                <Link href={`/companies/${d.company.id}`} className="truncate font-semibold text-slate-900 hover:underline">
+                  {d.company.name}
+                </Link>
+                <span className="text-xs text-slate-500 first-letter:uppercase">
+                  {format(d.createdAt, "EEEE d MMM", { locale: fr })}
+                  {d.user ? ` · ${d.user.displayName}` : ""}
+                </span>
+              </span>
+              <form action={moveDemoToLastWeek.bind(null, d.id)}>
+                <button type="submit" className="shrink-0 rounded-md px-2 py-1 text-xs font-semibold text-slate-600 ring-1 ring-inset ring-slate-300 hover:bg-slate-100" title="Démo décrochée la semaine dernière : elle compte dans la semaine dernière">
+                  Semaine dernière
+                </button>
+              </form>
+            </div>
+          ))}
+        </div>
+      </details>
     </div>
   );
 }

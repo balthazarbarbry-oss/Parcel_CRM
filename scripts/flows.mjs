@@ -152,6 +152,29 @@ async function main() {
     check((await prisma.calendarEntry.findUnique({ where: { id: relance.id } })).status === "CANCELLED", "relance mail devenue inutile annulée");
   }
 
+  console.log("Démos (semaine) : une démo décrochée la semaine dernière, notée en retard, compte dans la semaine dernière ; clic → liste");
+  {
+    const monday = new Date();
+    monday.setHours(0, 0, 0, 0);
+    monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+    const demosList = async () => {
+      const html = (await fetch(`${BASE}/`, { headers: { cookie } }).then((r) => r.text())).replace(/<!-- -->/g, "");
+      return html.split('data-testid="kpi-demos-list"')[1]?.split("</details>")[0] ?? "";
+    };
+    const late = await company("DemoSemainePassee");
+    const r = await act("recordProspectOutcome", (await task(late, "CALL")).id, "INTERESTED", form({ date: ymd(day(3, 11)), time: "11:00", minutes: "30", bookedWeek: "last" }));
+    const lateChange = await prisma.statusChange.findFirst({ where: { companyId: late.id, status: "DEMO_SCHEDULED" } });
+    check(r.ok && lateChange && lateChange.createdAt < monday, "« Démo décrochée la semaine dernière » : comptée dans la semaine dernière", JSON.stringify([r.error, lateChange?.createdAt]));
+    const now = await company("DemoCetteSemaine");
+    await act("recordProspectOutcome", (await task(now, "CALL")).id, "INTERESTED", form({ date: ymd(day(3, 11)), time: "11:00", minutes: "30" }));
+    const list = await demosList();
+    check(list.includes(`${PREFIX}DemoCetteSemaine`) && !list.includes(`${PREFIX}DemoSemainePassee`), "Ma journée : la liste des démos de la semaine ne montre que celles décrochées cette semaine");
+    const change = await prisma.statusChange.findFirst({ where: { companyId: now.id, status: "DEMO_SCHEDULED" } });
+    const moved = await act("moveDemoToLastWeek", change.id);
+    const after = await prisma.statusChange.findUnique({ where: { id: change.id } });
+    check(moved.ok && after.createdAt < monday && !(await demosList()).includes(`${PREFIX}DemoCetteSemaine`), "« Semaine dernière » : une démo notée par erreur cette semaine passe dans la semaine dernière", JSON.stringify([moved.error, after.createdAt]));
+  }
+
   console.log("Appel : intéressé, documentation → mail du jour, « En attente », rappel à J+4");
   {
     const c = await company("Docs");
@@ -1259,9 +1282,9 @@ async function main() {
       check(after.LINKEDIN.done === mid.LINKEDIN.done + 1 && after.LINKEDIN.total === mid.LINKEDIN.total && /\d+ invitations? · \d+ messages?/.test(after.LINKEDIN.text), "Ma journée : LinkedIn, invitation comptée et détaillée (invitations · messages)", JSON.stringify([mid.LINKEDIN, after.LINKEDIN]));
       const shown = Object.keys(LABELS).map((k) => {
         const s = after[k];
-        return s.total === 0 ? /Aucune action à traiter/.test(s.text) : s.total === s.done ? new RegExp(`${s.done} / ${s.done} — Terminé`).test(s.text) : new RegExp(`${s.done} / ${s.total} (envoyés|passés)`).test(s.text);
+        return s.total === 0 ? /aucune action à traiter/i.test(s.text) : s.total === s.done ? new RegExp(`${s.done} ✓`).test(s.text) : new RegExp(`${s.done} / ${s.total}`).test(s.text);
       });
-      check(shown.every(Boolean), "Ma journée : « X / Y », « X / X — Terminé » quand la file est vide, « Aucune action à traiter » sans rien", JSON.stringify(Object.keys(LABELS).map((k) => after[k].text)));
+      check(shown.every(Boolean), "Ma journée : « X / Y », « X ✓ » quand la file est vide, « aucune action à traiter » sans rien", JSON.stringify(Object.keys(LABELS).map((k) => after[k].text)));
       await prisma.company.deleteMany({ where: { id: { in: [sent.c.id, bounced.c.id, later.c.id, invite.c.id, unrated.id] } } });
     }
     {
@@ -1390,7 +1413,7 @@ async function main() {
       );
       const first = await act("nextColdCall", "");
       const view = picks.length ? await get(`/prospecter/cold-call?secteur=${encodeURIComponent(SECTOR)}&contact=${a.contacts[0].id}&num=0691000001`) : "";
-      check(view.includes('data-testid="cold-call"') && view.includes('href="tel:0691000001"') && view.includes("Pas de réponse") && view.includes("Historique") && (first.result?.url ?? "").startsWith("/prospecter/cold-call?secteur=tous") && view.includes("Numéro suivant · appel immédiat"), "Séance de cold call : la fiche, le numéro à appeler, les résultats d'appel et l'historique");
+      check(view.includes('data-testid="cold-call"') && view.includes('href="tel:0691000001"') && view.includes("Pas de réponse") && view.includes("Historique") && (first.result?.url ?? "").startsWith("/prospecter/cold-call?secteur=tous") && view.includes("Client suivant"), "Séance de cold call : la fiche, le numéro à appeler, les résultats d'appel et l'historique");
       await prisma.company.deleteMany({ where: { id: { in: [a.id, b.id, called.id, ofVianney.id, unrated.id, hadDemo.id, lostCo.id, lowCo.id, pausedCo.id] } } });
       await prisma.setting.deleteMany({ where: { key: servedKey } });
     }

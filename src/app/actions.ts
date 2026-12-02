@@ -3,7 +3,7 @@
 import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { addDays, differenceInCalendarDays, endOfDay, format, isToday, startOfDay } from "date-fns";
+import { addDays, differenceInCalendarDays, endOfDay, format, isToday, startOfDay, startOfWeek, subDays } from "date-fns";
 import { fr } from "date-fns/locale";
 import { logActivity, prisma } from "@/lib/prisma";
 import { CONTACTS_OK_PREFIX } from "@/lib/triQueueShared";
@@ -1226,7 +1226,10 @@ export async function changeStatusWithDetails(companyId: string, status: string,
     await note(`${statusName(status as PipelineStatus)} : ${lines.join(", ") || "statut changé"}${notes ? ` — ${notes}` : ""}`);
   }
 
-  if (await setStatus(companyId, status as PipelineStatus)) summary.push(`statut « ${statusName(status as PipelineStatus)} »`);
+  if (await setStatus(companyId, status as PipelineStatus, status === "DEMO_SCHEDULED" ? bookedAt(formData) : undefined)) {
+    summary.push(`statut « ${statusName(status as PipelineStatus)} »`);
+    if (status === "DEMO_SCHEDULED" && bookedAt(formData)) summary.push("comptée dans les démos de la semaine dernière");
+  }
   await settle();
   return { summary };
 }
@@ -2486,8 +2489,11 @@ async function loadCockpitContext(entryId: string) {
 }
 type CockpitContext = Awaited<ReturnType<typeof loadCockpitContext>>;
 
-async function trackStatus(ctx: CockpitContext, status: PipelineStatus) {
-  const id = await setStatus(ctx.entry.companyId, status);
+/** Démo décrochée la semaine dernière (notée en retard) : le passage en « Call de démo planifié » est daté d'il y a 7 jours, pour compter cette semaine-là. */
+const bookedAt = (formData: FormData) => (formData.get("bookedWeek") === "last" ? subDays(new Date(), 7) : undefined);
+
+async function trackStatus(ctx: CockpitContext, status: PipelineStatus, at?: Date) {
+  const id = await setStatus(ctx.entry.companyId, status, at);
   if (id) ctx.undo.statusChangeIds.push(id);
   return Boolean(id);
 }
@@ -3125,7 +3131,7 @@ async function processOutcome(
       const demo = await scheduleDemo(ctx, formData);
       meetLink = demo.meetLink;
       summary.push(...demo.text);
-      if (await trackStatus(ctx, "DEMO_SCHEDULED")) summary.push("statut « Call de démo planifié »");
+      if (await trackStatus(ctx, "DEMO_SCHEDULED", bookedAt(formData))) summary.push(`statut « Call de démo planifié »${bookedAt(formData) ? " (démo de la semaine dernière)" : ""}`);
       const cancelled = await cancelProspecting(ctx);
       if (cancelled) summary.push(`${cancelled} relance(s) devenue(s) inutile(s) annulée(s)`);
       break;
@@ -5438,6 +5444,17 @@ export async function nextColdCall(sector: string): Promise<{ url: string; tel: 
     q.set("reste", String(pick.left));
   } else q.set("fin", "1");
   return { url: `/prospecter/cold-call?${q}`, tel: pick ? pick.phone.replace(/[^\d+]/g, "") : null };
+}
+
+/** Démos de la semaine (Ma journée) : une démo notée cette semaine mais décrochée la semaine dernière passe dans la semaine dernière. */
+export async function moveDemoToLastWeek(statusChangeId: string) {
+  const me = await currentUser();
+  if (!me) throw new Error("Connecte-toi d'abord");
+  const change = await prisma.statusChange.findUnique({ where: { id: statusChangeId }, select: { status: true, createdAt: true } });
+  if (!change || change.status !== "DEMO_SCHEDULED" || change.createdAt < startOfWeek(new Date(), { weekStartsOn: 1 })) throw new Error("Cette démo n'est plus dans la semaine en cours");
+  await prisma.statusChange.update({ where: { id: statusChangeId }, data: { createdAt: subDays(change.createdAt, 7) } });
+  revalidatePath("/");
+  revalidatePath("/semaine");
 }
 
 // ---------- Agenda partagé ----------

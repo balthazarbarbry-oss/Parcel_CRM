@@ -1,5 +1,6 @@
 "use client";
 
+import { BookedWeekField } from "@/components/BookedWeekField";
 import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
@@ -167,6 +168,7 @@ export function StatusChangeDialog({
                   <span className={labelText}>Email du prospect (invitation)</span>
                   <input type="email" name="email" defaultValue={emails[0]?.email ?? ""} placeholder="prenom@entreprise.fr" className={field} />
                 </label>
+                <BookedWeekField />
                 {data.googleReady ? (
                   <div className="flex flex-col gap-2">
                     <input type="hidden" name="agendaForm" value="1" />
