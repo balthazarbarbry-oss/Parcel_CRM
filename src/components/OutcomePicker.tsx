@@ -226,20 +226,28 @@ function CallbackDialog({
 function DemoFields({ email, googleReady, onMeetNow }: { email: string | null; googleReady: boolean; onMeetNow?: (form: FormData) => void }) {
   const [agenda, setAgenda] = useState(true);
   const [invite, setInvite] = useState(true);
+  // Démo acceptée sans date précise : ni date, ni agenda ; elle se date ensuite (Clients › « Call de démo à dater »).
+  const [tbd, setTbd] = useState(false);
   return (
     <>
-      <div className="flex items-center gap-2 flex-wrap">
-        <DateField name="date" required autoFocus offsetDays={2} workday className={field} />
-        <TimeInput name="time" required defaultValue="10:00" className={field} />
-        <select name="minutes" defaultValue="30" className={field} aria-label="Durée">
-          <option value="30">30 min</option>
-          <option value="45">45 min</option>
-          <option value="60">1 h</option>
-        </select>
-      </div>
+      {!tbd && (
+        <div className="flex items-center gap-2 flex-wrap">
+          <DateField name="date" required autoFocus offsetDays={2} workday className={field} />
+          <TimeInput name="time" required defaultValue="10:00" className={field} />
+          <select name="minutes" defaultValue="30" className={field} aria-label="Durée">
+            <option value="30">30 min</option>
+            <option value="45">45 min</option>
+            <option value="60">1 h</option>
+          </select>
+        </div>
+      )}
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" name="dateTbd" checked={tbd} onChange={(e) => setTbd(e.target.checked)} data-testid="demo-date-tbd" />
+        Date pas encore définie
+      </label>
       <input name="email" type="email" defaultValue={email ?? ""} placeholder="Email du prospect (pour l'invitation)" className={field} />
       <BookedWeekField />
-      {googleReady ? (
+      {tbd ? null : googleReady ? (
         <div className="flex flex-col gap-2 text-sm">
           <input type="hidden" name="agendaForm" value="1" />
           <label className="flex items-center gap-2">

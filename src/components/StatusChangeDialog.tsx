@@ -65,6 +65,8 @@ export function StatusChangeDialog({
   const [pending, startTransition] = useTransition();
     const [agenda, setAgenda] = useState(true);
   const [invite, setInvite] = useState(true);
+  // Démo acceptée sans date précise : ni date, ni agenda, ni actions calées sur la date.
+  const [tbd, setTbd] = useState(false);
   const isDemo = status === "DEMO_SCHEDULED";
   // À recontacter : client intéressé, pas le moment ; date de reprise de contact (un mois par défaut), chaleur de 1 à 5 et résumé.
   // Chaud à recontacter (avec la chaleur) ou En veille : même formulaire, date de reprise de contact et raisons.
@@ -146,6 +148,7 @@ export function StatusChangeDialog({
           >
             {isDemo ? (
               <>
+                {!tbd && (
                 <div className="grid grid-cols-2 gap-3">
                   <label className={`${label} col-span-2`}>
                     <span className={labelText}>Date</span>
@@ -164,12 +167,17 @@ export function StatusChangeDialog({
                     </select>
                   </label>
                 </div>
+                )}
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" name="dateTbd" checked={tbd} onChange={(e) => setTbd(e.target.checked)} className="h-4 w-4" data-testid="demo-date-tbd" />
+                  Date pas encore définie
+                </label>
                 <label className={label}>
                   <span className={labelText}>Email du prospect (invitation)</span>
                   <input type="email" name="email" defaultValue={emails[0]?.email ?? ""} placeholder="prenom@entreprise.fr" className={field} />
                 </label>
                 <BookedWeekField />
-                {data.googleReady ? (
+                {tbd ? null : data.googleReady ? (
                   <div className="flex flex-col gap-2">
                     <input type="hidden" name="agendaForm" value="1" />
                     <label className="flex items-center gap-2 text-sm">
@@ -193,6 +201,7 @@ export function StatusChangeDialog({
                   <span className={labelText}>Notes</span>
                   <textarea name="demoNotes" rows={3} placeholder="Contexte, besoins évoqués, points à montrer, participants…" className={field} />
                 </label>
+                {!tbd && (
                 <fieldset className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-slate-50 p-4">
                   <legend className={`${labelText} px-1`}>Actions à planifier</legend>
                   <Check name="prepConfirm" defaultChecked>Mail de confirmation la veille</Check>
@@ -200,6 +209,7 @@ export function StatusChangeDialog({
                   <Check name="prepReady">Préparer la démo (la veille, 16 h)</Check>
                   <Check name="prepRecap" defaultChecked>Envoyer le récap le lendemain de la démo</Check>
                 </fieldset>
+                )}
               </>
             ) : isStandby ? (
               <>

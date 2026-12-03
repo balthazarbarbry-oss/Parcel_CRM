@@ -175,6 +175,20 @@ async function main() {
     check(moved.ok && after.createdAt < monday && !(await demosList()).includes(`${PREFIX}DemoCetteSemaine`), "« Semaine dernière » : une démo notée par erreur cette semaine passe dans la semaine dernière", JSON.stringify([moved.error, after.createdAt]));
   }
 
+  console.log("Démo sans date (« Date pas encore définie ») : comptée, rien à l'agenda, à dater ensuite");
+  {
+    const c = await company("DemoSansDate");
+    const r = await act("recordProspectOutcome", (await task(c, "CALL")).id, "INTERESTED", form({ dateTbd: "on" }));
+    const demos = await planned(c.id, { type: "DEMO" });
+    const changed = await prisma.statusChange.count({ where: { companyId: c.id, status: "DEMO_SCHEDULED" } });
+    check(r.ok && changed === 1 && demos.length === 0 && (await prisma.company.findUnique({ where: { id: c.id } })).status === "DEMO_SCHEDULED", "appel : « Call de démo planifié » compté, aucune démo à l'agenda", JSON.stringify([r.error, changed, demos.length]));
+    const d = await company("DemoSansDateStatut");
+    const s = await act("changeStatusWithDetails", d.id, "DEMO_SCHEDULED", form({ dateTbd: "on", prepConfirm: "on", prepCall: "on", prepRecap: "on", demoNotes: "Rappelle pour la date" }));
+    const open = await prisma.calendarEntry.count({ where: { companyId: d.id, status: "PLANNED", type: { in: ["DEMO", "EMAIL", "CALL", "OTHER"] }, createdAt: { gte: new Date(Date.now() - 60_000) } } });
+    const noted = await prisma.interaction.findFirst({ where: { companyId: d.id, content: { startsWith: "Démo décrochée, date pas encore définie" } } });
+    check(s.ok && open === 0 && noted, "changement de statut : ni démo ni actions calées sur une date, noté sur la fiche", JSON.stringify([s.error, open]));
+  }
+
   console.log("À appeler : un contact mis de côté depuis sa fiche apparaît dans la liste de Ma journée, puis en sort");
   {
     const c = await company("AAppeler", { contacts: [{ name: "Noé Appel", phone: "0612345678", isPrimary: true }] });

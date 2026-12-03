@@ -1077,16 +1077,17 @@ export async function changeStatusWithDetails(companyId: string, status: string,
     }
     const demo = await scheduleDemo(ctx, formData);
     summary.push(...demo.text);
+    const tbd = dateTbd(formData);
     const at = dateFromForm(formData, 2, 10);
     const future = (d: Date) => d.getTime() > Date.now() && d.getTime() < at.getTime() + 2 * 86400000;
-    if (formData.get("prepConfirm") === "on") {
+    if (!tbd && formData.get("prepConfirm") === "on") {
       const d = workdayBefore(at, 9);
       if (future(d)) {
         await addTask("EMAIL", d, "Envoyer le mail de confirmation de la démo");
         summary.push(`mail de confirmation le ${dayLabel(d)}`);
       }
     }
-    if (formData.get("prepCall") === "on") {
+    if (!tbd && formData.get("prepCall") === "on") {
       const d = new Date(at);
       d.setHours(9, 0, 0, 0);
       if (future(d) && d.getTime() < at.getTime() - 30 * 60_000) {
@@ -1094,20 +1095,20 @@ export async function changeStatusWithDetails(companyId: string, status: string,
         summary.push(`appel de rappel le ${dayLabel(d)}`);
       }
     }
-    if (formData.get("prepReady") === "on") {
+    if (!tbd && formData.get("prepReady") === "on") {
       const d = workdayBefore(at, 16);
       if (future(d)) {
         await addTask("OTHER", d, "Préparer la démo");
         summary.push(`préparation le ${dayLabel(d)}`);
       }
     }
-    if (formData.get("prepRecap") === "on") {
+    if (!tbd && formData.get("prepRecap") === "on") {
       const d = workdayAfter(at, 9);
       await addTask("EMAIL", d, "Envoyer le récap de la démo (et la proposition)");
       summary.push(`récap le ${dayLabel(d)}`);
     }
     const notes = text("demoNotes");
-    await note(`Démo planifiée le ${dayLabel(at)} à ${format(at, "HH:mm")}${notes ? ` — ${notes}` : ""}`);
+    await note(`${tbd ? "Démo décrochée, date pas encore définie" : `Démo planifiée le ${dayLabel(at)} à ${format(at, "HH:mm")}`}${notes ? ` — ${notes}` : ""}`);
   } else if (status === "STANDBY" || status === "DORMANT") {
     // Chaud à recontacter (chaleur de 1 à 5 obligatoire) ou En veille : pas le moment. Tout ce qui était prévu (relances, démo) s'arrête ; une seule tâche, à la date choisie,
     // avec la chaleur (1 à 5) et le résumé, gardés aussi sur la fiche.
@@ -2499,6 +2500,8 @@ async function loadCockpitContext(entryId: string) {
 type CockpitContext = Awaited<ReturnType<typeof loadCockpitContext>>;
 
 /** Démo décrochée la semaine dernière (notée en retard) : le passage en « Call de démo planifié » est daté d'il y a 7 jours, pour compter cette semaine-là. */
+/** Démo acceptée, date pas encore définie (case « Date pas encore définie »). */
+const dateTbd = (formData: FormData) => formData.get("dateTbd") === "on";
 const bookedAt = (formData: FormData) => (formData.get("bookedWeek") === "last" ? subDays(new Date(), 7) : undefined);
 
 async function trackStatus(ctx: CockpitContext, status: PipelineStatus, at?: Date) {
@@ -2752,6 +2755,11 @@ async function googleReady(userId: string | null) {
 
 /** Planifie la démo et, si demandé, crée l'événement Google Calendar avec Google Meet et invite le prospect. */
 async function scheduleDemo(ctx: DemoContext, formData: FormData) {
+  // Démo acceptée sans date précise : rien à l'agenda ; elle se date ensuite (Clients › « Call de démo à dater », puis « Reprogrammation »).
+  if (dateTbd(formData)) {
+    await captureEmail(ctx, formData);
+    return { text: ["date de la démo pas encore définie"], meetLink: null };
+  }
   const date = dateFromForm(formData, 2, 10);
   const minutes = Math.max(15, Math.min(120, Number(formData.get("minutes")) || 30));
   const demoNotes = String(formData.get("demoNotes") ?? "").trim() || null;
